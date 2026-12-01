@@ -1,0 +1,77 @@
+server:
+  port: ${SERVER_PORT:8088}
+  forward-headers-strategy: framework
+
+grpc:
+  server:
+    port: ${MEDIA_GRPC_PORT:9088}
+
+spring:
+  application:
+    name: media-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/media_db}
+    username: ${DB_USER:postgres}
+    password: ${DB_PASSWORD:change_me_local_pg_password}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: ${JPA_DDL_AUTO:validate}
+    open-in-view: false
+  flyway:
+    enabled: ${FLYWAY_ENABLED:true}
+    baseline-on-migrate: true
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_DEFAULT_USER:homecare}
+    password: ${RABBITMQ_DEFAULT_PASS:123456}
+    listener:
+      simple:
+        default-requeue-rejected: false
+        retry:
+          enabled: true
+          max-retries: 2
+          initial-interval: 500ms
+          multiplier: 2.0
+          max-interval: 5000ms
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${SUPABASE_JWKS_URI:https://placeholder.supabase.co/auth/v1/.well-known/jwks.json}
+          jws-algorithms:
+            - ES256
+            - RS256
+
+homecare:
+  internal:
+    workload-token: ${INTERNAL_WORKLOAD_TOKEN:change_me_internal_workload_token}
+  security:
+    enforce-gateway: ${HOMECARE_SECURITY_ENFORCE_GATEWAY:false}
+    internal-gateway-secret: ${INTERNAL_GATEWAY_SECRET:homecare-internal-secret-2026}
+  media:
+    staging-bucket: ${MEDIA_STAGING_BUCKET:media-staging}
+    public-bucket: ${MEDIA_PUBLIC_BUCKET:public-catalog}
+    session-ttl-hours: ${MEDIA_SESSION_TTL_HOURS:24}
+    reservation-soft-ttl-minutes: ${MEDIA_RESERVATION_SOFT_TTL_MINUTES:15}
+    cleanup-poll-ms: ${MEDIA_CLEANUP_POLL_MS:900000}
+    cleanup-batch-size: ${MEDIA_CLEANUP_BATCH_SIZE:100}
+    cleanup-enabled: ${HOMECARE_MEDIA_CLEANUP_ENABLED:true}
+    signed-read-url-ttl-seconds: ${MEDIA_SIGNED_READ_URL_TTL_SECONDS:900}
+
+supabase:
+  url: ${SUPABASE_URL:https://placeholder.supabase.co}
+  secret-key: ${SUPABASE_SECRET_KEY:placeholder-secret-key}
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    enabled: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
