@@ -87,6 +87,7 @@ tasks.register('integrationTest') {
 		':services:commerce-service:integrationTest',
 		':services:household-service:integrationTest',
 		':services:review-service:integrationTest',
-		':services:notification-service:integrationTest'
+		':services:notification-service:integrationTest',
+		':services:media-service:integrationTest'
 	)
 }
