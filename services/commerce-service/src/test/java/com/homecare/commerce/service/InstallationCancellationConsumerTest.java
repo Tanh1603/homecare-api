@@ -38,7 +38,8 @@ class InstallationCancellationConsumerTest {
                 .policyVersion("MVP-2")
                 .build();
         when(refunds.findByEventId(eventId))
-                .thenReturn(Optional.empty(), Optional.of(InstallationRefundEntity.builder().build()));
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(InstallationRefundEntity.builder().build()));
         when(snapshots.lockByOrderLineIdAndComponentType(orderLineId, "INSTALLATION"))
                 .thenReturn(Optional.of(snapshot));
 
