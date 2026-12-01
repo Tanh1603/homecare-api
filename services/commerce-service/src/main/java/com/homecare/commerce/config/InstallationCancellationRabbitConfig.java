@@ -8,7 +8,6 @@ import org.springframework.amqp.core.TopicExchange;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-import com.homecare.commerce.service.CommerceDomainService;
 import com.homecare.commerce.service.InstallationCancellationConsumer;
 
 @Configuration

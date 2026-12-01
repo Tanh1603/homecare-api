@@ -156,6 +156,13 @@ class BookingLifecycleServiceTest {
                 .extracting(BookingResponse::id)
                 .contains(created.id());
 
+        var activeRepair = service.listBookingsPage(customerActor, 1, 1, null, null, "REPAIR", false);
+        assertThat(activeRepair.items()).extracting(BookingResponse::id).containsExactly(created.id());
+        assertThat(activeRepair.pagination().totalItems()).isEqualTo(1L);
+        assertThat(service.listBookingsPage(customerActor, 1, 1, null, null, "DIAGNOSTIC", false).items()).isEmpty();
+        assertThat(service.listBookingsPage(customerActor, 1, 1, null, null, "REPAIR", true).items()).isEmpty();
+        assertThat(service.listBookingsPage(otherCustomerActor, 1, 1, null, null, "REPAIR", false).items()).isEmpty();
+
         BookingResponse inProgress = service.appendWorkUpdate(
                 techActor,
                 created.id(),
@@ -520,6 +527,52 @@ class BookingLifecycleServiceTest {
         recoveryWorker.recoverPendingAttempts();
         assertThat(attemptRepository.findById(attempt3.getOperationId()).orElseThrow().getStatus())
                 .isEqualTo("MANUAL_INTERVENTION");
+    }
+
+    @Test
+    void listsAssignmentCandidatesWhenWaitingForPartsIsUnallocated() {
+        UUID serviceId = UUID.fromString("33333333-3333-3333-3333-333333333309");
+        UUID providerId = UUID.fromString("11111111-1111-1111-1111-111111111119");
+        UUID techId = UUID.fromString("44444444-4444-4444-4444-444444444409");
+        UUID bookingId = UUID.randomUUID();
+
+        bookingRepository.saveAndFlush(com.homecare.booking.entity.BookingEntity.builder()
+                .id(bookingId)
+                .requesterProfileId("customer-wfp")
+                .serviceId(serviceId)
+                .serviceName("Sửa máy lạnh")
+                .providerId(providerId)
+                .preferredProviderId(providerId)
+                .bookingType("STANDARD")
+                .purpose("REPAIR")
+                .deviceType("AIR_CONDITIONER")
+                .preferredStart(Instant.now().plus(2, ChronoUnit.HOURS))
+                .preferredEnd(Instant.now().plus(3, ChronoUnit.HOURS))
+                .address("123 Lê Lợi")
+                .status("WAITING_FOR_PARTS")
+                .allocationStatus("UNALLOCATED")
+                .quotedPrice(250_000L)
+                .createdAt(Instant.now())
+                .updatedAt(Instant.now())
+                .build());
+
+        when(providerGrpcClient.listBookingTechnicianAvailability(any()))
+                .thenReturn(com.homecare.provider.v1.BookingTechnicianAvailabilityResponse.newBuilder()
+                        .addCandidates(com.homecare.provider.v1.BookingTechnicianAvailabilityResponse.Candidate.newBuilder()
+                                .setTechnicianId(techId.toString())
+                                .setFullName("Nguyễn Văn A")
+                                .addSpecialties("AIR_CONDITIONER")
+                                .setUnavailableReason("")
+                                .build())
+                        .build());
+
+        ActorContext orgActor = new ActorContext(
+                "org-admin", AccessMode.ORGANIZATION, providerId,
+                Set.of(), Set.of(), Set.of("ORG_ADMIN"), Set.of("booking:dispatch"));
+        var candidates = service.listAssignmentCandidates(orgActor, bookingId);
+        assertThat(candidates).hasSize(1);
+        assertThat(candidates.getFirst().technicianId()).isEqualTo(techId.toString());
+        assertThat(candidates.getFirst().unavailableReason()).isEmpty();
     }
 
     @Test

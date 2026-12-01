@@ -33,7 +33,6 @@ import com.homecare.booking.entity.BookingStatus;
 import com.homecare.booking.entity.DisputeEntity;
 import com.homecare.booking.entity.DisputeEvidenceEntity;
 import com.homecare.booking.entity.DisputeStatus;
-import com.homecare.booking.entity.WorkEvidenceEntity;
 import com.homecare.booking.exception.BookingErrorCode;
 import com.homecare.booking.repository.BookingOutboxEventRepository;
 import com.homecare.booking.repository.BookingRepository;

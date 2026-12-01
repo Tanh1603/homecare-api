@@ -7,6 +7,8 @@ import com.homecare.common.security.OrganizationMembershipVerifier;
 import com.homecare.common.security.VerifiedMembership;
 import com.homecare.grpc.interceptor.WorkloadAuthClientInterceptor;
 import com.homecare.provider.v1.AllocateTechnicianRequest;
+import com.homecare.provider.v1.BookingTechnicianAvailabilityRequest;
+import com.homecare.provider.v1.BookingTechnicianAvailabilityResponse;
 import com.homecare.provider.v1.AllocateTechnicianResponse;
 import com.homecare.provider.v1.GetBookingAllocationRequest;
 import com.homecare.provider.v1.GetBookingAllocationResponse;
@@ -45,6 +47,13 @@ public class ProviderGrpcClientAdapter implements OrganizationMembershipVerifier
 
     public ProviderGrpcClientAdapter(HomecareSecurityProperties securityProperties) {
         this.workloadToken = securityProperties.getInternal().getWorkloadToken();
+    }
+
+    public BookingTechnicianAvailabilityResponse listBookingTechnicianAvailability(
+            BookingTechnicianAvailabilityRequest request) {
+        return withInternalMetadata(providerStub)
+                .withDeadlineAfter(3, TimeUnit.SECONDS)
+                .listBookingTechnicianAvailability(request);
     }
 
     public VerifyOfferingResponse verifyOffering(UUID serviceId) {

@@ -11,6 +11,7 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.ColumnDefault;
 
 @Entity
 @Table(name = "booking_assignment_attempts")
@@ -49,7 +50,8 @@ public class AssignmentAttemptEntity {
     @Column(name = "technician_id")
     private UUID technicianId;
 
-    @Column(name = "attempt_type", nullable = false, columnDefinition = "varchar(32) default 'ALLOCATE'")
+    @Column(name = "attempt_type", nullable = false, length = 32)
+    @ColumnDefault("'ALLOCATE'")
     @Builder.Default
     private String attemptType = "ALLOCATE";
 

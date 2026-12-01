@@ -6,6 +6,8 @@ import com.homecare.provider.organization.service.OrganizationDomainService;
 import com.homecare.provider.service.ProviderDomainService;
 import com.homecare.provider.service.ProviderDomainService.AllocationOutcome;
 import com.homecare.provider.v1.AllocateTechnicianRequest;
+import com.homecare.provider.v1.BookingTechnicianAvailabilityRequest;
+import com.homecare.provider.v1.BookingTechnicianAvailabilityResponse;
 import com.homecare.provider.v1.AllocateTechnicianResponse;
 import com.homecare.provider.v1.GetBookingAllocationRequest;
 import com.homecare.provider.v1.GetBookingAllocationResponse;
@@ -34,6 +36,22 @@ public class ProviderAllocationGrpcService extends ProviderAllocationServiceGrpc
     private final OrganizationDomainService organizationService;
 
     @Override
+    public void listBookingTechnicianAvailability(BookingTechnicianAvailabilityRequest request,
+            StreamObserver<BookingTechnicianAvailabilityResponse> observer) {
+        var result = BookingTechnicianAvailabilityResponse.newBuilder();
+        domainService.listBookingTechnicianAvailability(UUID.fromString(request.getBookingId()),
+                UUID.fromString(request.getServiceId()), UUID.fromString(request.getProviderId()),
+                request.getDeviceType(), parseInstantOrDefault(request.getStartsAtIso(), null),
+                parseInstantOrDefault(request.getEndsAtIso(), null), request.getReassign())
+                .forEach(candidate -> result.addCandidates(BookingTechnicianAvailabilityResponse.Candidate.newBuilder()
+                        .setTechnicianId(candidate.technicianId().toString())
+                        .setFullName(candidate.fullName()).addAllSpecialties(candidate.specialties())
+                        .setUnavailableReason(candidate.unavailableReason())));
+        observer.onNext(result.build());
+        observer.onCompleted();
+    }
+
+    @Override
     public void verifyOffering(
             VerifyOfferingRequest request,
             StreamObserver<VerifyOfferingResponse> responseObserver) {
@@ -59,6 +77,7 @@ public class ProviderAllocationGrpcService extends ProviderAllocationServiceGrpc
                     .setInspectionFeePolicy(offering.inspectionFeePolicy().name())
                     .setWorkmanshipDurationDays(offering.workmanshipDurationDays())
                     .setProviderIdentityVerified(identityVerified)
+                    .setPriceType(offering.priceType().name())
                     .build();
             responseObserver.onNext(response);
             responseObserver.onCompleted();

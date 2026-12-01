@@ -19,11 +19,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.test.context.TestPropertySource;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import com.homecare.booking.repository.BookingRepository;
+import com.homecare.booking.client.ProviderGrpcClientAdapter;
 import com.homecare.booking.service.QuotationService.AcceptQuotationInput;
 import com.homecare.booking.service.QuotationService.CreateQuotationInput;
 import com.homecare.booking.service.QuotationService.QuotationItemInput;
@@ -41,10 +43,12 @@ import com.homecare.common.security.ActorContext;
         "spring.jpa.hibernate.ddl-auto=create-drop"
 })
 class QuotationConcurrencyPostgresIT {
+    @MockitoBean
+    private ProviderGrpcClientAdapter provider;
 
     @Container
     @ServiceConnection
-    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
+    static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:16-alpine");
 
     @Autowired
     private ServiceRequestService serviceRequestService;

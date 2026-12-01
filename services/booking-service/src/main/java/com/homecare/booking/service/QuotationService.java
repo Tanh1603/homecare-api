@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
@@ -21,7 +22,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 import com.homecare.booking.entity.BookingEntity;
 import com.homecare.booking.entity.BookingOutboxEventEntity;
 import com.homecare.booking.entity.BookingPurpose;
-import com.homecare.booking.entity.InspectionFeePolicy;
 import com.homecare.booking.entity.QuotationEntity;
 import com.homecare.booking.entity.QuotationItemEntity;
 import com.homecare.booking.entity.ServiceRequestEntity;
@@ -44,6 +44,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import tools.jackson.databind.ObjectMapper;
 
 @Service
@@ -63,6 +64,7 @@ public class QuotationService {
     private final WorkUpdateRepository workUpdateRepository;
     private final BookingOutboxEventRepository outboxRepository;
     private final ServiceRequestService serviceRequestService;
+    private final BookingPaymentService bookingPaymentService;
     private final ObjectProvider<WarrantySnapshotService> warrantySnapshotServiceProvider;
     private final PlatformTransactionManager transactionManager;
     private final ObjectMapper objectMapper;
@@ -79,13 +81,13 @@ public class QuotationService {
             Instant validUntil,
             Boolean applyInspectionFeeCredit,
             String supersedeReason,
-            Integer workmanshipDurationDays) {
+            Integer workmanshipDurationDays, String notes) {
 
         public CreateQuotationInput(
                 List<QuotationItemInput> items,
                 Instant validUntil,
                 Boolean applyInspectionFeeCredit) {
-            this(items, validUntil, applyInspectionFeeCredit, null, null);
+            this(items, validUntil, applyInspectionFeeCredit, null, null, null);
         }
 
         public CreateQuotationInput(
@@ -93,7 +95,11 @@ public class QuotationService {
                 Instant validUntil,
                 Boolean applyInspectionFeeCredit,
                 String supersedeReason) {
-            this(items, validUntil, applyInspectionFeeCredit, supersedeReason, null);
+            this(items, validUntil, applyInspectionFeeCredit, supersedeReason, null, null);
+        }
+        public CreateQuotationInput(List<QuotationItemInput> items, Instant validUntil,
+                Boolean applyInspectionFeeCredit, String supersedeReason, Integer workmanshipDurationDays) {
+            this(items, validUntil, applyInspectionFeeCredit, supersedeReason, workmanshipDurationDays, null);
         }
     }
 
@@ -112,7 +118,12 @@ public class QuotationService {
     }
 
     public record AcceptQuotationInput(
-            @NotNull Integer version) {
+            @NotNull Integer version,
+            Instant repairStart,
+            Instant repairEnd) {
+        public AcceptQuotationInput(Integer version) {
+            this(version, null, null);
+        }
     }
 
     public record RejectQuotationInput(
@@ -146,6 +157,7 @@ public class QuotationService {
             Instant validUntil,
             String status,
             String supersedeReason,
+            String notes,
             String revisionReason,
             Instant acceptedAt,
             Instant rejectedAt,
@@ -188,6 +200,7 @@ public class QuotationService {
             throw new DomainException(CommonErrorCode.CONFLICT,
                     "ServiceRequest cannot receive a quotation in status " + req.getStatus() + ".");
         }
+        var diagnostic = requireRecordedSurvey(req, providerId);
 
         Instant now = Instant.now();
         Instant validUntil = resolveAndValidateValidUntil(input.validUntil(), now);
@@ -212,12 +225,15 @@ public class QuotationService {
         }
 
         long itemsTotal = computeItemsTotal(input.items());
+        String notes = input.notes() == null || input.notes().isBlank() ? null : input.notes().trim();
+        if ((notes != null && notes.length() > 500) || (itemsTotal == 0 && notes == null)) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "Báo giá miễn phí cần ghi rõ lý do. Ghi chú tối đa 500 ký tự.");
+        }
 
-        // BR-QUOTE-05: Lock inspectionFeeCredit strictly to ServiceRequest's snapshotted inspectionFeePolicy
-        long feePaid = req.getInspectionFee();
-        InspectionFeePolicy feePolicy = InspectionFeePolicy.parseOrDefault(req.getInspectionFeePolicy(), feePaid);
-        long feeCredit = (feePolicy == InspectionFeePolicy.CREDIT_FULL) ? Math.min(feePaid, itemsTotal) : 0L;
-        long totalDue = Math.max(0L, itemsTotal - feeCredit);
+        long inspectionFeePaid = bookingPaymentService.confirmedInspectionPayment(diagnostic);
+        long inspectionCredit = "CREDIT_FULL".equals(req.getInspectionFeePolicy())
+                ? Math.min(inspectionFeePaid, itemsTotal) : 0;
 
         if (input.workmanshipDurationDays() != null) {
             WarrantySnapshotService.validateWorkmanshipDuration(req.getServiceCategory(), input.workmanshipDurationDays());
@@ -232,9 +248,10 @@ public class QuotationService {
                 .version(nextVersion)
                 .currency("VND")
                 .itemsTotal(itemsTotal)
-                .inspectionFeePaid(feePaid)
-                .inspectionFeeCredit(feeCredit)
-                .totalDueAfterCredit(totalDue)
+                .notes(notes)
+                .inspectionFeePaid(inspectionFeePaid)
+                .inspectionFeeCredit(inspectionCredit)
+                .totalDueAfterCredit(itemsTotal - inspectionCredit)
                 .workmanshipDurationDays(input.workmanshipDurationDays())
                 .policyVersion(req.getPolicyVersion())
                 .validUntil(validUntil)
@@ -289,13 +306,38 @@ public class QuotationService {
             markQuotationExpiredRequiresNew(quote.getId(), now);
             throw new DomainException(CommonErrorCode.CONFLICT, "Quotation has expired.");
         }
+        if (!"QUOTATION_SENT".equals(req.getStatus())
+                || !Objects.equals(quote.getProviderId(), req.getAssignedProviderId())) {
+            throw new DomainException(CommonErrorCode.CONFLICT, "Yêu cầu hoặc đơn vị báo giá đã thay đổi.");
+        }
+        BookingEntity diagnostic = requireRecordedSurvey(req, quote.getProviderId());
+        long confirmed = bookingPaymentService.confirmedInspectionPayment(diagnostic);
+        long expectedCredit = "CREDIT_FULL".equals(req.getInspectionFeePolicy())
+                ? Math.min(confirmed, quote.getItemsTotal()) : 0;
+        if (quote.getInspectionFeePaid() != confirmed || quote.getInspectionFeeCredit() != expectedCredit) {
+            throw new DomainException(HttpStatus.CONFLICT, "INSPECTION_PAYMENT_UNVERIFIED",
+                    "Khoản thu hoặc khấu trừ phí khảo sát đã thay đổi. Vui lòng yêu cầu báo giá mới.");
+        }
+        Instant repairStart = input.repairStart();
+        Instant repairEnd = input.repairEnd();
+        if (diagnostic == null && repairStart == null && repairEnd == null) {
+            repairStart = req.getPreferredStart();
+            repairEnd = req.getPreferredEnd();
+        }
+        if (repairStart == null || repairEnd == null || !repairStart.isAfter(now)
+                || !repairEnd.isAfter(repairStart)
+                || (diagnostic != null && (diagnostic.getPreferredEnd() == null
+                        || repairStart.isBefore(diagnostic.getPreferredEnd())))) {
+            throw new DomainException(HttpStatus.CONFLICT, "REPAIR_APPOINTMENT_REQUIRED",
+                    "Chọn khung giờ sửa chữa trong tương lai, sau khi khung giờ khảo sát kết thúc.");
+        }
 
         BookingEntity repairBooking = serviceRequestService.createLinkedBooking(
                 req,
                 quote.getProviderId(),
                 BookingPurpose.REPAIR,
                 quote.getTotalDueAfterCredit(),
-                now);
+                now, repairStart, repairEnd);
 
         quote.setStatus("ACCEPTED");
         quote.setAcceptedAt(now);
@@ -324,6 +366,26 @@ public class QuotationService {
 
         publishQuotationEvent("quotation.accepted.v1", quote, requesterProfileId, now);
         return toResponse(quote, itemRepository.findByQuotationIdOrderByRowIndexAsc(quote.getId()));
+    }
+
+    private BookingEntity requireRecordedSurvey(ServiceRequestEntity request, UUID providerId) {
+        if (!request.isRequiresOnsiteSurvey()) return null;
+        BookingEntity diagnostic = request.getDiagnosticBookingId() == null ? null
+                : bookingRepository.lockById(request.getDiagnosticBookingId()).orElse(null);
+        if (diagnostic == null || !BookingPurpose.DIAGNOSTIC.name().equals(diagnostic.getPurpose())
+                || !request.getId().equals(diagnostic.getServiceRequestId())
+                || !Objects.equals(providerId, diagnostic.getProviderId())
+                || !Set.of("IN_PROGRESS", "WAITING_FOR_PARTS", "COMPLETED_PENDING_ACCEPTANCE", "COMPLETED", "ACCEPTED")
+                        .contains(diagnostic.getStatus())
+                || diagnostic.getArrivedAt() == null
+                || workUpdateRepository.findByBookingIdOrderByCreatedAtAsc(diagnostic.getId()).stream()
+                        .noneMatch(update -> "DIAGNOSED".equals(update.getKind())
+                                && update.getNote() != null && !update.getNote().isBlank()
+                                && !update.getCreatedAt().isBefore(diagnostic.getArrivedAt()))) {
+            throw new DomainException(HttpStatus.CONFLICT, "ONSITE_SURVEY_REQUIRED",
+                    "Kỹ thuật viên cần check-in và ghi kết quả chẩn đoán trên lịch khảo sát trước.");
+        }
+        return diagnostic;
     }
 
     @Transactional
@@ -380,10 +442,6 @@ public class QuotationService {
         BookingEntity booking = bookingRepository.lockById(bookingId)
                 .orElseThrow(() -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "Booking not found."));
         assertProviderOrTechForBooking(actor, booking);
-        if (!"IN_PROGRESS".equals(booking.getStatus()) && !"ASSIGNED".equals(booking.getStatus())) {
-            throw new DomainException(CommonErrorCode.CONFLICT,
-                    "Revised Quotation can only be issued for an active ASSIGNED or IN_PROGRESS Booking.");
-        }
         Instant now = Instant.now();
         Instant validUntil = resolveAndValidateValidUntil(input.validUntil(), now);
         QuotationEntity quote = createRevisedQuotationInternal(
@@ -409,6 +467,10 @@ public class QuotationService {
             Instant validUntil,
             Instant now,
             Integer workmanshipDurationDays) {
+        if (!Set.of("ASSIGNED", "IN_PROGRESS").contains(booking.getStatus())) {
+            throw new DomainException(CommonErrorCode.CONFLICT,
+                    "Chỉ gửi báo giá phát sinh cho lịch đã phân công hoặc đang thực hiện.");
+        }
         if (workmanshipDurationDays != null) {
             WarrantySnapshotService.validateWorkmanshipDuration(booking.getDeviceType(), workmanshipDurationDays);
         }
@@ -467,6 +529,10 @@ public class QuotationService {
         }
         QuotationEntity quote = quotationRepository.findByIdAndBookingId(quoteId, bookingId)
                 .orElseThrow(() -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "Revised Quotation not found."));
+        if (!Set.of("ASSIGNED", "IN_PROGRESS", "WAITING_FOR_PARTS").contains(booking.getStatus())) {
+            throw new DomainException(CommonErrorCode.CONFLICT,
+                    "Lịch hẹn đã đổi trạng thái và không thể duyệt chi phí phát sinh.");
+        }
         Instant now = Instant.now();
         if (!QUOTE_KIND_REVISED.equals(quote.getQuoteKind())
                 || !"SENT".equals(quote.getStatus())
@@ -594,7 +660,11 @@ public class QuotationService {
             if (item.quantity() <= 0 || item.unitPrice() < 0) {
                 throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Invalid quotation item quantity or unitPrice.");
             }
-            itemsTotal = Math.addExact(itemsTotal, Math.multiplyExact((long) item.quantity(), item.unitPrice()));
+            try {
+                itemsTotal = Math.addExact(itemsTotal, Math.multiplyExact((long) item.quantity(), item.unitPrice()));
+            } catch (ArithmeticException overflow) {
+                throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Tổng tiền báo giá vượt giới hạn.");
+            }
         }
         return itemsTotal;
     }
@@ -697,6 +767,7 @@ public class QuotationService {
                 q.getValidUntil(),
                 q.getStatus(),
                 q.getSupersedeReason(),
+                q.getNotes(),
                 q.getRevisionReason(),
                 q.getAcceptedAt(),
                 q.getRejectedAt(),

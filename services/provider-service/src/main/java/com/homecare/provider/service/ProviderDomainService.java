@@ -59,6 +59,7 @@ import com.homecare.provider.repository.TechnicianAllocationRepository;
 import com.homecare.provider.repository.TechnicianRepository;
 import com.homecare.provider.repository.TechnicianScheduleAuditRepository;
 import com.homecare.provider.repository.WeeklyScheduleRuleRepository;
+import java.text.Normalizer;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -69,6 +70,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -1070,10 +1072,6 @@ public class ProviderDomainService {
             return finishOperationFailure(operationId, null, "SERVICE_NOT_AVAILABLE");
         }
         ServiceOffering offering = offeringOpt.get();
-        String requiredSpecialty = (deviceType != null && !deviceType.isBlank())
-                ? deviceType.trim().toUpperCase()
-                : offering.getCategory().toUpperCase();
-
         UUID targetProviderId = preferredProviderId != null ? preferredProviderId : offering.getProviderId();
 
         List<Technician> candidates;
@@ -1088,14 +1086,8 @@ public class ProviderDomainService {
 
         List<Technician> eligible = candidates.stream()
                 .filter(t -> technicianId == null || technicianId.equals(t.getId()))
-                .filter(t -> !immediateBooking || t.isOnline())
-                .filter(t -> providerRepository.findById(t.getProviderId())
-                        .filter(p -> EntityStatus.ACTIVE.name().equals(p.getStatus())).isPresent())
-                .filter(t -> matchesSpecialty(t, requiredSpecialty))
-                .filter(t -> !scheduleWindowRepository.findAvailableCovering(
-                        t.getId(), preferredStart, preferredEnd).isEmpty())
-                .filter(t -> allocationRepository.findActiveOverlapping(
-                        t.getId(), preferredStart, preferredEnd).isEmpty())
+                .filter(t -> isProviderActive(t.getProviderId()))
+                .filter(t -> initialEligibility(t, offering, deviceType, immediateBooking, preferredStart, preferredEnd).isEmpty())
                 .sorted(Comparator.comparingDouble((Technician t) -> aiRankScoreWithStoreAffinity(t, targetProviderId))
                         .reversed())
                 .toList();
@@ -1592,10 +1584,75 @@ public class ProviderDomainService {
         return base;
     }
 
-    private boolean matchesSpecialty(Technician t, String requiredSpecialty) {
+    public record TechnicianAvailability(UUID technicianId, String fullName, List<String> specialties,
+                                         String unavailableReason) {}
+
+    @Transactional(readOnly = true)
+    public List<TechnicianAvailability> listBookingTechnicianAvailability(UUID bookingId, UUID serviceId,
+            UUID providerId, String deviceType, Instant startsAt, Instant endsAt, boolean reassign) {
+        var offering = offeringRepository.findById(serviceId).orElse(null);
+        var previous = reassign ? allocationRepository.findByBookingIdAndStatus(bookingId, "ALLOCATED").orElse(null) : null;
+        Instant start = previous == null ? startsAt : previous.getStartsAt();
+        Instant end = previous == null ? endsAt : previous.getEndsAt();
+        boolean validInterval = start != null && end != null && end.isAfter(start);
+        boolean providerActive = isProviderActive(providerId);
+        boolean serviceActive = offering != null && offering.isActive() && isProviderActive(offering.getProviderId());
+        boolean immediate = validInterval && isImmediateBooking(start, scheduleReconciliationService.now());
+
+        return technicianRepository.findByProviderIdAndStatus(providerId, EntityStatus.ACTIVE.name()).stream()
+                .map(tech -> {
+                    String reason;
+                    if (!providerActive) reason = "PROVIDER_NOT_ACTIVE";
+                    else if (reassign && previous == null) reason = "NO_ACTIVE_ALLOCATION";
+                    else if (previous != null && tech.getId().equals(previous.getTechnicianId())) reason = "SAME_TECHNICIAN";
+                    else if (!validInterval) reason = "INVALID_APPOINTMENT";
+                    else if (!reassign && !serviceActive) reason = "SERVICE_NOT_AVAILABLE";
+                    else if (!reassign) reason = initialEligibility(tech, offering, deviceType, immediate, start, end);
+                    else reason = scheduleEligibility(tech.getId(), start, end);
+                    return new TechnicianAvailability(tech.getId(), tech.getFullName(),
+                            Arrays.stream(tech.getSpecialties().split(",")).map(String::trim)
+                                    .filter(value -> !value.isBlank()).toList(), reason);
+                })
+                .toList();
+    }
+
+    private String initialEligibility(Technician technician, ServiceOffering offering, String deviceType,
+            boolean immediate, Instant start, Instant end) {
+        if (immediate && !technician.isOnline()) return "TECHNICIAN_OFFLINE";
+        String required = deviceType == null || deviceType.isBlank() ? offering.getCategory() : deviceType;
+        if (!matchesSpecialty(technician, required, offering.getCategory())) return "SPECIALTY_MISMATCH";
+        return scheduleEligibility(technician.getId(), start, end);
+    }
+
+    private String scheduleEligibility(UUID technicianId, Instant start, Instant end) {
+        if (!allocationRepository.findActiveOverlapping(technicianId, start, end).isEmpty()) {
+            return "TECHNICIAN_SCHEDULE_CONFLICT";
+        }
+        if (scheduleWindowRepository.findAvailableCovering(technicianId, start, end).isEmpty()) {
+            return "NO_AVAILABLE_SCHEDULE";
+        }
+        return "";
+    }
+
+    private boolean matchesSpecialty(Technician t, String requiredSpecialty, String offeringCategory) {
+        String required = specialtyKey(requiredSpecialty);
+        String legacyRequired = switch (required) {
+            case "AC_CLEANING_MAINTENANCE", "AC_REPAIR_INSTALL" -> "AIR_CONDITIONER";
+            default -> required;
+        };
         return Arrays.stream(t.getSpecialties().split(","))
-                .map(String::trim)
-                .anyMatch(s -> s.equalsIgnoreCase(requiredSpecialty) || s.equalsIgnoreCase("ALL"));
+                .map(ProviderDomainService::specialtyKey)
+                .anyMatch(specialty -> specialty.equals("ALL") || (ServiceCategory.fromCode(specialty).isPresent()
+                        ? specialty.equals(offeringCategory) : specialty.equals(legacyRequired)));
+    }
+
+    private static String specialtyKey(String value) {
+        String key = Normalizer.normalize(value.strip().toUpperCase(Locale.ROOT), Normalizer.Form.NFC);
+        return switch (key) {
+            // Portal label, seed data and device taxonomy use different values for air conditioning.
+            case "ĐIỆN LẠNH", "AC" -> "AIR_CONDITIONER";
+            default -> key;
+        };
     }
 
     public record AllocationOutcome(

@@ -335,6 +335,47 @@ class TechnicianCalendarAndPolicyTest {
     }
 
     @Test
+    void assignsTechnicianWithWebRefrigerationSpecialtyToAirConditionerBooking() {
+        Technician tech = seedOrgAndTech("WebSpecialty");
+        tech.setSpecialties("Điện lạnh");
+        technicianRepository.saveAndFlush(tech);
+        ServiceOffering offering = offeringRepository.saveAndFlush(ServiceOffering.builder()
+                .id(UUID.randomUUID())
+                .providerId(tech.getProviderId())
+                .name("Vệ sinh máy lạnh")
+                .category("AC_CLEANING_MAINTENANCE")
+                .basePrice(200_000L)
+                .estimatedDurationMinutes(60)
+                .active(true)
+                .createdAt(Instant.now())
+                .build());
+
+        Instant start = Instant.now().truncatedTo(ChronoUnit.HOURS).plus(1, ChronoUnit.DAYS);
+        Instant end = start.plus(4, ChronoUnit.HOURS);
+        scheduleWindowRepository.saveAndFlush(ScheduleWindow.builder()
+                .id(UUID.randomUUID())
+                .technicianId(tech.getId())
+                .startsAt(start)
+                .endsAt(end)
+                .status(ScheduleWindowStatus.AVAILABLE.name())
+                .createdAt(Instant.now())
+                .build());
+
+        UUID wrongBookingId = UUID.randomUUID();
+        var wrongSpecialty = providerDomainService.allocateTechnicianForBooking(
+                "intent-" + wrongBookingId, wrongBookingId, offering.getId(), "WASHER",
+                start, end, tech.getProviderId(), true, tech.getId());
+        assertThat(wrongSpecialty.allocated()).isFalse();
+
+        UUID bookingId = UUID.randomUUID();
+        var result = providerDomainService.allocateTechnicianForBooking(
+                "intent-" + bookingId, bookingId, offering.getId(), "AIR_CONDITIONER",
+                start, end, tech.getProviderId(), true, tech.getId());
+        assertThat(result.allocated()).isTrue();
+        assertThat(result.technicianId()).isEqualTo(tech.getId());
+    }
+
+    @Test
     void unavailableExceptionOnFutureDateReflectsOffOnCalendar() {
         Technician tech = seedOrgAndTech("ExOff");
         ActorContext admin = orgAdmin(tech.getProviderId(), "admin-ex");
@@ -358,6 +399,38 @@ class TechnicianCalendarAndPolicyTest {
         assertThat(cal.days().get(0).exceptionType()).isEqualTo("UNAVAILABLE");
         assertThat(cal.days().get(1).dayStatus()).isEqualTo("WORKING");
         assertThat(cal.days().get(1).projected()).isTrue();
+    }
+
+    @Test
+    void existingExceptionCanBeReplacedForOneDateAndThenForAnInclusiveRange() {
+        Technician tech = seedOrgAndTech("ReplaceException");
+        ActorContext admin = orgAdmin(tech.getProviderId(), "admin-replace-ex");
+        String techId = tech.getId().toString();
+        LocalDate first = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(2);
+        LocalDate last = first.plusDays(1);
+
+        recurringService.upsertExceptions(techId, admin, new UpsertScheduleExceptionsRequest(
+                first, first, ScheduleExceptionType.CUSTOM_HOURS, null,
+                List.of(new LocalTimeIntervalDto(LocalTime.of(8, 0), LocalTime.of(17, 0)))));
+        recurringService.upsertExceptions(techId, admin, new UpsertScheduleExceptionsRequest(
+                first, null, ScheduleExceptionType.CUSTOM_HOURS, null,
+                List.of(new LocalTimeIntervalDto(LocalTime.of(9, 0), LocalTime.of(15, 0)))));
+
+        CalendarDayDto changed = calendarService.getTechnicianCalendar(techId, first, first, admin).days().getFirst();
+        assertThat(changed.slots()).singleElement().satisfies(slot -> {
+            assertThat(slot.localStartTime()).startsWith("09:00");
+            assertThat(slot.localEndTime()).startsWith("15:00");
+        });
+
+        recurringService.upsertExceptions(techId, admin, new UpsertScheduleExceptionsRequest(
+                first, last, ScheduleExceptionType.UNAVAILABLE, "Nghỉ phép", List.of()));
+        assertThat(calendarService.getTechnicianCalendar(techId, first, last, admin).days())
+                .hasSize(2)
+                .allSatisfy(day -> {
+                    assertThat(day.exceptionType()).isEqualTo("UNAVAILABLE");
+                    assertThat(day.dayStatus()).isEqualTo("OFF");
+                    assertThat(day.slots()).isEmpty();
+                });
     }
 
     @Test
@@ -482,5 +555,62 @@ class TechnicianCalendarAndPolicyTest {
                         && e.getPayloadJson().contains(tech.getProfileId()))
                 .count();
         assertThat(updatedAfterReject).isEqualTo(updatedBeforeReject);
+    }
+
+    @Test
+    void listBookingTechnicianAvailabilityResolvesAllocatedBookingForReassignment() {
+        Technician assignedTech = seedOrgAndTech("AssignedTech");
+        UUID orgId = assignedTech.getProviderId();
+        Technician availableTech = technicianRepository.saveAndFlush(Technician.builder()
+                .id(UUID.randomUUID())
+                .profileId("tech-profile-" + UUID.randomUUID())
+                .providerId(orgId)
+                .fullName("KTV Spare")
+                .specialties("AC")
+                .experienceYears(2)
+                .ratingAvg(4.7)
+                .activeAllocations(0)
+                .status("ACTIVE")
+                .isOnline(true)
+                .createdAt(Instant.now())
+                .build());
+        ServiceOffering offering = offeringRepository.saveAndFlush(ServiceOffering.builder()
+                .id(UUID.randomUUID())
+                .providerId(orgId)
+                .name("Sửa máy lạnh")
+                .category("AC")
+                .basePrice(300_000L)
+                .estimatedDurationMinutes(60)
+                .active(true)
+                .createdAt(Instant.now())
+                .build());
+
+        Instant start = Instant.now().plus(5, ChronoUnit.HOURS);
+        Instant end = start.plus(1, ChronoUnit.HOURS);
+        for (Technician t : List.of(assignedTech, availableTech)) {
+            scheduleWindowRepository.saveAndFlush(ScheduleWindow.builder()
+                    .id(UUID.randomUUID())
+                    .technicianId(t.getId())
+                    .startsAt(start.minus(15, ChronoUnit.MINUTES))
+                    .endsAt(end.plus(15, ChronoUnit.MINUTES))
+                    .status(ScheduleWindowStatus.AVAILABLE.name())
+                    .source(ScheduleReconciliationService.SOURCE_MANUAL)
+                    .createdAt(Instant.now())
+                    .build());
+        }
+
+        UUID bookingId = UUID.randomUUID();
+        var outcome = providerDomainService.allocateTechnicianForBooking(
+                UUID.randomUUID(), "alloc-" + bookingId, bookingId, offering.getId(), "AC",
+                start, end, orgId, true, assignedTech.getId());
+        assertThat(outcome.allocated()).isTrue();
+
+        var candidates = providerDomainService.listBookingTechnicianAvailability(
+                bookingId, offering.getId(), orgId, "AC", start, end, true);
+        assertThat(candidates).hasSize(2);
+        assertThat(candidates.stream().filter(c -> c.technicianId().equals(assignedTech.getId())).findFirst().orElseThrow()
+                .unavailableReason()).isEqualTo("SAME_TECHNICIAN");
+        assertThat(candidates.stream().filter(c -> c.technicianId().equals(availableTech.getId())).findFirst().orElseThrow()
+                .unavailableReason()).isEmpty();
     }
 }

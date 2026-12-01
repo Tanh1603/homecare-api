@@ -25,6 +25,8 @@ import com.homecare.booking.dto.BookingDtos.RescheduleBookingRequest;
 import com.homecare.booking.entity.BookingEntity;
 import com.homecare.booking.entity.ServiceRequestEntity;
 import com.homecare.booking.repository.BookingRepository;
+import com.homecare.booking.entity.WorkUpdateEntity;
+import com.homecare.booking.repository.WorkUpdateRepository;
 import com.homecare.booking.repository.QuotationRepository;
 import com.homecare.booking.repository.ServiceRequestRepository;
 import com.homecare.booking.service.QuotationService.AcceptQuotationInput;
@@ -44,6 +46,7 @@ import com.homecare.common.web.EtagSupport;
 @SpringBootTest
 @ActiveProfiles("test")
 class ServiceBookingCoreFeature3Test {
+    @Autowired WorkUpdateRepository surveyUpdates;
 
     @Autowired ServiceRequestService serviceRequestService;
     @Autowired QuotationService quotationService;
@@ -90,7 +93,15 @@ class ServiceBookingCoreFeature3Test {
         assertThat(sr.inspectionFeePolicy()).isEqualTo("NON_CREDITABLE");
 
         ActorContext p1Actor = orgActor("staff-1", provider1);
-        serviceRequestService.providerAccept(p1Actor, sr.id(), 0L);
+        var diagnosticId = serviceRequestService.providerAccept(p1Actor, sr.id(), 0L).diagnosticBookingId();
+        var diagnostic = bookingRepository.findById(diagnosticId).orElseThrow();
+        Instant arrivedAt = Instant.now().minusSeconds(60);
+        diagnostic.setStatus("IN_PROGRESS");
+        diagnostic.setArrivedAt(arrivedAt);
+        bookingRepository.saveAndFlush(diagnostic);
+        surveyUpdates.saveAndFlush(WorkUpdateEntity.builder().id(UUID.randomUUID())
+                .bookingId(diagnosticId).kind("DIAGNOSED").technicianProfileId("survey-tech")
+                .note("Bo mạch hỏng.").createdAt(arrivedAt.plusSeconds(1)).build());
 
         // FR-003: Provider cannot override NON_CREDITABLE policy with applyInspectionFeeCredit=true
         QuotationResponse q1 = quotationService.issueQuotation(

@@ -45,6 +45,9 @@ public class ServiceRequestEntity {
     @Builder.Default
     private String priceType = "FIXED";
 
+    @Column(name = "agreed_fixed_price")
+    private Long agreedFixedPrice;
+
     @Column(name = "requires_onsite_survey", nullable = false)
     @Builder.Default
     private boolean requiresOnsiteSurvey = false;

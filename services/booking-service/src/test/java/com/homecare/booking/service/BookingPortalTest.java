@@ -11,6 +11,7 @@ import com.homecare.booking.dto.BookingDtos.CreateBookingRequest;
 import com.homecare.booking.entity.BookingEntity;
 import com.homecare.booking.repository.BookingOutboxEventRepository;
 import com.homecare.booking.repository.BookingRepository;
+import com.homecare.common.error.DomainException;
 import com.homecare.common.security.AccessMode;
 import com.homecare.common.security.ActorContext;
 import com.homecare.common.security.RbacConstants;
@@ -74,6 +75,16 @@ class BookingPortalTest {
         Mockito.verify(provider, Mockito.never()).assignTechnician(
                 ArgumentMatchers.any(), ArgumentMatchers.any(), ArgumentMatchers.any(), ArgumentMatchers.any(),
                 ArgumentMatchers.any(), ArgumentMatchers.any(), ArgumentMatchers.any(), ArgumentMatchers.any());
+    }
+
+    @Test void quoteRequiredOfferingCannotBeBookedDirectly() {
+        UUID serviceId = UUID.randomUUID();
+        Mockito.when(provider.verifyOffering(serviceId)).thenReturn(VerifyOfferingResponse.newBuilder()
+                .setActive(true).setPriceType("QUOTE_REQUIRED").build());
+        Assertions.assertThatThrownBy(() -> service.createBooking("quote-customer", new CreateBookingRequest(
+                serviceId, null, "AC", Instant.now().plusSeconds(3600), null, "Address", null)))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode").isEqualTo("QUOTATION_REQUIRED");
     }
 
     @Test void automaticFallbackUsesActualProviderForPortalScope() {

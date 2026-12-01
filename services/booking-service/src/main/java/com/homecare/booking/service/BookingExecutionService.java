@@ -361,6 +361,10 @@ public class BookingExecutionService {
                 .orElseThrow(() -> new DomainException(BookingErrorCode.BOOKING_NOT_FOUND));
         accessPolicy.assertCanAppendWorkUpdate(actor, booking);
         EtagSupport.verifyIfMatch(ifMatch, booking.getVersion());
+        if (BookingPurpose.DIAGNOSTIC.name().equals(booking.getPurpose())) {
+            throw new DomainException(BookingErrorCode.BOOKING_INVALID_STATE,
+                    "Hoàn tất lịch khảo sát bằng cách lưu kết quả khảo sát.");
+        }
         if (!BookingStatus.IN_PROGRESS.name().equals(booking.getStatus())) {
             throw new DomainException(BookingErrorCode.BOOKING_INVALID_STATE,
                     "Only IN_PROGRESS bookings can be submitted for acceptance.");

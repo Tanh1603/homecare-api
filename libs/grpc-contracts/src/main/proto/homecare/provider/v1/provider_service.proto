@@ -8,6 +8,7 @@ option java_outer_classname = "ProviderServiceProto";
 
 service ProviderAllocationService {
   rpc VerifyOffering (VerifyOfferingRequest) returns (VerifyOfferingResponse);
+  rpc ListBookingTechnicianAvailability (BookingTechnicianAvailabilityRequest) returns (BookingTechnicianAvailabilityResponse);
   rpc AllocateTechnician (AllocateTechnicianRequest) returns (AllocateTechnicianResponse);
   rpc ReassignTechnician (ReassignTechnicianRequest) returns (AllocateTechnicianResponse);
   rpc ReleaseBooking (ReleaseBookingRequest) returns (ReleaseBookingResponse);
@@ -34,6 +35,7 @@ message VerifyOfferingResponse {
   string inspection_fee_policy = 11;
   int32 workmanship_duration_days = 12;
   bool provider_identity_verified = 13;
+  string price_type = 14;
 }
 
 message AllocateTechnicianRequest {
@@ -113,4 +115,23 @@ message GetBookingAllocationResponse {
   string allocation_id = 7;
   string operation_id = 8;
   string status = 9;
+}
+
+message BookingTechnicianAvailabilityRequest {
+  string booking_id = 1;
+  string service_id = 2;
+  string provider_id = 3;
+  string device_type = 4;
+  string starts_at_iso = 5;
+  string ends_at_iso = 6;
+  bool reassign = 7;
+}
+message BookingTechnicianAvailabilityResponse {
+  repeated Candidate candidates = 1;
+  message Candidate {
+    string technician_id = 1;
+    string full_name = 2;
+    repeated string specialties = 3;
+    string unavailable_reason = 4;
+  }
 }

@@ -12,7 +12,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.http.HttpStatus;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
@@ -30,7 +29,6 @@ import com.homecare.commerce.repository.MerchantRepository;
 import com.homecare.commerce.repository.OrderRepository;
 import com.homecare.commerce.repository.ProductRepository;
 import com.homecare.common.domain.EntityStatus;
-import com.homecare.common.error.CommonErrorCode;
 import com.homecare.common.error.DomainException;
 
 @SpringBootTest

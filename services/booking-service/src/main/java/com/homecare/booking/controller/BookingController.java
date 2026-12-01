@@ -108,16 +108,28 @@ public class BookingController {
             @AuthenticationPrincipal Jwt jwt,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String scope,
+            @RequestParam(required = false) String purpose,
+            @RequestParam(required = false) Boolean historical,
             @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
             @RequestParam(defaultValue = PageResponse.DEFAULT_PAGE_STRING) int page,
             @RequestParam(defaultValue = PageResponse.DEFAULT_SIZE_STRING) int size,
             HttpServletRequest httpRequest) {
         ActorContext actor = resolveActor(jwt, rawOrgId);
-        PageResponse<BookingResponse> result = service.listBookingsPage(actor, page, size, status, scope);
+        PageResponse<BookingResponse> result = service.listBookingsPage(actor, page, size, status, scope, purpose, historical);
         return ResponseEntity.ok(responseFactory.ok(
                 ApiMessages.RETRIEVED,
                 result,
                 httpRequest));
+    }
+
+    @GetMapping("/{bookingId}/assignment-candidates")
+    public ResponseEntity<ApiResponse<List<BookingLifecycleService.AssignmentCandidate>>> listAssignmentCandidates(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID bookingId,
+            @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
+            HttpServletRequest httpRequest) {
+        var candidates = service.listAssignmentCandidates(resolveActor(jwt, rawOrgId), bookingId);
+        return ResponseEntity.ok(responseFactory.ok(ApiMessages.RETRIEVED, candidates, httpRequest));
     }
 
     @GetMapping("/{bookingId}")

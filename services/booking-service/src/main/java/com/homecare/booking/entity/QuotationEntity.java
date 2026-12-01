@@ -78,6 +78,9 @@ public class QuotationEntity {
     @Column(name = "supersede_reason", length = 500)
     private String supersedeReason;
 
+    @Column(length = 500)
+    private String notes;
+
     @Column(name = "revision_reason", length = 500)
     private String revisionReason;
 

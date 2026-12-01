@@ -24,6 +24,8 @@ import com.homecare.booking.entity.BookingPurpose;
 import com.homecare.booking.entity.ServiceRequestEntity;
 import com.homecare.booking.repository.BookingOutboxEventRepository;
 import com.homecare.booking.repository.BookingRepository;
+import com.homecare.booking.repository.BookingPaymentRepository;
+import com.homecare.booking.entity.BookingPaymentEntity;
 import com.homecare.booking.repository.ServiceRequestRepository;
 import com.homecare.common.domain.EntityStatus;
 import com.homecare.common.error.CommonErrorCode;
@@ -60,6 +62,7 @@ public class ServiceRequestService {
     private final ServiceRequestRepository requestRepository;
     private final QuotationRepository quotationRepository;
     private final BookingRepository bookingRepository;
+    private final BookingPaymentRepository bookingPaymentRepository;
     private final BookingOutboxEventRepository outboxRepository;
     private final HouseholdVerificationClient householdClient;
     private final ObjectProvider<ProviderGrpcClientAdapter> providerGrpcClientProvider;
@@ -138,6 +141,13 @@ public class ServiceRequestService {
         }
     }
 
+    public record AcceptedPricing(long itemsTotal, long inspectionFeePaid, long inspectionFeeCredit,
+                                  long totalDueAfterCredit) {
+    }
+
+    public record JourneyPayments(long expected, long collected, long refunded, long outstanding) {
+    }
+
     public record ServiceRequestResponse(
             UUID id,
             String requesterProfileId,
@@ -146,6 +156,7 @@ public class ServiceRequestService {
             String serviceCategory,
             UUID serviceOfferingId,
             String priceType,
+            Long agreedFixedPrice,
             boolean requiresOnsiteSurvey,
             long inspectionFee,
             String inspectionFeePolicy,
@@ -164,6 +175,8 @@ public class ServiceRequestService {
             UUID diagnosticBookingId,
             UUID repairBookingId,
             UUID acceptedQuotationId,
+            AcceptedPricing acceptedPricing,
+            JourneyPayments payments,
             String issueDescription,
             Instant preferredStart,
             Instant preferredEnd,
@@ -210,6 +223,7 @@ public class ServiceRequestService {
         String priceType = (input.priceType() != null && !input.priceType().isBlank())
                 ? input.priceType().trim().toUpperCase()
                 : "FIXED";
+        Long agreedFixedPrice = null;
         boolean onsite = input.requiresOnsiteSurvey() != null && input.requiresOnsiteSurvey();
 
         UUID resolvedDeviceId = input.deviceId();
@@ -233,6 +247,10 @@ public class ServiceRequestService {
                     if (offering != null) {
                         if (!offering.getActive()) {
                             throw new DomainException(CommonErrorCode.CONFLICT, "Selected service offering is not active.");
+                        }
+                        if (!offering.getPriceType().isBlank()) {
+                            priceType = offering.getPriceType();
+                            if ("FIXED".equalsIgnoreCase(priceType)) agreedFixedPrice = offering.getBasePrice();
                         }
                         if (!offering.getProviderId().isBlank()
                                 && !assignedProviderId.toString().equals(offering.getProviderId())) {
@@ -273,6 +291,7 @@ public class ServiceRequestService {
                 .serviceCategory(input.serviceCategory().trim())
                 .serviceOfferingId(input.serviceOfferingId())
                 .priceType(priceType)
+                .agreedFixedPrice(agreedFixedPrice)
                 .requiresOnsiteSurvey(onsite)
                 .inspectionFee(fee)
                 .inspectionFeePolicy(feePolicy.name())
@@ -343,7 +362,17 @@ public class ServiceRequestService {
         req.setAssignedProviderId(providerId);
 
         if ("FIXED".equalsIgnoreCase(req.getPriceType()) || "WARRANTY_CLAIM".equalsIgnoreCase(req.getRequestType())) {
-            long price = "WARRANTY_CLAIM".equalsIgnoreCase(req.getRequestType()) ? 0L : Math.max(0L, fixedPriceIfApplicable);
+            long price = 0;
+            if (!"WARRANTY_CLAIM".equalsIgnoreCase(req.getRequestType())) {
+                Long agreed = req.getAgreedFixedPrice();
+                if (agreed != null && fixedPriceIfApplicable != 0 && fixedPriceIfApplicable != agreed) {
+                    throw new DomainException(CommonErrorCode.CONFLICT, "Giá xác nhận khác giá đã lưu khi khách đặt.");
+                }
+                if (agreed == null && fixedPriceIfApplicable <= 0) {
+                    throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Cần xác nhận giá cho yêu cầu cũ chưa có giá lưu.");
+                }
+                price = agreed != null ? agreed : fixedPriceIfApplicable;
+            }
             BookingEntity repairBooking = createLinkedBooking(req, providerId, BookingPurpose.REPAIR, price, now);
             req.setRepairBookingId(repairBooking.getId());
             req.setStatus("BOOKED");
@@ -431,11 +460,23 @@ public class ServiceRequestService {
         if (input.providerId() == null) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "providerId is required.");
         }
+        Long fallbackFixedPrice = null;
+        String fallbackPriceType = input.priceType();
         if (providerGrpcClientProvider != null) {
             ProviderGrpcClientAdapter grpc = providerGrpcClientProvider.getIfAvailable();
             if (grpc != null && grpc.isUserMemberOfProvider(input.providerId(), requesterProfileId)) {
                 throw new DomainException(CommonErrorCode.OPERATION_FORBIDDEN,
                         "Active organization members cannot select their own organization (D-29).");
+            }
+            if (grpc != null && input.serviceOfferingId() != null) {
+                var offering = grpc.verifyOffering(input.serviceOfferingId());
+                if (offering != null) {
+                    if (!offering.getActive() || !input.providerId().toString().equals(offering.getProviderId())) {
+                        throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Dịch vụ không thuộc đơn vị đã chọn hoặc đã ngừng nhận lịch.");
+                    }
+                    fallbackPriceType = offering.getPriceType();
+                    if ("FIXED".equalsIgnoreCase(fallbackPriceType)) fallbackFixedPrice = offering.getBasePrice();
+                }
             }
         }
         long fee = input.inspectionFee() != null ? input.inspectionFee() : req.getInspectionFee();
@@ -449,12 +490,14 @@ public class ServiceRequestService {
             req.setRequestType("PAID_REPAIR");
         }
         Instant now = Instant.now();
-        req.setAssignedProviderId(input.providerId());
-        if (input.serviceOfferingId() != null) {
+        if (input.serviceOfferingId() != null || !input.providerId().equals(req.getAssignedProviderId())) {
             req.setServiceOfferingId(input.serviceOfferingId());
+            req.setAgreedFixedPrice(fallbackFixedPrice);
         }
-        if (input.priceType() != null && !input.priceType().isBlank()) {
-            req.setPriceType(input.priceType().trim().toUpperCase());
+        req.setAssignedProviderId(input.providerId());
+        if (fallbackPriceType != null && !fallbackPriceType.isBlank()) {
+            req.setPriceType(fallbackPriceType.trim().toUpperCase());
+            if (!"FIXED".equals(req.getPriceType())) req.setAgreedFixedPrice(null);
         }
         if (input.requiresOnsiteSurvey() != null) {
             req.setRequiresOnsiteSurvey(input.requiresOnsiteSurvey());
@@ -509,6 +552,10 @@ public class ServiceRequestService {
                                 "Active organization members cannot select their own organization (D-29).");
                     }
                 }
+                if (!input.providerId().equals(req.getAssignedProviderId())) {
+                    req.setAgreedFixedPrice(null);
+                    req.setServiceOfferingId(null);
+                }
                 req.setAssignedProviderId(input.providerId());
             }
         }
@@ -552,6 +599,21 @@ public class ServiceRequestService {
     }
 
     @Transactional
+    void markAwaitingQuotationAfterSurvey(UUID serviceRequestId, Instant now) {
+        if (serviceRequestId == null) {
+            return;
+        }
+        requestRepository.lockById(serviceRequestId).ifPresent(req -> {
+            if ("DIAGNOSTIC_BOOKED".equals(req.getStatus())) {
+                req.setStatus("AWAITING_QUOTATION");
+                req.setStatusChangedAt(now);
+                req.setUpdatedAt(now);
+                requestRepository.saveAndFlush(req);
+            }
+        });
+    }
+
+    @Transactional
     public void reopenForFallbackAfterNoShow(UUID serviceRequestId, String reason, Instant now) {
         if (serviceRequestId == null) {
             return;
@@ -592,7 +654,14 @@ public class ServiceRequestService {
         } else {
             result = requestRepository.findByRequesterProfileIdOrderByCreatedAtDesc(actor.userId(), pageable);
         }
-        return PageResponse.of(result.map(this::toResponse).getContent(), page, size, result.getTotalElements());
+        var acceptedIds = result.stream().map(ServiceRequestEntity::getAcceptedQuotationId)
+                .filter(java.util.Objects::nonNull).distinct().toList();
+        Map<UUID, QuotationEntity> acceptedQuotes = quotationRepository.findAllById(acceptedIds).stream()
+                .collect(Collectors.toMap(QuotationEntity::getId, quote -> quote));
+        var summaries = summarizePayments(result.getContent());
+        return PageResponse.of(result.map(request -> toResponse(request,
+                        acceptedQuotes.get(request.getAcceptedQuotationId()), summaries.get(request.getId()))).getContent(),
+                page, size, result.getTotalElements());
     }
 
     @Transactional(readOnly = true)
@@ -615,6 +684,13 @@ public class ServiceRequestService {
             BookingPurpose purpose,
             long quotedPrice,
             Instant now) {
+        return createLinkedBooking(req, providerId, purpose, quotedPrice, now,
+                req.getPreferredStart(), req.getPreferredEnd());
+    }
+
+    BookingEntity createLinkedBooking(
+            ServiceRequestEntity req, UUID providerId, BookingPurpose purpose, long quotedPrice,
+            Instant now, Instant preferredStart, Instant preferredEnd) {
         UUID serviceId = req.getServiceOfferingId() != null ? req.getServiceOfferingId() : req.getId();
         return bookingRepository.saveAndFlush(BookingEntity.builder()
                 .id(UUID.randomUUID())
@@ -631,8 +707,8 @@ public class ServiceRequestService {
                 .warrantyId(req.getWarrantyId())
                 .deviceId(req.getDeviceId())
                 .deviceType(req.getServiceCategory())
-                .preferredStart(req.getPreferredStart())
-                .preferredEnd(req.getPreferredEnd())
+                .preferredStart(preferredStart)
+                .preferredEnd(preferredEnd)
                 .address(req.getAddress())
                 .serviceAddressId(req.getServiceAddressId())
                 .recipientName(req.getRecipientName())
@@ -647,7 +723,7 @@ public class ServiceRequestService {
                 .longitude(req.getLongitude())
                 .notes(req.getIssueDescription())
                 .status("REQUESTED")
-                .allocationStatus("PENDING")
+                .allocationStatus("UNALLOCATED")
                 .quotedPrice(quotedPrice)
                 .inspectionFeePolicy(req.getInspectionFeePolicy() != null ? req.getInspectionFeePolicy() : InspectionFeePolicy.NO_FEE.name())
                 .createdAt(now)
@@ -713,6 +789,49 @@ public class ServiceRequestService {
     }
 
     public ServiceRequestResponse toResponse(ServiceRequestEntity r) {
+        var quote = r.getAcceptedQuotationId() == null ? null
+                : quotationRepository.findById(r.getAcceptedQuotationId()).orElse(null);
+        return toResponse(r, quote, summarizePayments(List.of(r)).get(r.getId()));
+    }
+
+    private Map<UUID, JourneyPayments> summarizePayments(List<ServiceRequestEntity> requests) {
+        var ids = requests.stream().flatMap(r -> java.util.stream.Stream.of(r.getDiagnosticBookingId(), r.getRepairBookingId()))
+                .filter(java.util.Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) return Map.of();
+        var bookings = bookingRepository.findAllById(ids).stream()
+                .collect(Collectors.toMap(BookingEntity::getId, booking -> booking));
+        var payments = bookingPaymentRepository.findByBookingIdIn(ids).stream()
+                .collect(Collectors.groupingBy(BookingPaymentEntity::getBookingId));
+        Map<UUID, JourneyPayments> result = new java.util.HashMap<>();
+        for (var request : requests) {
+            long expected = 0, collected = 0, refunded = 0, outstanding = 0;
+            boolean hasBooking = false;
+            for (UUID id : new UUID[]{request.getDiagnosticBookingId(), request.getRepairBookingId()}) {
+                var booking = bookings.get(id);
+                if (booking == null || !request.getId().equals(booking.getServiceRequestId())) continue;
+                hasBooking = true;
+                long bookingCollected = 0, bookingRefunded = 0;
+                for (var payment : payments.getOrDefault(id, List.of())) {
+                    if (payment.getRefundOf() == null) bookingCollected = Math.addExact(bookingCollected, payment.getAmount());
+                    else bookingRefunded = Math.addExact(bookingRefunded, payment.getAmount());
+                }
+                long charge = BookingPaymentService.expectedCharge(booking);
+                expected = Math.addExact(expected, charge);
+                collected = Math.addExact(collected, bookingCollected);
+                refunded = Math.addExact(refunded, bookingRefunded);
+                outstanding = Math.addExact(outstanding, Math.max(0, charge - (bookingCollected - bookingRefunded)));
+            }
+            if (hasBooking) result.put(request.getId(), new JourneyPayments(expected, collected, refunded, outstanding));
+        }
+        return result;
+    }
+
+    private ServiceRequestResponse toResponse(ServiceRequestEntity r, QuotationEntity quote, JourneyPayments payments) {
+        var pricing = quote != null && "INITIAL".equals(quote.getQuoteKind())
+                && "ACCEPTED".equals(quote.getStatus()) && r.getId().equals(quote.getServiceRequestId())
+                ? new AcceptedPricing(quote.getItemsTotal(), quote.getInspectionFeePaid(),
+                        quote.getInspectionFeeCredit(), quote.getTotalDueAfterCredit())
+                : null;
         return new ServiceRequestResponse(
                 r.getId(),
                 r.getRequesterProfileId(),
@@ -721,6 +840,7 @@ public class ServiceRequestService {
                 r.getServiceCategory(),
                 r.getServiceOfferingId(),
                 r.getPriceType(),
+                r.getAgreedFixedPrice(),
                 r.isRequiresOnsiteSurvey(),
                 r.getInspectionFee(),
                 r.getInspectionFeePolicy(),
@@ -739,6 +859,8 @@ public class ServiceRequestService {
                 r.getDiagnosticBookingId(),
                 r.getRepairBookingId(),
                 r.getAcceptedQuotationId(),
+                pricing,
+                payments,
                 r.getIssueDescription(),
                 r.getPreferredStart(),
                 r.getPreferredEnd(),

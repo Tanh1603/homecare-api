@@ -204,7 +204,8 @@ public final class BookingDtos {
             Instant pendingRescheduleEnd,
             String pendingRescheduleBy,
             String pendingRescheduleReason,
-            String inspectionFeePolicy) {
+            String inspectionFeePolicy,
+            String completionSummary) {
         public BookingResponse(
                 UUID id, String requesterProfileId, String requesterName, UUID serviceId, String serviceName,
                 UUID providerId, String bookingType, UUID orderId, UUID orderLineId, String purpose,
@@ -219,7 +220,7 @@ public final class BookingDtos {
                     assignedTechnicianProfileId, assignedTechnicianName,
                     preferredStart, preferredEnd, address, notes, status, allocationStatus, quotedPrice, version,
                     createdAt, updatedAt, history, workUpdates, addressSnapshot,
-                    0, null, null, null, null, null);
+                    0, null, null, null, null, null, null);
         }
 
         public BookingResponse(
@@ -234,7 +235,7 @@ public final class BookingDtos {
                     assignedTechnicianProfileId, assignedTechnicianName,
                     preferredStart, preferredEnd, address, notes, status, allocationStatus, quotedPrice, version,
                     createdAt, updatedAt, history, workUpdates, null,
-                    0, null, null, null, null, null);
+                    0, null, null, null, null, null, null);
         }
 
         public BookingResponse(

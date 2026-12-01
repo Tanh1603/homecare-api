@@ -32,6 +32,7 @@ import com.homecare.booking.service.ServiceRequestService.SelectFallbackProvider
 import com.homecare.booking.service.ServiceRequestService.ServiceRequestResponse;
 import com.homecare.common.idempotency.IdempotencyService;
 import com.homecare.common.security.ActorContext;
+import com.homecare.common.security.SupabaseJwtConverterSupport;
 import com.homecare.common.security.ActorContextResolver;
 import com.homecare.common.security.RbacConstants;
 import com.homecare.common.web.ApiMessages;
@@ -67,7 +68,7 @@ public class ServiceRequestController {
             @Valid @RequestBody CreateServiceRequestInput input,
             HttpServletRequest httpRequest) {
         ActorContext actor = ActorContextResolver.resolvePersonalOnly(jwt, ActorContextResolver.parseOrganizationId(rawOrgId));
-        String fullName = jwt != null ? jwt.getClaimAsString("full_name") : null;
+        String fullName = SupabaseJwtConverterSupport.extractDisplayName(jwt);
         ServiceRequestResponse created = (idempotencyKey != null && !idempotencyKey.isBlank())
                 ? idempotencyService.execute(
                         actor.userId(), "POST:/api/v1/service-requests", idempotencyKey, input.toString(),

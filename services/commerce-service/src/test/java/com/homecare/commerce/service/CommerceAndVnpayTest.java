@@ -121,7 +121,7 @@ class CommerceAndVnpayTest {
                 .orElseThrow();
 
         assertThat(new ObjectMapper().readTree(delivered.getPayloadJson())
-                .path("data").path("targetDeviceId").asText())
+                .path("data").path("targetDeviceId").asString())
                 .isEqualTo(targetDeviceId.toString());
     }
 

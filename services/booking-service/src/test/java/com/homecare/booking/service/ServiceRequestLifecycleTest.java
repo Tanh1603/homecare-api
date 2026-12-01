@@ -23,6 +23,8 @@ import com.homecare.booking.entity.BookingEntity;
 import com.homecare.booking.repository.BookingRepository;
 import com.homecare.booking.repository.ServiceRequestRepository;
 import com.homecare.booking.service.QuotationService.AcceptQuotationInput;
+import com.homecare.booking.dto.BookingDtos.CreateWorkUpdateRequest;
+import com.homecare.common.web.EtagSupport;
 import com.homecare.booking.service.QuotationService.CreateQuotationInput;
 import com.homecare.booking.service.QuotationService.QuotationItemInput;
 import com.homecare.booking.service.QuotationService.QuotationResponse;
@@ -36,12 +38,17 @@ import com.homecare.common.security.ActorContext;
 @SpringBootTest
 @ActiveProfiles("test")
 class ServiceRequestLifecycleTest {
+    @Autowired
+    private BookingLifecycleService bookingLifecycleService;
 
     @Autowired
     private ServiceRequestService serviceRequestService;
 
     @Autowired
     private QuotationService quotationService;
+
+    @Autowired
+    private BookingPaymentService bookingPaymentService;
 
     @Autowired
     private BookingRepository bookingRepository;
@@ -54,6 +61,26 @@ class ServiceRequestLifecycleTest {
 
     @MockitoBean
     private ProviderGrpcClientAdapter providerGrpcClient;
+
+    @Test
+    void fixedBookingUsesCatalogPriceAtRequestTime() {
+        UUID provider = UUID.randomUUID();
+        UUID offering = UUID.randomUUID();
+        when(providerGrpcClient.verifyOffering(offering)).thenReturn(com.homecare.provider.v1.VerifyOfferingResponse
+                .newBuilder().setActive(true).setProviderId(provider.toString()).setPriceType("FIXED")
+                .setBasePrice(225_000L).build());
+        var request = serviceRequestService.createRequest("fixed-customer", "Khách hàng",
+                new CreateServiceRequestInput("PAID_REPAIR", "AC", offering, "FIXED", false, 0L,
+                        null, null, null, provider, null, "Địa chỉ", "Sửa máy lạnh", null, null));
+        assertThat(request.agreedFixedPrice()).isEqualTo(225_000L);
+        assertThatThrownBy(() -> serviceRequestService.providerAccept(orgActor("admin", provider), request.id(), 300_000L))
+                .isInstanceOf(DomainException.class).extracting("errorCode").isEqualTo("CONFLICT");
+        var accepted = serviceRequestService.providerAccept(orgActor("admin", provider), request.id(), 0);
+        assertThat(accepted.diagnosticBookingId()).isNull();
+        assertThat(accepted.acceptedQuotationId()).isNull();
+        assertThat(accepted.payments().expected()).isEqualTo(225_000L);
+        assertThat(accepted.payments().outstanding()).isEqualTo(225_000L);
+    }
 
     @Test
     void replacementRequestPersistsOrderLineOnRequestAndLinkedBooking() {
@@ -85,7 +112,7 @@ class ServiceRequestLifecycleTest {
     }
 
     @Test
-    void quoteRequiredCreatesDiagnosticBookingAppliesInspectionCreditAndEnforcesVersionedAccept() {
+    void onsiteQuotationRequiresRecordedSurveyAndSeparateRepairAppointment() {
         String customer = "cust-sr-1";
         UUID providerId = UUID.randomUUID();
         UUID offeringId = UUID.randomUUID();
@@ -142,10 +169,32 @@ class ServiceRequestLifecycleTest {
         assertThat(acceptedByProvider.repairBookingId()).isNull();
 
         BookingEntity diagnosticBooking = bookingRepository.findById(acceptedByProvider.diagnosticBookingId()).orElseThrow();
+        assertThat(diagnosticBooking.getRequesterName()).isEqualTo("Nguyễn Văn A");
         assertThat(diagnosticBooking.getPurpose()).isEqualTo("DIAGNOSTIC");
+        assertThat(diagnosticBooking.getAllocationStatus()).isEqualTo("UNALLOCATED");
         assertThat(diagnosticBooking.getQuotedPrice()).isEqualTo(150_000L);
 
-        // 3. Issue Quotation v1, then supersede with v2
+        assertThatThrownBy(() -> quotationService.issueQuotation(providerActor, created.id(),
+                new CreateQuotationInput(List.of(new QuotationItemInput("LABOR", "Khảo sát", 1, 300_000L)),
+                        Instant.now().plus(2, ChronoUnit.DAYS), true)))
+                .isInstanceOf(DomainException.class).extracting("errorCode")
+                .isEqualTo("ONSITE_SURVEY_REQUIRED");
+
+        diagnosticBooking.setStatus("ASSIGNED");
+        diagnosticBooking.setAssignedTechnicianProfileId("survey-tech");
+        var assigned = bookingRepository.saveAndFlush(diagnosticBooking);
+        var technician = new ActorContext("survey-tech", AccessMode.PERSONAL, null,
+                Set.of("TECHNICIAN"), Set.of(), Set.of(), Set.of());
+        var arrived = bookingLifecycleService.appendWorkUpdate(technician, assigned.getId(),
+                EtagSupport.format(assigned.getVersion()), new CreateWorkUpdateRequest("ARRIVED", null));
+        var completed = bookingLifecycleService.appendWorkUpdate(technician, assigned.getId(),
+                EtagSupport.format(arrived.version()),
+                new CreateWorkUpdateRequest("DIAGNOSED", "Xác định vị trí rò ống."));
+        assertThat(completed.status()).isEqualTo("COMPLETED");
+        assertThat(serviceRequestRepository.findById(created.id()).orElseThrow().getStatus())
+                .isEqualTo("AWAITING_QUOTATION");
+
+        // Issue Quotation v1, then supersede with v2
         QuotationResponse q1 = quotationService.issueQuotation(
                 providerActor,
                 created.id(),
@@ -154,6 +203,32 @@ class ServiceRequestLifecycleTest {
                         Instant.now().plus(2, ChronoUnit.DAYS),
                         true));
         assertThat(q1.version()).isEqualTo(1);
+
+        assertThat(q1.inspectionFeePaid()).isZero();
+        assertThat(q1.inspectionFeeCredit()).isZero();
+        var request = serviceRequestRepository.findById(created.id()).orElseThrow();
+        request.setInspectionFeePolicy("CREDIT_FULL");
+        serviceRequestRepository.saveAndFlush(request);
+
+        var cashier = new ActorContext("cashier", AccessMode.ORGANIZATION, providerId,
+                Set.of(), Set.of(), Set.of("ORG_OWNER"), Set.of("booking:dispatch"));
+        var confirmed = new BookingPaymentService.RecordPayment(UUID.randomUUID(), 50_000L,
+                BookingPaymentService.Method.CASH, null, null);
+        assertThatThrownBy(() -> bookingPaymentService.record(technician, diagnosticBooking.getId(), confirmed))
+                .isInstanceOf(DomainException.class).extracting("errorCode").isEqualTo("RESOURCE_FORBIDDEN");
+        var payment = bookingPaymentService.record(cashier, diagnosticBooking.getId(), confirmed);
+        assertThat(payment.collected()).isEqualTo(50_000L);
+        assertThat(payment.outstanding()).isEqualTo(100_000L);
+        assertThat(bookingPaymentService.record(cashier, diagnosticBooking.getId(), confirmed).entries()).hasSize(1);
+        assertThat(bookingPaymentService.get(technician, diagnosticBooking.getId()).canRecord()).isFalse();
+        assertThatThrownBy(() -> quotationService.acceptQuotation(customer, created.id(), q1.id(), new AcceptQuotationInput(1)))
+                .isInstanceOf(DomainException.class).extracting("errorCode").isEqualTo("INSPECTION_PAYMENT_UNVERIFIED");
+
+        assertThatThrownBy(() -> quotationService.issueQuotation(providerActor, created.id(),
+                new CreateQuotationInput(
+                        List.of(new QuotationItemInput("LABOR", "Lắp đặt", 1, 0L)),
+                        Instant.now().plus(2, ChronoUnit.DAYS), true, "Cập nhật phạm vi")))
+                .isInstanceOf(DomainException.class).extracting("errorCode").isEqualTo("VALIDATION_FAILED");
 
         QuotationResponse q2 = quotationService.issueQuotation(
                 providerActor,
@@ -167,8 +242,9 @@ class ServiceRequestLifecycleTest {
                         "Cập nhật vật tư ống PPR"));
         assertThat(q2.version()).isEqualTo(2);
         assertThat(q2.itemsTotal()).isEqualTo(500_000L);
-        assertThat(q2.inspectionFeeCredit()).isEqualTo(150_000L);
-        assertThat(q2.totalDueAfterCredit()).isEqualTo(350_000L);
+        assertThat(q2.inspectionFeePaid()).isEqualTo(50_000L);
+        assertThat(q2.inspectionFeeCredit()).isEqualTo(50_000L);
+        assertThat(q2.totalDueAfterCredit()).isEqualTo(450_000L);
 
         // Accepting superseded v1 fails with CONFLICT
         assertThatThrownBy(() -> quotationService.acceptQuotation(
@@ -177,15 +253,39 @@ class ServiceRequestLifecycleTest {
                 .extracting("errorCode")
                 .isEqualTo("CONFLICT");
 
-        // Accepting v2 creates exactly 1 REPAIR Booking with totalDueAfterCredit = 350,000
+        assertThatThrownBy(() -> quotationService.acceptQuotation(
+                customer, created.id(), q2.id(), new AcceptQuotationInput(2)))
+                .isInstanceOf(DomainException.class).extracting("errorCode")
+                .isEqualTo("REPAIR_APPOINTMENT_REQUIRED");
+        Instant repairStart = diagnosticBooking.getPreferredEnd().plus(1, ChronoUnit.DAYS);
+        Instant repairEnd = repairStart.plus(1, ChronoUnit.HOURS);
+        assertThatThrownBy(() -> quotationService.acceptQuotation(customer, created.id(), q2.id(),
+                new AcceptQuotationInput(2, diagnosticBooking.getPreferredStart(), diagnosticBooking.getPreferredEnd())))
+                .isInstanceOf(DomainException.class).extracting("errorCode")
+                .isEqualTo("REPAIR_APPOINTMENT_REQUIRED");
         QuotationResponse acceptedQ2 = quotationService.acceptQuotation(
-                customer, created.id(), q2.id(), new AcceptQuotationInput(2));
+                customer, created.id(), q2.id(), new AcceptQuotationInput(2, repairStart, repairEnd));
         assertThat(acceptedQ2.status()).isEqualTo("ACCEPTED");
         assertThat(acceptedQ2.repairBookingId()).isNotNull();
 
         BookingEntity repairBooking = bookingRepository.findById(acceptedQ2.repairBookingId()).orElseThrow();
+        assertThat(repairBooking.getRequesterName()).isEqualTo("Nguyễn Văn A");
+        assertThat(repairBooking.getAddress()).isEqualTo(diagnosticBooking.getAddress());
         assertThat(repairBooking.getPurpose()).isEqualTo("REPAIR");
-        assertThat(repairBooking.getQuotedPrice()).isEqualTo(350_000L);
+        assertThat(repairBooking.getAllocationStatus()).isEqualTo("UNALLOCATED");
+        assertThat(repairBooking.getQuotedPrice()).isEqualTo(450_000L);
+        assertThat(repairBooking.getPreferredStart()).isEqualTo(repairStart);
+        assertThat(repairBooking.getPreferredEnd()).isEqualTo(repairEnd);
+
+        bookingPaymentService.record(cashier, repairBooking.getId(),
+                new BookingPaymentService.RecordPayment(UUID.randomUUID(), 100_000L,
+                        BookingPaymentService.Method.BANK_TRANSFER, "REPAIR-TEST", null));
+        var customerActor = new ActorContext(customer, AccessMode.PERSONAL, null, Set.of("CUSTOMER"),
+                Set.of(), Set.of(), Set.of());
+        var journey = serviceRequestService.getRequest(customerActor, created.id()).payments();
+        assertThat(journey.expected()).isEqualTo(600_000L);
+        assertThat(journey.collected()).isEqualTo(150_000L);
+        assertThat(journey.outstanding()).isEqualTo(450_000L);
 
         // Second accept fails with CONFLICT
         assertThatThrownBy(() -> quotationService.acceptQuotation(

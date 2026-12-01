@@ -67,6 +67,7 @@ import com.homecare.common.security.AccessMode;
 import com.homecare.common.security.ActorContext;
 import com.homecare.common.web.EtagSupport;
 import com.homecare.common.web.PageResponse;
+import com.homecare.provider.v1.BookingTechnicianAvailabilityRequest;
 import com.homecare.provider.v1.AllocateTechnicianResponse;
 import com.homecare.provider.v1.VerifyOfferingResponse;
 
@@ -163,6 +164,10 @@ public class BookingLifecycleService {
 
         if (!offering.getActive()) {
             throw new DomainException(BookingErrorCode.SERVICE_NOT_AVAILABLE);
+        }
+        if (!isWarrantyClaim && "QUOTE_REQUIRED".equals(offering.getPriceType())) {
+            throw new DomainException(HttpStatus.CONFLICT, "QUOTATION_REQUIRED",
+                    "Dịch vụ này cần được báo giá. Vui lòng gửi yêu cầu dịch vụ.");
         }
 
         int durationMins = offering.getEstimatedDurationMinutes() > 0
@@ -404,6 +409,12 @@ public class BookingLifecycleService {
     @Transactional(readOnly = true)
     public PageResponse<BookingResponse> listBookingsPage(
             ActorContext actor, int page, int size, String status, String scope) {
+        return listBookingsPage(actor, page, size, status, scope, null, null);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<BookingResponse> listBookingsPage(
+            ActorContext actor, int page, int size, String status, String scope, String purpose, Boolean historical) {
         PageResponse.validate(page, size);
         if (status != null) {
             try {
@@ -412,9 +423,16 @@ public class BookingLifecycleService {
                 throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
             }
         }
+        if (purpose != null) {
+            try {
+                BookingPurpose.valueOf(purpose);
+            } catch (IllegalArgumentException ex) {
+                throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
+            }
+        }
         BookingReadScope readScope = accessPolicy.readScope(actor, scope);
         Pageable pageable = PageRequest.of(page - 1, size, Sort.by("createdAt").descending().and(Sort.by("id")));
-        var result = bookingRepository.findAll(BookingSpecifications.withScope(readScope, status), pageable);
+        var result = bookingRepository.findAll(BookingSpecifications.withScope(readScope, status, purpose, historical), pageable);
         List<BookingEntity> content = result.getContent();
         if (content.isEmpty()) {
             return PageResponse.of(List.of(), page, size, result.getTotalElements());
@@ -430,6 +448,36 @@ public class BookingLifecycleService {
                         updatesByBooking.getOrDefault(b.getId(), List.of())))
                 .toList();
         return PageResponse.of(items, page, size, result.getTotalElements());
+    }
+
+    public record AssignmentCandidate(String technicianId, String fullName, List<String> specialties,
+                                      String unavailableReason) {}
+
+    @Transactional(readOnly = true)
+    public List<AssignmentCandidate> listAssignmentCandidates(ActorContext actor, UUID bookingId) {
+        var booking = requireBooking(bookingId);
+        accessPolicy.assertCanAssign(actor, booking);
+        UUID providerId = actor.organizationId() != null ? actor.organizationId() : booking.getProviderId();
+        if (providerId == null) throw new DomainException(BookingErrorCode.BOOKING_INVALID_STATE);
+        boolean initial = "REQUESTED".equals(booking.getStatus()) && "UNALLOCATED".equals(booking.getAllocationStatus());
+        boolean hasActiveAllocation = "ALLOCATED".equalsIgnoreCase(booking.getAllocationStatus())
+                && booking.getActiveAllocationOperationId() != null;
+        boolean reassign = ("ASSIGNED".equals(booking.getStatus()) && "ALLOCATED".equals(booking.getAllocationStatus()))
+                || (Set.of("IN_PROGRESS", "WAITING_FOR_PARTS", "REVISION_REQUESTED").contains(booking.getStatus())
+                        && !"PENDING".equals(booking.getAllocationStatus())
+                        && !"ALLOCATING".equals(booking.getAllocationStatus()));
+        if (!initial && !reassign) throw new DomainException(BookingErrorCode.BOOKING_INVALID_STATE);
+
+        var request = BookingTechnicianAvailabilityRequest.newBuilder()
+                .setBookingId(bookingId.toString()).setServiceId(booking.getServiceId().toString())
+                .setProviderId(providerId.toString()).setReassign(reassign && hasActiveAllocation);
+        if (booking.getDeviceType() != null) request.setDeviceType(booking.getDeviceType());
+        if (booking.getPreferredStart() != null) request.setStartsAtIso(booking.getPreferredStart().toString());
+        if (booking.getPreferredEnd() != null) request.setEndsAtIso(booking.getPreferredEnd().toString());
+        return providerGrpcClient.listBookingTechnicianAvailability(request.build()).getCandidatesList().stream()
+                .map(c -> new AssignmentCandidate(c.getTechnicianId(), c.getFullName(), c.getSpecialtiesList(),
+                        c.getUnavailableReason()))
+                .toList();
     }
 
     @Transactional(readOnly = true)
@@ -707,6 +755,17 @@ public class BookingLifecycleService {
         String kind = request.kind().trim().toUpperCase();
         String previous = booking.getStatus();
 
+        boolean survey = BookingPurpose.DIAGNOSTIC.name().equals(booking.getPurpose());
+        boolean finishSurvey = survey && "DIAGNOSED".equals(kind);
+        if (survey && Set.of("STARTED", "IN_PROGRESS").contains(kind)) {
+            throw new DomainException(BookingErrorCode.BOOKING_INVALID_STATE,
+                    "Thao tác sửa chữa cần thực hiện trên lịch sửa.");
+        }
+        if (finishSurvey && (booking.getArrivedAt() == null || request.note() == null || request.note().isBlank())) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "Cần xác nhận đã đến và ghi kết quả khảo sát.");
+        }
+
         switch (kind) {
             case "ARRIVED", "DIAGNOSED", "STARTED", "IN_PROGRESS" -> {
                 if (!"ASSIGNED".equals(previous) && !"IN_PROGRESS".equals(previous)) {
@@ -720,7 +779,7 @@ public class BookingLifecycleService {
                 if ("ARRIVED".equals(kind) && booking.getArrivedAt() == null) {
                     booking.setArrivedAt(Instant.now());
                 }
-                recordHistory(bookingId, previous, "IN_PROGRESS", actor.userId(),
+                recordHistory(bookingId, previous, finishSurvey ? "COMPLETED" : "IN_PROGRESS", actor.userId(),
                         "[" + kind + "] " + (request.note() != null ? request.note() : ""));
             }
             case "NOTE" -> {
@@ -736,7 +795,7 @@ public class BookingLifecycleService {
 
         Long extraCost = request.extraCost();
         boolean hasExtraCost = extraCost != null && extraCost > 0;
-        if (hasExtraCost && !"DIAGNOSED".equals(kind) && !"NOTE".equals(kind)) {
+        if (hasExtraCost && (survey || (!"DIAGNOSED".equals(kind) && !"NOTE".equals(kind)))) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
         }
         String partSource = request.partSource() == null ? null : request.partSource().trim().toUpperCase();
@@ -785,6 +844,12 @@ public class BookingLifecycleService {
             workEvidenceRepository.saveAll(evidenceList);
         }
 
+        if (finishSurvey) {
+            releaseActiveAllocationIfPresent(booking, "COMPLETED", false);
+            booking.setStatus("COMPLETED");
+            booking.setCompletionSummary(request.note().trim());
+            serviceRequestService.markAwaitingQuotationAfterSurvey(booking.getServiceRequestId(), now);
+        }
         booking.setUpdatedAt(Instant.now());
         BookingEntity saved = bookingRepository.saveAndFlush(booking);
         return toBookingResponse(saved);
@@ -1575,6 +1640,7 @@ public class BookingLifecycleService {
                 b.getPendingRescheduleEnd(),
                 b.getPendingRescheduleBy(),
                 b.getPendingRescheduleReason(),
-                b.getInspectionFeePolicy());
+                b.getInspectionFeePolicy(),
+                b.getCompletionSummary());
     }
 }

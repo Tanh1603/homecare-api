@@ -14,7 +14,7 @@ public final class BookingSpecifications {
     private BookingSpecifications() {
     }
 
-    public static Specification<BookingEntity> withScope(BookingReadScope scope, String status) {
+    public static Specification<BookingEntity> withScope(BookingReadScope scope, String status, String purpose, Boolean historical) {
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
 
@@ -49,6 +49,12 @@ public final class BookingSpecifications {
                 predicates.add(cb.equal(root.get("status"), status));
             }
 
+            if (purpose != null) predicates.add(cb.equal(root.get("purpose"), purpose));
+            if (historical != null) {
+                Predicate terminal = root.get("status").in(
+                        "COMPLETED", "ACCEPTED", "CANCELLED", "CUSTOMER_NO_SHOW", "CLOSED_UNRESOLVED");
+                predicates.add(historical ? terminal : cb.not(terminal));
+            }
             return cb.and(predicates.toArray(Predicate[]::new));
         };
     }
