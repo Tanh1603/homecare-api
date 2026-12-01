@@ -9,10 +9,12 @@ build/
 .env.*
 !.env.example
 !.env.docker.example
+!.env.local.example
 **/.env
 **/.env.*
 !**/.env.example
 !**/.env.docker.example
+!**/.env.local.example
 
 ### STS ###
 .apt_generated
@@ -51,3 +53,11 @@ out/
 # Firebase Service Account Credentials
 *service-account*.json
 secrets/
+
+* text=auto
+
+*.sh  text eol=lf
+gradlew text eol=lf
+
+*.cmd text eol=crlf
+*.bat text eol=crlf
