@@ -12,6 +12,9 @@ grpc:
         bookingService:
             address: ${BOOKING_GRPC_ADDRESS:static://localhost:9084}
             negotiationType: PLAINTEXT
+        mediaService:
+            address: ${MEDIA_GRPC_ADDRESS:static://localhost:9088}
+            negotiationType: PLAINTEXT
 
 spring:
     application:

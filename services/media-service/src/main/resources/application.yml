@@ -5,6 +5,7 @@ server:
 grpc:
   server:
     port: ${MEDIA_GRPC_PORT:9088}
+    max-inbound-message-size: 8MB
 
 spring:
   application:

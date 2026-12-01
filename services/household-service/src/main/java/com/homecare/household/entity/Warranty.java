@@ -112,6 +112,9 @@ public class Warranty {
     @Column(name = "authorization_evidence_ref", length = 1000)
     private String authorizationEvidenceRef;
 
+    @Column(name = "authorization_evidence_media_id")
+    private UUID authorizationEvidenceMediaId;
+
     @Column(name = "verified_by", length = 255)
     private String verifiedBy;
 

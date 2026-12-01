@@ -13,6 +13,7 @@ services:
     environment:
       PROVIDER_GRPC_ADDRESS: "dns:///provider-service:9083"
       BOOKING_GRPC_ADDRESS: "dns:///booking-service:9084"
+      MEDIA_GRPC_ADDRESS: "dns:///media-service:9088"
       HOMECARE_SECURITY_ENFORCE_GATEWAY: "true"
       INTERNAL_GATEWAY_SECRET: "homecare-internal-secret-2026"
       FLYWAY_ENABLED: "true"
@@ -44,6 +45,7 @@ services:
     env_file:
       - ./services/provider-service/.env
     environment:
+      MEDIA_GRPC_ADDRESS: "dns:///media-service:9088"
       HOMECARE_SECURITY_ENFORCE_GATEWAY: "true"
       INTERNAL_GATEWAY_SECRET: "homecare-internal-secret-2026"
       FLYWAY_ENABLED: "true"
@@ -73,6 +75,7 @@ services:
     env_file:
       - ./services/booking-service/.env
     environment:
+      MEDIA_GRPC_ADDRESS: "dns:///media-service:9088"
       HOMECARE_SECURITY_ENFORCE_GATEWAY: "true"
       INTERNAL_GATEWAY_SECRET: "homecare-internal-secret-2026"
       FLYWAY_ENABLED: "true"
@@ -107,6 +110,7 @@ services:
     environment:
       PROVIDER_GRPC_ADDRESS: "dns:///provider-service:9083"
       BOOKING_GRPC_ADDRESS: "dns:///booking-service:9084"
+      MEDIA_GRPC_ADDRESS: "dns:///media-service:9088"
       HOMECARE_SECURITY_ENFORCE_GATEWAY: "true"
       INTERNAL_GATEWAY_SECRET: "homecare-internal-secret-2026"
       FLYWAY_ENABLED: "true"

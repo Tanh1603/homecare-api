@@ -5,6 +5,10 @@ server:
 grpc:
     server:
         port: ${PROVIDER_GRPC_PORT:9083}
+    client:
+        mediaService:
+            address: ${MEDIA_GRPC_ADDRESS:static://localhost:9088}
+            negotiationType: PLAINTEXT
 
 spring:
     application:

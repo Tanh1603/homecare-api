@@ -43,6 +43,7 @@ import com.homecare.common.error.DomainException;
 import com.homecare.common.event.DomainEventContracts;
 import com.homecare.common.security.AccessMode;
 import com.homecare.common.security.ActorContext;
+import com.homecare.common.storage.MediaPurpose;
 import com.homecare.common.web.EtagSupport;
 import com.homecare.common.web.PageResponse;
 
@@ -69,6 +70,7 @@ public class WarrantyClaimService {
     private final HouseholdVerificationClient householdClient;
     private final BookingAccessPolicy accessPolicy;
     private final BookingLifecycleService lifecycleService;
+    private final WorkEvidenceStoragePort workEvidenceStorage;
     private final ObjectMapper objectMapper;
 
     @Transactional(readOnly = true)
@@ -289,7 +291,11 @@ public class WarrantyClaimService {
             claim.setWarrantyEvidenceRefs(writeJson(list));
         }
         // D-14: Appending evidence NEVER changes warrantyVerificationStatus or authorizationVerificationStatus
-        claim.setUpdatedAt(Instant.now().truncatedTo(ChronoUnit.MILLIS));
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        claim.setUpdatedAt(now);
+        workEvidenceStorage.reserveRawEvidenceRefs(
+                actor.userId(), claim.getProviderId(), MediaPurpose.WARRANTY_EVIDENCE.name(),
+                "WARRANTY_CLAIM", claimId, ref, now);
         return toResponse(claimRepository.saveAndFlush(claim));
     }
 

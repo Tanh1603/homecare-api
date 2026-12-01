@@ -165,7 +165,11 @@ public final class HouseholdDtos {
     }
 
     public record AttachWarrantyEvidenceRequest(
-            @NotBlank String evidenceRef) {
+            String evidenceRef,
+            UUID evidenceMediaId) {
+        public AttachWarrantyEvidenceRequest(String evidenceRef) {
+            this(evidenceRef, null);
+        }
     }
 
     public record AdminVerifyWarrantyRequest(
@@ -202,7 +206,8 @@ public final class HouseholdDtos {
             String verifiedBy,
             Instant verifiedAt,
             String verificationNote,
-            Long version) {
+            Long version,
+            UUID authorizationEvidenceMediaId) {
         public WarrantyResponse(UUID id, UUID deviceId, UUID organizationId, UUID orderId, UUID orderLineId,
                 UUID productId, String source, String providerName, String ownerName, LocalDate startsOn,
                 LocalDate startDate, LocalDate endsOn, LocalDate endDate, String notes, String coverageSummary,
@@ -211,7 +216,21 @@ public final class HouseholdDtos {
             this(id, deviceId, organizationId, orderId, orderLineId, productId, source, providerName, ownerName,
                     startsOn, startDate, endsOn, endDate, notes, coverageSummary, documentUrl, status,
                     manufacturerRegistrationStatus, triggerEvidenceRef, createdAt,
-                    "PRODUCT_MANUFACTURER", "MANUFACTURER", "UNVERIFIED", "ACTIVE", null, null, null, null, 0L);
+                    "PRODUCT_MANUFACTURER", "MANUFACTURER", "UNVERIFIED", "ACTIVE", null, null, null, null, 0L, null);
+        }
+
+        public WarrantyResponse(UUID id, UUID deviceId, UUID organizationId, UUID orderId, UUID orderLineId,
+                UUID productId, String source, String providerName, String ownerName, LocalDate startsOn,
+                LocalDate startDate, LocalDate endsOn, LocalDate endDate, String notes, String coverageSummary,
+                String documentUrl, String status, String manufacturerRegistrationStatus, String triggerEvidenceRef,
+                Instant createdAt, String warrantyCategory, String warrantyIssuer, String verificationStatus,
+                String validityStatus, String authorizationEvidenceRef, String verifiedBy, Instant verifiedAt,
+                String verificationNote, Long version) {
+            this(id, deviceId, organizationId, orderId, orderLineId, productId, source, providerName, ownerName,
+                    startsOn, startDate, endsOn, endDate, notes, coverageSummary, documentUrl, status,
+                    manufacturerRegistrationStatus, triggerEvidenceRef, createdAt, warrantyCategory, warrantyIssuer,
+                    verificationStatus, validityStatus, authorizationEvidenceRef, verifiedBy, verifiedAt,
+                    verificationNote, version, null);
         }
 
         public WarrantyResponse(UUID id, UUID deviceId, UUID organizationId, UUID orderId, UUID orderLineId,

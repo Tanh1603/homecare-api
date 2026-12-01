@@ -37,6 +37,8 @@ import com.homecare.provider.entity.ServiceCategory;
 import com.homecare.provider.entity.ServiceCoverageAreaEntity;
 import com.homecare.provider.entity.ServiceOffering;
 import com.homecare.provider.entity.ServicePriceType;
+import com.homecare.common.storage.MediaPurpose;
+import com.homecare.provider.media.ProviderMediaAdapter;
 import com.homecare.provider.entity.Technician;
 import com.homecare.provider.entity.TechnicianAllocation;
 import com.homecare.provider.entity.TechnicianScheduleAudit;
@@ -326,7 +328,11 @@ public class ProviderDomainService {
         qual.setVerifiedBy(null);
         qual.setVerifiedAt(null);
         qual.setUpdatedAt(now);
-        return categoryQualificationRepository.save(qual);
+        CategoryQualificationEntity saved = categoryQualificationRepository.save(qual);
+        mediaAdapter.reserveAndEnqueueAttached(
+                actor.userId(), actor.organizationId(), MediaPurpose.PROVIDER_QUALIFICATION,
+                "CATEGORY_QUALIFICATION", saved.getId(), evidenceRefs, now);
+        return saved;
     }
 
     @Transactional
@@ -703,6 +709,7 @@ public class ProviderDomainService {
     private final ScheduleExceptionRepository scheduleExceptionRepository;
     private final WeeklyScheduleRuleRepository weeklyScheduleRuleRepository;
     private final TechnicianScheduleAuditRepository technicianScheduleAuditRepository;
+    private final ProviderMediaAdapter mediaAdapter;
 
     @Value("${homecare.schedule.immediate-booking-threshold-minutes:120}")
     private int immediateBookingThresholdMinutes = 120;

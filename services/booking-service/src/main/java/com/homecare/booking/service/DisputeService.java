@@ -43,6 +43,7 @@ import com.homecare.common.domain.EntityStatus;
 import com.homecare.common.error.CommonErrorCode;
 import com.homecare.common.error.DomainException;
 import com.homecare.common.event.DomainEventContracts;
+import com.homecare.common.storage.MediaPurpose;
 import com.homecare.common.security.AccessMode;
 import com.homecare.common.security.ActorContext;
 import com.homecare.common.web.EtagSupport;
@@ -146,7 +147,7 @@ public class DisputeService {
                 .updatedAt(now)
                 .build());
 
-        linkWorkEvidenceIfProvided(saved.getId(), bookingId, actor.userId(), "CUSTOMER", request.evidenceIds(), now);
+        linkWorkEvidenceIfProvided(saved.getId(), bookingId, booking.getProviderId(), actor.userId(), "CUSTOMER", request.evidenceIds(), now);
         publishDisputeEvent(DomainEventContracts.DISPUTE_OPENED, saved, booking.getRequesterProfileId(), now);
         return toResponse(saved);
     }
@@ -252,23 +253,36 @@ public class DisputeService {
             throw new DomainException(CommonErrorCode.CONFLICT, "Dispute is closed.");
         }
 
-        WorkEvidenceStoragePort.StoredObject stored = storagePort.upload(
-                snapshot.getBookingId(), originalFilename, normalizedType, bytes);
+        WorkEvidenceStoragePort.StoredObject uploaded = storagePort.uploadForUser(
+                snapshot.getBookingId(), actor.userId(), MediaPurpose.DISPUTE_EVIDENCE.name(),
+                originalFilename, normalizedType, bytes);
+        WorkEvidenceStoragePort.StoredObject stored = uploaded != null
+                ? uploaded
+                : storagePort.upload(snapshot.getBookingId(), originalFilename, normalizedType, bytes);
 
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
         tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-        DisputeEvidenceEntity saved = tx.execute(s -> evidenceRepository.saveAndFlush(DisputeEvidenceEntity.builder()
-                .id(UUID.randomUUID())
-                .disputeId(disputeId)
-                .uploadedByProfileId(actor.userId())
-                .uploaderRole(role)
-                .bucket(stored.bucket())
-                .objectKey(stored.objectKey())
-                .contentType(normalizedType)
-                .sizeBytes(bytes.length)
-                .note(note != null && !note.isBlank() ? note.trim() : null)
-                .createdAt(Instant.now())
-                .build()));
+        DisputeEvidenceEntity saved = tx.execute(s -> {
+            Instant now = Instant.now();
+            if (stored.mediaId() != null) {
+                storagePort.reserveAndEnqueueAttached(
+                        actor.userId(), snapshot.getProviderId(), MediaPurpose.DISPUTE_EVIDENCE.name(),
+                        "DISPUTE", disputeId, List.of(stored.mediaId()), now);
+            }
+            return evidenceRepository.saveAndFlush(DisputeEvidenceEntity.builder()
+                    .id(UUID.randomUUID())
+                    .disputeId(disputeId)
+                    .uploadedByProfileId(actor.userId())
+                    .uploaderRole(role)
+                    .mediaId(stored.mediaId())
+                    .bucket(stored.bucket())
+                    .objectKey(stored.objectKey())
+                    .contentType(normalizedType)
+                    .sizeBytes(bytes.length)
+                    .note(note != null && !note.isBlank() ? note.trim() : null)
+                    .createdAt(now)
+                    .build());
+        });
         return toEvidenceResponse(saved);
     }
 
@@ -301,7 +315,7 @@ public class DisputeService {
         dispute.setSlaReminderStage(0);
         dispute.setUpdatedAt(now);
         DisputeEntity saved = disputeRepository.saveAndFlush(dispute);
-        linkWorkEvidenceIfProvided(disputeId, dispute.getBookingId(), actor.userId(), "PROVIDER", request.evidenceIds(), now);
+        linkWorkEvidenceIfProvided(disputeId, dispute.getBookingId(), dispute.getProviderId(), actor.userId(), "PROVIDER", request.evidenceIds(), now);
         return toResponse(saved);
     }
 
@@ -473,25 +487,55 @@ public class DisputeService {
     }
 
     private void linkWorkEvidenceIfProvided(
-            UUID disputeId, UUID bookingId, String userId, String role, List<UUID> evidenceIds, Instant now) {
+            UUID disputeId, UUID bookingId, UUID providerId, String userId, String role, List<UUID> evidenceIds, Instant now) {
         if (evidenceIds == null || evidenceIds.isEmpty()) {
             return;
         }
+        java.util.List<UUID> mediaIdsToReserve = new java.util.ArrayList<>();
         for (UUID evId : evidenceIds) {
-            workEvidenceRepository.findById(evId)
-                    .filter(ev -> bookingId.equals(ev.getBookingId()))
-                    .ifPresent(ev -> evidenceRepository.save(DisputeEvidenceEntity.builder()
+            var existing = workEvidenceRepository.findById(evId)
+                    .filter(ev -> bookingId.equals(ev.getBookingId()));
+            if (existing.isPresent()) {
+                var ev = existing.get();
+                evidenceRepository.save(DisputeEvidenceEntity.builder()
+                        .id(UUID.randomUUID())
+                        .disputeId(disputeId)
+                        .uploadedByProfileId(userId)
+                        .uploaderRole(role)
+                        .workEvidenceId(ev.getId())
+                        .mediaId(ev.getMediaId())
+                        .bucket(ev.getBucket())
+                        .objectKey(ev.getObjectKey())
+                        .contentType(ev.getContentType())
+                        .sizeBytes(ev.getSizeBytes())
+                        .createdAt(now)
+                        .build());
+                if (ev.getMediaId() != null) {
+                    mediaIdsToReserve.add(ev.getMediaId());
+                }
+            } else {
+                WorkEvidenceStoragePort.StoredObject media = storagePort.lookupConfirmedMedia(evId);
+                if (media != null) {
+                    evidenceRepository.save(DisputeEvidenceEntity.builder()
                             .id(UUID.randomUUID())
                             .disputeId(disputeId)
                             .uploadedByProfileId(userId)
                             .uploaderRole(role)
-                            .workEvidenceId(ev.getId())
-                            .bucket(ev.getBucket())
-                            .objectKey(ev.getObjectKey())
-                            .contentType(ev.getContentType())
-                            .sizeBytes(ev.getSizeBytes())
+                            .mediaId(evId)
+                            .bucket(media.bucket())
+                            .objectKey(media.objectKey())
+                            .contentType("image/jpeg")
+                            .sizeBytes(1L)
                             .createdAt(now)
-                            .build()));
+                            .build());
+                    mediaIdsToReserve.add(evId);
+                }
+            }
+        }
+        if (!mediaIdsToReserve.isEmpty()) {
+            storagePort.reserveAndEnqueueAttached(
+                    userId, providerId, MediaPurpose.DISPUTE_EVIDENCE.name(),
+                    "DISPUTE", disputeId, mediaIdsToReserve, now);
         }
     }
 
@@ -540,7 +584,9 @@ public class DisputeService {
     }
 
     private DisputeEvidenceResponse toEvidenceResponse(DisputeEvidenceEntity e) {
-        String signedUrl = storagePort.createSignedUrl(e.getBucket(), e.getObjectKey(), 300);
+        String signedUrl = e.getMediaId() != null
+                ? storagePort.createSignedUrlForMedia(e.getMediaId(), e.getBucket(), e.getObjectKey(), 300)
+                : storagePort.createSignedUrl(e.getBucket(), e.getObjectKey(), 300);
         return new DisputeEvidenceResponse(
                 e.getId(), e.getDisputeId(), e.getUploadedByProfileId(), e.getUploaderRole(),
                 e.getWorkEvidenceId(), e.getContentType(), e.getSizeBytes(), e.getNote(),
