@@ -60,6 +60,7 @@ homecare:
     cleanup-batch-size: ${MEDIA_CLEANUP_BATCH_SIZE:100}
     cleanup-enabled: ${HOMECARE_MEDIA_CLEANUP_ENABLED:true}
     signed-read-url-ttl-seconds: ${MEDIA_SIGNED_READ_URL_TTL_SECONDS:900}
+    max-pending-uploads-per-user: ${MEDIA_MAX_PENDING_UPLOADS_PER_USER:50}
 
 supabase:
   url: ${SUPABASE_URL:https://placeholder.supabase.co}

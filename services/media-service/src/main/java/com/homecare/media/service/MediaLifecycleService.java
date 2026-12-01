@@ -89,6 +89,17 @@ public class MediaLifecycleService {
                     CommonErrorCode.VALIDATION_FAILED,
                     "Expected file size exceeds maximum " + purpose.maxSizeBytes() + " bytes for " + purpose.name());
         }
+        int maxPending = properties.getMaxPendingUploadsPerUser();
+        if (maxPending > 0) {
+            long activePending = Objects.requireNonNullElse(
+                    txTemplate.execute(s -> assetRepository.countByUploaderUserIdAndStatus(uploaderUserId, MediaStatus.PENDING)),
+                    0L);
+            if (activePending >= maxPending) {
+                throw new DomainException(
+                        CommonErrorCode.TOO_MANY_REQUESTS,
+                        "Too many pending uploads (" + maxPending + "). Confirm or cancel existing uploads first.");
+            }
+        }
 
         UUID mediaId = UUID.randomUUID();
         String safeUser = uploaderUserId.replaceAll("[^a-zA-Z0-9_-]", "_");
@@ -157,11 +168,30 @@ public class MediaLifecycleService {
     }
 
     public void storeLocalFallbackObject(String bucket, String objectKey, byte[] bytes) {
+        storeLocalFallbackObject(bucket, objectKey, bytes, null);
+    }
+
+    public void storeLocalFallbackObject(String bucket, String objectKey, byte[] bytes, String actorUserId) {
         if (storageClient.isConfigured()) {
             throw new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "Local fallback upload is disabled.");
         }
+        if (bucket == null || bucket.isBlank() || objectKey == null || objectKey.isBlank()
+                || bucket.contains("..") || objectKey.contains("..")) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Invalid storage bucket or object key.");
+        }
         if (bytes == null || bytes.length == 0) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Empty upload payload.");
+        }
+        if (actorUserId != null && !actorUserId.isBlank()) {
+            MediaAssetEntity session = txTemplate.execute(s -> assetRepository.findByBucketAndObjectKey(bucket, objectKey)
+                    .orElseThrow(() -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "Upload session not found.")));
+            assertUploader(session, actorUserId);
+            if (session.getStatus() != MediaStatus.PENDING) {
+                throw new DomainException(CommonErrorCode.CONFLICT, "Upload session is not pending.");
+            }
+            if (bytes.length > session.getPurpose().maxSizeBytes()) {
+                throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Payload exceeds allowed maximum size.");
+            }
         }
         localFallbackObjects.put(localCacheKey(bucket, objectKey), bytes);
     }
@@ -366,6 +396,9 @@ public class MediaLifecycleService {
                         && !organizationId.equals(asset.getOrganizationId())) {
                     throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN,
                             "Media " + asset.getId() + " belongs to a different organization.");
+                }
+                if (asset.getOrganizationId() == null && organizationId != null) {
+                    asset.setOrganizationId(organizationId);
                 }
                 if (requiredPurpose != null && asset.getPurpose() != requiredPurpose) {
                     throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
@@ -645,7 +678,23 @@ public class MediaLifecycleService {
     // ---- Cleanup & Reconciliation ----
 
     public ReconcileOrphansResponse reconcileOrphans(boolean dryRun) {
+        return reconcileOrphans(dryRun, null, null, null);
+    }
+
+    public ReconcileOrphansResponse reconcileOrphans(
+            boolean dryRun,
+            String bucketFilter,
+            String prefixFilter,
+            Integer minAgeHours) {
+        String cleanBucket = trimToNull(bucketFilter);
+        String cleanPrefix = trimToNull(prefixFilter);
+        if (cleanPrefix != null && cleanPrefix.contains("..")) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Invalid reconciliation prefix.");
+        }
         Instant now = Instant.now();
+        Instant ageCutoff = (minAgeHours != null && minAgeHours > 0)
+                ? now.minus(Duration.ofHours(minAgeHours))
+                : null;
         long expiredPendingFound = Objects.requireNonNullElse(
                 txTemplate.execute(s -> assetRepository.countExpiredByStatus(MediaStatus.PENDING, now)), 0L);
         long expiredVerifiedFound = Objects.requireNonNullElse(
@@ -679,6 +728,15 @@ public class MediaLifecycleService {
             Instant deleteNow = Instant.now();
             for (MediaAssetEntity item : batch) {
                 if (item.getDeleteAfter() != null && item.getDeleteAfter().isAfter(deleteNow)) {
+                    continue;
+                }
+                if (cleanBucket != null && !cleanBucket.equals(item.getBucket())) {
+                    continue;
+                }
+                if (cleanPrefix != null && !item.getObjectKey().startsWith(cleanPrefix)) {
+                    continue;
+                }
+                if (ageCutoff != null && item.getCreatedAt() != null && item.getCreatedAt().isAfter(ageCutoff)) {
                     continue;
                 }
                 if (deleteStorageObjectsForItem(item)) {

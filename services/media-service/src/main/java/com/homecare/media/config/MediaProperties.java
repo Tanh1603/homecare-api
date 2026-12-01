@@ -16,4 +16,5 @@ public class MediaProperties {
     private int cleanupBatchSize = 100;
     private boolean cleanupEnabled = true;
     private int signedReadUrlTtlSeconds = 900;
+    private int maxPendingUploadsPerUser = 50;
 }

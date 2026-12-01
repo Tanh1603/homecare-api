@@ -5,6 +5,7 @@ import com.homecare.media.entity.MediaAssetEntity.MediaStatus;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -17,6 +18,10 @@ public interface MediaAssetRepository extends JpaRepository<MediaAssetEntity, UU
     List<MediaAssetEntity> findByIdIn(Collection<UUID> ids);
 
     List<MediaAssetEntity> findByReservationId(UUID reservationId);
+
+    Optional<MediaAssetEntity> findByBucketAndObjectKey(String bucket, String objectKey);
+
+    long countByUploaderUserIdAndStatus(String uploaderUserId, MediaStatus status);
 
     List<MediaAssetEntity> findByStatusOrderByDeleteAfterAsc(MediaStatus status, Pageable pageable);
 

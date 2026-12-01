@@ -34,7 +34,7 @@ HomeCare API - Local terminal dev runner
   ./dev.sh booking                       Run one service in foreground (bootRun)
   ./dev.sh booking -Bg                   Build and run in background (bootJar)
   ./dev.sh provider household booking gateway
-  ./dev.sh all                           Build once, start all 7 services
+  ./dev.sh all                           Build once, start all 8 services
   ./dev.sh all -NewWindow                Background services + separate log terminals
   ./dev.sh all -NoBuild                  Reuse existing bootJar files
   ./dev.sh status                        Show service ports and tracked PID status

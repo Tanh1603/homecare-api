@@ -94,11 +94,12 @@ public class MediaUploadController {
     @Operation(summary = "Local fallback upload sink when Supabase Storage is not configured")
     @PutMapping("/api/v1/media/local/{bucket}/{*objectKey}")
     public ResponseEntity<Void> uploadLocalFallback(
+            @AuthenticationPrincipal Jwt jwt,
             @PathVariable String bucket,
             @PathVariable String objectKey,
             @RequestBody(required = false) byte[] payload) {
         String cleanKey = objectKey.startsWith("/") ? objectKey.substring(1) : objectKey;
-        lifecycleService.storeLocalFallbackObject(bucket, cleanKey, payload);
+        lifecycleService.storeLocalFallbackObject(bucket, cleanKey, payload, jwt != null ? jwt.getSubject() : null);
         return ResponseEntity.ok().build();
     }
 
@@ -107,8 +108,11 @@ public class MediaUploadController {
     @PreAuthorize(RbacConstants.EXPR_ORG_REVIEW)
     public ResponseEntity<ApiResponse<ReconcileOrphansResponse>> reconcileOrphans(
             @RequestParam(defaultValue = "true") boolean dryRun,
+            @RequestParam(required = false) String bucket,
+            @RequestParam(required = false) String prefix,
+            @RequestParam(required = false) Integer minAgeHours,
             HttpServletRequest httpRequest) {
-        ReconcileOrphansResponse response = lifecycleService.reconcileOrphans(dryRun);
+        ReconcileOrphansResponse response = lifecycleService.reconcileOrphans(dryRun, bucket, prefix, minAgeHours);
         return ResponseEntity.ok(responseFactory.ok(ApiMessages.RETRIEVED, response, httpRequest));
     }
 
