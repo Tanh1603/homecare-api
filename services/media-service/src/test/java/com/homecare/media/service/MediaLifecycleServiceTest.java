@@ -214,6 +214,12 @@ class MediaLifecycleServiceTest {
         service.reserveMedia(reservationId, List.of(upload.mediaId()), "tech-1", null,
                 "BOOKING_WORK_EVIDENCE", "booking-service", "BOOKING", "b-1");
 
+        // Tightened private read: once RESERVED/ATTACHED, uploader cannot bypass domain auth via direct read; admin can
+        assertThatThrownBy(() -> service.getMetadata(upload.mediaId(), "tech-1", false))
+                .isInstanceOf(DomainException.class)
+                .hasMessageContaining("owning domain service");
+        assertThat(service.getMetadata(upload.mediaId(), "admin-1", true).mediaId()).isEqualTo(upload.mediaId());
+
         // Age both expiresAt and reservationExpiresAt past now
         MediaAssetEntity entity = assetRepository.findById(upload.mediaId()).orElseThrow();
         entity.setExpiresAt(Instant.now().minusSeconds(7200));

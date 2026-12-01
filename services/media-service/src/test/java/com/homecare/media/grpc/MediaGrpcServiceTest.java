@@ -16,6 +16,8 @@ import com.homecare.media.v1.GetMediaBatchRequest;
 import com.homecare.media.v1.GetMediaBatchResponse;
 import com.homecare.media.v1.GetSignedReadUrlRequest;
 import com.homecare.media.v1.GetSignedReadUrlResponse;
+import com.homecare.media.v1.IngestDirectUploadRequest;
+import com.homecare.media.v1.IngestDirectUploadResponse;
 import com.homecare.media.v1.ListStaleReservationsRequest;
 import com.homecare.media.v1.ListStaleReservationsResponse;
 import com.homecare.media.v1.ReserveMediaRequest;
@@ -141,6 +143,19 @@ class MediaGrpcServiceTest {
                         .build(),
                 obs));
         assertThat(fin.getAttachedCount()).isEqualTo(0);
+
+        // IngestDirectUpload bridges multipart uploads with full validation + tracking
+        IngestDirectUploadResponse direct = invoke(obs -> grpcService.ingestDirectUpload(
+                IngestDirectUploadRequest.newBuilder()
+                        .setUploaderUserId("tech-direct")
+                        .setPurpose("BOOKING_WORK_EVIDENCE")
+                        .setFileName("direct.png")
+                        .setContentType("image/png")
+                        .setContent(com.google.protobuf.ByteString.copyFrom(png))
+                        .build(),
+                obs));
+        assertThat(direct.getItem().getStatus()).isEqualTo("VERIFIED");
+        assertThat(direct.getItem().getMediaId()).isNotBlank();
     }
 
     private static <T> T invoke(java.util.function.Consumer<StreamObserver<T>> call) {

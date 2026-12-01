@@ -81,6 +81,9 @@ public class ProductEntity {
     @Column(name = "image_url")
     private String imageUrl;
 
+    @Column(name = "image_media_id")
+    private UUID imageMediaId;
+
     @Column(name = "unit_price", nullable = false)
     private long unitPrice;
 

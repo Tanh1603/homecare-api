@@ -13,6 +13,8 @@ import com.homecare.media.v1.GetMediaBatchRequest;
 import com.homecare.media.v1.GetMediaBatchResponse;
 import com.homecare.media.v1.GetSignedReadUrlRequest;
 import com.homecare.media.v1.GetSignedReadUrlResponse;
+import com.homecare.media.v1.IngestDirectUploadRequest;
+import com.homecare.media.v1.IngestDirectUploadResponse;
 import com.homecare.media.v1.ListStaleReservationsRequest;
 import com.homecare.media.v1.ListStaleReservationsResponse;
 import com.homecare.media.v1.MediaInternalServiceGrpc;
@@ -184,6 +186,27 @@ public class MediaGrpcService extends MediaInternalServiceGrpc.MediaInternalServ
             responseObserver.onNext(ResolveReservationResponse.newBuilder()
                     .setReservationId(reservationId.toString())
                     .setResultingStatus(resultingStatus)
+                    .build());
+            responseObserver.onCompleted();
+        } catch (Exception ex) {
+            responseObserver.onError(toStatusException(ex));
+        }
+    }
+
+    @Override
+    public void ingestDirectUpload(
+            IngestDirectUploadRequest request, StreamObserver<IngestDirectUploadResponse> responseObserver) {
+        try {
+            UUID orgId = request.getOrganizationId().isBlank() ? null : UUID.fromString(request.getOrganizationId());
+            MediaAssetEntity ingested = lifecycleService.ingestDirectUpload(
+                    request.getUploaderUserId(),
+                    orgId,
+                    request.getPurpose(),
+                    request.getFileName(),
+                    request.getContentType(),
+                    request.getContent().toByteArray());
+            responseObserver.onNext(IngestDirectUploadResponse.newBuilder()
+                    .setItem(toSummary(ingested))
                     .build());
             responseObserver.onCompleted();
         } catch (Exception ex) {

@@ -15,6 +15,7 @@ service MediaInternalService {
   rpc GetSignedReadUrl (GetSignedReadUrlRequest) returns (GetSignedReadUrlResponse);
   rpc ListStaleReservations (ListStaleReservationsRequest) returns (ListStaleReservationsResponse);
   rpc ResolveReservation (ResolveReservationRequest) returns (ResolveReservationResponse);
+  rpc IngestDirectUpload (IngestDirectUploadRequest) returns (IngestDirectUploadResponse);
 }
 
 message ReserveMediaRequest {
@@ -136,4 +137,17 @@ message ResolveReservationRequest {
 message ResolveReservationResponse {
   string reservation_id = 1;
   string resulting_status = 2;
+}
+
+message IngestDirectUploadRequest {
+  string uploader_user_id = 1;
+  string organization_id = 2;
+  string purpose = 3;
+  string file_name = 4;
+  string content_type = 5;
+  bytes content = 6;
+}
+
+message IngestDirectUploadResponse {
+  MediaItemSummary item = 1;
 }

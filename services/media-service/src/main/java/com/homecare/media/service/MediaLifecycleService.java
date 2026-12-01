@@ -564,6 +564,84 @@ public class MediaLifecycleService {
         throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Unsupported resolution outcome: " + outcome);
     }
 
+    /**
+     * Synchronous bridge for legacy multipart endpoints until clients migrate to presign + confirm.
+     * Enforces MediaContentValidator + x-upsert: false and persists tracking BEFORE upload.
+     */
+    public MediaAssetEntity ingestDirectUpload(
+            String uploaderUserId,
+            UUID organizationId,
+            String purposeRaw,
+            String fileName,
+            String contentType,
+            byte[] bytes) {
+        if (uploaderUserId == null || uploaderUserId.isBlank()) {
+            throw new DomainException(CommonErrorCode.UNAUTHENTICATED);
+        }
+        MediaPurpose purpose = MediaPurpose.fromString(purposeRaw);
+        String declaredType = contentType == null || contentType.isBlank()
+                ? "application/octet-stream"
+                : contentType.trim().toLowerCase();
+        ValidatedMedia validated = MediaContentValidator.validate(bytes, purpose);
+
+        UUID mediaId = UUID.randomUUID();
+        String safeUser = uploaderUserId.replaceAll("[^a-zA-Z0-9_-]", "_");
+        String ext = SupabaseStorageClient.resolveExtension(validated.detectedContentType(), fileName);
+        String targetBucket = purpose.isPublic() ? properties.getPublicBucket() : purpose.defaultBucket();
+        String targetKey = purpose.name().toLowerCase() + "/" + safeUser + "/" + mediaId + ext;
+
+        Instant now = Instant.now();
+        Instant sessionExpires = now.plus(Duration.ofHours(Math.max(1, properties.getSessionTtlHours())));
+
+        // Track metadata BEFORE writing bytes to Supabase Storage.
+        txTemplate.executeWithoutResult(status -> assetRepository.saveAndFlush(MediaAssetEntity.builder()
+                .id(mediaId)
+                .uploaderUserId(uploaderUserId)
+                .organizationId(organizationId)
+                .purpose(purpose)
+                .visibility(purpose.visibility())
+                .immutable(purpose.immutable())
+                .status(MediaStatus.PENDING)
+                .bucket(targetBucket)
+                .objectKey(targetKey)
+                .originalFileName(fileName == null || fileName.isBlank() ? mediaId + ext : fileName.trim())
+                .declaredContentType(declaredType)
+                .expectedSizeBytes((long) bytes.length)
+                .uploadUrlExpiresAt(now)
+                .expiresAt(sessionExpires)
+                .createdAt(now)
+                .updatedAt(now)
+                .build()));
+
+        try {
+            if (storageClient.isConfigured()) {
+                storageClient.uploadBytes(
+                        targetBucket,
+                        targetKey,
+                        bytes,
+                        validated.detectedContentType(),
+                        purpose.isPublic());
+            } else {
+                localFallbackObjects.put(localCacheKey(targetBucket, targetKey), bytes);
+            }
+        } catch (RuntimeException ex) {
+            markInvalidRejected(mediaId);
+            throw ex;
+        }
+
+        String publicUrl = purpose.isPublic() ? storageClient.buildPublicUrl(targetBucket, targetKey) : null;
+        return txTemplate.execute(status -> {
+            MediaAssetEntity entity = assetRepository.findById(mediaId).orElseThrow();
+            entity.setPublicUrl(publicUrl);
+            entity.setDetectedContentType(validated.detectedContentType());
+            entity.setSizeBytes(validated.sizeBytes());
+            entity.setSha256(validated.sha256());
+            entity.setStatus(MediaStatus.VERIFIED);
+            entity.setUpdatedAt(Instant.now());
+            return assetRepository.saveAndFlush(entity);
+        });
+    }
+
     // ---- Cleanup & Reconciliation ----
 
     public ReconcileOrphansResponse reconcileOrphans(boolean dryRun) {
@@ -777,6 +855,13 @@ public class MediaLifecycleService {
     private static void assertCanReadPublicOrOwn(MediaAssetEntity entity, String actorUserId, boolean isAdmin) {
         if (entity.getVisibility() == MediaPurpose.Visibility.PUBLIC || isAdmin) {
             return;
+        }
+        // Once PRIVATE evidence is attached or reserved by a domain entity, uploader identity alone no longer
+        // grants direct access; reads must pass domain authorization via the owning service's GetSignedReadUrl.
+        if (entity.getStatus() != MediaStatus.PENDING && entity.getStatus() != MediaStatus.VERIFIED) {
+            throw new DomainException(
+                    CommonErrorCode.RESOURCE_FORBIDDEN,
+                    "Attached private evidence must be accessed through the owning domain service.");
         }
         assertUploader(entity, actorUserId);
     }

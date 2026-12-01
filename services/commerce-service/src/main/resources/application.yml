@@ -10,6 +10,9 @@ grpc:
         householdService:
             address: ${HOUSEHOLD_GRPC_ADDRESS:static://localhost:9082}
             negotiation-type: plaintext
+        mediaService:
+            address: ${MEDIA_GRPC_ADDRESS:static://localhost:9088}
+            negotiation-type: plaintext
     server:
         port: ${COMMERCE_GRPC_PORT:9085}
 
