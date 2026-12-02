@@ -585,14 +585,17 @@ public class ServiceRequestService {
                             "Lịch khảo sát đang thực hiện, không thể hủy yêu cầu.");
                 }
                 if ("REQUESTED".equals(diag.getStatus()) || "ASSIGNED".equals(diag.getStatus())) {
-                    if (diag.getArrivedAt() != null) {
+                    BookingLifecycleService lifecycle = bookingLifecycleServiceProvider != null
+                            ? bookingLifecycleServiceProvider.getIfAvailable()
+                            : null;
+                    boolean hasArrived = lifecycle != null
+                            ? lifecycle.hasTechnicianArrived(diag)
+                            : diag.getArrivedAt() != null;
+                    if (hasArrived) {
                         throw new DomainException(CommonErrorCode.CONFLICT,
                                 "Kỹ thuật viên đã đến khảo sát, không thể hủy yêu cầu.");
                     }
                     String prevDiagStatus = diag.getStatus();
-                    BookingLifecycleService lifecycle = bookingLifecycleServiceProvider != null
-                            ? bookingLifecycleServiceProvider.getIfAvailable()
-                            : null;
                     if (lifecycle != null) {
                         lifecycle.releaseActiveAllocationIfPresent(diag, "ServiceRequest cancelled: " + cancelReason);
                     } else {

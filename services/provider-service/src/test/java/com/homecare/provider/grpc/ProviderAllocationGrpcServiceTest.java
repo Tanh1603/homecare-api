@@ -18,9 +18,14 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 
+import com.homecare.provider.organization.entity.OrgRole;
+import com.homecare.provider.organization.entity.OrganizationMemberEntity;
+import com.homecare.provider.organization.repository.OrganizationMemberRepository;
 import com.homecare.provider.service.ProviderDataInitializer;
 import com.homecare.provider.v1.AllocateTechnicianRequest;
 import com.homecare.provider.v1.AllocateTechnicianResponse;
+import com.homecare.provider.v1.ListProviderNotificationRecipientsRequest;
+import com.homecare.provider.v1.ListProviderNotificationRecipientsResponse;
 import com.homecare.provider.v1.VerifyOfferingRequest;
 import com.homecare.provider.v1.VerifyOfferingResponse;
 import com.homecare.provider.v1.VerifyOrganizationMembershipRequest;
@@ -37,6 +42,9 @@ class ProviderAllocationGrpcServiceTest {
 
     @Autowired
     private WorkloadAuthServerInterceptor workloadAuthServerInterceptor;
+
+    @Autowired
+    private OrganizationMemberRepository organizationMemberRepository;
 
     @Test
     void rejectsMissingOrInvalidWorkloadTokenAndAcceptsValidToken() {
@@ -155,5 +163,66 @@ class ProviderAllocationGrpcServiceTest {
                     }
                 });
         return holder[0];
+    }
+
+    @Test
+    void listProviderNotificationRecipientsReturnsOnlyActiveNonTechnicianStaff() {
+        Instant now = Instant.now();
+        String staffUser = "staff-" + UUID.randomUUID();
+        String techUser = "tech-" + UUID.randomUUID();
+        String inactiveUser = "inactive-" + UUID.randomUUID();
+        organizationMemberRepository.saveAll(java.util.List.of(
+                OrganizationMemberEntity.builder()
+                        .id(UUID.randomUUID())
+                        .organizationId(ProviderDataInitializer.PROVIDER_2_ID)
+                        .userId(staffUser)
+                        .role(OrgRole.ORG_STAFF)
+                        .status("ACTIVE")
+                        .joinedAt(now)
+                        .createdAt(now)
+                        .build(),
+                OrganizationMemberEntity.builder()
+                        .id(UUID.randomUUID())
+                        .organizationId(ProviderDataInitializer.PROVIDER_2_ID)
+                        .userId(techUser)
+                        .role(OrgRole.ORG_TECHNICIAN)
+                        .status("ACTIVE")
+                        .joinedAt(now)
+                        .createdAt(now)
+                        .build(),
+                OrganizationMemberEntity.builder()
+                        .id(UUID.randomUUID())
+                        .organizationId(ProviderDataInitializer.PROVIDER_2_ID)
+                        .userId(inactiveUser)
+                        .role(OrgRole.ORG_ADMIN)
+                        .status("INACTIVE")
+                        .joinedAt(now)
+                        .createdAt(now)
+                        .build()));
+
+        final ListProviderNotificationRecipientsResponse[] holder = new ListProviderNotificationRecipientsResponse[1];
+        grpcService.listProviderNotificationRecipients(
+                ListProviderNotificationRecipientsRequest.newBuilder()
+                        .setProviderId(ProviderDataInitializer.PROVIDER_2_ID.toString())
+                        .build(),
+                new StreamObserver<>() {
+                    @Override
+                    public void onNext(ListProviderNotificationRecipientsResponse value) {
+                        holder[0] = value;
+                    }
+
+                    @Override
+                    public void onError(Throwable t) {
+                    }
+
+                    @Override
+                    public void onCompleted() {
+                    }
+                });
+
+        assertThat(holder[0]).isNotNull();
+        assertThat(holder[0].getProfileIdsList())
+                .contains("a0000000-0000-0000-0000-000000000002", staffUser)
+                .doesNotContain(techUser, inactiveUser);
     }
 }

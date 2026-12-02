@@ -607,4 +607,68 @@ class ExecutionAcceptanceDisputeFeature4Test {
                 .extracting("errorCode")
                 .isEqualTo("CONFLICT");
     }
+
+    @Test
+    void customerRescheduleEventsPopulateProviderRecipientProfileIds() {
+        String customer = "cust-resched-notif-" + UUID.randomUUID();
+        UUID providerId = UUID.randomUUID();
+        String tech = "tech-resched-" + UUID.randomUUID();
+        when(providerGrpcClient.listProviderNotificationRecipients(providerId))
+                .thenReturn(List.of("org-owner-1", "org-staff-2"));
+
+        Instant futureStart = Instant.now().plus(6, ChronoUnit.HOURS);
+        Instant futureEnd = futureStart.plus(2, ChronoUnit.HOURS);
+
+        // 1. Customer requests reschedule -> BOOKING_RESCHEDULE_REQUESTED carries providerRecipientProfileIds
+        BookingEntity b1 = seedBooking(customer, providerId, tech, BookingStatus.REQUESTED.name());
+        lifecycleService.requestReschedule(
+                customerActor(customer), b1.getId(), EtagSupport.format(b1.getVersion()),
+                new com.homecare.booking.dto.BookingDtos.RescheduleBookingRequest(
+                        futureStart, futureEnd, "Khách đổi lịch"));
+
+        // 2. Provider proposes reschedule -> customer confirms -> BOOKING_RESCHEDULE_CONFIRMED carries providerRecipientProfileIds
+        BookingEntity b2 = seedBooking(customer, providerId, tech, BookingStatus.ASSIGNED.name());
+        var p2 = lifecycleService.requestReschedule(
+                orgActor("org-owner-1", providerId), b2.getId(), EtagSupport.format(b2.getVersion()),
+                new com.homecare.booking.dto.BookingDtos.RescheduleBookingRequest(
+                        futureStart, futureEnd, "Đơn vị đề xuất"));
+        lifecycleService.confirmReschedule(
+                customerActor(customer), b2.getId(), EtagSupport.format(p2.version()),
+                new com.homecare.booking.dto.BookingDtos.ConfirmRescheduleRequest(true, "Đồng ý"));
+
+        // 3. Provider proposes reschedule -> customer declines -> BOOKING_RESCHEDULE_DECLINED carries providerRecipientProfileIds
+        BookingEntity b3 = seedBooking(customer, providerId, tech, BookingStatus.ASSIGNED.name());
+        var p3 = lifecycleService.requestReschedule(
+                orgActor("org-owner-1", providerId), b3.getId(), EtagSupport.format(b3.getVersion()),
+                new com.homecare.booking.dto.BookingDtos.RescheduleBookingRequest(
+                        futureStart, futureEnd, "Đơn vị đề xuất 2"));
+        lifecycleService.confirmReschedule(
+                customerActor(customer), b3.getId(), EtagSupport.format(p3.version()),
+                new com.homecare.booking.dto.BookingDtos.ConfirmRescheduleRequest(false, "Không phù hợp"));
+
+        var allOutbox = outboxRepository.findAll();
+        var reqEvents = allOutbox.stream()
+                .filter(e -> b1.getId().equals(e.getAggregateId())
+                        && DomainEventContracts.BOOKING_RESCHEDULE_REQUESTED.equals(e.getEventType()))
+                .toList();
+        assertThat(reqEvents).hasSize(1);
+        assertThat(reqEvents.get(0).getPayloadJson())
+                .contains("\"providerRecipientProfileIds\":[\"org-owner-1\",\"org-staff-2\"]");
+
+        var confEvents = allOutbox.stream()
+                .filter(e -> b2.getId().equals(e.getAggregateId())
+                        && DomainEventContracts.BOOKING_RESCHEDULE_CONFIRMED.equals(e.getEventType()))
+                .toList();
+        assertThat(confEvents).hasSize(1);
+        assertThat(confEvents.get(0).getPayloadJson())
+                .contains("\"providerRecipientProfileIds\":[\"org-owner-1\",\"org-staff-2\"]");
+
+        var declEvents = allOutbox.stream()
+                .filter(e -> b3.getId().equals(e.getAggregateId())
+                        && DomainEventContracts.BOOKING_RESCHEDULE_DECLINED.equals(e.getEventType()))
+                .toList();
+        assertThat(declEvents).hasSize(1);
+        assertThat(declEvents.get(0).getPayloadJson())
+                .contains("\"providerRecipientProfileIds\":[\"org-owner-1\",\"org-staff-2\"]");
+    }
 }

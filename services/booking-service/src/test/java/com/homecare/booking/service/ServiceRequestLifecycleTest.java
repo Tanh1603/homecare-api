@@ -20,8 +20,10 @@ import com.homecare.booking.client.HouseholdVerificationClient;
 import com.homecare.booking.client.HouseholdVerificationClient.WarrantyCheckStatus;
 import com.homecare.booking.client.ProviderGrpcClientAdapter;
 import com.homecare.booking.entity.BookingEntity;
+import com.homecare.booking.entity.WorkUpdateEntity;
 import com.homecare.booking.repository.BookingRepository;
 import com.homecare.booking.repository.ServiceRequestRepository;
+import com.homecare.booking.repository.WorkUpdateRepository;
 import com.homecare.booking.service.QuotationService.AcceptQuotationInput;
 import com.homecare.booking.dto.BookingDtos.CreateWorkUpdateRequest;
 import com.homecare.common.web.EtagSupport;
@@ -55,6 +57,8 @@ class ServiceRequestLifecycleTest {
 
     @Autowired
     private ServiceRequestRepository serviceRequestRepository;
+    @Autowired
+    private WorkUpdateRepository workUpdateRepository;
 
     @MockitoBean
     private HouseholdVerificationClient householdClient;
@@ -690,6 +694,68 @@ class ServiceRequestLifecycleTest {
         assertThat(fb.inspectionFee()).isEqualTo(90_000L);
         assertThat(fb.inspectionFeePolicy()).isEqualTo("CREDIT_FULL");
         org.mockito.Mockito.verify(providerGrpcClient, org.mockito.Mockito.times(1)).verifyOffering(fallbackOffering);
+    }
+
+    @Test
+    void rejectsCancelServiceRequestWhenDiagnosticHasArrivedWorkUpdateWithoutTimestamp() {
+        String customer = "cust-arrived-" + UUID.randomUUID();
+        UUID providerId = UUID.randomUUID();
+        UUID offeringId = UUID.randomUUID();
+        when(providerGrpcClient.verifyOffering(offeringId)).thenReturn(
+                com.homecare.provider.v1.VerifyOfferingResponse.newBuilder()
+                        .setActive(true)
+                        .setProviderId(providerId.toString())
+                        .setPriceType("QUOTE_REQUIRED")
+                        .setInspectionFee(50_000L)
+                        .setInspectionFeePolicy("CREDIT_FULL")
+                        .build());
+
+        var created = serviceRequestService.createRequest(
+                customer,
+                "Khách",
+                new CreateServiceRequestInput(
+                        "PAID_REPAIR",
+                        "AC",
+                        offeringId,
+                        "QUOTE_REQUIRED",
+                        true,
+                        50_000L,
+                        null,
+                        null,
+                        null,
+                        providerId,
+                        null,
+                        "789 Hai Bà Trưng, TP. Hồ Chí Minh",
+                        "Cần khảo sát trước",
+                        Instant.now().plus(2, ChronoUnit.HOURS),
+                        Instant.now().plus(4, ChronoUnit.HOURS),
+                        "CREDIT_FULL"));
+        var accepted = serviceRequestService.providerAccept(orgActor("org-1", providerId), created.id(), 0L);
+        assertThat(accepted.status()).isEqualTo("DIAGNOSTIC_BOOKED");
+        assertThat(accepted.diagnosticBookingId()).isNotNull();
+
+        BookingEntity diag = bookingRepository.findById(accepted.diagnosticBookingId()).orElseThrow();
+        diag.setStatus("ASSIGNED");
+        diag.setArrivedAt(null);
+        bookingRepository.saveAndFlush(diag);
+
+        workUpdateRepository.saveAndFlush(WorkUpdateEntity.builder()
+                .id(UUID.randomUUID())
+                .bookingId(diag.getId())
+                .technicianProfileId("tech-1")
+                .kind("ARRIVED")
+                .note("Đã đến nơi")
+                .createdAt(Instant.now())
+                .build());
+
+        assertThatThrownBy(() -> serviceRequestService.cancelServiceRequest(customer, created.id(), "Hủy"))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("CONFLICT");
+
+        assertThat(bookingRepository.findById(diag.getId()).orElseThrow().getStatus()).isEqualTo("ASSIGNED");
+        assertThat(serviceRequestRepository.findById(created.id()).orElseThrow().getStatus())
+                .isEqualTo("DIAGNOSTIC_BOOKED");
     }
 
     private static ActorContext orgActor(String userId, UUID orgId) {

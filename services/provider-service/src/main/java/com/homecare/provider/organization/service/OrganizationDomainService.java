@@ -1053,6 +1053,23 @@ public class OrganizationDomainService {
                 .orElse(null);
     }
 
+    @Transactional(readOnly = true)
+    public List<String> listActiveStaffProfileIdsForProvider(UUID providerId) {
+        if (providerId == null) {
+            return List.of();
+        }
+        UUID orgId = providerRepository.findById(providerId)
+                .map(ProviderEntity::getOrganizationId)
+                .orElse(providerId);
+        return memberRepository.findByOrganizationIdOrderByJoinedAtAsc(orgId).stream()
+                .filter(m -> EntityStatus.ACTIVE.name().equalsIgnoreCase(m.getStatus()))
+                .filter(m -> m.getRole() != OrgRole.ORG_TECHNICIAN)
+                .map(OrganizationMemberEntity::getUserId)
+                .filter(id -> id != null && !id.isBlank())
+                .distinct()
+                .toList();
+    }
+
     @Transactional
     public void removeMember(UUID orgId, String targetUserId) {
         OrganizationMemberEntity member = requireActiveModifiableMember(orgId, targetUserId);

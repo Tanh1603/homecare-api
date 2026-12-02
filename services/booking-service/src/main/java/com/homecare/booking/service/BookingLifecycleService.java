@@ -500,9 +500,7 @@ public class BookingLifecycleService {
         if (!"REQUESTED".equals(booking.getStatus()) && !"ASSIGNED".equals(booking.getStatus())) {
             throw new DomainException(BookingErrorCode.BOOKING_INVALID_STATE);
         }
-        boolean hasArrived = booking.getArrivedAt() != null
-                || workUpdateRepository.findByBookingIdOrderByCreatedAtAsc(bookingId).stream()
-                        .anyMatch(wu -> "ARRIVED".equalsIgnoreCase(wu.getKind()));
+        boolean hasArrived = hasTechnicianArrived(booking);
         if (hasArrived) {
             throw new DomainException(BookingErrorCode.BOOKING_INVALID_STATE,
                     "Booking cannot be unilaterally cancelled after Technician ARRIVED (BR-ASSIGN-03).");
@@ -571,7 +569,14 @@ public class BookingLifecycleService {
         BookingEntity saved = bookingRepository.saveAndFlush(booking);
         recordHistory(bookingId, booking.getStatus(), booking.getStatus(), actor.userId(),
                 "Reschedule requested by " + initiator + ": " + (request.reason() != null ? request.reason() : ""));
-        publishDomainEvent(DomainEventContracts.BOOKING_RESCHEDULE_REQUESTED, saved);
+        Map<String, Object> extraData = new LinkedHashMap<>();
+        if ("CUSTOMER".equals(initiator)) {
+            List<String> providerRecipients = resolveProviderNotificationRecipients(saved.getProviderId());
+            if (!providerRecipients.isEmpty()) {
+                extraData.put("providerRecipientProfileIds", providerRecipients);
+            }
+        }
+        publishDomainEvent(DomainEventContracts.BOOKING_RESCHEDULE_REQUESTED, saved, false, extraData);
         return toBookingResponse(saved);
     }
 
@@ -637,6 +642,12 @@ public class BookingLifecycleService {
         BookingEntity saved = bookingRepository.saveAndFlush(booking);
         Map<String, Object> extraData = new LinkedHashMap<>();
         extraData.put("rescheduleResponder", responder);
+        if ("CUSTOMER".equals(responder)) {
+            List<String> providerRecipients = resolveProviderNotificationRecipients(saved.getProviderId());
+            if (!providerRecipients.isEmpty()) {
+                extraData.put("providerRecipientProfileIds", providerRecipients);
+            }
+        }
         if (affectedTechnicianProfileId != null && !affectedTechnicianProfileId.isBlank()) {
             extraData.put("technicianProfileId", affectedTechnicianProfileId);
         }
@@ -1661,10 +1672,23 @@ public class BookingLifecycleService {
                 .orElseThrow(() -> new DomainException(BookingErrorCode.BOOKING_NOT_FOUND));
     }
 
-    private boolean hasTechnicianArrived(BookingEntity booking) {
+    boolean hasTechnicianArrived(BookingEntity booking) {
         return booking.getArrivedAt() != null
                 || workUpdateRepository.findByBookingIdOrderByCreatedAtAsc(booking.getId()).stream()
                         .anyMatch(wu -> "ARRIVED".equalsIgnoreCase(wu.getKind()));
+    }
+
+    private List<String> resolveProviderNotificationRecipients(UUID providerId) {
+        if (providerId == null || providerGrpcClient == null) {
+            return List.of();
+        }
+        try {
+            List<String> recipients = providerGrpcClient.listProviderNotificationRecipients(providerId);
+            return recipients != null ? recipients : List.of();
+        } catch (Exception e) {
+            log.warn("Failed to resolve provider notification recipients for provider {}: {}", providerId, e.getMessage());
+            return List.of();
+        }
     }
 
     static void clearPendingReschedule(BookingEntity booking) {
