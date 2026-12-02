@@ -35,10 +35,12 @@ import com.homecare.booking.dto.DisputeDtos.ResolveDisputeRequest;
 import com.homecare.booking.entity.BookingEntity;
 import com.homecare.booking.entity.BookingStatus;
 import com.homecare.booking.entity.DisputeStatus;
+import com.homecare.booking.repository.BookingOutboxEventRepository;
 import com.homecare.booking.repository.BookingRepository;
 import com.homecare.booking.repository.DisputeRepository;
 import com.homecare.booking.repository.WorkEvidenceRepository;
 import com.homecare.common.error.DomainException;
+import com.homecare.common.event.DomainEventContracts;
 import com.homecare.common.security.AccessMode;
 import com.homecare.common.security.ActorContext;
 import com.homecare.common.security.RbacConstants;
@@ -56,6 +58,8 @@ class ExecutionAcceptanceDisputeFeature4Test {
     @Autowired DisputeService disputeService;
     @Autowired DisputeSlaWorker disputeSlaWorker;
     @Autowired BookingRepository bookingRepository;
+    @Autowired BookingOutboxEventRepository outboxRepository;
+    @Autowired QuotationService quotationService;
     @Autowired DisputeRepository disputeRepository;
     @Autowired WorkEvidenceRepository workEvidenceRepository;
 
@@ -409,5 +413,80 @@ class ExecutionAcceptanceDisputeFeature4Test {
         org.mockito.Mockito.verify(storagePort).reserveAndEnqueueAttached(
                 eq(customer), eq(providerId), eq(MediaPurpose.DISPUTE_EVIDENCE.name()),
                 eq("DISPUTE"), eq(disputeResp.id()), eq(List.of(dispDirectMediaId)), any());
+    }
+
+    @Test
+    void guardsRevisedQuotationOnDiagnosticAndEmitsRescheduleConfirmationEvents() {
+        String customer = "cust-ops-" + UUID.randomUUID();
+        String tech = "tech-ops-" + UUID.randomUUID();
+        UUID providerId = UUID.randomUUID();
+
+        // 1. Revised quotation blocked on DIAGNOSTIC booking
+        BookingEntity diagBooking = seedBooking(customer, providerId, tech, BookingStatus.IN_PROGRESS.name());
+        diagBooking.setPurpose("DIAGNOSTIC");
+        diagBooking = bookingRepository.saveAndFlush(diagBooking);
+        UUID diagId = diagBooking.getId();
+
+        assertThatThrownBy(() -> quotationService.issueRevisedQuotation(
+                orgActor("mgr", providerId),
+                diagId,
+                new QuotationService.CreateRevisedQuotationInput(
+                        List.of(new QuotationService.QuotationItemInput("LABOR", "Phát sinh", 1, 100_000L)),
+                        "Thử gửi trên lịch khảo sát",
+                        Instant.now().plus(24, ChronoUnit.HOURS))))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("CONFLICT");
+
+        // 2. Revised quotation allowed on WAITING_FOR_PARTS REPAIR booking
+        BookingEntity partsBooking = seedBooking(customer, providerId, tech, BookingStatus.WAITING_FOR_PARTS.name());
+        partsBooking.setPurpose("REPAIR");
+        partsBooking = bookingRepository.saveAndFlush(partsBooking);
+        var revised = quotationService.issueRevisedQuotation(
+                orgActor("mgr", providerId),
+                partsBooking.getId(),
+                new QuotationService.CreateRevisedQuotationInput(
+                        List.of(new QuotationService.QuotationItemInput("MATERIAL", "Van tiết lưu", 1, 220_000L)),
+                        "Cần thay thêm van khi chờ linh kiện",
+                        Instant.now().plus(24, ChronoUnit.HOURS)));
+        assertThat(revised.quoteKind()).isEqualTo(QuotationService.QUOTE_KIND_REVISED);
+        assertThat(revised.totalDueAfterCredit()).isEqualTo(220_000L);
+
+        // 3. confirmReschedule emits BOOKING_RESCHEDULE_CONFIRMED and BOOKING_RESCHEDULE_DECLINED
+        BookingEntity reschedBooking = seedBooking(customer, providerId, tech, BookingStatus.ASSIGNED.name());
+        Instant newStart = Instant.now().plus(2, ChronoUnit.DAYS);
+        Instant newEnd = newStart.plus(2, ChronoUnit.HOURS);
+        var reqRes = lifecycleService.requestReschedule(
+                customerActor(customer),
+                reschedBooking.getId(),
+                EtagSupport.format(reschedBooking.getVersion()),
+                new com.homecare.booking.dto.BookingDtos.RescheduleBookingRequest(newStart, newEnd, "Khách bận"));
+        var confRes = lifecycleService.confirmReschedule(
+                orgActor("mgr", providerId),
+                reschedBooking.getId(),
+                EtagSupport.format(reqRes.version()),
+                new com.homecare.booking.dto.BookingDtos.ConfirmRescheduleRequest(true, "Đồng ý đổi"));
+        assertThat(outboxRepository.findByStatusOrderByCreatedAtAsc("PENDING"))
+                .anySatisfy(ev -> {
+                    assertThat(ev.getAggregateId()).isEqualTo(reschedBooking.getId());
+                    assertThat(ev.getEventType()).isEqualTo(DomainEventContracts.BOOKING_RESCHEDULE_CONFIRMED);
+                });
+
+        var req2 = lifecycleService.requestReschedule(
+                orgActor("mgr", providerId),
+                reschedBooking.getId(),
+                EtagSupport.format(confRes.version()),
+                new com.homecare.booking.dto.BookingDtos.RescheduleBookingRequest(
+                        newStart.plus(1, ChronoUnit.DAYS), newEnd.plus(1, ChronoUnit.DAYS), "Đổi lại"));
+        lifecycleService.confirmReschedule(
+                customerActor(customer),
+                reschedBooking.getId(),
+                EtagSupport.format(req2.version()),
+                new com.homecare.booking.dto.BookingDtos.ConfirmRescheduleRequest(false, "Không tiện"));
+        assertThat(outboxRepository.findByStatusOrderByCreatedAtAsc("PENDING"))
+                .anySatisfy(ev -> {
+                    assertThat(ev.getAggregateId()).isEqualTo(reschedBooking.getId());
+                    assertThat(ev.getEventType()).isEqualTo(DomainEventContracts.BOOKING_RESCHEDULE_DECLINED);
+                });
     }
 }

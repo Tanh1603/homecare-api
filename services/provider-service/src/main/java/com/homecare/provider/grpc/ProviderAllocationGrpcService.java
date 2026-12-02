@@ -78,6 +78,7 @@ public class ProviderAllocationGrpcService extends ProviderAllocationServiceGrpc
                     .setWorkmanshipDurationDays(offering.workmanshipDurationDays())
                     .setProviderIdentityVerified(identityVerified)
                     .setPriceType(offering.priceType().name())
+                    .setInspectionFee(offering.inspectionFee() != null ? offering.inspectionFee() : 0L)
                     .build();
             responseObserver.onNext(response);
             responseObserver.onCompleted();

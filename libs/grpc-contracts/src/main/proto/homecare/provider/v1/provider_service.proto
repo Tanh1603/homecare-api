@@ -36,6 +36,7 @@ message VerifyOfferingResponse {
   int32 workmanship_duration_days = 12;
   bool provider_identity_verified = 13;
   string price_type = 14;
+  int64 inspection_fee = 15;
 }
 
 message AllocateTechnicianRequest {

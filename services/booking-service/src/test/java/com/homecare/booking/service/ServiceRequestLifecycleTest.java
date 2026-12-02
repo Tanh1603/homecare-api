@@ -424,6 +424,108 @@ class ServiceRequestLifecycleTest {
                 .isEqualTo("OPERATION_FORBIDDEN");
     }
 
+    @Test
+    void enforcesAuthoritativeOfferingInspectionFeeAndSyncsDiagnosticCancellation() {
+        String customer = "cust-sync-" + UUID.randomUUID();
+        UUID providerId = UUID.randomUUID();
+        UUID offeringId = UUID.randomUUID();
+        UUID fallbackProviderId = UUID.randomUUID();
+        UUID fallbackOfferingId = UUID.randomUUID();
+
+        when(providerGrpcClient.verifyOffering(offeringId)).thenReturn(
+                com.homecare.provider.v1.VerifyOfferingResponse.newBuilder()
+                        .setActive(true)
+                        .setProviderId(providerId.toString())
+                        .setPriceType("QUOTE_REQUIRED")
+                        .setInspectionFee(180_000L)
+                        .setInspectionFeePolicy("CREDIT_FULL")
+                        .build());
+        when(providerGrpcClient.verifyOffering(fallbackOfferingId)).thenReturn(
+                com.homecare.provider.v1.VerifyOfferingResponse.newBuilder()
+                        .setActive(true)
+                        .setProviderId(fallbackProviderId.toString())
+                        .setPriceType("QUOTE_REQUIRED")
+                        .setInspectionFee(120_000L)
+                        .setInspectionFeePolicy("NON_CREDITABLE")
+                        .build());
+
+        // Client tries to spoof inspectionFee=0 / NON_CREDITABLE -> backend overrides with offering catalog
+        ServiceRequestResponse created = serviceRequestService.createRequest(
+                customer,
+                "Khách Đồng Bộ",
+                new CreateServiceRequestInput(
+                        "PAID_REPAIR", "AC", offeringId, "QUOTE_REQUIRED",
+                        true, 0L, null, null, null, providerId, null,
+                        "10 Nguyễn Trãi, TP. HCM", "Hư block lạnh", null, null, "NON_CREDITABLE"));
+        assertThat(created.inspectionFee()).isEqualTo(180_000L);
+        assertThat(created.inspectionFeePolicy()).isEqualTo("CREDIT_FULL");
+
+        // 1. Provider accepts -> creates DIAGNOSTIC booking -> Customer cancels ServiceRequest -> cancels DIAGNOSTIC booking
+        ServiceRequestResponse booked1 = serviceRequestService.providerAccept(orgActor("p1", providerId), created.id(), 0L);
+        assertThat(booked1.status()).isEqualTo("DIAGNOSTIC_BOOKED");
+        BookingEntity diag1 = bookingRepository.findById(booked1.diagnosticBookingId()).orElseThrow();
+        UUID allocOpId = UUID.randomUUID();
+        diag1.setStatus("ASSIGNED");
+        diag1.setAllocationStatus("ALLOCATED");
+        diag1.setActiveAllocationOperationId(allocOpId);
+        bookingRepository.saveAndFlush(diag1);
+
+        ServiceRequestResponse cancelledSr = serviceRequestService.cancelServiceRequest(customer, created.id(), "Đổi ý");
+        assertThat(cancelledSr.status()).isEqualTo("CANCELLED");
+        BookingEntity diag1After = bookingRepository.findById(diag1.getId()).orElseThrow();
+        assertThat(diag1After.getStatus()).isEqualTo("CANCELLED");
+        assertThat(diag1After.getAllocationStatus()).isEqualTo("UNALLOCATED");
+
+        // 2. Cancelling ServiceRequest after diagnostic technician arrived/in-progress is blocked
+        ServiceRequestResponse created2 = serviceRequestService.createRequest(
+                customer,
+                "Khách Đồng Bộ 2",
+                new CreateServiceRequestInput(
+                        "PAID_REPAIR", "AC", offeringId, "QUOTE_REQUIRED",
+                        true, 0L, null, null, null, providerId, null,
+                        "10 Nguyễn Trãi, TP. HCM", "Máy lạnh kêu to", null, null));
+        ServiceRequestResponse booked2 = serviceRequestService.providerAccept(orgActor("p1", providerId), created2.id(), 0L);
+        BookingEntity diag2 = bookingRepository.findById(booked2.diagnosticBookingId()).orElseThrow();
+        diag2.setStatus("IN_PROGRESS");
+        diag2.setArrivedAt(Instant.now());
+        bookingRepository.saveAndFlush(diag2);
+
+        assertThatThrownBy(() -> serviceRequestService.cancelServiceRequest(customer, created2.id(), "Hủy muộn"))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("CONFLICT");
+
+        // 3. Provider cancels diagnostic booking -> ServiceRequest opens AWAITING_ALTERNATIVE -> fallback snapshot overrides client fee
+        ServiceRequestResponse created3 = serviceRequestService.createRequest(
+                customer,
+                "Khách Đồng Bộ 3",
+                new CreateServiceRequestInput(
+                        "PAID_REPAIR", "AC", offeringId, "QUOTE_REQUIRED",
+                        true, 0L, null, null, null, providerId, null,
+                        "10 Nguyễn Trãi, TP. HCM", "Chảy nước", null, null));
+        ServiceRequestResponse booked3 = serviceRequestService.providerAccept(orgActor("p1", providerId), created3.id(), 0L);
+        BookingEntity diag3 = bookingRepository.findById(booked3.diagnosticBookingId()).orElseThrow();
+        bookingLifecycleService.cancelBooking(
+                new ActorContext("p1", AccessMode.ORGANIZATION, providerId, Set.of(), Set.of(),
+                        Set.of("ORG_ADMIN"), Set.of(com.homecare.common.security.RbacConstants.PERM_BOOKING_DISPATCH)),
+                diag3.getId(),
+                EtagSupport.format(diag3.getVersion()),
+                new com.homecare.booking.dto.BookingDtos.CancelBookingRequest("Hết thợ khảo sát"));
+
+        ServiceRequestResponse awaitingAlt = serviceRequestRepository.findById(created3.id()).orElseThrow().getStatus().equals("AWAITING_ALTERNATIVE")
+                ? serviceRequestService.getRequest(new ActorContext(customer, AccessMode.PERSONAL, null, Set.of("CUSTOMER"), Set.of(), Set.of(), Set.of()), created3.id())
+                : null;
+        assertThat(awaitingAlt).isNotNull();
+        assertThat(awaitingAlt.fallbackReason()).isEqualTo("DIAGNOSTIC_BOOKING_CANCELLED");
+
+        ServiceRequestResponse fallbackPicked = serviceRequestService.customerSelectFallbackProvider(
+                customer,
+                created3.id(),
+                new SelectFallbackProviderInput(fallbackProviderId, fallbackOfferingId, "QUOTE_REQUIRED", true, 0L, "CREDIT_FULL"));
+        assertThat(fallbackPicked.inspectionFee()).isEqualTo(120_000L);
+        assertThat(fallbackPicked.inspectionFeePolicy()).isEqualTo("NON_CREDITABLE");
+    }
+
     private static ActorContext orgActor(String userId, UUID orgId) {
         return new ActorContext(userId, AccessMode.ORGANIZATION, orgId,
                 Set.of(), Set.of("ORG_ADMIN"), Set.of(), Set.of());

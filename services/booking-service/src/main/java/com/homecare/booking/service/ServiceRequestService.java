@@ -66,6 +66,7 @@ public class ServiceRequestService {
     private final BookingOutboxEventRepository outboxRepository;
     private final HouseholdVerificationClient householdClient;
     private final ObjectProvider<ProviderGrpcClientAdapter> providerGrpcClientProvider;
+    private final ObjectProvider<BookingLifecycleService> bookingLifecycleServiceProvider;
     private final ObjectMapper objectMapper;
 
     public record CreateServiceRequestInput(
@@ -256,6 +257,14 @@ public class ServiceRequestService {
                                 && !assignedProviderId.toString().equals(offering.getProviderId())) {
                             throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
                                     "serviceOfferingId does not belong to preferredProviderId.");
+                        }
+                        if (!offering.getInspectionFeePolicy().isBlank() || offering.getInspectionFee() > 0) {
+                            fee = offering.getInspectionFee();
+                            String rawPolicy = !offering.getInspectionFeePolicy().isBlank()
+                                    ? offering.getInspectionFeePolicy()
+                                    : input.inspectionFeePolicy();
+                            feePolicy = resolveFeePolicy(rawPolicy, fee);
+                            feeWarningFlag = fee > inspectionFeeWarningThresholdVnd;
                         }
                     }
                 }
@@ -486,6 +495,19 @@ public class ServiceRequestService {
         InspectionFeePolicy feePolicy = input.inspectionFeePolicy() != null && !input.inspectionFeePolicy().isBlank()
                 ? resolveFeePolicy(input.inspectionFeePolicy(), fee)
                 : resolveFeePolicy(req.getInspectionFeePolicy(), fee);
+        if (providerGrpcClientProvider != null && input.serviceOfferingId() != null) {
+            ProviderGrpcClientAdapter grpc = providerGrpcClientProvider.getIfAvailable();
+            if (grpc != null) {
+                var offering = grpc.verifyOffering(input.serviceOfferingId());
+                if (offering != null && (!offering.getInspectionFeePolicy().isBlank() || offering.getInspectionFee() > 0)) {
+                    fee = offering.getInspectionFee();
+                    String rawPolicy = !offering.getInspectionFeePolicy().isBlank()
+                            ? offering.getInspectionFeePolicy()
+                            : input.inspectionFeePolicy();
+                    feePolicy = resolveFeePolicy(rawPolicy, fee);
+                }
+            }
+        }
         if ("AWAITING_PAID_REPAIR_CONSENT".equals(req.getStatus())) {
             req.setRequestType("PAID_REPAIR");
         }
@@ -584,6 +606,43 @@ public class ServiceRequestService {
                     "ServiceRequest in status " + req.getStatus() + " cannot be cancelled.");
         }
         Instant now = Instant.now();
+        String cancelReason = reason != null && !reason.isBlank() ? reason.trim() : "Customer cancelled";
+        if ("DIAGNOSTIC_BOOKED".equals(req.getStatus()) && req.getDiagnosticBookingId() != null) {
+            BookingEntity diag = bookingRepository.lockById(req.getDiagnosticBookingId()).orElse(null);
+            if (diag != null && BookingPurpose.DIAGNOSTIC.name().equals(diag.getPurpose())) {
+                if ("IN_PROGRESS".equals(diag.getStatus()) || "WAITING_FOR_PARTS".equals(diag.getStatus())) {
+                    throw new DomainException(CommonErrorCode.CONFLICT,
+                            "Lịch khảo sát đang thực hiện, không thể hủy yêu cầu.");
+                }
+                if ("REQUESTED".equals(diag.getStatus()) || "ASSIGNED".equals(diag.getStatus())) {
+                    if (diag.getArrivedAt() != null) {
+                        throw new DomainException(CommonErrorCode.CONFLICT,
+                                "Kỹ thuật viên đã đến khảo sát, không thể hủy yêu cầu.");
+                    }
+                    String prevDiagStatus = diag.getStatus();
+                    BookingLifecycleService lifecycle = bookingLifecycleServiceProvider != null
+                            ? bookingLifecycleServiceProvider.getIfAvailable()
+                            : null;
+                    if (lifecycle != null) {
+                        lifecycle.releaseActiveAllocationIfPresent(diag, "ServiceRequest cancelled: " + cancelReason);
+                    } else {
+                        diag.setActiveAllocationOperationId(null);
+                        diag.setAssignedTechnicianId(null);
+                        diag.setAssignedTechnicianProfileId(null);
+                        diag.setAssignedTechnicianName(null);
+                        diag.setAllocationStatus("UNALLOCATED");
+                    }
+                    diag.setStatus("CANCELLED");
+                    diag.setUpdatedAt(now);
+                    BookingEntity savedDiag = bookingRepository.saveAndFlush(diag);
+                    if (lifecycle != null) {
+                        lifecycle.recordHistory(savedDiag.getId(), prevDiagStatus, "CANCELLED",
+                                requesterProfileId, "ServiceRequest cancelled: " + cancelReason);
+                        lifecycle.publishDomainEvent(DomainEventContracts.BOOKING_CANCELLED, savedDiag);
+                    }
+                }
+            }
+        }
         for (QuotationEntity q : quotationRepository.findByServiceRequestIdAndQuoteKindOrderByVersionDesc(requestId, "INITIAL")) {
             if ("SENT".equals(q.getStatus())) {
                 q.setStatus("EXPIRED");
@@ -592,10 +651,38 @@ public class ServiceRequestService {
             }
         }
         req.setStatus("CANCELLED");
-        req.setCancelReason(reason != null && !reason.isBlank() ? reason.trim() : "Customer cancelled");
+        req.setCancelReason(cancelReason);
         req.setStatusChangedAt(now);
         req.setUpdatedAt(now);
         return toResponse(requestRepository.saveAndFlush(req));
+    }
+
+    @Transactional
+    void syncAfterDiagnosticBookingCancelled(UUID serviceRequestId, boolean cancelledByProvider, String reason, Instant now) {
+        if (serviceRequestId == null) {
+            return;
+        }
+        requestRepository.lockById(serviceRequestId).ifPresent(req -> {
+            if (!"DIAGNOSTIC_BOOKED".equals(req.getStatus())) {
+                return;
+            }
+            if (cancelledByProvider) {
+                req.setStatus("AWAITING_ALTERNATIVE");
+                req.setFallbackReason("DIAGNOSTIC_BOOKING_CANCELLED");
+                req.setFallbackNotifiedAt(now);
+                req.setExpiryWarningNotifiedAt(null);
+                req.setStatusChangedAt(now);
+                req.setUpdatedAt(now);
+                ServiceRequestEntity saved = requestRepository.saveAndFlush(req);
+                publishEvent("service.request.fallback.available.v1", saved, now);
+            } else {
+                req.setStatus("CANCELLED");
+                req.setCancelReason(reason != null && !reason.isBlank() ? reason.trim() : "Diagnostic booking cancelled");
+                req.setStatusChangedAt(now);
+                req.setUpdatedAt(now);
+                requestRepository.saveAndFlush(req);
+            }
+        });
     }
 
     @Transactional

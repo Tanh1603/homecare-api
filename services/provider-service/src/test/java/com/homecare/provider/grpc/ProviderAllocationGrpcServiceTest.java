@@ -84,6 +84,7 @@ class ProviderAllocationGrpcServiceTest {
         assertThat(verifyHolder[0].getActive()).isTrue();
         assertThat(verifyHolder[0].getCategory()).isEqualTo("AC");
         assertThat(verifyHolder[0].getBasePrice()).isEqualTo(250_000L);
+        assertThat(verifyHolder[0].getInspectionFee()).isEqualTo(0L);
 
         UUID bookingId = UUID.randomUUID();
         Instant start = Instant.now().plus(5, ChronoUnit.HOURS);

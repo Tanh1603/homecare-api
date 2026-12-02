@@ -124,6 +124,46 @@ class LifecycleNotificationConsumerTest {
                 .hasRootCauseMessage("broker down");
     }
 
+    @Test
+    void handlesQuotationAcceptedMatchedAndRescheduleLifecycleEvents() {
+        String customer = "resched-cust-" + UUID.randomUUID();
+        String tech = "resched-tech-" + UUID.randomUUID();
+        String reqId = UUID.randomUUID().toString();
+        String bookingId = UUID.randomUUID().toString();
+
+        consumer.onDomainEvent(event("evt-sr-matched", DomainEventContracts.SERVICE_REQUEST_PROVIDER_MATCHED, """
+                "requesterProfileId":"%s","serviceRequestId":"%s"
+                """.formatted(customer, reqId)));
+        consumer.onDomainEvent(event("evt-q-accepted", DomainEventContracts.QUOTATION_ACCEPTED, """
+                "requesterProfileId":"%s","serviceRequestId":"%s"
+                """.formatted(customer, reqId)));
+        // Customer-initiated reschedule must not notify the customer themselves
+        consumer.onDomainEvent(event("evt-resched-self", DomainEventContracts.BOOKING_RESCHEDULE_REQUESTED, """
+                "requesterProfileId":"%s","bookingId":"%s","pendingRescheduleBy":"CUSTOMER"
+                """.formatted(customer, bookingId)));
+        // Provider-initiated reschedule notifies the customer
+        consumer.onDomainEvent(event("evt-resched-prov", DomainEventContracts.BOOKING_RESCHEDULE_REQUESTED, """
+                "requesterProfileId":"%s","bookingId":"%s","pendingRescheduleBy":"PROVIDER"
+                """.formatted(customer, bookingId)));
+        consumer.onDomainEvent(event("evt-resched-conf", DomainEventContracts.BOOKING_RESCHEDULE_CONFIRMED, """
+                "requesterProfileId":"%s","technicianProfileId":"%s","bookingId":"%s"
+                """.formatted(customer, tech, bookingId)));
+        consumer.onDomainEvent(event("evt-resched-decl", DomainEventContracts.BOOKING_RESCHEDULE_DECLINED, """
+                "requesterProfileId":"%s","bookingId":"%s"
+                """.formatted(customer, bookingId)));
+
+        var custInbox = inboxService.inboxPage(customer, 1, 20).items();
+        assertThat(custInbox).hasSize(5);
+        assertThat(custInbox).anySatisfy(n -> assertThat(n.title()).contains("tiếp nhận"));
+        assertThat(custInbox).anySatisfy(n -> assertThat(n.title()).contains("xác nhận"));
+        assertThat(custInbox).anySatisfy(n -> assertThat(n.title()).contains("được đổi giờ"));
+        assertThat(custInbox).anySatisfy(n -> assertThat(n.body()).contains("từ chối"));
+
+        var techInbox = inboxService.inboxPage(tech, 1, 20).items();
+        assertThat(techInbox).hasSize(1);
+        assertThat(techInbox.getFirst().title()).contains("thay đổi thời gian");
+    }
+
     private String event(String id, String type, String data) {
         return """
                 {"eventId":"%s","eventType":"%s","data":{%s}}

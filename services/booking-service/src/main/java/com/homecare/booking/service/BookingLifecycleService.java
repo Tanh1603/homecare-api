@@ -494,7 +494,8 @@ public class BookingLifecycleService {
             UUID bookingId,
             String ifMatchHeader,
             CancelBookingRequest request) {
-        BookingEntity booking = requireBooking(bookingId);
+        BookingEntity booking = bookingRepository.lockById(bookingId)
+                .orElseThrow(() -> new DomainException(BookingErrorCode.BOOKING_NOT_FOUND));
         accessPolicy.assertCanCancel(actor, booking);
         EtagSupport.verifyIfMatch(ifMatchHeader, booking.getVersion());
         if (!"REQUESTED".equals(booking.getStatus()) && !"ASSIGNED".equals(booking.getStatus())) {
@@ -512,9 +513,14 @@ public class BookingLifecycleService {
                 : "Cancelled";
         releaseActiveAllocationIfPresent(booking, reason);
         booking.setStatus("CANCELLED");
-        booking.setUpdatedAt(Instant.now());
+        Instant now = Instant.now();
+        booking.setUpdatedAt(now);
         BookingEntity saved = bookingRepository.saveAndFlush(booking);
         recordHistory(bookingId, previous, "CANCELLED", actor.userId(), reason);
+        if (BookingPurpose.DIAGNOSTIC.name().equals(saved.getPurpose()) && saved.getServiceRequestId() != null) {
+            serviceRequestService.syncAfterDiagnosticBookingCancelled(
+                    saved.getServiceRequestId(), actor.mode() == AccessMode.ORGANIZATION, reason, now);
+        }
         publishDomainEvent(
                 BookingPurpose.INSTALLATION.name().equals(saved.getPurpose())
                         ? "INSTALLATION_CANCELLED"
@@ -603,7 +609,13 @@ public class BookingLifecycleService {
         booking.setPendingRescheduleBy(null);
         booking.setPendingRescheduleReason(null);
         booking.setUpdatedAt(now);
-        return toBookingResponse(bookingRepository.saveAndFlush(booking));
+        BookingEntity saved = bookingRepository.saveAndFlush(booking);
+        publishDomainEvent(
+                request != null && request.approved()
+                        ? DomainEventContracts.BOOKING_RESCHEDULE_CONFIRMED
+                        : DomainEventContracts.BOOKING_RESCHEDULE_DECLINED,
+                saved);
+        return toBookingResponse(saved);
     }
 
     @Transactional
@@ -748,7 +760,8 @@ public class BookingLifecycleService {
             UUID bookingId,
             String ifMatchHeader,
             CreateWorkUpdateRequest request) {
-        BookingEntity booking = requireBooking(bookingId);
+        BookingEntity booking = bookingRepository.lockById(bookingId)
+                .orElseThrow(() -> new DomainException(BookingErrorCode.BOOKING_NOT_FOUND));
         accessPolicy.assertCanAppendWorkUpdate(actor, booking);
         EtagSupport.verifyIfMatch(ifMatchHeader, booking.getVersion());
         String kind = request.kind().trim().toUpperCase();
@@ -1549,6 +1562,9 @@ public class BookingLifecycleService {
         data.put("purpose", booking.getPurpose());
         data.put("orderId", booking.getOrderId());
         data.put("orderLineId", booking.getOrderLineId());
+        if (booking.getPendingRescheduleBy() != null) {
+            data.put("pendingRescheduleBy", booking.getPendingRescheduleBy());
+        }
         if (DomainEventContracts.BOOKING_ACCEPTED.equals(eventType)) {
             Instant acceptedAt = booking.getAcceptedAt() != null ? booking.getAcceptedAt() : now;
             data.put("acceptedAt", acceptedAt.toString());
