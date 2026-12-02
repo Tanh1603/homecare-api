@@ -187,4 +187,96 @@ class SupabaseUserStatusTest {
         assertThat(captor.getValue().getRoutingKey())
                 .isEqualTo(com.homecare.common.event.DomainEventContracts.USER_SUSPENDED);
     }
+
+    @Test
+    void updateUserStatusSucceedsForManagedAccountWithoutProfileRow() throws Exception {
+        var authCalls = new java.util.concurrent.atomic.AtomicInteger();
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/auth/v1/admin/users", exchange -> {
+            authCalls.incrementAndGet();
+            exchange.sendResponseHeaders(200, -1);
+            exchange.close();
+        });
+        server.createContext("/rest/v1/profiles", exchange -> {
+            byte[] json = "[]".getBytes(UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, json.length);
+            exchange.getResponseBody().write(json);
+            exchange.close();
+        });
+        server.start();
+        try {
+            var client = new SupabaseRoleClient("http://127.0.0.1:" + server.getAddress().getPort(), "test-secret", "role");
+            UUID managedUser = UUID.randomUUID();
+            assertThatCode(() -> client.updateUserStatus(managedUser, "SUSPENDED")).doesNotThrowAnyException();
+            assertThatCode(() -> client.updateUserStatus(managedUser, "ACTIVE")).doesNotThrowAnyException();
+            assertThat(authCalls.get()).isEqualTo(3);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void fetchProfilesBatchFallsBackToAuthAdminWhenProfileRowMissing() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/rest/v1/profiles", exchange -> {
+            byte[] json = "[{\"id\":\"cust-1\",\"full_name\":\"Khách Hàng A\"}]".getBytes(UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, json.length);
+            exchange.getResponseBody().write(json);
+            exchange.close();
+        });
+        server.createContext("/auth/v1/admin/users/tech-1", exchange -> {
+            byte[] json = "{\"id\":\"tech-1\",\"email\":\"tech@homecare.vn\",\"user_metadata\":{\"full_name\":\"Nguyễn Văn Kỹ Thuật\"}}".getBytes(UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, json.length);
+            exchange.getResponseBody().write(json);
+            exchange.close();
+        });
+        server.start();
+        try {
+            var client = new SupabaseRoleClient("http://127.0.0.1:" + server.getAddress().getPort(), "test-secret", "role");
+            var result = client.fetchProfilesBatch(java.util.List.of("cust-1", "tech-1"));
+            assertThat(result).containsOnlyKeys("cust-1", "tech-1");
+            assertThat(result.get("cust-1").fullName()).isEqualTo("Khách Hàng A");
+            assertThat(result.get("tech-1").fullName()).isEqualTo("Nguyễn Văn Kỹ Thuật");
+            assertThat(result.get("tech-1").email()).isEqualTo("tech@homecare.vn");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void listUsersIgnoresUserMetadataRoleSpoofingAndMarksManagedWithoutRolesUnassigned() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/auth/v1/admin/users", exchange -> {
+            byte[] json = """
+                    {"users":[
+                      {"id":"spoof-1","email":"spoof@example.com","user_metadata":{"role":"ADMIN"},"app_metadata":{}},
+                      {"id":"managed-1","email":"staff@example.com","user_metadata":{"full_name":"Staff One"},"app_metadata":{"account_type":"MANAGED"}}
+                    ]}""".getBytes(UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, json.length);
+            exchange.getResponseBody().write(json);
+            exchange.close();
+        });
+        server.createContext("/rest/v1/user_roles", exchange -> {
+            byte[] json = "[]".getBytes(UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, json.length);
+            exchange.getResponseBody().write(json);
+            exchange.close();
+        });
+        server.start();
+        try {
+            var client = new SupabaseRoleClient("http://127.0.0.1:" + server.getAddress().getPort(), "test-secret", "role");
+            var users = client.listUsers();
+            assertThat(users).extracting("id", "role")
+                    .containsExactly(
+                            tuple("spoof-1", "CUSTOMER"),
+                            tuple("managed-1", "UNASSIGNED"));
+        } finally {
+            server.stop(0);
+        }
+    }
 }

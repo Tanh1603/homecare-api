@@ -129,13 +129,15 @@ public class SupabaseRoleClient {
         if (!isConfigured() || userIds == null || userIds.isEmpty()) {
             return Map.of();
         }
-        String joined = userIds.stream()
+        List<String> distinctIds = userIds.stream()
                 .filter(id -> id != null && !id.isBlank())
                 .distinct()
-                .collect(Collectors.joining(","));
-        if (joined.isBlank()) {
+                .toList();
+        if (distinctIds.isEmpty()) {
             return Map.of();
         }
+        Map<String, ProfileSummary> result = new LinkedHashMap<>();
+        String joined = String.join(",", distinctIds);
         try {
             List<Map<String, Object>> rows = restClient.get()
                     .uri("/rest/v1/profiles?id=in.({ids})&select=id,full_name", joined)
@@ -143,20 +145,49 @@ public class SupabaseRoleClient {
                     .header("Authorization", "Bearer " + secretKey)
                     .retrieve()
                     .body(new ParameterizedTypeReference<>() {});
-            if (rows == null || rows.isEmpty()) {
-                return Map.of();
-            }
-            Map<String, ProfileSummary> result = new LinkedHashMap<>();
-            for (Map<String, Object> row : rows) {
-                String id = asString(row.get("id"));
-                if (id != null) {
-                    result.put(id, new ProfileSummary(asString(row.get("full_name")), null));
+            if (rows != null) {
+                for (Map<String, Object> row : rows) {
+                    String id = asString(row.get("id"));
+                    if (id != null) {
+                        result.put(id, new ProfileSummary(asString(row.get("full_name")), null));
+                    }
                 }
             }
-            return result;
         } catch (Exception ex) {
             log.warn("[ORG-MEMBERS] Failed batch profile lookup: {}", ex.getMessage());
-            return Map.of();
+        }
+        for (String id : distinctIds) {
+            if (!result.containsKey(id)) {
+                ProfileSummary authSummary = fetchAuthUserSummary(id);
+                if (authSummary != null) {
+                    result.put(id, authSummary);
+                }
+            }
+        }
+        return result;
+    }
+
+    private ProfileSummary fetchAuthUserSummary(String userId) {
+        try {
+            Map<String, Object> user = restClient.get()
+                    .uri("/auth/v1/admin/users/{id}", userId)
+                    .header("apikey", secretKey)
+                    .header("Authorization", "Bearer " + secretKey)
+                    .retrieve()
+                    .body(new ParameterizedTypeReference<>() {});
+            if (user == null) {
+                return null;
+            }
+            String email = asString(user.get("email"));
+            Map<?, ?> userMeta = user.get("user_metadata") instanceof Map<?, ?> m ? m : Map.of();
+            String fullName = firstNonBlank(
+                    asString(userMeta.get("full_name")),
+                    asString(userMeta.get("name")),
+                    email != null && email.contains("@") ? email.substring(0, email.indexOf('@')) : userId);
+            return new ProfileSummary(fullName, email);
+        } catch (Exception ex) {
+            log.warn("[ORG-MEMBERS] Failed Auth Admin lookup for userId={}: {}", userId, ex.getMessage());
+            return null;
         }
     }
 
@@ -270,7 +301,7 @@ public class SupabaseRoleClient {
                     asString(userMeta.get("full_name")),
                     asString(userMeta.get("name")),
                     email != null && email.contains("@") ? email.substring(0, email.indexOf('@')) : id);
-            String role = resolveHighestRole(appMeta, userMeta, dbRolesByUser.getOrDefault(id, List.of()));
+            String role = resolveHighestRole(appMeta, dbRolesByUser.getOrDefault(id, List.of()));
             String status = isUserSuspended(user, appMeta) ? "SUSPENDED" : "ACTIVE";
             Instant createdAt = parseInstant(asString(user.get("created_at")));
             result.add(new AdminUserResponse(id, fullName, email != null ? email : "", role, status, createdAt));
@@ -361,7 +392,7 @@ public class SupabaseRoleClient {
                 .retrieve()
                 .body(new ParameterizedTypeReference<>() {});
         if (updatedProfiles == null || updatedProfiles.isEmpty()) {
-            throw new DomainException(RESOURCE_NOT_FOUND, "User profile row not found.");
+            log.debug("[ADMIN-USERS] No customer profile row for userId={}; auth ban/status updated only.", userId);
         }
 
         if ("SUSPENDED".equals(status)) {
@@ -435,20 +466,24 @@ public class SupabaseRoleClient {
         return result;
     }
 
-    private String resolveHighestRole(Map<?, ?> appMeta, Map<?, ?> userMeta, List<String> dbRoles) {
+    private String resolveHighestRole(Map<?, ?> appMeta, List<String> dbRoles) {
         List<String> roles = new ArrayList<>();
         if (dbRoles != null) {
             roles.addAll(dbRoles);
         }
         collectStrings(appMeta.get("roles"), roles);
         collectStrings(appMeta.get("user_roles"), roles);
-        collectStrings(userMeta.get("role"), roles);
         for (String candidate : List.of("ADMIN", "ORGANIZATION", "TECHNICIAN", "CUSTOMER")) {
             if (roles.stream().anyMatch(r -> r.equalsIgnoreCase(candidate))) {
                 return candidate;
             }
         }
-        return roles.isEmpty() ? "CUSTOMER" : roles.get(0).toUpperCase();
+        if (roles.isEmpty()) {
+            return "MANAGED".equalsIgnoreCase(asString(appMeta.get("account_type")))
+                    ? "UNASSIGNED"
+                    : "CUSTOMER";
+        }
+        return roles.get(0).toUpperCase();
     }
 
     private void collectStrings(Object value, List<String> out) {
