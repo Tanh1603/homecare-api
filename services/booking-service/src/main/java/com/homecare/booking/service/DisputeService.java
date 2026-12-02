@@ -105,6 +105,7 @@ public class DisputeService {
             booking.setStatus(BookingStatus.DISPUTED.name());
             booking.setAutoAcceptAt(null);
             booking.setRevisionRequestedAt(null);
+            BookingLifecycleService.clearPendingReschedule(booking);
             booking.setUpdatedAt(now);
             bookingRepository.saveAndFlush(booking);
             lifecycleService.recordHistory(bookingId, status, BookingStatus.DISPUTED.name(), actor.userId(),

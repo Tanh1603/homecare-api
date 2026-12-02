@@ -188,7 +188,15 @@ public class DomainEventConsumer {
                         "serviceRequestId");
                 case DomainEventContracts.BOOKING_RESCHEDULE_REQUESTED -> {
                     String bookingId = stringField(data, "bookingId");
-                    if (!"CUSTOMER".equalsIgnoreCase(stringField(data, "pendingRescheduleBy"))) {
+                    if ("CUSTOMER".equalsIgnoreCase(stringField(data, "pendingRescheduleBy"))) {
+                        String fallbackOrg = stringField(data, "providerId").isBlank()
+                                ? "" : "org:" + stringField(data, "providerId");
+                        recordForRecipients(
+                                eventId, eventType, data, "providerRecipientProfileIds", fallbackOrg,
+                                "Khách hàng đề xuất đổi lịch hẹn",
+                                "Khách hàng vừa gửi đề xuất thay đổi thời gian cho lịch hẹn #" + bookingId + ".",
+                                lifecycleData("bookingId", bookingId, "/org/bookings"));
+                    } else {
                         inboxService.recordIfAbsent(
                                 eventId,
                                 stringField(data, "requesterProfileId"),
@@ -200,13 +208,23 @@ public class DomainEventConsumer {
                 }
                 case DomainEventContracts.BOOKING_RESCHEDULE_CONFIRMED -> {
                     String bookingId = stringField(data, "bookingId");
-                    inboxService.recordIfAbsent(
-                            eventId,
-                            stringField(data, "requesterProfileId"),
-                            eventType,
-                            "Lịch hẹn đã được đổi giờ",
-                            "Đề xuất thay đổi thời gian cho lịch hẹn dịch vụ đã được xác nhận.",
-                            Map.of("bookingId", bookingId));
+                    if ("CUSTOMER".equalsIgnoreCase(stringField(data, "rescheduleResponder"))) {
+                        String fallbackOrg = stringField(data, "providerId").isBlank()
+                                ? "" : "org:" + stringField(data, "providerId");
+                        recordForRecipients(
+                                eventId, eventType, data, "providerRecipientProfileIds", fallbackOrg,
+                                "Khách hàng đã xác nhận đổi lịch hẹn",
+                                "Khách hàng đã chấp nhận đề xuất đổi thời gian cho lịch hẹn #" + bookingId + ".",
+                                lifecycleData("bookingId", bookingId, "/org/bookings"));
+                    } else {
+                        inboxService.recordIfAbsent(
+                                eventId,
+                                stringField(data, "requesterProfileId"),
+                                eventType,
+                                "Lịch hẹn đã được đổi giờ",
+                                "Đề xuất thay đổi thời gian cho lịch hẹn dịch vụ đã được xác nhận.",
+                                Map.of("bookingId", bookingId));
+                    }
                     String technicianProfileId = stringField(data, "technicianProfileId");
                     if (!technicianProfileId.isBlank()) {
                         inboxService.recordIfAbsent(
@@ -220,13 +238,23 @@ public class DomainEventConsumer {
                 }
                 case DomainEventContracts.BOOKING_RESCHEDULE_DECLINED -> {
                     String bookingId = stringField(data, "bookingId");
-                    inboxService.recordIfAbsent(
-                            eventId,
-                            stringField(data, "requesterProfileId"),
-                            eventType,
-                            "Đề xuất đổi lịch chưa được chấp nhận",
-                            "Đề xuất thay đổi thời gian lịch hẹn dịch vụ đã bị từ chối.",
-                            Map.of("bookingId", bookingId));
+                    if ("CUSTOMER".equalsIgnoreCase(stringField(data, "rescheduleResponder"))) {
+                        String fallbackOrg = stringField(data, "providerId").isBlank()
+                                ? "" : "org:" + stringField(data, "providerId");
+                        recordForRecipients(
+                                eventId, eventType, data, "providerRecipientProfileIds", fallbackOrg,
+                                "Khách hàng từ chối đề xuất đổi lịch",
+                                "Khách hàng chưa đồng ý thay đổi thời gian cho lịch hẹn #" + bookingId + ".",
+                                lifecycleData("bookingId", bookingId, "/org/bookings"));
+                    } else {
+                        inboxService.recordIfAbsent(
+                                eventId,
+                                stringField(data, "requesterProfileId"),
+                                eventType,
+                                "Đề xuất đổi lịch chưa được chấp nhận",
+                                "Đề xuất thay đổi thời gian lịch hẹn dịch vụ đã bị từ chối.",
+                                Map.of("bookingId", bookingId));
+                    }
                 }
                 case DomainEventContracts.BOOKING_TECHNICIAN_NO_SHOW -> {
                     String bookingId = stringField(data, "bookingId");

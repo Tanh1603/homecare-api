@@ -22,6 +22,7 @@ import com.homecare.booking.entity.BookingEntity;
 import com.homecare.booking.entity.BookingOutboxEventEntity;
 import com.homecare.booking.entity.BookingPurpose;
 import com.homecare.booking.entity.ServiceRequestEntity;
+import com.homecare.booking.exception.BookingErrorCode;
 import com.homecare.booking.repository.BookingOutboxEventRepository;
 import com.homecare.booking.repository.BookingRepository;
 import com.homecare.booking.repository.BookingPaymentRepository;
@@ -236,38 +237,22 @@ public class ServiceRequestService {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
                     "preferredProviderId is required for directed 1-to-1 ServiceRequest (D-22).");
         }
-        if (assignedProviderId != null && providerGrpcClientProvider != null) {
-            ProviderGrpcClientAdapter grpc = providerGrpcClientProvider.getIfAvailable();
-            if (grpc != null) {
-                if (grpc.isUserMemberOfProvider(assignedProviderId, requesterProfileId)) {
-                    throw new DomainException(CommonErrorCode.OPERATION_FORBIDDEN,
-                            "Active organization members cannot create a personal service request for their own organization (D-29).");
-                }
-                if (input.serviceOfferingId() != null) {
-                    var offering = grpc.verifyOffering(input.serviceOfferingId());
-                    if (offering != null) {
-                        if (!offering.getActive()) {
-                            throw new DomainException(CommonErrorCode.CONFLICT, "Selected service offering is not active.");
-                        }
-                        if (!offering.getPriceType().isBlank()) {
-                            priceType = offering.getPriceType();
-                            if ("FIXED".equalsIgnoreCase(priceType)) agreedFixedPrice = offering.getBasePrice();
-                        }
-                        if (!offering.getProviderId().isBlank()
-                                && !assignedProviderId.toString().equals(offering.getProviderId())) {
-                            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
-                                    "serviceOfferingId does not belong to preferredProviderId.");
-                        }
-                        if (!offering.getInspectionFeePolicy().isBlank() || offering.getInspectionFee() > 0) {
-                            fee = offering.getInspectionFee();
-                            String rawPolicy = !offering.getInspectionFeePolicy().isBlank()
-                                    ? offering.getInspectionFeePolicy()
-                                    : input.inspectionFeePolicy();
-                            feePolicy = resolveFeePolicy(rawPolicy, fee);
-                            feeWarningFlag = fee > inspectionFeeWarningThresholdVnd;
-                        }
-                    }
-                }
+        if (assignedProviderId != null) {
+            ProviderGrpcClientAdapter grpc = providerGrpcClientProvider != null
+                    ? providerGrpcClientProvider.getIfAvailable()
+                    : null;
+            if (grpc != null && grpc.isUserMemberOfProvider(assignedProviderId, requesterProfileId)) {
+                throw new DomainException(CommonErrorCode.OPERATION_FORBIDDEN,
+                        "Active organization members cannot create a personal service request for their own organization (D-29).");
+            }
+            if (input.serviceOfferingId() != null) {
+                VerifiedOfferingSnapshot verified = verifyOfferingAuthoritatively(
+                        grpc, input.serviceOfferingId(), assignedProviderId);
+                priceType = verified.priceType();
+                agreedFixedPrice = verified.agreedFixedPrice();
+                fee = verified.inspectionFee();
+                feePolicy = verified.inspectionFeePolicy();
+                feeWarningFlag = fee > inspectionFeeWarningThresholdVnd;
             }
         }
         String initialStatus = "AWAITING_PROVIDER";
@@ -471,23 +456,6 @@ public class ServiceRequestService {
         }
         Long fallbackFixedPrice = null;
         String fallbackPriceType = input.priceType();
-        if (providerGrpcClientProvider != null) {
-            ProviderGrpcClientAdapter grpc = providerGrpcClientProvider.getIfAvailable();
-            if (grpc != null && grpc.isUserMemberOfProvider(input.providerId(), requesterProfileId)) {
-                throw new DomainException(CommonErrorCode.OPERATION_FORBIDDEN,
-                        "Active organization members cannot select their own organization (D-29).");
-            }
-            if (grpc != null && input.serviceOfferingId() != null) {
-                var offering = grpc.verifyOffering(input.serviceOfferingId());
-                if (offering != null) {
-                    if (!offering.getActive() || !input.providerId().toString().equals(offering.getProviderId())) {
-                        throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Dịch vụ không thuộc đơn vị đã chọn hoặc đã ngừng nhận lịch.");
-                    }
-                    fallbackPriceType = offering.getPriceType();
-                    if ("FIXED".equalsIgnoreCase(fallbackPriceType)) fallbackFixedPrice = offering.getBasePrice();
-                }
-            }
-        }
         long fee = input.inspectionFee() != null ? input.inspectionFee() : req.getInspectionFee();
         if (fee < 0) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "inspectionFee must be >= 0.");
@@ -495,18 +463,20 @@ public class ServiceRequestService {
         InspectionFeePolicy feePolicy = input.inspectionFeePolicy() != null && !input.inspectionFeePolicy().isBlank()
                 ? resolveFeePolicy(input.inspectionFeePolicy(), fee)
                 : resolveFeePolicy(req.getInspectionFeePolicy(), fee);
-        if (providerGrpcClientProvider != null && input.serviceOfferingId() != null) {
-            ProviderGrpcClientAdapter grpc = providerGrpcClientProvider.getIfAvailable();
-            if (grpc != null) {
-                var offering = grpc.verifyOffering(input.serviceOfferingId());
-                if (offering != null && (!offering.getInspectionFeePolicy().isBlank() || offering.getInspectionFee() > 0)) {
-                    fee = offering.getInspectionFee();
-                    String rawPolicy = !offering.getInspectionFeePolicy().isBlank()
-                            ? offering.getInspectionFeePolicy()
-                            : input.inspectionFeePolicy();
-                    feePolicy = resolveFeePolicy(rawPolicy, fee);
-                }
-            }
+        ProviderGrpcClientAdapter grpc = providerGrpcClientProvider != null
+                ? providerGrpcClientProvider.getIfAvailable()
+                : null;
+        if (grpc != null && grpc.isUserMemberOfProvider(input.providerId(), requesterProfileId)) {
+            throw new DomainException(CommonErrorCode.OPERATION_FORBIDDEN,
+                    "Active organization members cannot select their own organization (D-29).");
+        }
+        if (input.serviceOfferingId() != null) {
+            VerifiedOfferingSnapshot verified = verifyOfferingAuthoritatively(
+                    grpc, input.serviceOfferingId(), input.providerId());
+            fallbackPriceType = verified.priceType();
+            fallbackFixedPrice = verified.agreedFixedPrice();
+            fee = verified.inspectionFee();
+            feePolicy = verified.inspectionFeePolicy();
         }
         if ("AWAITING_PAID_REPAIR_CONSENT".equals(req.getStatus())) {
             req.setRequestType("PAID_REPAIR");
@@ -632,6 +602,7 @@ public class ServiceRequestService {
                         diag.setAssignedTechnicianName(null);
                         diag.setAllocationStatus("UNALLOCATED");
                     }
+                    BookingLifecycleService.clearPendingReschedule(diag);
                     diag.setStatus("CANCELLED");
                     diag.setUpdatedAt(now);
                     BookingEntity savedDiag = bookingRepository.saveAndFlush(diag);
@@ -655,6 +626,65 @@ public class ServiceRequestService {
         req.setStatusChangedAt(now);
         req.setUpdatedAt(now);
         return toResponse(requestRepository.saveAndFlush(req));
+    }
+
+    private record VerifiedOfferingSnapshot(
+            String priceType,
+            Long agreedFixedPrice,
+            long inspectionFee,
+            InspectionFeePolicy inspectionFeePolicy) {
+    }
+
+    private VerifiedOfferingSnapshot verifyOfferingAuthoritatively(
+            ProviderGrpcClientAdapter grpc,
+            UUID serviceOfferingId,
+            UUID expectedProviderId) {
+        if (grpc == null) {
+            throw new DomainException(BookingErrorCode.SERVICE_NOT_AVAILABLE,
+                    "Unable to verify selected service offering.");
+        }
+        com.homecare.provider.v1.VerifyOfferingResponse offering;
+        try {
+            offering = grpc.verifyOffering(serviceOfferingId);
+        } catch (DomainException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new DomainException(BookingErrorCode.SERVICE_NOT_AVAILABLE,
+                    "Unable to verify selected service offering.");
+        }
+        if (offering == null || !offering.getActive()) {
+            throw new DomainException(CommonErrorCode.CONFLICT, "Selected service offering is not active.");
+        }
+        if (offering.getProviderId().isBlank()
+                || !expectedProviderId.toString().equals(offering.getProviderId())) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "serviceOfferingId does not belong to selected provider.");
+        }
+        if (offering.getInspectionFee() < 0) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "inspectionFee must be >= 0.");
+        }
+        String resolvedPriceType = !offering.getPriceType().isBlank()
+                ? offering.getPriceType().trim().toUpperCase()
+                : "FIXED";
+        Long resolvedFixedPrice = "FIXED".equals(resolvedPriceType) ? offering.getBasePrice() : null;
+        if ("FIXED".equals(resolvedPriceType)) {
+            return new VerifiedOfferingSnapshot(resolvedPriceType, resolvedFixedPrice, 0L, InspectionFeePolicy.NO_FEE);
+        }
+        long resolvedFee = offering.getInspectionFee();
+        String rawPolicy = offering.getInspectionFeePolicy();
+        InspectionFeePolicy resolvedPolicy = (rawPolicy == null || rawPolicy.isBlank())
+                ? (resolvedFee > 0 ? InspectionFeePolicy.CREDIT_FULL : InspectionFeePolicy.NO_FEE)
+                : resolveFeePolicy(rawPolicy, resolvedFee);
+        if (resolvedPolicy == InspectionFeePolicy.NO_FEE) {
+            resolvedFee = 0L;
+        }
+        return new VerifiedOfferingSnapshot(resolvedPriceType, null, resolvedFee, resolvedPolicy);
+    }
+
+    void lockServiceRequest(UUID serviceRequestId) {
+        if (serviceRequestId != null) {
+            requestRepository.lockById(serviceRequestId);
+        }
     }
 
     @Transactional

@@ -210,6 +210,7 @@ public class BookingExecutionService {
         booking.setStatus(BookingStatus.IN_PROGRESS.name());
         booking.setWaitingForPartsSince(null);
         booking.setWaitingForPartsReminderStage(0);
+        BookingLifecycleService.clearPendingReschedule(booking);
         booking.setUpdatedAt(now);
         BookingEntity saved = bookingRepository.saveAndFlush(booking);
         String note = request != null && request.note() != null && !request.note().isBlank()
@@ -361,6 +362,7 @@ public class BookingExecutionService {
         booking.setStatus(BookingStatus.CUSTOMER_NO_SHOW.name());
         booking.setQuotedPrice(0L);
         booking.setCustomerNoShowEvidenceId(evidence.getId());
+        BookingLifecycleService.clearPendingReschedule(booking);
         booking.setUpdatedAt(now);
         BookingEntity saved = bookingRepository.saveAndFlush(booking);
         lifecycleService.recordHistory(bookingId, previous, saved.getStatus(), actor.userId(),
@@ -468,6 +470,7 @@ public class BookingExecutionService {
         booking.setNotificationFailed(false);
         booking.setAutoAcceptAt(null);
         booking.setAcceptanceReminderSentAt(null);
+        BookingLifecycleService.clearPendingReschedule(booking);
         booking.setUpdatedAt(now);
         BookingEntity saved = bookingRepository.saveAndFlush(booking);
 

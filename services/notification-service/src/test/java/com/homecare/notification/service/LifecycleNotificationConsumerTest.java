@@ -125,9 +125,11 @@ class LifecycleNotificationConsumerTest {
     }
 
     @Test
-    void handlesQuotationAcceptedMatchedAndRescheduleLifecycleEvents() {
+    void handlesQuotationAcceptedMatchedAndBidirectionalRescheduleLifecycleEvents() {
         String customer = "resched-cust-" + UUID.randomUUID();
         String tech = "resched-tech-" + UUID.randomUUID();
+        String orgMember = "resched-org-" + UUID.randomUUID();
+        String providerId = UUID.randomUUID().toString();
         String reqId = UUID.randomUUID().toString();
         String bookingId = UUID.randomUUID().toString();
 
@@ -137,20 +139,31 @@ class LifecycleNotificationConsumerTest {
         consumer.onDomainEvent(event("evt-q-accepted", DomainEventContracts.QUOTATION_ACCEPTED, """
                 "requesterProfileId":"%s","serviceRequestId":"%s"
                 """.formatted(customer, reqId)));
-        // Customer-initiated reschedule must not notify the customer themselves
-        consumer.onDomainEvent(event("evt-resched-self", DomainEventContracts.BOOKING_RESCHEDULE_REQUESTED, """
-                "requesterProfileId":"%s","bookingId":"%s","pendingRescheduleBy":"CUSTOMER"
-                """.formatted(customer, bookingId)));
-        // Provider-initiated reschedule notifies the customer
-        consumer.onDomainEvent(event("evt-resched-prov", DomainEventContracts.BOOKING_RESCHEDULE_REQUESTED, """
-                "requesterProfileId":"%s","bookingId":"%s","pendingRescheduleBy":"PROVIDER"
-                """.formatted(customer, bookingId)));
-        consumer.onDomainEvent(event("evt-resched-conf", DomainEventContracts.BOOKING_RESCHEDULE_CONFIRMED, """
-                "requesterProfileId":"%s","technicianProfileId":"%s","bookingId":"%s"
-                """.formatted(customer, tech, bookingId)));
-        consumer.onDomainEvent(event("evt-resched-decl", DomainEventContracts.BOOKING_RESCHEDULE_DECLINED, """
-                "requesterProfileId":"%s","bookingId":"%s"
-                """.formatted(customer, bookingId)));
+
+        // Customer proposes reschedule -> org notified, customer NOT notified
+        consumer.onDomainEvent(event("evt-resched-cust-req", DomainEventContracts.BOOKING_RESCHEDULE_REQUESTED, """
+                "requesterProfileId":"%s","providerId":"%s","providerRecipientProfileIds":["%s"],"bookingId":"%s","pendingRescheduleBy":"CUSTOMER"
+                """.formatted(customer, providerId, orgMember, bookingId)));
+        // Provider proposes reschedule -> customer notified, org NOT notified
+        consumer.onDomainEvent(event("evt-resched-prov-req", DomainEventContracts.BOOKING_RESCHEDULE_REQUESTED, """
+                "requesterProfileId":"%s","providerId":"%s","providerRecipientProfileIds":["%s"],"bookingId":"%s","pendingRescheduleBy":"PROVIDER"
+                """.formatted(customer, providerId, orgMember, bookingId)));
+        // Provider confirms reschedule -> customer + technician notified, org NOT notified
+        consumer.onDomainEvent(event("evt-resched-prov-conf", DomainEventContracts.BOOKING_RESCHEDULE_CONFIRMED, """
+                "requesterProfileId":"%s","providerId":"%s","providerRecipientProfileIds":["%s"],"technicianProfileId":"%s","bookingId":"%s","rescheduleResponder":"PROVIDER"
+                """.formatted(customer, providerId, orgMember, tech, bookingId)));
+        // Customer confirms reschedule (with org fallback "org:<providerId>") -> org fallback + technician notified, customer NOT notified
+        consumer.onDomainEvent(event("evt-resched-cust-conf", DomainEventContracts.BOOKING_RESCHEDULE_CONFIRMED, """
+                "requesterProfileId":"%s","providerId":"%s","technicianProfileId":"%s","bookingId":"%s","rescheduleResponder":"CUSTOMER"
+                """.formatted(customer, providerId, tech, bookingId)));
+        // Provider declines reschedule -> customer notified, org NOT notified
+        consumer.onDomainEvent(event("evt-resched-prov-decl", DomainEventContracts.BOOKING_RESCHEDULE_DECLINED, """
+                "requesterProfileId":"%s","providerId":"%s","providerRecipientProfileIds":["%s"],"bookingId":"%s","rescheduleResponder":"PROVIDER"
+                """.formatted(customer, providerId, orgMember, bookingId)));
+        // Customer declines reschedule -> org notified, customer NOT notified
+        consumer.onDomainEvent(event("evt-resched-cust-decl", DomainEventContracts.BOOKING_RESCHEDULE_DECLINED, """
+                "requesterProfileId":"%s","providerId":"%s","providerRecipientProfileIds":["%s"],"bookingId":"%s","rescheduleResponder":"CUSTOMER"
+                """.formatted(customer, providerId, orgMember, bookingId)));
 
         var custInbox = inboxService.inboxPage(customer, 1, 20).items();
         assertThat(custInbox).hasSize(5);
@@ -159,9 +172,18 @@ class LifecycleNotificationConsumerTest {
         assertThat(custInbox).anySatisfy(n -> assertThat(n.title()).contains("được đổi giờ"));
         assertThat(custInbox).anySatisfy(n -> assertThat(n.body()).contains("từ chối"));
 
+        var orgInbox = inboxService.inboxPage(orgMember, 1, 20).items();
+        assertThat(orgInbox).hasSize(2);
+        assertThat(orgInbox).anySatisfy(n -> assertThat(n.title()).contains("đề xuất đổi lịch"));
+        assertThat(orgInbox).anySatisfy(n -> assertThat(n.title()).contains("từ chối"));
+
+        var orgFallbackInbox = inboxService.inboxPage("org:" + providerId, 1, 20).items();
+        assertThat(orgFallbackInbox).hasSize(1);
+        assertThat(orgFallbackInbox.getFirst().title()).contains("xác nhận đổi lịch");
+
         var techInbox = inboxService.inboxPage(tech, 1, 20).items();
-        assertThat(techInbox).hasSize(1);
-        assertThat(techInbox.getFirst().title()).contains("thay đổi thời gian");
+        assertThat(techInbox).hasSize(2);
+        assertThat(techInbox).allSatisfy(n -> assertThat(n.title()).contains("thay đổi thời gian"));
     }
 
     private String event(String id, String type, String data) {
