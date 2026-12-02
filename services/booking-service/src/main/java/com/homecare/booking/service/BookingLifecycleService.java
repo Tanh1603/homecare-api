@@ -569,14 +569,7 @@ public class BookingLifecycleService {
         BookingEntity saved = bookingRepository.saveAndFlush(booking);
         recordHistory(bookingId, booking.getStatus(), booking.getStatus(), actor.userId(),
                 "Reschedule requested by " + initiator + ": " + (request.reason() != null ? request.reason() : ""));
-        Map<String, Object> extraData = new LinkedHashMap<>();
-        if ("CUSTOMER".equals(initiator)) {
-            List<String> providerRecipients = resolveProviderNotificationRecipients(saved.getProviderId());
-            if (!providerRecipients.isEmpty()) {
-                extraData.put("providerRecipientProfileIds", providerRecipients);
-            }
-        }
-        publishDomainEvent(DomainEventContracts.BOOKING_RESCHEDULE_REQUESTED, saved, false, extraData);
+        publishDomainEvent(DomainEventContracts.BOOKING_RESCHEDULE_REQUESTED, saved);
         return toBookingResponse(saved);
     }
 
@@ -642,12 +635,6 @@ public class BookingLifecycleService {
         BookingEntity saved = bookingRepository.saveAndFlush(booking);
         Map<String, Object> extraData = new LinkedHashMap<>();
         extraData.put("rescheduleResponder", responder);
-        if ("CUSTOMER".equals(responder)) {
-            List<String> providerRecipients = resolveProviderNotificationRecipients(saved.getProviderId());
-            if (!providerRecipients.isEmpty()) {
-                extraData.put("providerRecipientProfileIds", providerRecipients);
-            }
-        }
         if (affectedTechnicianProfileId != null && !affectedTechnicianProfileId.isBlank()) {
             extraData.put("technicianProfileId", affectedTechnicianProfileId);
         }
@@ -1676,19 +1663,6 @@ public class BookingLifecycleService {
         return booking.getArrivedAt() != null
                 || workUpdateRepository.findByBookingIdOrderByCreatedAtAsc(booking.getId()).stream()
                         .anyMatch(wu -> "ARRIVED".equalsIgnoreCase(wu.getKind()));
-    }
-
-    private List<String> resolveProviderNotificationRecipients(UUID providerId) {
-        if (providerId == null || providerGrpcClient == null) {
-            return List.of();
-        }
-        try {
-            List<String> recipients = providerGrpcClient.listProviderNotificationRecipients(providerId);
-            return recipients != null ? recipients : List.of();
-        } catch (Exception e) {
-            log.warn("Failed to resolve provider notification recipients for provider {}: {}", providerId, e.getMessage());
-            return List.of();
-        }
     }
 
     static void clearPendingReschedule(BookingEntity booking) {

@@ -2,31 +2,60 @@ package com.homecare.booking.service;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.homecare.booking.client.ProviderGrpcClientAdapter;
 import com.homecare.booking.entity.BookingOutboxEventEntity;
 import com.homecare.booking.repository.BookingOutboxEventRepository;
 import com.homecare.common.domain.EntityStatus;
+import com.homecare.common.event.DomainEventContracts;
 
-import lombok.RequiredArgsConstructor;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 @Component
-@RequiredArgsConstructor
 @ConditionalOnProperty(name = "homecare.outbox.relay.enabled", havingValue = "true", matchIfMissing = true)
 public class BookingOutboxRelayWorker {
 
     private static final Logger log = LoggerFactory.getLogger(BookingOutboxRelayWorker.class);
     static final int MAX_RETRIES = 10;
+    private static final Set<String> RESCHEDULE_EVENTS = Set.of(
+            DomainEventContracts.BOOKING_RESCHEDULE_REQUESTED,
+            DomainEventContracts.BOOKING_RESCHEDULE_CONFIRMED,
+            DomainEventContracts.BOOKING_RESCHEDULE_DECLINED);
 
     private final BookingOutboxEventRepository repository;
     private final RabbitTemplate rabbitTemplate;
+    private final ProviderGrpcClientAdapter providerGrpcClient;
+    private final ObjectMapper objectMapper;
+
+    BookingOutboxRelayWorker(BookingOutboxEventRepository repository, RabbitTemplate rabbitTemplate) {
+        this(repository, rabbitTemplate, null, null);
+    }
+
+    @Autowired
+    BookingOutboxRelayWorker(
+            BookingOutboxEventRepository repository,
+            RabbitTemplate rabbitTemplate,
+            ProviderGrpcClientAdapter providerGrpcClient,
+            ObjectMapper objectMapper) {
+        this.repository = repository;
+        this.rabbitTemplate = rabbitTemplate;
+        this.providerGrpcClient = providerGrpcClient;
+        this.objectMapper = objectMapper;
+    }
 
     @Scheduled(fixedDelayString = "${homecare.outbox.relay-interval-ms:10000}")
     @Transactional
@@ -37,7 +66,8 @@ public class BookingOutboxRelayWorker {
         }
         for (BookingOutboxEventEntity event : pending) {
             try {
-                rabbitTemplate.convertAndSend(BookingLifecycleService.EXCHANGE, event.getRoutingKey(), event.getPayloadJson());
+                String payload = enrichProviderRecipientsIfNeeded(event);
+                rabbitTemplate.convertAndSend(BookingLifecycleService.EXCHANGE, event.getRoutingKey(), payload);
                 event.setStatus(EntityStatus.PUBLISHED.name());
                 event.setPublishedAt(Instant.now());
                 repository.save(event);
@@ -55,5 +85,49 @@ public class BookingOutboxRelayWorker {
                 repository.save(event);
             }
         }
+    }
+
+    private String enrichProviderRecipientsIfNeeded(BookingOutboxEventEntity event) {
+        if (providerGrpcClient == null
+                || objectMapper == null
+                || !RESCHEDULE_EVENTS.contains(event.getEventType())) {
+            return event.getPayloadJson();
+        }
+        JsonNode root = objectMapper.readTree(event.getPayloadJson());
+        if (!(root instanceof ObjectNode rootObj)) {
+            return event.getPayloadJson();
+        }
+        JsonNode dataNode = rootObj.get(DomainEventContracts.FIELD_DATA);
+        if (!(dataNode instanceof ObjectNode dataObj)) {
+            return event.getPayloadJson();
+        }
+        JsonNode existing = dataObj.get("providerRecipientProfileIds");
+        if (existing != null && existing.isArray() && !existing.isEmpty()) {
+            return event.getPayloadJson();
+        }
+        boolean customerInitiatedOrResponded = DomainEventContracts.BOOKING_RESCHEDULE_REQUESTED.equals(event.getEventType())
+                ? "CUSTOMER".equalsIgnoreCase(textField(dataObj, "pendingRescheduleBy"))
+                : "CUSTOMER".equalsIgnoreCase(textField(dataObj, "rescheduleResponder"));
+        if (!customerInitiatedOrResponded) {
+            return event.getPayloadJson();
+        }
+        String providerIdRaw = textField(dataObj, "providerId");
+        if (providerIdRaw.isBlank()) {
+            return event.getPayloadJson();
+        }
+        List<String> recipients = providerGrpcClient.listProviderNotificationRecipients(UUID.fromString(providerIdRaw));
+        if (recipients == null || recipients.isEmpty()) {
+            return event.getPayloadJson();
+        }
+        ArrayNode arr = dataObj.putArray("providerRecipientProfileIds");
+        recipients.forEach(arr::add);
+        String enriched = objectMapper.writeValueAsString(rootObj);
+        event.setPayloadJson(enriched);
+        return enriched;
+    }
+
+    private static String textField(ObjectNode node, String field) {
+        JsonNode child = node.get(field);
+        return child == null || child.isNull() ? "" : child.asString("");
     }
 }

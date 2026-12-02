@@ -5,6 +5,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
@@ -14,8 +17,10 @@ import java.util.Set;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
@@ -39,6 +44,7 @@ import com.homecare.booking.repository.BookingOutboxEventRepository;
 import com.homecare.booking.repository.BookingRepository;
 import com.homecare.booking.repository.DisputeRepository;
 import com.homecare.booking.repository.WorkEvidenceRepository;
+import com.homecare.common.domain.EntityStatus;
 import com.homecare.common.error.DomainException;
 import com.homecare.common.event.DomainEventContracts;
 import com.homecare.common.security.AccessMode;
@@ -62,6 +68,7 @@ class ExecutionAcceptanceDisputeFeature4Test {
     @Autowired QuotationService quotationService;
     @Autowired DisputeRepository disputeRepository;
     @Autowired WorkEvidenceRepository workEvidenceRepository;
+    @Autowired ObjectMapper objectMapper;
 
     @MockitoBean HouseholdVerificationClient householdClient;
     @MockitoBean ProviderGrpcClientAdapter providerGrpcClient;
@@ -619,14 +626,14 @@ class ExecutionAcceptanceDisputeFeature4Test {
         Instant futureStart = Instant.now().plus(6, ChronoUnit.HOURS);
         Instant futureEnd = futureStart.plus(2, ChronoUnit.HOURS);
 
-        // 1. Customer requests reschedule -> BOOKING_RESCHEDULE_REQUESTED carries providerRecipientProfileIds
+        // 1. Customer requests reschedule
         BookingEntity b1 = seedBooking(customer, providerId, tech, BookingStatus.REQUESTED.name());
         lifecycleService.requestReschedule(
                 customerActor(customer), b1.getId(), EtagSupport.format(b1.getVersion()),
                 new com.homecare.booking.dto.BookingDtos.RescheduleBookingRequest(
                         futureStart, futureEnd, "Khách đổi lịch"));
 
-        // 2. Provider proposes reschedule -> customer confirms -> BOOKING_RESCHEDULE_CONFIRMED carries providerRecipientProfileIds
+        // 2. Provider proposes reschedule -> customer confirms
         BookingEntity b2 = seedBooking(customer, providerId, tech, BookingStatus.ASSIGNED.name());
         var p2 = lifecycleService.requestReschedule(
                 orgActor("org-owner-1", providerId), b2.getId(), EtagSupport.format(b2.getVersion()),
@@ -636,7 +643,7 @@ class ExecutionAcceptanceDisputeFeature4Test {
                 customerActor(customer), b2.getId(), EtagSupport.format(p2.version()),
                 new com.homecare.booking.dto.BookingDtos.ConfirmRescheduleRequest(true, "Đồng ý"));
 
-        // 3. Provider proposes reschedule -> customer declines -> BOOKING_RESCHEDULE_DECLINED carries providerRecipientProfileIds
+        // 3. Provider proposes reschedule -> customer declines
         BookingEntity b3 = seedBooking(customer, providerId, tech, BookingStatus.ASSIGNED.name());
         var p3 = lifecycleService.requestReschedule(
                 orgActor("org-owner-1", providerId), b3.getId(), EtagSupport.format(b3.getVersion()),
@@ -646,29 +653,74 @@ class ExecutionAcceptanceDisputeFeature4Test {
                 customerActor(customer), b3.getId(), EtagSupport.format(p3.version()),
                 new com.homecare.booking.dto.BookingDtos.ConfirmRescheduleRequest(false, "Không phù hợp"));
 
+        // Booking transactions must NOT block on gRPC recipient lookup
+        verify(providerGrpcClient, never()).listProviderNotificationRecipients(providerId);
+
+        // Outbox relay enriches customer reschedule events asynchronously and publishes them
+        RabbitTemplate rabbitMock = mock(RabbitTemplate.class);
+        BookingOutboxRelayWorker worker = new BookingOutboxRelayWorker(
+                outboxRepository, rabbitMock, providerGrpcClient, objectMapper);
+        worker.relayPendingEvents();
+
         var allOutbox = outboxRepository.findAll();
-        var reqEvents = allOutbox.stream()
+        var reqEvent = allOutbox.stream()
                 .filter(e -> b1.getId().equals(e.getAggregateId())
                         && DomainEventContracts.BOOKING_RESCHEDULE_REQUESTED.equals(e.getEventType()))
-                .toList();
-        assertThat(reqEvents).hasSize(1);
-        assertThat(reqEvents.get(0).getPayloadJson())
+                .findFirst().orElseThrow();
+        assertThat(reqEvent.getStatus()).isEqualTo(EntityStatus.PUBLISHED.name());
+        assertThat(reqEvent.getPayloadJson())
                 .contains("\"providerRecipientProfileIds\":[\"org-owner-1\",\"org-staff-2\"]");
 
-        var confEvents = allOutbox.stream()
+        var confEvent = allOutbox.stream()
                 .filter(e -> b2.getId().equals(e.getAggregateId())
                         && DomainEventContracts.BOOKING_RESCHEDULE_CONFIRMED.equals(e.getEventType()))
-                .toList();
-        assertThat(confEvents).hasSize(1);
-        assertThat(confEvents.get(0).getPayloadJson())
+                .findFirst().orElseThrow();
+        assertThat(confEvent.getStatus()).isEqualTo(EntityStatus.PUBLISHED.name());
+        assertThat(confEvent.getPayloadJson())
                 .contains("\"providerRecipientProfileIds\":[\"org-owner-1\",\"org-staff-2\"]");
 
-        var declEvents = allOutbox.stream()
+        var declEvent = allOutbox.stream()
                 .filter(e -> b3.getId().equals(e.getAggregateId())
                         && DomainEventContracts.BOOKING_RESCHEDULE_DECLINED.equals(e.getEventType()))
-                .toList();
-        assertThat(declEvents).hasSize(1);
-        assertThat(declEvents.get(0).getPayloadJson())
+                .findFirst().orElseThrow();
+        assertThat(declEvent.getStatus()).isEqualTo(EntityStatus.PUBLISHED.name());
+        assertThat(declEvent.getPayloadJson())
                 .contains("\"providerRecipientProfileIds\":[\"org-owner-1\",\"org-staff-2\"]");
+
+        // 4. Transient gRPC failure leaves event PENDING for outbox retry, then enriches once recovered
+        UUID retryProviderId = UUID.randomUUID();
+        when(providerGrpcClient.listProviderNotificationRecipients(retryProviderId))
+                .thenThrow(new RuntimeException("provider-service unavailable"))
+                .thenReturn(List.of("retry-staff-1"));
+
+        BookingEntity bRetry = seedBooking(customer, retryProviderId, tech, BookingStatus.REQUESTED.name());
+        lifecycleService.requestReschedule(
+                customerActor(customer), bRetry.getId(), EtagSupport.format(bRetry.getVersion()),
+                new com.homecare.booking.dto.BookingDtos.RescheduleBookingRequest(
+                        futureStart, futureEnd, "Retry test"));
+
+        worker.relayPendingEvents();
+
+        var afterFirstTry = outboxRepository.findAll().stream()
+                .filter(e -> bRetry.getId().equals(e.getAggregateId())
+                        && DomainEventContracts.BOOKING_RESCHEDULE_REQUESTED.equals(e.getEventType()))
+                .findFirst().orElseThrow();
+        assertThat(afterFirstTry.getStatus()).isEqualTo(EntityStatus.PENDING.name());
+        assertThat(afterFirstTry.getRetryCount()).isEqualTo(1);
+        assertThat(afterFirstTry.getNextAttemptAt()).isNotNull();
+        verify(rabbitMock, never()).convertAndSend(
+                eq(BookingLifecycleService.EXCHANGE),
+                eq(DomainEventContracts.BOOKING_RESCHEDULE_REQUESTED),
+                org.mockito.ArgumentMatchers.contains(bRetry.getId().toString()));
+
+        afterFirstTry.setNextAttemptAt(Instant.now().minusSeconds(1));
+        outboxRepository.saveAndFlush(afterFirstTry);
+
+        worker.relayPendingEvents();
+
+        var afterRetry = outboxRepository.findById(afterFirstTry.getId()).orElseThrow();
+        assertThat(afterRetry.getStatus()).isEqualTo(EntityStatus.PUBLISHED.name());
+        assertThat(afterRetry.getPayloadJson())
+                .contains("\"providerRecipientProfileIds\":[\"retry-staff-1\"]");
     }
 }

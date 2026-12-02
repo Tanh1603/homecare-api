@@ -224,18 +224,13 @@ public class ProviderGrpcClientAdapter implements OrganizationMembershipVerifier
         if (providerId == null) {
             return List.of();
         }
-        try {
-            var response = withInternalMetadata(providerStub)
-                    .withDeadlineAfter(3, TimeUnit.SECONDS)
-                    .listProviderNotificationRecipients(
-                            ListProviderNotificationRecipientsRequest.newBuilder()
-                                    .setProviderId(providerId.toString())
-                                    .build());
-            return response.getProfileIdsList();
-        } catch (Exception e) {
-            log.warn("Failed to resolve provider notification recipients for provider {}: {}", providerId, e.getMessage());
-            return List.of();
-        }
+        var response = withInternalMetadata(providerStub)
+                .withDeadlineAfter(3, TimeUnit.SECONDS)
+                .listProviderNotificationRecipients(
+                        ListProviderNotificationRecipientsRequest.newBuilder()
+                                .setProviderId(providerId.toString())
+                                .build());
+        return response.getProfileIdsList();
     }
 
     private ProviderAllocationServiceGrpc.ProviderAllocationServiceBlockingStub withInternalMetadata(
