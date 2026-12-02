@@ -15,6 +15,7 @@ service ProviderAllocationService {
   rpc GetBookingAllocation (GetBookingAllocationRequest) returns (GetBookingAllocationResponse);
   rpc VerifyOrganizationMembership (VerifyOrganizationMembershipRequest) returns (VerifyOrganizationMembershipResponse);
   rpc IsUserMemberOfProvider (IsUserMemberOfProviderRequest) returns (IsUserMemberOfProviderResponse);
+  rpc ListProviderNotificationRecipients (ListProviderNotificationRecipientsRequest) returns (ListProviderNotificationRecipientsResponse);
 }
 
 message VerifyOfferingRequest {
@@ -36,6 +37,7 @@ message VerifyOfferingResponse {
   int32 workmanship_duration_days = 12;
   bool provider_identity_verified = 13;
   string price_type = 14;
+  int64 inspection_fee = 15;
 }
 
 message AllocateTechnicianRequest {
@@ -134,4 +136,12 @@ message BookingTechnicianAvailabilityResponse {
     repeated string specialties = 3;
     string unavailable_reason = 4;
   }
+}
+
+message ListProviderNotificationRecipientsRequest {
+  string provider_id = 1;
+}
+
+message ListProviderNotificationRecipientsResponse {
+  repeated string profile_ids = 1;
 }

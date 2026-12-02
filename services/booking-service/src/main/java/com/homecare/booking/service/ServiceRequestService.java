@@ -22,6 +22,7 @@ import com.homecare.booking.entity.BookingEntity;
 import com.homecare.booking.entity.BookingOutboxEventEntity;
 import com.homecare.booking.entity.BookingPurpose;
 import com.homecare.booking.entity.ServiceRequestEntity;
+import com.homecare.booking.exception.BookingErrorCode;
 import com.homecare.booking.repository.BookingOutboxEventRepository;
 import com.homecare.booking.repository.BookingRepository;
 import com.homecare.booking.repository.BookingPaymentRepository;
@@ -66,6 +67,7 @@ public class ServiceRequestService {
     private final BookingOutboxEventRepository outboxRepository;
     private final HouseholdVerificationClient householdClient;
     private final ObjectProvider<ProviderGrpcClientAdapter> providerGrpcClientProvider;
+    private final ObjectProvider<BookingLifecycleService> bookingLifecycleServiceProvider;
     private final ObjectMapper objectMapper;
 
     public record CreateServiceRequestInput(
@@ -235,30 +237,22 @@ public class ServiceRequestService {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
                     "preferredProviderId is required for directed 1-to-1 ServiceRequest (D-22).");
         }
-        if (assignedProviderId != null && providerGrpcClientProvider != null) {
-            ProviderGrpcClientAdapter grpc = providerGrpcClientProvider.getIfAvailable();
-            if (grpc != null) {
-                if (grpc.isUserMemberOfProvider(assignedProviderId, requesterProfileId)) {
-                    throw new DomainException(CommonErrorCode.OPERATION_FORBIDDEN,
-                            "Active organization members cannot create a personal service request for their own organization (D-29).");
-                }
-                if (input.serviceOfferingId() != null) {
-                    var offering = grpc.verifyOffering(input.serviceOfferingId());
-                    if (offering != null) {
-                        if (!offering.getActive()) {
-                            throw new DomainException(CommonErrorCode.CONFLICT, "Selected service offering is not active.");
-                        }
-                        if (!offering.getPriceType().isBlank()) {
-                            priceType = offering.getPriceType();
-                            if ("FIXED".equalsIgnoreCase(priceType)) agreedFixedPrice = offering.getBasePrice();
-                        }
-                        if (!offering.getProviderId().isBlank()
-                                && !assignedProviderId.toString().equals(offering.getProviderId())) {
-                            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
-                                    "serviceOfferingId does not belong to preferredProviderId.");
-                        }
-                    }
-                }
+        if (assignedProviderId != null) {
+            ProviderGrpcClientAdapter grpc = providerGrpcClientProvider != null
+                    ? providerGrpcClientProvider.getIfAvailable()
+                    : null;
+            if (grpc != null && grpc.isUserMemberOfProvider(assignedProviderId, requesterProfileId)) {
+                throw new DomainException(CommonErrorCode.OPERATION_FORBIDDEN,
+                        "Active organization members cannot create a personal service request for their own organization (D-29).");
+            }
+            if (input.serviceOfferingId() != null) {
+                VerifiedOfferingSnapshot verified = verifyOfferingAuthoritatively(
+                        grpc, input.serviceOfferingId(), assignedProviderId);
+                priceType = verified.priceType();
+                agreedFixedPrice = verified.agreedFixedPrice();
+                fee = verified.inspectionFee();
+                feePolicy = verified.inspectionFeePolicy();
+                feeWarningFlag = fee > inspectionFeeWarningThresholdVnd;
             }
         }
         String initialStatus = "AWAITING_PROVIDER";
@@ -462,23 +456,6 @@ public class ServiceRequestService {
         }
         Long fallbackFixedPrice = null;
         String fallbackPriceType = input.priceType();
-        if (providerGrpcClientProvider != null) {
-            ProviderGrpcClientAdapter grpc = providerGrpcClientProvider.getIfAvailable();
-            if (grpc != null && grpc.isUserMemberOfProvider(input.providerId(), requesterProfileId)) {
-                throw new DomainException(CommonErrorCode.OPERATION_FORBIDDEN,
-                        "Active organization members cannot select their own organization (D-29).");
-            }
-            if (grpc != null && input.serviceOfferingId() != null) {
-                var offering = grpc.verifyOffering(input.serviceOfferingId());
-                if (offering != null) {
-                    if (!offering.getActive() || !input.providerId().toString().equals(offering.getProviderId())) {
-                        throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Dịch vụ không thuộc đơn vị đã chọn hoặc đã ngừng nhận lịch.");
-                    }
-                    fallbackPriceType = offering.getPriceType();
-                    if ("FIXED".equalsIgnoreCase(fallbackPriceType)) fallbackFixedPrice = offering.getBasePrice();
-                }
-            }
-        }
         long fee = input.inspectionFee() != null ? input.inspectionFee() : req.getInspectionFee();
         if (fee < 0) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "inspectionFee must be >= 0.");
@@ -486,6 +463,21 @@ public class ServiceRequestService {
         InspectionFeePolicy feePolicy = input.inspectionFeePolicy() != null && !input.inspectionFeePolicy().isBlank()
                 ? resolveFeePolicy(input.inspectionFeePolicy(), fee)
                 : resolveFeePolicy(req.getInspectionFeePolicy(), fee);
+        ProviderGrpcClientAdapter grpc = providerGrpcClientProvider != null
+                ? providerGrpcClientProvider.getIfAvailable()
+                : null;
+        if (grpc != null && grpc.isUserMemberOfProvider(input.providerId(), requesterProfileId)) {
+            throw new DomainException(CommonErrorCode.OPERATION_FORBIDDEN,
+                    "Active organization members cannot select their own organization (D-29).");
+        }
+        if (input.serviceOfferingId() != null) {
+            VerifiedOfferingSnapshot verified = verifyOfferingAuthoritatively(
+                    grpc, input.serviceOfferingId(), input.providerId());
+            fallbackPriceType = verified.priceType();
+            fallbackFixedPrice = verified.agreedFixedPrice();
+            fee = verified.inspectionFee();
+            feePolicy = verified.inspectionFeePolicy();
+        }
         if ("AWAITING_PAID_REPAIR_CONSENT".equals(req.getStatus())) {
             req.setRequestType("PAID_REPAIR");
         }
@@ -584,6 +576,47 @@ public class ServiceRequestService {
                     "ServiceRequest in status " + req.getStatus() + " cannot be cancelled.");
         }
         Instant now = Instant.now();
+        String cancelReason = reason != null && !reason.isBlank() ? reason.trim() : "Customer cancelled";
+        if ("DIAGNOSTIC_BOOKED".equals(req.getStatus()) && req.getDiagnosticBookingId() != null) {
+            BookingEntity diag = bookingRepository.lockById(req.getDiagnosticBookingId()).orElse(null);
+            if (diag != null && BookingPurpose.DIAGNOSTIC.name().equals(diag.getPurpose())) {
+                if ("IN_PROGRESS".equals(diag.getStatus()) || "WAITING_FOR_PARTS".equals(diag.getStatus())) {
+                    throw new DomainException(CommonErrorCode.CONFLICT,
+                            "Lịch khảo sát đang thực hiện, không thể hủy yêu cầu.");
+                }
+                if ("REQUESTED".equals(diag.getStatus()) || "ASSIGNED".equals(diag.getStatus())) {
+                    BookingLifecycleService lifecycle = bookingLifecycleServiceProvider != null
+                            ? bookingLifecycleServiceProvider.getIfAvailable()
+                            : null;
+                    boolean hasArrived = lifecycle != null
+                            ? lifecycle.hasTechnicianArrived(diag)
+                            : diag.getArrivedAt() != null;
+                    if (hasArrived) {
+                        throw new DomainException(CommonErrorCode.CONFLICT,
+                                "Kỹ thuật viên đã đến khảo sát, không thể hủy yêu cầu.");
+                    }
+                    String prevDiagStatus = diag.getStatus();
+                    if (lifecycle != null) {
+                        lifecycle.releaseActiveAllocationIfPresent(diag, "ServiceRequest cancelled: " + cancelReason);
+                    } else {
+                        diag.setActiveAllocationOperationId(null);
+                        diag.setAssignedTechnicianId(null);
+                        diag.setAssignedTechnicianProfileId(null);
+                        diag.setAssignedTechnicianName(null);
+                        diag.setAllocationStatus("UNALLOCATED");
+                    }
+                    BookingLifecycleService.clearPendingReschedule(diag);
+                    diag.setStatus("CANCELLED");
+                    diag.setUpdatedAt(now);
+                    BookingEntity savedDiag = bookingRepository.saveAndFlush(diag);
+                    if (lifecycle != null) {
+                        lifecycle.recordHistory(savedDiag.getId(), prevDiagStatus, "CANCELLED",
+                                requesterProfileId, "ServiceRequest cancelled: " + cancelReason);
+                        lifecycle.publishDomainEvent(DomainEventContracts.BOOKING_CANCELLED, savedDiag);
+                    }
+                }
+            }
+        }
         for (QuotationEntity q : quotationRepository.findByServiceRequestIdAndQuoteKindOrderByVersionDesc(requestId, "INITIAL")) {
             if ("SENT".equals(q.getStatus())) {
                 q.setStatus("EXPIRED");
@@ -592,10 +625,97 @@ public class ServiceRequestService {
             }
         }
         req.setStatus("CANCELLED");
-        req.setCancelReason(reason != null && !reason.isBlank() ? reason.trim() : "Customer cancelled");
+        req.setCancelReason(cancelReason);
         req.setStatusChangedAt(now);
         req.setUpdatedAt(now);
         return toResponse(requestRepository.saveAndFlush(req));
+    }
+
+    private record VerifiedOfferingSnapshot(
+            String priceType,
+            Long agreedFixedPrice,
+            long inspectionFee,
+            InspectionFeePolicy inspectionFeePolicy) {
+    }
+
+    private VerifiedOfferingSnapshot verifyOfferingAuthoritatively(
+            ProviderGrpcClientAdapter grpc,
+            UUID serviceOfferingId,
+            UUID expectedProviderId) {
+        if (grpc == null) {
+            throw new DomainException(BookingErrorCode.SERVICE_NOT_AVAILABLE,
+                    "Unable to verify selected service offering.");
+        }
+        com.homecare.provider.v1.VerifyOfferingResponse offering;
+        try {
+            offering = grpc.verifyOffering(serviceOfferingId);
+        } catch (DomainException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new DomainException(BookingErrorCode.SERVICE_NOT_AVAILABLE,
+                    "Unable to verify selected service offering.");
+        }
+        if (offering == null || !offering.getActive()) {
+            throw new DomainException(CommonErrorCode.CONFLICT, "Selected service offering is not active.");
+        }
+        if (offering.getProviderId().isBlank()
+                || !expectedProviderId.toString().equals(offering.getProviderId())) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "serviceOfferingId does not belong to selected provider.");
+        }
+        if (offering.getInspectionFee() < 0) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "inspectionFee must be >= 0.");
+        }
+        String resolvedPriceType = !offering.getPriceType().isBlank()
+                ? offering.getPriceType().trim().toUpperCase()
+                : "FIXED";
+        Long resolvedFixedPrice = "FIXED".equals(resolvedPriceType) ? offering.getBasePrice() : null;
+        if ("FIXED".equals(resolvedPriceType)) {
+            return new VerifiedOfferingSnapshot(resolvedPriceType, resolvedFixedPrice, 0L, InspectionFeePolicy.NO_FEE);
+        }
+        long resolvedFee = offering.getInspectionFee();
+        String rawPolicy = offering.getInspectionFeePolicy();
+        InspectionFeePolicy resolvedPolicy = (rawPolicy == null || rawPolicy.isBlank())
+                ? (resolvedFee > 0 ? InspectionFeePolicy.CREDIT_FULL : InspectionFeePolicy.NO_FEE)
+                : resolveFeePolicy(rawPolicy, resolvedFee);
+        if (resolvedPolicy == InspectionFeePolicy.NO_FEE) {
+            resolvedFee = 0L;
+        }
+        return new VerifiedOfferingSnapshot(resolvedPriceType, null, resolvedFee, resolvedPolicy);
+    }
+
+    void lockServiceRequest(UUID serviceRequestId) {
+        if (serviceRequestId != null) {
+            requestRepository.lockById(serviceRequestId);
+        }
+    }
+
+    @Transactional
+    void syncAfterDiagnosticBookingCancelled(UUID serviceRequestId, boolean cancelledByProvider, String reason, Instant now) {
+        if (serviceRequestId == null) {
+            return;
+        }
+        requestRepository.lockById(serviceRequestId).ifPresent(req -> {
+            if (!"DIAGNOSTIC_BOOKED".equals(req.getStatus())) {
+                return;
+            }
+            if (cancelledByProvider) {
+                req.setStatus("AWAITING_ALTERNATIVE");
+                req.setFallbackReason("DIAGNOSTIC_BOOKING_CANCELLED");
+                req.setFallbackNotifiedAt(now);
+                req.setExpiryWarningNotifiedAt(null);
+                req.setStatusChangedAt(now);
+                req.setUpdatedAt(now);
+                ServiceRequestEntity saved = requestRepository.saveAndFlush(req);
+                publishEvent("service.request.fallback.available.v1", saved, now);
+            } else {
+                req.setStatus("CANCELLED");
+                req.setCancelReason(reason != null && !reason.isBlank() ? reason.trim() : "Diagnostic booking cancelled");
+                req.setStatusChangedAt(now);
+                req.setUpdatedAt(now);
+                requestRepository.saveAndFlush(req);
+            }
+        });
     }
 
     @Transactional

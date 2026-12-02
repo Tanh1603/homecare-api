@@ -467,9 +467,13 @@ public class QuotationService {
             Instant validUntil,
             Instant now,
             Integer workmanshipDurationDays) {
-        if (!Set.of("ASSIGNED", "IN_PROGRESS").contains(booking.getStatus())) {
+        if (BookingPurpose.DIAGNOSTIC.name().equals(booking.getPurpose())) {
             throw new DomainException(CommonErrorCode.CONFLICT,
-                    "Chỉ gửi báo giá phát sinh cho lịch đã phân công hoặc đang thực hiện.");
+                    "Không thể gửi báo giá phát sinh trên lịch khảo sát; hãy phát hành báo giá trên yêu cầu dịch vụ.");
+        }
+        if (!Set.of("ASSIGNED", "IN_PROGRESS", "WAITING_FOR_PARTS").contains(booking.getStatus())) {
+            throw new DomainException(CommonErrorCode.CONFLICT,
+                    "Chỉ gửi báo giá phát sinh cho lịch đã phân công, đang thực hiện hoặc đang chờ linh kiện.");
         }
         if (workmanshipDurationDays != null) {
             WarrantySnapshotService.validateWorkmanshipDuration(booking.getDeviceType(), workmanshipDurationDays);

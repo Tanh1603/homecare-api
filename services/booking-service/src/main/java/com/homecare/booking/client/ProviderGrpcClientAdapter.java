@@ -14,6 +14,7 @@ import com.homecare.provider.v1.GetBookingAllocationRequest;
 import com.homecare.provider.v1.GetBookingAllocationResponse;
 import com.homecare.provider.v1.IsUserMemberOfProviderRequest;
 import com.homecare.provider.v1.IsUserMemberOfProviderResponse;
+import com.homecare.provider.v1.ListProviderNotificationRecipientsRequest;
 import com.homecare.provider.v1.ProviderAllocationServiceGrpc;
 import com.homecare.provider.v1.ReassignTechnicianRequest;
 import com.homecare.provider.v1.ReleaseBookingRequest;
@@ -26,6 +27,7 @@ import io.grpc.Metadata;
 import io.grpc.StatusRuntimeException;
 import io.grpc.stub.MetadataUtils;
 import java.time.Instant;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.UUID;
 import net.devh.boot.grpc.client.inject.GrpcClient;
@@ -216,6 +218,19 @@ public class ProviderGrpcClientAdapter implements OrganizationMembershipVerifier
                         .setUserId(userId)
                         .build());
         return resp.getMember();
+    }
+
+    public List<String> listProviderNotificationRecipients(UUID providerId) {
+        if (providerId == null) {
+            return List.of();
+        }
+        var response = withInternalMetadata(providerStub)
+                .withDeadlineAfter(3, TimeUnit.SECONDS)
+                .listProviderNotificationRecipients(
+                        ListProviderNotificationRecipientsRequest.newBuilder()
+                                .setProviderId(providerId.toString())
+                                .build());
+        return response.getProfileIdsList();
     }
 
     private ProviderAllocationServiceGrpc.ProviderAllocationServiceBlockingStub withInternalMetadata(

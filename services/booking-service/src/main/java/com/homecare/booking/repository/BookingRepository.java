@@ -33,6 +33,9 @@ public interface BookingRepository extends JpaRepository<BookingEntity, UUID>, J
     @Query("select b from BookingEntity b where b.id = :id")
     Optional<BookingEntity> lockById(UUID id);
 
+    @Query("select b.serviceRequestId from BookingEntity b where b.id = :id")
+    Optional<UUID> findServiceRequestIdById(@Param("id") UUID id);
+
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
         update BookingEntity b

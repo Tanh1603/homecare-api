@@ -13,6 +13,8 @@ import com.homecare.provider.v1.GetBookingAllocationRequest;
 import com.homecare.provider.v1.GetBookingAllocationResponse;
 import com.homecare.provider.v1.IsUserMemberOfProviderRequest;
 import com.homecare.provider.v1.IsUserMemberOfProviderResponse;
+import com.homecare.provider.v1.ListProviderNotificationRecipientsRequest;
+import com.homecare.provider.v1.ListProviderNotificationRecipientsResponse;
 import com.homecare.provider.v1.ProviderAllocationServiceGrpc;
 import com.homecare.provider.v1.ReassignTechnicianRequest;
 import com.homecare.provider.v1.ReleaseBookingRequest;
@@ -24,6 +26,7 @@ import com.homecare.provider.v1.VerifyOrganizationMembershipResponse;
 import io.grpc.stub.StreamObserver;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import net.devh.boot.grpc.server.service.GrpcService;
@@ -78,6 +81,7 @@ public class ProviderAllocationGrpcService extends ProviderAllocationServiceGrpc
                     .setWorkmanshipDurationDays(offering.workmanshipDurationDays())
                     .setProviderIdentityVerified(identityVerified)
                     .setPriceType(offering.priceType().name())
+                    .setInspectionFee(offering.inspectionFee() != null ? offering.inspectionFee() : 0L)
                     .build();
             responseObserver.onNext(response);
             responseObserver.onCompleted();
@@ -219,6 +223,20 @@ public class ProviderAllocationGrpcService extends ProviderAllocationServiceGrpc
         responseObserver.onNext(IsUserMemberOfProviderResponse.newBuilder()
                 .setMember(orgId != null)
                 .setOrganizationId(orgId != null ? orgId.toString() : "")
+                .build());
+        responseObserver.onCompleted();
+    }
+
+    @Override
+    public void listProviderNotificationRecipients(
+            ListProviderNotificationRecipientsRequest request,
+            StreamObserver<ListProviderNotificationRecipientsResponse> responseObserver) {
+        UUID providerId = parseUuidOrNull(request.getProviderId());
+        List<String> profileIds = providerId != null
+                ? organizationService.listActiveStaffProfileIdsForProvider(providerId)
+                : List.of();
+        responseObserver.onNext(ListProviderNotificationRecipientsResponse.newBuilder()
+                .addAllProfileIds(profileIds)
                 .build());
         responseObserver.onCompleted();
     }

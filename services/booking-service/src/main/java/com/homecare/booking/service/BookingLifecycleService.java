@@ -494,14 +494,13 @@ public class BookingLifecycleService {
             UUID bookingId,
             String ifMatchHeader,
             CancelBookingRequest request) {
-        BookingEntity booking = requireBooking(bookingId);
+        BookingEntity booking = lockBookingWithServiceRequestOrder(bookingId);
         accessPolicy.assertCanCancel(actor, booking);
         EtagSupport.verifyIfMatch(ifMatchHeader, booking.getVersion());
         if (!"REQUESTED".equals(booking.getStatus()) && !"ASSIGNED".equals(booking.getStatus())) {
             throw new DomainException(BookingErrorCode.BOOKING_INVALID_STATE);
         }
-        boolean hasArrived = workUpdateRepository.findByBookingIdOrderByCreatedAtAsc(bookingId).stream()
-                .anyMatch(wu -> "ARRIVED".equalsIgnoreCase(wu.getKind()));
+        boolean hasArrived = hasTechnicianArrived(booking);
         if (hasArrived) {
             throw new DomainException(BookingErrorCode.BOOKING_INVALID_STATE,
                     "Booking cannot be unilaterally cancelled after Technician ARRIVED (BR-ASSIGN-03).");
@@ -511,10 +510,16 @@ public class BookingLifecycleService {
                 ? request.reason().trim()
                 : "Cancelled";
         releaseActiveAllocationIfPresent(booking, reason);
+        clearPendingReschedule(booking);
         booking.setStatus("CANCELLED");
-        booking.setUpdatedAt(Instant.now());
+        Instant now = Instant.now();
+        booking.setUpdatedAt(now);
         BookingEntity saved = bookingRepository.saveAndFlush(booking);
         recordHistory(bookingId, previous, "CANCELLED", actor.userId(), reason);
+        if (BookingPurpose.DIAGNOSTIC.name().equals(saved.getPurpose()) && saved.getServiceRequestId() != null) {
+            serviceRequestService.syncAfterDiagnosticBookingCancelled(
+                    saved.getServiceRequestId(), actor.mode() == AccessMode.ORGANIZATION, reason, now);
+        }
         publishDomainEvent(
                 BookingPurpose.INSTALLATION.name().equals(saved.getPurpose())
                         ? "INSTALLATION_CANCELLED"
@@ -529,9 +534,12 @@ public class BookingLifecycleService {
             UUID bookingId,
             String ifMatchHeader,
             RescheduleBookingRequest request) {
+        Instant now = Instant.now();
         if (request == null || request.preferredStart() == null || request.preferredEnd() == null
-                || !request.preferredEnd().isAfter(request.preferredStart())) {
-            throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "preferredEnd must be after preferredStart.");
+                || !request.preferredEnd().isAfter(request.preferredStart())
+                || !request.preferredStart().isAfter(now)) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "preferredStart must be in the future and preferredEnd must be after preferredStart.");
         }
         BookingEntity booking = bookingRepository.lockById(bookingId)
                 .orElseThrow(() -> new DomainException(BookingErrorCode.BOOKING_NOT_FOUND));
@@ -540,18 +548,19 @@ public class BookingLifecycleService {
         if (!Set.of("REQUESTED", "ASSIGNED", "WAITING_FOR_PARTS").contains(booking.getStatus())) {
             throw new DomainException(BookingErrorCode.BOOKING_INVALID_STATE);
         }
-        if ("ASSIGNED".equals(booking.getStatus())
-                && workUpdateRepository.findByBookingIdOrderByCreatedAtAsc(bookingId).stream()
-                        .anyMatch(wu -> "ARRIVED".equalsIgnoreCase(wu.getKind()))) {
+        if ("ASSIGNED".equals(booking.getStatus()) && hasTechnicianArrived(booking)) {
             throw new DomainException(BookingErrorCode.BOOKING_INVALID_STATE,
                     "Cannot reschedule an ASSIGNED booking after Technician ARRIVED (BR-ASSIGN-03).");
+        }
+        if (booking.getPendingRescheduleStart() != null || booking.getPendingRescheduleBy() != null) {
+            throw new DomainException(CommonErrorCode.CONFLICT,
+                    "Booking already has a pending reschedule request awaiting confirmation.");
         }
         if (booking.getRescheduleCount() >= MAX_RESCHEDULES_PER_BOOKING) {
             throw new DomainException(CommonErrorCode.CONFLICT,
                     "Maximum reschedule limit (" + MAX_RESCHEDULES_PER_BOOKING + ") reached for this Booking (D-30).");
         }
         String initiator = actor.mode() == AccessMode.ORGANIZATION ? "PROVIDER" : "CUSTOMER";
-        Instant now = Instant.now();
         booking.setPendingRescheduleStart(request.preferredStart());
         booking.setPendingRescheduleEnd(request.preferredEnd());
         booking.setPendingRescheduleBy(initiator);
@@ -574,8 +583,18 @@ public class BookingLifecycleService {
                 .orElseThrow(() -> new DomainException(BookingErrorCode.BOOKING_NOT_FOUND));
         assertCustomerOrAssignedOrg(actor, booking);
         EtagSupport.verifyIfMatch(ifMatchHeader, booking.getVersion());
-        if (booking.getPendingRescheduleStart() == null || booking.getPendingRescheduleBy() == null) {
+        if (booking.getPendingRescheduleStart() == null
+                || booking.getPendingRescheduleEnd() == null
+                || booking.getPendingRescheduleBy() == null) {
             throw new DomainException(BookingErrorCode.BOOKING_INVALID_STATE, "No pending reschedule request.");
+        }
+        if (!Set.of("REQUESTED", "ASSIGNED", "WAITING_FOR_PARTS").contains(booking.getStatus())) {
+            throw new DomainException(BookingErrorCode.BOOKING_INVALID_STATE,
+                    "Booking in status " + booking.getStatus() + " cannot confirm a reschedule.");
+        }
+        if ("ASSIGNED".equals(booking.getStatus()) && hasTechnicianArrived(booking)) {
+            throw new DomainException(BookingErrorCode.BOOKING_INVALID_STATE,
+                    "Cannot reschedule an ASSIGNED booking after Technician ARRIVED (BR-ASSIGN-03).");
         }
         String responder = actor.mode() == AccessMode.ORGANIZATION ? "PROVIDER" : "CUSTOMER";
         if (!actor.isGlobalAdmin() && responder.equals(booking.getPendingRescheduleBy())) {
@@ -583,8 +602,21 @@ public class BookingLifecycleService {
                     "Counterparty must confirm the reschedule request (BR-ASSIGN-03).");
         }
         Instant now = Instant.now();
+        boolean approved = request != null && request.approved();
+        if (approved) {
+            if (booking.getRescheduleCount() >= MAX_RESCHEDULES_PER_BOOKING) {
+                throw new DomainException(CommonErrorCode.CONFLICT,
+                        "Maximum reschedule limit (" + MAX_RESCHEDULES_PER_BOOKING + ") reached for this Booking (D-30).");
+            }
+            if (!booking.getPendingRescheduleEnd().isAfter(booking.getPendingRescheduleStart())
+                    || !booking.getPendingRescheduleStart().isAfter(now)) {
+                throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                        "Pending reschedule window is no longer valid in the future.");
+            }
+        }
         String previousStatus = booking.getStatus();
-        if (request != null && request.approved()) {
+        String affectedTechnicianProfileId = booking.getAssignedTechnicianProfileId();
+        if (approved) {
             booking.setPreferredStart(booking.getPendingRescheduleStart());
             booking.setPreferredEnd(booking.getPendingRescheduleEnd());
             booking.setRescheduleCount(booking.getRescheduleCount() + 1);
@@ -598,12 +630,22 @@ public class BookingLifecycleService {
             recordHistory(bookingId, previousStatus, previousStatus, actor.userId(),
                     "Reschedule declined by " + responder + ": " + (request != null && request.reason() != null ? request.reason() : ""));
         }
-        booking.setPendingRescheduleStart(null);
-        booking.setPendingRescheduleEnd(null);
-        booking.setPendingRescheduleBy(null);
-        booking.setPendingRescheduleReason(null);
+        clearPendingReschedule(booking);
         booking.setUpdatedAt(now);
-        return toBookingResponse(bookingRepository.saveAndFlush(booking));
+        BookingEntity saved = bookingRepository.saveAndFlush(booking);
+        Map<String, Object> extraData = new LinkedHashMap<>();
+        extraData.put("rescheduleResponder", responder);
+        if (affectedTechnicianProfileId != null && !affectedTechnicianProfileId.isBlank()) {
+            extraData.put("technicianProfileId", affectedTechnicianProfileId);
+        }
+        publishDomainEvent(
+                approved
+                        ? DomainEventContracts.BOOKING_RESCHEDULE_CONFIRMED
+                        : DomainEventContracts.BOOKING_RESCHEDULE_DECLINED,
+                saved,
+                false,
+                extraData);
+        return toBookingResponse(saved);
     }
 
     @Transactional
@@ -612,8 +654,7 @@ public class BookingLifecycleService {
             UUID bookingId,
             String ifMatchHeader,
             ReportNoShowRequest request) {
-        BookingEntity booking = bookingRepository.lockById(bookingId)
-                .orElseThrow(() -> new DomainException(BookingErrorCode.BOOKING_NOT_FOUND));
+        BookingEntity booking = lockBookingWithServiceRequestOrder(bookingId);
         if (!actor.isGlobalAdmin() && !booking.getRequesterProfileId().equals(actor.userId())) {
             throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN);
         }
@@ -627,9 +668,7 @@ public class BookingLifecycleService {
             throw new DomainException(BookingErrorCode.BOOKING_INVALID_STATE,
                     "Technician No-Show can only be reported after preferredEnd has passed (BR-ASSIGN-03).");
         }
-        boolean hasArrived = workUpdateRepository.findByBookingIdOrderByCreatedAtAsc(bookingId).stream()
-                .anyMatch(wu -> "ARRIVED".equalsIgnoreCase(wu.getKind()));
-        if (hasArrived) {
+        if (hasTechnicianArrived(booking)) {
             throw new DomainException(BookingErrorCode.BOOKING_INVALID_STATE,
                     "Technician already checked in (ARRIVED).");
         }
@@ -642,6 +681,7 @@ public class BookingLifecycleService {
                 ? request.reason().trim()
                 : "Technician No-Show";
         releaseActiveAllocationIfPresent(booking, "TECHNICIAN_NO_SHOW: " + reason);
+        clearPendingReschedule(booking);
         if (BookingPurpose.DIAGNOSTIC.name().equals(booking.getPurpose())) {
             booking.setQuotedPrice(0L);
         }
@@ -748,7 +788,7 @@ public class BookingLifecycleService {
             UUID bookingId,
             String ifMatchHeader,
             CreateWorkUpdateRequest request) {
-        BookingEntity booking = requireBooking(bookingId);
+        BookingEntity booking = lockBookingWithServiceRequestOrder(bookingId);
         accessPolicy.assertCanAppendWorkUpdate(actor, booking);
         EtagSupport.verifyIfMatch(ifMatchHeader, booking.getVersion());
         String kind = request.kind().trim().toUpperCase();
@@ -775,6 +815,7 @@ public class BookingLifecycleService {
                             "Installation cannot start before product delivery.");
                 }
                 booking.setStatus("IN_PROGRESS");
+                clearPendingReschedule(booking);
                 if ("ARRIVED".equals(kind) && booking.getArrivedAt() == null) {
                     booking.setArrivedAt(Instant.now());
                 }
@@ -1531,14 +1572,23 @@ public class BookingLifecycleService {
     }
 
     void publishDomainEvent(String eventType, BookingEntity booking) {
-        publishDomainEvent(eventType, booking, false);
+        publishDomainEvent(eventType, booking, false, Map.of());
     }
 
     private void publishDomainEvent(String eventType, BookingEntity booking, boolean retroactiveLink) {
+        publishDomainEvent(eventType, booking, retroactiveLink, Map.of());
+    }
+
+    private void publishDomainEvent(
+            String eventType,
+            BookingEntity booking,
+            boolean retroactiveLink,
+            Map<String, Object> extraData) {
         Instant now = Instant.now();
         UUID eventId = UUID.randomUUID();
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("bookingId", booking.getId());
+        data.put("providerId", booking.getProviderId());
         data.put("requesterProfileId", booking.getRequesterProfileId());
         data.put("technicianProfileId", booking.getAssignedTechnicianProfileId());
         data.put("serviceName", booking.getServiceName());
@@ -1549,6 +1599,12 @@ public class BookingLifecycleService {
         data.put("purpose", booking.getPurpose());
         data.put("orderId", booking.getOrderId());
         data.put("orderLineId", booking.getOrderLineId());
+        if (booking.getPendingRescheduleBy() != null) {
+            data.put("pendingRescheduleBy", booking.getPendingRescheduleBy());
+        }
+        if (extraData != null && !extraData.isEmpty()) {
+            data.putAll(extraData);
+        }
         if (DomainEventContracts.BOOKING_ACCEPTED.equals(eventType)) {
             Instant acceptedAt = booking.getAcceptedAt() != null ? booking.getAcceptedAt() : now;
             data.put("acceptedAt", acceptedAt.toString());
@@ -1594,6 +1650,26 @@ public class BookingLifecycleService {
                 .nextAttemptAt(now)
                 .createdAt(now)
                 .build());
+    }
+
+    private BookingEntity lockBookingWithServiceRequestOrder(UUID bookingId) {
+        bookingRepository.findServiceRequestIdById(bookingId)
+                .ifPresent(serviceRequestService::lockServiceRequest);
+        return bookingRepository.lockById(bookingId)
+                .orElseThrow(() -> new DomainException(BookingErrorCode.BOOKING_NOT_FOUND));
+    }
+
+    boolean hasTechnicianArrived(BookingEntity booking) {
+        return booking.getArrivedAt() != null
+                || workUpdateRepository.findByBookingIdOrderByCreatedAtAsc(booking.getId()).stream()
+                        .anyMatch(wu -> "ARRIVED".equalsIgnoreCase(wu.getKind()));
+    }
+
+    static void clearPendingReschedule(BookingEntity booking) {
+        booking.setPendingRescheduleStart(null);
+        booking.setPendingRescheduleEnd(null);
+        booking.setPendingRescheduleBy(null);
+        booking.setPendingRescheduleReason(null);
     }
 
     private BookingEntity requireBooking(UUID bookingId) {

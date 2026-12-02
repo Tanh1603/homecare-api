@@ -5,6 +5,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
@@ -14,8 +17,10 @@ import java.util.Set;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
@@ -35,10 +40,13 @@ import com.homecare.booking.dto.DisputeDtos.ResolveDisputeRequest;
 import com.homecare.booking.entity.BookingEntity;
 import com.homecare.booking.entity.BookingStatus;
 import com.homecare.booking.entity.DisputeStatus;
+import com.homecare.booking.repository.BookingOutboxEventRepository;
 import com.homecare.booking.repository.BookingRepository;
 import com.homecare.booking.repository.DisputeRepository;
 import com.homecare.booking.repository.WorkEvidenceRepository;
+import com.homecare.common.domain.EntityStatus;
 import com.homecare.common.error.DomainException;
+import com.homecare.common.event.DomainEventContracts;
 import com.homecare.common.security.AccessMode;
 import com.homecare.common.security.ActorContext;
 import com.homecare.common.security.RbacConstants;
@@ -56,8 +64,11 @@ class ExecutionAcceptanceDisputeFeature4Test {
     @Autowired DisputeService disputeService;
     @Autowired DisputeSlaWorker disputeSlaWorker;
     @Autowired BookingRepository bookingRepository;
+    @Autowired BookingOutboxEventRepository outboxRepository;
+    @Autowired QuotationService quotationService;
     @Autowired DisputeRepository disputeRepository;
     @Autowired WorkEvidenceRepository workEvidenceRepository;
+    @Autowired ObjectMapper objectMapper;
 
     @MockitoBean HouseholdVerificationClient householdClient;
     @MockitoBean ProviderGrpcClientAdapter providerGrpcClient;
@@ -409,5 +420,307 @@ class ExecutionAcceptanceDisputeFeature4Test {
         org.mockito.Mockito.verify(storagePort).reserveAndEnqueueAttached(
                 eq(customer), eq(providerId), eq(MediaPurpose.DISPUTE_EVIDENCE.name()),
                 eq("DISPUTE"), eq(disputeResp.id()), eq(List.of(dispDirectMediaId)), any());
+    }
+
+    @Test
+    void guardsRevisedQuotationOnDiagnosticAndEmitsRescheduleConfirmationEvents() {
+        String customer = "cust-ops-" + UUID.randomUUID();
+        String tech = "tech-ops-" + UUID.randomUUID();
+        UUID providerId = UUID.randomUUID();
+
+        // 1. Revised quotation blocked on DIAGNOSTIC booking
+        BookingEntity diagBooking = seedBooking(customer, providerId, tech, BookingStatus.IN_PROGRESS.name());
+        diagBooking.setPurpose("DIAGNOSTIC");
+        diagBooking = bookingRepository.saveAndFlush(diagBooking);
+        UUID diagId = diagBooking.getId();
+
+        assertThatThrownBy(() -> quotationService.issueRevisedQuotation(
+                orgActor("mgr", providerId),
+                diagId,
+                new QuotationService.CreateRevisedQuotationInput(
+                        List.of(new QuotationService.QuotationItemInput("LABOR", "Phát sinh", 1, 100_000L)),
+                        "Thử gửi trên lịch khảo sát",
+                        Instant.now().plus(24, ChronoUnit.HOURS))))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("CONFLICT");
+
+        // 2. Revised quotation allowed on WAITING_FOR_PARTS REPAIR booking
+        BookingEntity partsBooking = seedBooking(customer, providerId, tech, BookingStatus.WAITING_FOR_PARTS.name());
+        partsBooking.setPurpose("REPAIR");
+        partsBooking = bookingRepository.saveAndFlush(partsBooking);
+        var revised = quotationService.issueRevisedQuotation(
+                orgActor("mgr", providerId),
+                partsBooking.getId(),
+                new QuotationService.CreateRevisedQuotationInput(
+                        List.of(new QuotationService.QuotationItemInput("MATERIAL", "Van tiết lưu", 1, 220_000L)),
+                        "Cần thay thêm van khi chờ linh kiện",
+                        Instant.now().plus(24, ChronoUnit.HOURS)));
+        assertThat(revised.quoteKind()).isEqualTo(QuotationService.QUOTE_KIND_REVISED);
+        assertThat(revised.totalDueAfterCredit()).isEqualTo(220_000L);
+
+        // 3. confirmReschedule emits BOOKING_RESCHEDULE_CONFIRMED and BOOKING_RESCHEDULE_DECLINED
+        BookingEntity reschedBooking = seedBooking(customer, providerId, tech, BookingStatus.ASSIGNED.name());
+        Instant newStart = Instant.now().plus(2, ChronoUnit.DAYS);
+        Instant newEnd = newStart.plus(2, ChronoUnit.HOURS);
+        var reqRes = lifecycleService.requestReschedule(
+                customerActor(customer),
+                reschedBooking.getId(),
+                EtagSupport.format(reschedBooking.getVersion()),
+                new com.homecare.booking.dto.BookingDtos.RescheduleBookingRequest(newStart, newEnd, "Khách bận"));
+        var confRes = lifecycleService.confirmReschedule(
+                orgActor("mgr", providerId),
+                reschedBooking.getId(),
+                EtagSupport.format(reqRes.version()),
+                new com.homecare.booking.dto.BookingDtos.ConfirmRescheduleRequest(true, "Đồng ý đổi"));
+        assertThat(outboxRepository.findByStatusOrderByCreatedAtAsc("PENDING"))
+                .anySatisfy(ev -> {
+                    assertThat(ev.getAggregateId()).isEqualTo(reschedBooking.getId());
+                    assertThat(ev.getEventType()).isEqualTo(DomainEventContracts.BOOKING_RESCHEDULE_CONFIRMED);
+                    assertThat(ev.getPayloadJson()).contains(tech);
+                    assertThat(ev.getPayloadJson()).contains(providerId.toString());
+                    assertThat(ev.getPayloadJson()).contains("\"rescheduleResponder\":\"PROVIDER\"");
+                });
+
+        var req2 = lifecycleService.requestReschedule(
+                orgActor("mgr", providerId),
+                reschedBooking.getId(),
+                EtagSupport.format(confRes.version()),
+                new com.homecare.booking.dto.BookingDtos.RescheduleBookingRequest(
+                        newStart.plus(1, ChronoUnit.DAYS), newEnd.plus(1, ChronoUnit.DAYS), "Đổi lại"));
+        lifecycleService.confirmReschedule(
+                customerActor(customer),
+                reschedBooking.getId(),
+                EtagSupport.format(req2.version()),
+                new com.homecare.booking.dto.BookingDtos.ConfirmRescheduleRequest(false, "Không tiện"));
+        assertThat(outboxRepository.findByStatusOrderByCreatedAtAsc("PENDING"))
+                .anySatisfy(ev -> {
+                    assertThat(ev.getAggregateId()).isEqualTo(reschedBooking.getId());
+                    assertThat(ev.getEventType()).isEqualTo(DomainEventContracts.BOOKING_RESCHEDULE_DECLINED);
+                    assertThat(ev.getPayloadJson()).contains("\"rescheduleResponder\":\"CUSTOMER\"");
+                });
+    }
+
+    @Test
+    void enforcesPendingRescheduleOverwriteGuardConfirmationInvariantsAndCleanup() throws Exception {
+        String customer = "cust-rs-" + UUID.randomUUID();
+        String tech = "tech-rs-" + UUID.randomUUID();
+        UUID providerId = UUID.randomUUID();
+        Instant futureStart = Instant.now().plus(2, ChronoUnit.DAYS);
+        Instant futureEnd = futureStart.plus(2, ChronoUnit.HOURS);
+
+        // 1. Overwrite guard (Finding 03) + concurrent requestReschedule race
+        BookingEntity b1 = seedBooking(customer, providerId, tech, BookingStatus.ASSIGNED.name());
+        var first = lifecycleService.requestReschedule(
+                customerActor(customer), b1.getId(), EtagSupport.format(b1.getVersion()),
+                new com.homecare.booking.dto.BookingDtos.RescheduleBookingRequest(futureStart, futureEnd, "Lần 1"));
+
+        // Second request with fresh ETag while proposal is still pending MUST fail with CONFLICT
+        assertThatThrownBy(() -> lifecycleService.requestReschedule(
+                orgActor("mgr", providerId), b1.getId(), EtagSupport.format(first.version()),
+                new com.homecare.booking.dto.BookingDtos.RescheduleBookingRequest(
+                        futureStart.plus(1, ChronoUnit.DAYS), futureEnd.plus(1, ChronoUnit.DAYS), "Ghi đè")))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("CONFLICT");
+
+        // Concurrent requestReschedule on a fresh booking: at most 1 succeeds, never double-writes
+        BookingEntity raceBooking = seedBooking(customer, providerId, tech, BookingStatus.ASSIGNED.name());
+        String initialEtag = EtagSupport.format(raceBooking.getVersion());
+        java.util.concurrent.CountDownLatch ready = new java.util.concurrent.CountDownLatch(2);
+        java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var rA = pool.submit(() -> {
+                ready.countDown();
+                start.await();
+                return lifecycleService.requestReschedule(
+                        customerActor(customer), raceBooking.getId(), initialEtag,
+                        new com.homecare.booking.dto.BookingDtos.RescheduleBookingRequest(futureStart, futureEnd, "Thread A"));
+            });
+            var rB = pool.submit(() -> {
+                ready.countDown();
+                start.await();
+                return lifecycleService.requestReschedule(
+                        orgActor("mgr", providerId), raceBooking.getId(), initialEtag,
+                        new com.homecare.booking.dto.BookingDtos.RescheduleBookingRequest(
+                                futureStart.plus(3, ChronoUnit.HOURS), futureEnd.plus(3, ChronoUnit.HOURS), "Thread B"));
+            });
+            ready.await(5, java.util.concurrent.TimeUnit.SECONDS);
+            start.countDown();
+            int wins = 0;
+            for (var f : List.of(rA, rB)) {
+                try {
+                    f.get(10, java.util.concurrent.TimeUnit.SECONDS);
+                    wins++;
+                } catch (java.util.concurrent.ExecutionException ignored) {
+                }
+            }
+            assertThat(wins).isEqualTo(1);
+        } finally {
+            pool.shutdownNow();
+        }
+
+        // 2. cancelBooking clears pending reschedule fields and blocks subsequent confirmReschedule (Finding 02)
+        BookingEntity bCancel = bookingRepository.findById(b1.getId()).orElseThrow();
+        var cancelled = lifecycleService.cancelBooking(
+                customerActor(customer), bCancel.getId(), EtagSupport.format(bCancel.getVersion()),
+                new com.homecare.booking.dto.BookingDtos.CancelBookingRequest("Hủy lịch"));
+        assertThat(cancelled.pendingRescheduleStart()).isNull();
+        assertThat(cancelled.pendingRescheduleBy()).isNull();
+        assertThatThrownBy(() -> lifecycleService.confirmReschedule(
+                orgActor("mgr", providerId), bCancel.getId(), EtagSupport.format(cancelled.version()),
+                new com.homecare.booking.dto.BookingDtos.ConfirmRescheduleRequest(true, "Cố duyệt")))
+                .isInstanceOf(DomainException.class);
+
+        // 3. appendWorkUpdate(ARRIVED) clears pending reschedule and blocks confirmation
+        BookingEntity bArrived = seedBooking(customer, providerId, tech, BookingStatus.ASSIGNED.name());
+        var pArr = lifecycleService.requestReschedule(
+                customerActor(customer), bArrived.getId(), EtagSupport.format(bArrived.getVersion()),
+                new com.homecare.booking.dto.BookingDtos.RescheduleBookingRequest(futureStart, futureEnd, "Đổi trước khi thợ đến"));
+        var afterArrived = lifecycleService.appendWorkUpdate(
+                techActor(tech), bArrived.getId(), EtagSupport.format(pArr.version()),
+                new CreateWorkUpdateRequest("ARRIVED", "Đã đến nhà khách"));
+        assertThat(afterArrived.pendingRescheduleStart()).isNull();
+        assertThat(afterArrived.status()).isEqualTo(BookingStatus.IN_PROGRESS.name());
+
+        // 4. Stale pending proposal with expired past window or max rescheduleCount >= 2 fails on confirm
+        BookingEntity bPast = seedBooking(customer, providerId, tech, BookingStatus.REQUESTED.name());
+        bPast.setPendingRescheduleStart(Instant.now().minus(2, ChronoUnit.HOURS));
+        bPast.setPendingRescheduleEnd(Instant.now().minus(1, ChronoUnit.HOURS));
+        bPast.setPendingRescheduleBy("CUSTOMER");
+        bPast = bookingRepository.saveAndFlush(bPast);
+        UUID pastId = bPast.getId();
+        String pastEtag = EtagSupport.format(bPast.getVersion());
+        assertThatThrownBy(() -> lifecycleService.confirmReschedule(
+                orgActor("mgr", providerId), pastId, pastEtag,
+                new com.homecare.booking.dto.BookingDtos.ConfirmRescheduleRequest(true, "Duyệt lịch quá khứ")))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("VALIDATION_FAILED");
+
+        BookingEntity bMaxed = seedBooking(customer, providerId, tech, BookingStatus.REQUESTED.name());
+        bMaxed.setRescheduleCount(BookingLifecycleService.MAX_RESCHEDULES_PER_BOOKING);
+        bMaxed.setPendingRescheduleStart(futureStart);
+        bMaxed.setPendingRescheduleEnd(futureEnd);
+        bMaxed.setPendingRescheduleBy("PROVIDER");
+        bMaxed = bookingRepository.saveAndFlush(bMaxed);
+        UUID maxedId = bMaxed.getId();
+        String maxedEtag = EtagSupport.format(bMaxed.getVersion());
+        assertThatThrownBy(() -> lifecycleService.confirmReschedule(
+                customerActor(customer), maxedId, maxedEtag,
+                new com.homecare.booking.dto.BookingDtos.ConfirmRescheduleRequest(true, "Vượt giới hạn")))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("CONFLICT");
+    }
+
+    @Test
+    void customerRescheduleEventsPopulateProviderRecipientProfileIds() {
+        String customer = "cust-resched-notif-" + UUID.randomUUID();
+        UUID providerId = UUID.randomUUID();
+        String tech = "tech-resched-" + UUID.randomUUID();
+        when(providerGrpcClient.listProviderNotificationRecipients(providerId))
+                .thenReturn(List.of("org-owner-1", "org-staff-2"));
+
+        Instant futureStart = Instant.now().plus(6, ChronoUnit.HOURS);
+        Instant futureEnd = futureStart.plus(2, ChronoUnit.HOURS);
+
+        // 1. Customer requests reschedule
+        BookingEntity b1 = seedBooking(customer, providerId, tech, BookingStatus.REQUESTED.name());
+        lifecycleService.requestReschedule(
+                customerActor(customer), b1.getId(), EtagSupport.format(b1.getVersion()),
+                new com.homecare.booking.dto.BookingDtos.RescheduleBookingRequest(
+                        futureStart, futureEnd, "Khách đổi lịch"));
+
+        // 2. Provider proposes reschedule -> customer confirms
+        BookingEntity b2 = seedBooking(customer, providerId, tech, BookingStatus.ASSIGNED.name());
+        var p2 = lifecycleService.requestReschedule(
+                orgActor("org-owner-1", providerId), b2.getId(), EtagSupport.format(b2.getVersion()),
+                new com.homecare.booking.dto.BookingDtos.RescheduleBookingRequest(
+                        futureStart, futureEnd, "Đơn vị đề xuất"));
+        lifecycleService.confirmReschedule(
+                customerActor(customer), b2.getId(), EtagSupport.format(p2.version()),
+                new com.homecare.booking.dto.BookingDtos.ConfirmRescheduleRequest(true, "Đồng ý"));
+
+        // 3. Provider proposes reschedule -> customer declines
+        BookingEntity b3 = seedBooking(customer, providerId, tech, BookingStatus.ASSIGNED.name());
+        var p3 = lifecycleService.requestReschedule(
+                orgActor("org-owner-1", providerId), b3.getId(), EtagSupport.format(b3.getVersion()),
+                new com.homecare.booking.dto.BookingDtos.RescheduleBookingRequest(
+                        futureStart, futureEnd, "Đơn vị đề xuất 2"));
+        lifecycleService.confirmReschedule(
+                customerActor(customer), b3.getId(), EtagSupport.format(p3.version()),
+                new com.homecare.booking.dto.BookingDtos.ConfirmRescheduleRequest(false, "Không phù hợp"));
+
+        // Booking transactions must NOT block on gRPC recipient lookup
+        verify(providerGrpcClient, never()).listProviderNotificationRecipients(providerId);
+
+        // Outbox relay enriches customer reschedule events asynchronously and publishes them
+        RabbitTemplate rabbitMock = mock(RabbitTemplate.class);
+        BookingOutboxRelayWorker worker = new BookingOutboxRelayWorker(
+                outboxRepository, rabbitMock, providerGrpcClient, objectMapper);
+        worker.relayPendingEvents();
+
+        var allOutbox = outboxRepository.findAll();
+        var reqEvent = allOutbox.stream()
+                .filter(e -> b1.getId().equals(e.getAggregateId())
+                        && DomainEventContracts.BOOKING_RESCHEDULE_REQUESTED.equals(e.getEventType()))
+                .findFirst().orElseThrow();
+        assertThat(reqEvent.getStatus()).isEqualTo(EntityStatus.PUBLISHED.name());
+        assertThat(reqEvent.getPayloadJson())
+                .contains("\"providerRecipientProfileIds\":[\"org-owner-1\",\"org-staff-2\"]");
+
+        var confEvent = allOutbox.stream()
+                .filter(e -> b2.getId().equals(e.getAggregateId())
+                        && DomainEventContracts.BOOKING_RESCHEDULE_CONFIRMED.equals(e.getEventType()))
+                .findFirst().orElseThrow();
+        assertThat(confEvent.getStatus()).isEqualTo(EntityStatus.PUBLISHED.name());
+        assertThat(confEvent.getPayloadJson())
+                .contains("\"providerRecipientProfileIds\":[\"org-owner-1\",\"org-staff-2\"]");
+
+        var declEvent = allOutbox.stream()
+                .filter(e -> b3.getId().equals(e.getAggregateId())
+                        && DomainEventContracts.BOOKING_RESCHEDULE_DECLINED.equals(e.getEventType()))
+                .findFirst().orElseThrow();
+        assertThat(declEvent.getStatus()).isEqualTo(EntityStatus.PUBLISHED.name());
+        assertThat(declEvent.getPayloadJson())
+                .contains("\"providerRecipientProfileIds\":[\"org-owner-1\",\"org-staff-2\"]");
+
+        // 4. Transient gRPC failure leaves event PENDING for outbox retry, then enriches once recovered
+        UUID retryProviderId = UUID.randomUUID();
+        when(providerGrpcClient.listProviderNotificationRecipients(retryProviderId))
+                .thenThrow(new RuntimeException("provider-service unavailable"))
+                .thenReturn(List.of("retry-staff-1"));
+
+        BookingEntity bRetry = seedBooking(customer, retryProviderId, tech, BookingStatus.REQUESTED.name());
+        lifecycleService.requestReschedule(
+                customerActor(customer), bRetry.getId(), EtagSupport.format(bRetry.getVersion()),
+                new com.homecare.booking.dto.BookingDtos.RescheduleBookingRequest(
+                        futureStart, futureEnd, "Retry test"));
+
+        worker.relayPendingEvents();
+
+        var afterFirstTry = outboxRepository.findAll().stream()
+                .filter(e -> bRetry.getId().equals(e.getAggregateId())
+                        && DomainEventContracts.BOOKING_RESCHEDULE_REQUESTED.equals(e.getEventType()))
+                .findFirst().orElseThrow();
+        assertThat(afterFirstTry.getStatus()).isEqualTo(EntityStatus.PENDING.name());
+        assertThat(afterFirstTry.getRetryCount()).isEqualTo(1);
+        assertThat(afterFirstTry.getNextAttemptAt()).isNotNull();
+        verify(rabbitMock, never()).convertAndSend(
+                eq(BookingLifecycleService.EXCHANGE),
+                eq(DomainEventContracts.BOOKING_RESCHEDULE_REQUESTED),
+                org.mockito.ArgumentMatchers.contains(bRetry.getId().toString()));
+
+        afterFirstTry.setNextAttemptAt(Instant.now().minusSeconds(1));
+        outboxRepository.saveAndFlush(afterFirstTry);
+
+        worker.relayPendingEvents();
+
+        var afterRetry = outboxRepository.findById(afterFirstTry.getId()).orElseThrow();
+        assertThat(afterRetry.getStatus()).isEqualTo(EntityStatus.PUBLISHED.name());
+        assertThat(afterRetry.getPayloadJson())
+                .contains("\"providerRecipientProfileIds\":[\"retry-staff-1\"]");
     }
 }
