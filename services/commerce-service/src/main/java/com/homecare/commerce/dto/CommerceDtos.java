@@ -34,12 +34,23 @@ public final class CommerceDtos {
             DeviceEligibility deviceEligibility,
             WarrantyStartTrigger warrantyStartTrigger,
             Boolean installable,
-            @Size(max = 255) String defaultInstallCategory) {
+            @Size(max = 255) String defaultInstallCategory,
+            UUID imageMediaId) {
         public ProductInput(UUID merchantId, String sku, String name, String category, String brand,
                 ProductType productType, Integer warrantyMonths, Integer returnWindowDays,
                 String description, String imageUrl, Long unitPrice, String status) {
             this(merchantId, sku, name, category, brand, productType, warrantyMonths, returnWindowDays,
-                    description, imageUrl, unitPrice, status, null, null, null, false, null);
+                    description, imageUrl, unitPrice, status, null, null, null, false, null, null);
+        }
+
+        public ProductInput(UUID merchantId, String sku, String name, String category, String brand,
+                ProductType productType, Integer warrantyMonths, Integer returnWindowDays,
+                String description, String imageUrl, Long unitPrice, String status,
+                String model, DeviceEligibility deviceEligibility, WarrantyStartTrigger warrantyStartTrigger,
+                Boolean installable, String defaultInstallCategory) {
+            this(merchantId, sku, name, category, brand, productType, warrantyMonths, returnWindowDays,
+                    description, imageUrl, unitPrice, status, model, deviceEligibility, warrantyStartTrigger,
+                    installable, defaultInstallCategory, null);
         }
     }
     public record InventoryInput(@NotNull @Min(0) Integer availableQty) {}
@@ -68,7 +79,8 @@ public final class CommerceDtos {
             String deviceEligibility,
             String warrantyStartTrigger,
             boolean installable,
-            String defaultInstallCategory) {
+            String defaultInstallCategory,
+            UUID imageMediaId) {
         public ProductResponse(
                 UUID id,
                 UUID merchantId,
@@ -88,7 +100,34 @@ public final class CommerceDtos {
                 String status) {
             this(id, merchantId, merchantName, sku, name, category, brand, productType, warrantyMonths,
                     returnWindowDays, description, imageUrl, unitPrice, availableQty, reservedQty, status,
-                    null, DeviceEligibility.NONE.name(), WarrantyStartTrigger.DELIVERY_DATE.name(), false, null);
+                    null, DeviceEligibility.NONE.name(), WarrantyStartTrigger.DELIVERY_DATE.name(), false, null, null);
+        }
+
+        public ProductResponse(
+                UUID id,
+                UUID merchantId,
+                String merchantName,
+                String sku,
+                String name,
+                String category,
+                String brand,
+                String productType,
+                int warrantyMonths,
+                int returnWindowDays,
+                String description,
+                String imageUrl,
+                long unitPrice,
+                int availableQty,
+                int reservedQty,
+                String status,
+                String model,
+                String deviceEligibility,
+                String warrantyStartTrigger,
+                boolean installable,
+                String defaultInstallCategory) {
+            this(id, merchantId, merchantName, sku, name, category, brand, productType, warrantyMonths,
+                    returnWindowDays, description, imageUrl, unitPrice, availableQty, reservedQty, status,
+                    model, deviceEligibility, warrantyStartTrigger, installable, defaultInstallCategory, null);
         }
     }
 

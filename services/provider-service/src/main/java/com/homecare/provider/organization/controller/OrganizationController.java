@@ -42,6 +42,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import com.homecare.provider.organization.entity.LegalEntityType;
 import com.homecare.provider.organization.entity.OrgRole;
 import com.homecare.provider.organization.entity.OrganizationAppealEntity;
+import com.homecare.provider.media.ProviderMediaAdapter;
 import com.homecare.provider.organization.security.OrgContext;
 import com.homecare.provider.organization.security.RequireOrgRole;
 import com.homecare.provider.organization.service.OrganizationDomainService;
@@ -61,6 +62,7 @@ public class OrganizationController {
 
     private final OrganizationDomainService organizationService;
     private final OrganizationEvidenceStorageService evidenceStorageService;
+    private final ProviderMediaAdapter mediaAdapter;
     private final ServletApiResponseFactory responseFactory;
 
     @PostMapping("/evidence/presign")
@@ -86,16 +88,23 @@ public class OrganizationController {
     @GetMapping("/{id}/evidence/signed-url")
     public ResponseEntity<ApiResponse<Map<String, String>>> getEvidenceSignedUrl(
             @PathVariable UUID id,
-            @RequestParam @NotBlank String objectKey,
+            @RequestParam(required = false) String objectKey,
+            @RequestParam(required = false) UUID mediaId,
             @AuthenticationPrincipal Jwt jwt,
             HttpServletRequest httpRequest) {
-        if (!OrganizationDomainService.isSafeEvidenceObjectKey(objectKey)) {
-            return ResponseEntity.badRequest().build();
-        }
         boolean isAdmin = SupabaseJwtConverterSupport.hasAnyRoleOrPermission(
                 jwt, new String[]{RbacConstants.ROLE_ADMIN}, RbacConstants.PERM_ORGANIZATION_REVIEW, RbacConstants.PERM_ADMIN_ALL);
-        organizationService.assertEvidenceObjectKeyAuthorized(id, jwt.getSubject(), isAdmin, objectKey);
-        String signedUrl = evidenceStorageService.createSignedReadUrl(objectKey);
+        String signedUrl;
+        if (mediaId != null) {
+            organizationService.assertEvidenceMediaAuthorized(id, jwt.getSubject(), isAdmin, mediaId);
+            signedUrl = mediaAdapter.getSignedReadUrl(mediaId, 900);
+        } else {
+            if (!OrganizationDomainService.isSafeEvidenceObjectKey(objectKey)) {
+                return ResponseEntity.badRequest().build();
+            }
+            organizationService.assertEvidenceObjectKeyAuthorized(id, jwt.getSubject(), isAdmin, objectKey);
+            signedUrl = evidenceStorageService.createSignedReadUrl(objectKey);
+        }
         return ResponseEntity.ok(responseFactory.ok(
                 ApiMessages.RETRIEVED,
                 Map.of("signedUrl", signedUrl != null ? signedUrl : ""),
@@ -112,7 +121,7 @@ public class OrganizationController {
         }
         boolean isAdmin = SupabaseJwtConverterSupport.hasAnyRoleOrPermission(
                 jwt, new String[]{RbacConstants.ROLE_ADMIN}, RbacConstants.PERM_ORGANIZATION_REVIEW, RbacConstants.PERM_ADMIN_ALL);
-        organizationService.assertEvidenceObjectKeyAuthorized(id, jwt.getSubject(), isAdmin, objectKey);
+        organizationService.assertEvidenceDeletable(id, jwt.getSubject(), isAdmin, objectKey);
         evidenceStorageService.deleteObject(objectKey);
         return ResponseEntity.noContent().build();
     }

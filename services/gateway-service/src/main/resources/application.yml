@@ -49,6 +49,10 @@ spring:
               uri: ${NOTIFICATION_URL:http://localhost:8087}
               predicates:
                 - Path=/api/v1/notifications,/api/v1/notifications/**,/api/v1/notification-devices,/api/v1/notification-devices/**
+            - id: media-service-route
+              uri: ${MEDIA_URL:http://localhost:8088}
+              predicates:
+                - Path=/api/v1/media,/api/v1/media/**,/api/v1/admin/media,/api/v1/admin/media/**
             - id: household-service-v3-docs
               uri: ${HOUSEHOLD_URL:http://localhost:8082}
               predicates:
@@ -83,6 +87,12 @@ spring:
               uri: ${NOTIFICATION_URL:http://localhost:8087}
               predicates:
                 - Path=/notification-service/v3/api-docs,/notification-service/v3/api-docs/**
+              filters:
+                - StripPrefix=1
+            - id: media-service-v3-docs
+              uri: ${MEDIA_URL:http://localhost:8088}
+              predicates:
+                - Path=/media-service/v3/api-docs,/media-service/v3/api-docs/**
               filters:
                 - StripPrefix=1
           globalcors:
@@ -132,6 +142,8 @@ springdoc:
         url: /review-service/v3/api-docs
       - name: Notification Service
         url: /notification-service/v3/api-docs
+      - name: Media Service
+        url: /media-service/v3/api-docs
 
 app:
   auth:

@@ -33,5 +33,10 @@
     "name": "supabase.organization-role-id",
     "type": "java.lang.String",
     "description": "A description for 'supabase.organization-role-id'"
+  },
+  {
+    "name": "grpc.client.media-service.address",
+    "type": "java.lang.String",
+    "description": "A description for 'grpc.client.media-service.address'"
   }
 ]}

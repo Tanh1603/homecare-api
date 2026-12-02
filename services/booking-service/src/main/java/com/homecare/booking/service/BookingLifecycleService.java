@@ -2,6 +2,7 @@ package com.homecare.booking.service;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -61,6 +62,7 @@ import com.homecare.common.error.DomainException;
 import com.homecare.common.event.DomainEventContracts;
 import com.homecare.common.security.AccessMode;
 import com.homecare.common.security.ActorContext;
+import com.homecare.common.storage.MediaPurpose;
 import com.homecare.common.web.EtagSupport;
 import com.homecare.common.web.PageResponse;
 import com.homecare.provider.v1.BookingTechnicianAvailabilityRequest;
@@ -83,6 +85,7 @@ public class BookingLifecycleService {
     private final BookingHistoryRepository historyRepository;
     private final WorkUpdateRepository workUpdateRepository;
     private final WorkEvidenceRepository workEvidenceRepository;
+    private final WorkEvidenceStoragePort workEvidenceStorage;
     private final BookingResponseMapper responseMapper;
     private final BookingAllocationSagaRepository sagaRepository;
     private final AssignmentAttemptRepository attemptRepository;
@@ -826,14 +829,10 @@ public class BookingLifecycleService {
 
         List<UUID> evidenceIds = request.evidenceIds();
         if (evidenceIds != null && !evidenceIds.isEmpty()) {
-            List<WorkEvidenceEntity> evidenceList = workEvidenceRepository.findByIdInAndBookingId(evidenceIds, bookingId);
-            if (evidenceList.size() != evidenceIds.size()) {
-                throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
-            }
+            List<WorkEvidenceEntity> evidenceList = resolveAndReserveEvidence(
+                    booking, actor.userId(), MediaPurpose.BOOKING_WORK_EVIDENCE.name(),
+                    "WORK_UPDATE", savedUpdate.getId(), evidenceIds, true, now);
             for (WorkEvidenceEntity ev : evidenceList) {
-                if (!actor.userId().equals(ev.getUploaderProfileId())) {
-                    throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN);
-                }
                 ev.setWorkUpdateId(savedUpdate.getId());
                 ev.setStatus("ATTACHED");
             }
@@ -849,6 +848,87 @@ public class BookingLifecycleService {
         booking.setUpdatedAt(Instant.now());
         BookingEntity saved = bookingRepository.saveAndFlush(booking);
         return toBookingResponse(saved);
+    }
+
+    List<WorkEvidenceEntity> resolveAndReserveEvidence(
+            BookingEntity booking,
+            String actorUserId,
+            String purpose,
+            String entityType,
+            UUID entityId,
+            List<UUID> requestedIds,
+            boolean requireMatchingUploader,
+            Instant now) {
+        if (requestedIds == null || requestedIds.isEmpty()) {
+            return List.of();
+        }
+        UUID bookingId = booking.getId();
+        List<WorkEvidenceEntity> existingResolved = new ArrayList<>(
+                workEvidenceRepository.findByIdInAndBookingId(requestedIds, bookingId));
+        List<WorkEvidenceEntity> newlyLinked = new ArrayList<>();
+        if (existingResolved.size() < requestedIds.size()) {
+            java.util.Set<UUID> foundIds = existingResolved.stream().map(WorkEvidenceEntity::getId)
+                    .collect(java.util.stream.Collectors.toSet());
+            for (UUID candidateId : requestedIds) {
+                if (foundIds.contains(candidateId)) {
+                    continue;
+                }
+                WorkEvidenceStoragePort.StoredObject media = workEvidenceStorage.lookupConfirmedMedia(candidateId);
+                if (media != null) {
+                    WorkEvidenceEntity created = workEvidenceRepository.save(WorkEvidenceEntity.builder()
+                            .id(UUID.randomUUID())
+                            .bookingId(bookingId)
+                            .mediaId(candidateId)
+                            .uploaderProfileId(actorUserId)
+                            .bucket(media.bucket())
+                            .objectKey(media.objectKey())
+                            .contentType("image/jpeg")
+                            .sizeBytes(1L)
+                            .status("UPLOADED")
+                            .createdAt(now)
+                            .build());
+                    newlyLinked.add(created);
+                }
+            }
+        }
+        List<WorkEvidenceEntity> resolved = new ArrayList<>(existingResolved.size() + newlyLinked.size());
+        resolved.addAll(existingResolved);
+        resolved.addAll(newlyLinked);
+        if (resolved.size() != requestedIds.size()) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "One or more evidence references are invalid.");
+        }
+        if (requireMatchingUploader) {
+            for (WorkEvidenceEntity ev : resolved) {
+                if (!actorUserId.equals(ev.getUploaderProfileId())) {
+                    throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN);
+                }
+            }
+        }
+        reserveEvidenceList(
+                booking, actorUserId, MediaPurpose.BOOKING_WORK_EVIDENCE.name(),
+                entityType, entityId, existingResolved, now);
+        reserveEvidenceList(booking, actorUserId, purpose, entityType, entityId, newlyLinked, now);
+        return resolved;
+    }
+
+    void reserveEvidenceList(
+            BookingEntity booking,
+            String actorUserId,
+            String purpose,
+            String entityType,
+            UUID entityId,
+            List<WorkEvidenceEntity> evidenceList,
+            Instant now) {
+        List<UUID> mediaIds = evidenceList.stream()
+                .filter(ev -> !"ATTACHED".equalsIgnoreCase(ev.getStatus()))
+                .map(WorkEvidenceEntity::getMediaId)
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        if (!mediaIds.isEmpty()) {
+            workEvidenceStorage.reserveAndEnqueueAttached(
+                    actorUserId, booking.getProviderId(), purpose, entityType, entityId, mediaIds, now);
+        }
     }
 
     void publishBookingReassignedEvent(

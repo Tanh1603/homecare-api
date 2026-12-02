@@ -30,6 +30,9 @@ public class WorkEvidenceEntity {
     @Column(name = "work_update_id")
     private UUID workUpdateId;
 
+    @Column(name = "media_id")
+    private UUID mediaId;
+
     @Column(name = "uploader_profile_id", nullable = false, length = 255)
     private String uploaderProfileId;
 

@@ -112,6 +112,7 @@ public class CommerceDomainService {
     private final CommerceAccessPolicy accessPolicy;
     private final CommerceAppProperties appProperties;
     private final PartCompatibilityService partCompatibilityService;
+    private final com.homecare.commerce.client.CommerceMediaAdapter commerceMediaAdapter;
 
     private MerchantEntity requireMerchant(UUID merchantId, UUID organizationId, String user, boolean admin) {
         var merchant = merchantRepository.findById(merchantId).orElseThrow(() -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND));
@@ -238,10 +239,12 @@ public class CommerceDomainService {
         MerchantEntity merchant = merchantRepository.findById(merchantId)
                 .orElseThrow(() -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND));
         accessPolicy.assertCanManageCatalog(actor, merchant);
-        return saveProductInternal(id, item, merchantId, input);
+        return saveProductInternal(id, item, merchant, input, actor);
     }
 
-    private ProductResponse saveProductInternal(UUID id, ProductEntity item, UUID merchant, ProductInput input) {
+    private ProductResponse saveProductInternal(
+            UUID id, ProductEntity item, MerchantEntity merchantEntity, ProductInput input, ActorContext actor) {
+        UUID merchant = merchantEntity.getId();
         if (input.merchantId() != null && !merchant.equals(input.merchantId())) throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
         if (id == null) {
             if (input.sku() == null || input.name() == null || input.category() == null || input.brand() == null || input.unitPrice() == null) throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
@@ -278,6 +281,9 @@ public class CommerceDomainService {
         }
         if (input.defaultInstallCategory() != null) {
             item.setDefaultInstallCategory(input.defaultInstallCategory().trim());
+        }
+        if (input.imageMediaId() != null) {
+            commerceMediaAdapter.attachOrReplaceProductImage(actor, merchantEntity, item, input.imageMediaId(), Instant.now());
         }
         productRepository.saveAndFlush(item);
         if (id == null) inventoryRepository.save(InventoryEntity.builder().id(UUID.randomUUID()).productId(item.getId()).updatedAt(Instant.now()).build());
@@ -1332,7 +1338,8 @@ public class CommerceDomainService {
                         ? p.getWarrantyStartTrigger().name()
                         : WarrantyStartTrigger.DELIVERY_DATE.name(),
                 p.isInstallable(),
-                p.getDefaultInstallCategory());
+                p.getDefaultInstallCategory(),
+                p.getImageMediaId());
     }
 
     private static String normalizeOptionalModel(String model) {

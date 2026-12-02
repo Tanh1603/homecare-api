@@ -39,6 +39,7 @@ import com.homecare.common.error.CommonErrorCode;
 import com.homecare.common.error.DomainException;
 import com.homecare.common.event.DomainEventContracts;
 import com.homecare.common.security.ActorContext;
+import com.homecare.common.storage.MediaPurpose;
 import com.homecare.common.web.EtagSupport;
 
 import lombok.RequiredArgsConstructor;
@@ -100,9 +101,17 @@ public class BookingExecutionService {
             throw new DomainException(BookingErrorCode.BOOKING_INVALID_STATE);
         }
 
-        // 2. Remote HTTP upload to Supabase Storage with ZERO DB lock held
-        WorkEvidenceStoragePort.StoredObject stored = workEvidenceStorage.upload(
-                bookingId, originalFilename, normalizedType, bytes);
+        // 2. Remote upload via media-service with ZERO DB lock held
+        WorkEvidenceStoragePort.StoredObject uploaded = workEvidenceStorage.uploadForUser(
+                bookingId,
+                actor.userId(),
+                MediaPurpose.BOOKING_WORK_EVIDENCE.name(),
+                originalFilename,
+                normalizedType,
+                bytes);
+        WorkEvidenceStoragePort.StoredObject stored = uploaded != null
+                ? uploaded
+                : workEvidenceStorage.upload(bookingId, originalFilename, normalizedType, bytes);
 
         // 3. Persist metadata in short REQUIRES_NEW transaction
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
@@ -118,6 +127,7 @@ public class BookingExecutionService {
             return workEvidenceRepository.saveAndFlush(WorkEvidenceEntity.builder()
                     .id(UUID.randomUUID())
                     .bookingId(bookingId)
+                    .mediaId(stored.mediaId())
                     .uploaderProfileId(actor.userId())
                     .bucket(stored.bucket())
                     .objectKey(stored.objectKey())
@@ -333,10 +343,18 @@ public class BookingExecutionService {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
                     "Technician must have arrived and waited at least 30 minutes before reporting CUSTOMER_NO_SHOW (D-26).");
         }
-        WorkEvidenceEntity evidence = workEvidenceRepository.findById(request.evidenceId())
-                .filter(ev -> bookingId.equals(ev.getBookingId()))
-                .orElseThrow(() -> new DomainException(CommonErrorCode.VALIDATION_FAILED,
-                        "Valid site arrival photo evidence is required for CUSTOMER_NO_SHOW (D-26)."));
+        List<WorkEvidenceEntity> noShowEvidence = request.evidenceId() == null
+                ? List.of()
+                : lifecycleService.resolveAndReserveEvidence(
+                        booking, actor.userId(), MediaPurpose.BOOKING_NO_SHOW_EVIDENCE.name(),
+                        "BOOKING_NO_SHOW", bookingId, List.of(request.evidenceId()), false, now);
+        if (noShowEvidence.isEmpty()) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "Valid site arrival photo evidence is required for CUSTOMER_NO_SHOW (D-26).");
+        }
+        WorkEvidenceEntity evidence = noShowEvidence.getFirst();
+        evidence.setStatus("ATTACHED");
+        workEvidenceRepository.save(evidence);
 
         String previous = booking.getStatus();
         lifecycleService.releaseActiveAllocationIfPresent(booking, "CUSTOMER_NO_SHOW");
@@ -403,18 +421,22 @@ public class BookingExecutionService {
                     "Cannot submit completion while approved or pending parts requests lack a Parts Usage Record (BR-EVID-01).");
         }
 
+        Instant now = Instant.now();
         // D-11.2: Require >= 1 valid photo evidence belonging to this booking
-        List<WorkEvidenceEntity> bookingEvidence = workEvidenceRepository.findByBookingId(bookingId);
         List<UUID> requestedIds = request.evidenceIds() != null ? request.evidenceIds() : List.of();
-        List<WorkEvidenceEntity> validEvidence = requestedIds.isEmpty()
-                ? bookingEvidence
-                : bookingEvidence.stream().filter(ev -> requestedIds.contains(ev.getId())).toList();
+        List<WorkEvidenceEntity> validEvidence;
+        if (requestedIds.isEmpty()) {
+            validEvidence = workEvidenceRepository.findByBookingId(bookingId);
+        } else {
+            validEvidence = lifecycleService.resolveAndReserveEvidence(
+                    booking, actor.userId(), MediaPurpose.BOOKING_WORK_EVIDENCE.name(),
+                    "BOOKING_COMPLETION", bookingId, requestedIds, false, now);
+        }
         if (validEvidence.isEmpty()) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
                     "At least 1 valid completion photo evidence is required before entering COMPLETED_PENDING_ACCEPTANCE (D-11.2).");
         }
 
-        Instant now = Instant.now();
         String previous = booking.getStatus();
         WorkUpdateEntity completionUpdate = workUpdateRepository.saveAndFlush(WorkUpdateEntity.builder()
                 .id(UUID.randomUUID())
@@ -425,11 +447,17 @@ public class BookingExecutionService {
                 .extraCostStatus("NONE")
                 .createdAt(now)
                 .build());
+        if (requestedIds.isEmpty()) {
+            lifecycleService.reserveEvidenceList(
+                    booking, actor.userId(), MediaPurpose.BOOKING_WORK_EVIDENCE.name(),
+                    "WORK_UPDATE", completionUpdate.getId(), validEvidence, now);
+        }
         for (WorkEvidenceEntity ev : validEvidence) {
             if (ev.getWorkUpdateId() == null) {
                 ev.setWorkUpdateId(completionUpdate.getId());
-                workEvidenceRepository.save(ev);
             }
+            ev.setStatus("ATTACHED");
+            workEvidenceRepository.save(ev);
         }
 
         lifecycleService.releaseActiveAllocationIfPresent(booking, "COMPLETED", false);

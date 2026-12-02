@@ -10,4 +10,5 @@ include(
     'services:commerce-service',
     'services:review-service',
     'services:notification-service',
+    'services:media-service',
 )

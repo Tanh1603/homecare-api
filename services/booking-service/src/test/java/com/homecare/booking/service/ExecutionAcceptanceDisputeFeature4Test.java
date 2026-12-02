@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
@@ -36,10 +37,12 @@ import com.homecare.booking.entity.BookingStatus;
 import com.homecare.booking.entity.DisputeStatus;
 import com.homecare.booking.repository.BookingRepository;
 import com.homecare.booking.repository.DisputeRepository;
+import com.homecare.booking.repository.WorkEvidenceRepository;
 import com.homecare.common.error.DomainException;
 import com.homecare.common.security.AccessMode;
 import com.homecare.common.security.ActorContext;
 import com.homecare.common.security.RbacConstants;
+import com.homecare.common.storage.MediaPurpose;
 import com.homecare.common.web.EtagSupport;
 
 @SpringBootTest
@@ -54,6 +57,7 @@ class ExecutionAcceptanceDisputeFeature4Test {
     @Autowired DisputeSlaWorker disputeSlaWorker;
     @Autowired BookingRepository bookingRepository;
     @Autowired DisputeRepository disputeRepository;
+    @Autowired WorkEvidenceRepository workEvidenceRepository;
 
     @MockitoBean HouseholdVerificationClient householdClient;
     @MockitoBean ProviderGrpcClientAdapter providerGrpcClient;
@@ -299,5 +303,111 @@ class ExecutionAcceptanceDisputeFeature4Test {
         BookingEntity persisted = bookingRepository.findById(unallocated.getId()).orElseThrow();
         assertThat(persisted.getAllocationStatus()).isEqualTo("ALLOCATED");
         assertThat(persisted.getActiveAllocationOperationId()).isNotNull();
+    }
+
+    @Test
+    void bookingMediaLifecycleFixesPreventDoubleReserveAndPurposeMismatch() {
+        org.mockito.Mockito.reset(storagePort);
+        String customer = "cust-m-" + UUID.randomUUID();
+        String tech = "tech-m-" + UUID.randomUUID();
+        UUID providerId = UUID.randomUUID();
+
+        // 1. Fix #2: Already-ATTACHED work evidence is skipped when submitting completion
+        UUID workMediaId = UUID.randomUUID();
+        when(storagePort.uploadForUser(any(), eq(tech), eq(MediaPurpose.BOOKING_WORK_EVIDENCE.name()), anyString(), anyString(), any()))
+                .thenReturn(new WorkEvidenceStoragePort.StoredObject("media-staging", "booking_work/work.jpg", workMediaId));
+
+        BookingEntity compBooking = seedBooking(customer, providerId, tech, BookingStatus.IN_PROGRESS.name());
+        var uploadedWork = executionService.uploadWorkEvidence(
+                techActor(tech), compBooking.getId(), "work.jpg", "image/jpeg", new byte[]{1, 2, 3});
+        lifecycleService.appendWorkUpdate(
+                techActor(tech), compBooking.getId(), EtagSupport.format(compBooking.getVersion()),
+                new CreateWorkUpdateRequest("NOTE", "Đã kiểm tra xong", null, List.of(uploadedWork.id()), null, null));
+
+        compBooking = bookingRepository.findById(compBooking.getId()).orElseThrow();
+        var completed = executionService.submitCompletionForAcceptance(
+                techActor(tech), compBooking.getId(), EtagSupport.format(compBooking.getVersion()),
+                new SubmitCompletionRequest("Hoàn tất sửa chữa", List.of()));
+        assertThat(completed.status()).isEqualTo(BookingStatus.COMPLETED_PENDING_ACCEPTANCE.name());
+        // Only once (at appendWorkUpdate), NOT twice on submitCompletionForAcceptance
+        org.mockito.Mockito.verify(storagePort, org.mockito.Mockito.times(1))
+                .reserveAndEnqueueAttached(eq(tech), eq(providerId), eq(MediaPurpose.BOOKING_WORK_EVIDENCE.name()),
+                        anyString(), any(), eq(List.of(workMediaId)), any());
+
+        // 2. Fix #3: CUSTOMER_NO_SHOW preserves BOOKING_WORK_EVIDENCE for WorkEvidenceEntity,
+        //    and uses BOOKING_NO_SHOW_EVIDENCE for direct confirmed mediaId
+        UUID nsWorkMediaId = UUID.randomUUID();
+        UUID nsDirectMediaId = UUID.randomUUID();
+        when(storagePort.uploadForUser(any(), eq(tech), eq(MediaPurpose.BOOKING_WORK_EVIDENCE.name()), eq("ns-work.jpg"), anyString(), any()))
+                .thenReturn(new WorkEvidenceStoragePort.StoredObject("media-staging", "booking_work/ns.jpg", nsWorkMediaId));
+        when(storagePort.lookupConfirmedMedia(nsDirectMediaId))
+                .thenReturn(new WorkEvidenceStoragePort.StoredObject("media-staging", "no_show/direct.jpg", nsDirectMediaId));
+
+        BookingEntity nsWorkBooking = seedBooking(customer, providerId, tech, BookingStatus.ASSIGNED.name());
+        nsWorkBooking.setArrivedAt(Instant.now().minus(40, ChronoUnit.MINUTES));
+        nsWorkBooking = bookingRepository.saveAndFlush(nsWorkBooking);
+        var nsUploaded = executionService.uploadWorkEvidence(
+                techActor(tech), nsWorkBooking.getId(), "ns-work.jpg", "image/jpeg", new byte[]{9, 8});
+        nsWorkBooking = bookingRepository.findById(nsWorkBooking.getId()).orElseThrow();
+        executionService.reportCustomerNoShow(
+                techActor(tech), nsWorkBooking.getId(), EtagSupport.format(nsWorkBooking.getVersion()),
+                new CustomerNoShowRequest(nsUploaded.id(), "Khách vắng mặt"));
+        org.mockito.Mockito.verify(storagePort).reserveAndEnqueueAttached(
+                eq(tech), eq(providerId), eq(MediaPurpose.BOOKING_WORK_EVIDENCE.name()),
+                eq("BOOKING_NO_SHOW"), eq(nsWorkBooking.getId()), eq(List.of(nsWorkMediaId)), any());
+
+        BookingEntity nsDirectBooking = seedBooking(customer, providerId, tech, BookingStatus.ASSIGNED.name());
+        nsDirectBooking.setArrivedAt(Instant.now().minus(40, ChronoUnit.MINUTES));
+        nsDirectBooking = bookingRepository.saveAndFlush(nsDirectBooking);
+        executionService.reportCustomerNoShow(
+                techActor(tech), nsDirectBooking.getId(), EtagSupport.format(nsDirectBooking.getVersion()),
+                new CustomerNoShowRequest(nsDirectMediaId, "Khách không nghe máy"));
+        org.mockito.Mockito.verify(storagePort).reserveAndEnqueueAttached(
+                eq(tech), eq(providerId), eq(MediaPurpose.BOOKING_NO_SHOW_EVIDENCE.name()),
+                eq("BOOKING_NO_SHOW"), eq(nsDirectBooking.getId()), eq(List.of(nsDirectMediaId)), any());
+
+        // 3. Fix #4: Dispute links attached WorkEvidence without re-reserve, unattached WorkEvidence
+        //    with uploader + BOOKING_WORK_EVIDENCE, and direct media with caller + DISPUTE_EVIDENCE
+        UUID dispAttachedWorkMediaId = UUID.randomUUID();
+        UUID dispUnattachedWorkMediaId = UUID.randomUUID();
+        UUID dispDirectMediaId = UUID.randomUUID();
+        when(storagePort.uploadForUser(any(), eq(tech), eq(MediaPurpose.BOOKING_WORK_EVIDENCE.name()), eq("disp-attached.jpg"), anyString(), any()))
+                .thenReturn(new WorkEvidenceStoragePort.StoredObject("media-staging", "booking_work/disp-a.jpg", dispAttachedWorkMediaId));
+        when(storagePort.uploadForUser(any(), eq(tech), eq(MediaPurpose.BOOKING_WORK_EVIDENCE.name()), eq("disp-unattached.jpg"), anyString(), any()))
+                .thenReturn(new WorkEvidenceStoragePort.StoredObject("media-staging", "booking_work/disp-u.jpg", dispUnattachedWorkMediaId));
+        when(storagePort.lookupConfirmedMedia(dispDirectMediaId))
+                .thenReturn(new WorkEvidenceStoragePort.StoredObject("media-staging", "dispute/direct.jpg", dispDirectMediaId));
+
+        BookingEntity dispBooking = seedBooking(customer, providerId, tech, BookingStatus.IN_PROGRESS.name());
+        var attachedWork = executionService.uploadWorkEvidence(
+                techActor(tech), dispBooking.getId(), "disp-attached.jpg", "image/jpeg", new byte[]{6, 7});
+        var unattachedWork = executionService.uploadWorkEvidence(
+                techActor(tech), dispBooking.getId(), "disp-unattached.jpg", "image/jpeg", new byte[]{4, 5});
+        dispBooking = bookingRepository.findById(dispBooking.getId()).orElseThrow();
+        executionService.submitCompletionForAcceptance(
+                techActor(tech), dispBooking.getId(), EtagSupport.format(dispBooking.getVersion()),
+                new SubmitCompletionRequest("Hoàn tất để kiểm tra tranh chấp", List.of(attachedWork.id())));
+
+        var disputeResp = disputeService.openDispute(
+                customerActor(customer),
+                dispBooking.getId(),
+                new OpenDisputeRequest(
+                        "QUALITY_ISSUE",
+                        "Kiểm tra bằng chứng",
+                        List.of(attachedWork.id(), unattachedWork.id(), dispDirectMediaId)));
+
+        // Already-attached attachedWork.id() reserved only once (at submitCompletionForAcceptance)
+        org.mockito.Mockito.verify(storagePort, org.mockito.Mockito.times(1))
+                .reserveAndEnqueueAttached(anyString(), eq(providerId), anyString(), anyString(), any(), eq(List.of(dispAttachedWorkMediaId)), any());
+        // Unattached WorkEvidence reserved under uploader (tech) + BOOKING_WORK_EVIDENCE
+        org.mockito.Mockito.verify(storagePort).reserveAndEnqueueAttached(
+                eq(tech), eq(providerId), eq(MediaPurpose.BOOKING_WORK_EVIDENCE.name()),
+                eq("DISPUTE"), eq(disputeResp.id()), eq(List.of(dispUnattachedWorkMediaId)), any());
+        assertThat(workEvidenceRepository.findById(unattachedWork.id()).orElseThrow().getStatus())
+                .isEqualTo("ATTACHED");
+        // Direct dispute upload reserved under caller (customer) + DISPUTE_EVIDENCE
+        org.mockito.Mockito.verify(storagePort).reserveAndEnqueueAttached(
+                eq(customer), eq(providerId), eq(MediaPurpose.DISPUTE_EVIDENCE.name()),
+                eq("DISPUTE"), eq(disputeResp.id()), eq(List.of(dispDirectMediaId)), any());
     }
 }

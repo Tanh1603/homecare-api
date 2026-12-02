@@ -32,19 +32,19 @@ BEGIN
         ('00000000-0000-0000-0000-000000000000', v_admin_id, 'authenticated', 'authenticated',
          'admin@homecare.com', v_password_hash, now(), now(), now(),
          '', '', '', '', '', '', '', '',
-         '{"provider":"email","providers":["email"]}',
+         '{"provider":"email","providers":["email"],"account_type":"MANAGED"}',
          '{"full_name":"System Administrator","phone_number":"0900000001"}',
          now(), now()),
         ('00000000-0000-0000-0000-000000000000', v_org_id, 'authenticated', 'authenticated',
          'org@homecare.com', v_password_hash, now(), now(), now(),
          '', '', '', '', '', '', '', '',
-         '{"provider":"email","providers":["email"]}',
+         '{"provider":"email","providers":["email"],"account_type":"MANAGED"}',
          '{"full_name":"Dien May Xanh Official","phone_number":"0900000002"}',
          now(), now()),
         ('00000000-0000-0000-0000-000000000000', v_tech_id, 'authenticated', 'authenticated',
          'technician@homecare.com', v_password_hash, now(), now(), now(),
          '', '', '', '', '', '', '', '',
-         '{"provider":"email","providers":["email"]}',
+         '{"provider":"email","providers":["email"],"account_type":"MANAGED"}',
          '{"full_name":"Nguyen Van Ky Thuat","phone_number":"0900000003"}',
          now(), now()),
         ('00000000-0000-0000-0000-000000000000', v_cust_id, 'authenticated', 'authenticated',
@@ -63,6 +63,7 @@ BEGIN
         phone_change = COALESCE(auth.users.phone_change, ''),
         phone_change_token = COALESCE(auth.users.phone_change_token, ''),
         reauthentication_token = COALESCE(auth.users.reauthentication_token, ''),
+        raw_app_meta_data = EXCLUDED.raw_app_meta_data,
         raw_user_meta_data = EXCLUDED.raw_user_meta_data,
         updated_at = now();
 
@@ -78,12 +79,11 @@ BEGIN
         identity_data = EXCLUDED.identity_data,
         updated_at = now();
 
-    -- 3. Insert/Update public.profiles (Status ACTIVE)
+    -- 3. Customer Profile ONLY (managed accounts do not carry public.profiles rows)
+    DELETE FROM public.profiles WHERE id IN (v_admin_id, v_org_id, v_tech_id);
+
     INSERT INTO public.profiles (id, full_name, phone_number, status) VALUES
-        (v_admin_id, 'System Administrator', '0900000001', 'ACTIVE'),
-        (v_org_id,   'Dien May Xanh Official', '0900000002', 'ACTIVE'),
-        (v_tech_id,  'Nguyen Van Ky Thuat', '0900000003', 'ACTIVE'),
-        (v_cust_id,  'Tran Thi Khach Hang', '0900000004', 'ACTIVE')
+        (v_cust_id, 'Tran Thi Khach Hang', '0900000004', 'ACTIVE')
     ON CONFLICT (id) DO UPDATE SET
         full_name = EXCLUDED.full_name,
         phone_number = EXCLUDED.phone_number,

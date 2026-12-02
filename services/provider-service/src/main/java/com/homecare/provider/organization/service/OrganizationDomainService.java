@@ -4,10 +4,13 @@ import com.homecare.common.domain.EntityStatus;
 import com.homecare.common.error.CommonErrorCode;
 import com.homecare.common.error.DomainException;
 import com.homecare.common.event.DomainEventContracts;
+import com.homecare.common.security.RbacConstants;
+import com.homecare.common.storage.MediaPurpose;
 import com.homecare.common.web.EtagSupport;
 import com.homecare.common.web.PageResponse;
 import com.homecare.provider.entity.ProviderEntity;
 import com.homecare.provider.exception.ProviderErrorCode;
+import com.homecare.provider.media.ProviderMediaAdapter;
 import com.homecare.provider.organization.dto.OrganizationDtos.AddMemberRequest;
 import com.homecare.provider.organization.dto.OrganizationDtos.MyOrganizationMembershipResponse;
 import com.homecare.provider.organization.dto.OrganizationDtos.OrganizationMemberResponse;
@@ -70,6 +73,7 @@ public class OrganizationDomainService {
     private final CategoryQualificationRepository categoryQualificationRepository;
     private final SupabaseRoleClient supabaseRoleClient;
     private final PlatformGovernanceService governanceService;
+    private final ProviderMediaAdapter mediaAdapter;
     private final ObjectMapper objectMapper;
 
     private static final Pattern VN_PHONE_PATTERN =
@@ -136,6 +140,9 @@ public class OrganizationDomainService {
                 .createdAt(now)
                 .build());
 
+        mediaAdapter.reserveAndEnqueueAttached(
+                userId, orgId, MediaPurpose.ORG_LEGAL_EVIDENCE, "ORGANIZATION", orgId, validated.identityEvidenceRefs(), now);
+
         return toOrgResponse(org);
     }
 
@@ -175,7 +182,10 @@ public class OrganizationDomainService {
         org.setIdentityEvidenceRefs(validated.identityEvidenceRefs());
         org.setStatus(OrganizationStatus.PENDING);
         org.setResubmitCount(org.getResubmitCount() + 1);
-        org.setUpdatedAt(Instant.now());
+        Instant now = Instant.now();
+        org.setUpdatedAt(now);
+        mediaAdapter.reserveAndEnqueueAttached(
+                userId, orgId, MediaPurpose.ORG_LEGAL_EVIDENCE, "ORGANIZATION", orgId, validated.identityEvidenceRefs(), now);
         return toOrgResponse(organizationRepository.save(org));
     }
 
@@ -292,9 +302,24 @@ public class OrganizationDomainService {
         };
     }
 
-    @Transactional(readOnly = true)
     public PageResponse<OrganizationMemberResponse> listMembersPage(UUID orgId, int page, int size) {
-        return slicePage(listMembers(orgId), page, size);
+        PageResponse.validate(page, size);
+        List<OrganizationMemberEntity> active = memberRepository.findByOrganizationIdOrderByJoinedAtAsc(orgId)
+                .stream()
+                .filter(m -> EntityStatus.ACTIVE.name().equalsIgnoreCase(m.getStatus()))
+                .toList();
+        if (active.isEmpty()) {
+            return PageResponse.of(List.of(), page, size, 0L);
+        }
+        int from = Math.min((page - 1) * size, active.size());
+        int to = Math.min(from + size, active.size());
+        List<OrganizationMemberEntity> slice = active.subList(from, to);
+        Map<String, SupabaseRoleClient.ProfileSummary> profiles = supabaseRoleClient.fetchProfilesBatch(
+                slice.stream().map(OrganizationMemberEntity::getUserId).toList());
+        List<OrganizationMemberResponse> items = slice.stream()
+                .map(m -> toMemberResponse(m, profiles.get(m.getUserId())))
+                .toList();
+        return PageResponse.of(items, page, size, active.size());
     }
 
     private static <T> PageResponse<T> slicePage(List<T> all, int page, int size) {
@@ -364,6 +389,34 @@ public class OrganizationDomainService {
         }
         throw new DomainException(ProviderErrorCode.ORG_ROLE_FORBIDDEN,
                 "Evidence object does not belong to this organization.");
+    }
+
+    @Transactional(readOnly = true)
+    public void assertEvidenceMediaAuthorized(UUID orgId, String userId, boolean isAdmin, UUID mediaId) {
+        OrganizationEntity org = loadAuthorizedOrganization(orgId, userId, isAdmin);
+        String target = mediaId.toString();
+        if (containsEvidenceKey(org.getIdentityEvidenceRefs(), target)) {
+            return;
+        }
+        boolean matchedQualification = providerRepository.findByOrganizationId(orgId)
+                .map(provider -> categoryQualificationRepository.findByProviderId(provider.getId()).stream()
+                        .anyMatch(q -> containsEvidenceKey(q.getEvidenceRefs(), target)))
+                .orElse(false);
+        if (matchedQualification) {
+            return;
+        }
+        throw new DomainException(ProviderErrorCode.ORG_ROLE_FORBIDDEN,
+                "Evidence media does not belong to this organization.");
+    }
+
+    @Transactional(readOnly = true)
+    public void assertEvidenceDeletable(UUID orgId, String userId, boolean isAdmin, String objectKey) {
+        assertEvidenceObjectKeyAuthorized(orgId, userId, isAdmin, objectKey);
+        OrganizationEntity org = loadAuthorizedOrganization(orgId, userId, isAdmin);
+        if (containsEvidenceKey(org.getIdentityEvidenceRefs(), objectKey)) {
+            throw new DomainException(CommonErrorCode.OPERATION_FORBIDDEN,
+                    "Attached organization verification evidence is immutable and cannot be deleted.");
+        }
     }
 
     private OrganizationEntity loadAuthorizedOrganization(UUID orgId, String userId, boolean isAdmin) {
@@ -657,7 +710,7 @@ public class OrganizationDomainService {
                     "Maximum 1 appeal per enforcement decision unless new evidence is attached.");
         }
         Instant slaDueAt = now.plusSeconds(7L * 86_400L); // 5 business days conservative calendar bound
-        return appealRepository.save(OrganizationAppealEntity.builder()
+        OrganizationAppealEntity saved = appealRepository.save(OrganizationAppealEntity.builder()
                 .id(UUID.randomUUID())
                 .organizationId(orgId)
                 .enforcementId(enforcementId)
@@ -669,6 +722,9 @@ public class OrganizationDomainService {
                 .slaDueAt(slaDueAt)
                 .status("SUBMITTED")
                 .build());
+        mediaAdapter.reserveAndEnqueueAttached(
+                userId, orgId, MediaPurpose.ORG_APPEAL_EVIDENCE, "ORGANIZATION_APPEAL", saved.getId(), evidenceRefs, now);
+        return saved;
     }
 
     @Transactional
@@ -807,7 +863,6 @@ public class OrganizationDomainService {
         return toOrgResponse(saved);
     }
 
-    @Transactional(readOnly = true)
     public List<OrganizationMemberResponse> listMembers(UUID orgId) {
         List<OrganizationMemberEntity> active = memberRepository.findByOrganizationIdOrderByJoinedAtAsc(orgId)
                 .stream()
@@ -933,7 +988,10 @@ public class OrganizationDomainService {
         org.setPendingLegalEntityUpgrade(targetType);
         org.setTaxCode(validatedTaxCode);
         org.setIdentityEvidenceRefs(identityEvidenceRefs.trim());
-        org.setUpdatedAt(Instant.now());
+        Instant now = Instant.now();
+        org.setUpdatedAt(now);
+        mediaAdapter.reserveAndEnqueueAttached(
+                userId, orgId, MediaPurpose.ORG_LEGAL_EVIDENCE, "ORGANIZATION", orgId, identityEvidenceRefs, now);
         return toOrgResponse(organizationRepository.save(org));
     }
 

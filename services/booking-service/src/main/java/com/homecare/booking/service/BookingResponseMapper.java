@@ -55,7 +55,10 @@ public class BookingResponseMapper {
                                             ev.getContentType(),
                                             ev.getSizeBytes(),
                                             ev.getCreatedAt(),
-                                            workEvidenceStorage.createSignedUrl(ev.getBucket(), ev.getObjectKey(), 300)),
+                                            ev.getMediaId() != null
+                                                    ? workEvidenceStorage.createSignedUrlForMedia(
+                                                            ev.getMediaId(), ev.getBucket(), ev.getObjectKey(), 300)
+                                                    : workEvidenceStorage.createSignedUrl(ev.getBucket(), ev.getObjectKey(), 300)),
                                     Collectors.toList())));
         }
         Map<UUID, List<WorkEvidenceResponse>> finalEvidenceByUpdate = evidenceByUpdate;

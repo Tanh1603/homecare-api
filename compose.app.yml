@@ -13,6 +13,7 @@ services:
     environment:
       PROVIDER_GRPC_ADDRESS: "dns:///provider-service:9083"
       BOOKING_GRPC_ADDRESS: "dns:///booking-service:9084"
+      MEDIA_GRPC_ADDRESS: "dns:///media-service:9088"
       HOMECARE_SECURITY_ENFORCE_GATEWAY: "true"
       INTERNAL_GATEWAY_SECRET: "homecare-internal-secret-2026"
       FLYWAY_ENABLED: "true"
@@ -44,6 +45,7 @@ services:
     env_file:
       - ./services/provider-service/.env
     environment:
+      MEDIA_GRPC_ADDRESS: "dns:///media-service:9088"
       HOMECARE_SECURITY_ENFORCE_GATEWAY: "true"
       INTERNAL_GATEWAY_SECRET: "homecare-internal-secret-2026"
       FLYWAY_ENABLED: "true"
@@ -73,6 +75,7 @@ services:
     env_file:
       - ./services/booking-service/.env
     environment:
+      MEDIA_GRPC_ADDRESS: "dns:///media-service:9088"
       HOMECARE_SECURITY_ENFORCE_GATEWAY: "true"
       INTERNAL_GATEWAY_SECRET: "homecare-internal-secret-2026"
       FLYWAY_ENABLED: "true"
@@ -107,6 +110,7 @@ services:
     environment:
       PROVIDER_GRPC_ADDRESS: "dns:///provider-service:9083"
       BOOKING_GRPC_ADDRESS: "dns:///booking-service:9084"
+      MEDIA_GRPC_ADDRESS: "dns:///media-service:9088"
       HOMECARE_SECURITY_ENFORCE_GATEWAY: "true"
       INTERNAL_GATEWAY_SECRET: "homecare-internal-secret-2026"
       FLYWAY_ENABLED: "true"
@@ -184,6 +188,35 @@ services:
     networks:
       - shared
 
+  media-service:
+    container_name: media-service
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE: media-service
+    image: homecare/media-service:dev
+    env_file:
+      - ./services/media-service/.env
+    environment:
+      HOMECARE_SECURITY_ENFORCE_GATEWAY: "true"
+      INTERNAL_GATEWAY_SECRET: "homecare-internal-secret-2026"
+      FLYWAY_ENABLED: "true"
+    expose:
+      - "8088"
+      - "9088"
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.75'
+          memory: 512M
+        reservations:
+          cpus: '0.15'
+          memory: 256M
+    networks:
+      - shared
+
   gateway:
     container_name: api-gateway
     build:
@@ -196,6 +229,7 @@ services:
       - ./services/gateway-service/.env
     environment:
       INTERNAL_GATEWAY_SECRET: "homecare-internal-secret-2026"
+      MEDIA_URL: "http://media-service:8088"
     ports:
       - "8080:8080"
     depends_on:
@@ -205,6 +239,7 @@ services:
       - commerce-service
       - review-service
       - notification-service
+      - media-service
     restart: unless-stopped
     deploy:
       resources:

@@ -1,0 +1,153 @@
+syntax = "proto3";
+
+package homecare.media.v1;
+
+option java_multiple_files = true;
+option java_package = "com.homecare.media.v1";
+option java_outer_classname = "MediaServiceProto";
+
+service MediaInternalService {
+  rpc ReserveMedia (ReserveMediaRequest) returns (ReserveMediaResponse);
+  rpc FinalizeAttachment (FinalizeAttachmentRequest) returns (FinalizeAttachmentResponse);
+  rpc AbortReservation (AbortReservationRequest) returns (AbortReservationResponse);
+  rpc ReleaseMedia (ReleaseMediaRequest) returns (ReleaseMediaResponse);
+  rpc GetMediaBatch (GetMediaBatchRequest) returns (GetMediaBatchResponse);
+  rpc GetSignedReadUrl (GetSignedReadUrlRequest) returns (GetSignedReadUrlResponse);
+  rpc ListStaleReservations (ListStaleReservationsRequest) returns (ListStaleReservationsResponse);
+  rpc ResolveReservation (ResolveReservationRequest) returns (ResolveReservationResponse);
+  rpc IngestDirectUpload (IngestDirectUploadRequest) returns (IngestDirectUploadResponse);
+}
+
+message ReserveMediaRequest {
+  string reservation_id = 1;
+  repeated string media_ids = 2;
+  string uploader_user_id = 3;
+  string organization_id = 4;
+  string expected_purpose = 5;
+  string owner_service = 6;
+  string owner_entity_type = 7;
+  string owner_entity_id = 8;
+}
+
+message MediaItemSummary {
+  string media_id = 1;
+  string purpose = 2;
+  string visibility = 3;
+  bool immutable = 4;
+  string status = 5;
+  string bucket = 6;
+  string object_key = 7;
+  string public_url = 8;
+  string content_type = 9;
+  int64 size_bytes = 10;
+  string owner_service = 11;
+  string owner_entity_type = 12;
+  string owner_entity_id = 13;
+  string uploader_user_id = 14;
+  string organization_id = 15;
+}
+
+message ReserveMediaResponse {
+  string reservation_id = 1;
+  repeated MediaItemSummary items = 2;
+}
+
+message FinalizeAttachmentRequest {
+  string reservation_id = 1;
+  repeated string media_ids = 2;
+  string owner_service = 3;
+  string owner_entity_type = 4;
+  string owner_entity_id = 5;
+  repeated string replaced_media_ids = 6;
+}
+
+message FinalizeAttachmentResponse {
+  string reservation_id = 1;
+  int32 attached_count = 2;
+  int32 released_count = 3;
+}
+
+message AbortReservationRequest {
+  string reservation_id = 1;
+  repeated string media_ids = 2;
+  string reason = 3;
+}
+
+message AbortReservationResponse {
+  string reservation_id = 1;
+  int32 restored_count = 2;
+}
+
+message ReleaseMediaRequest {
+  repeated string media_ids = 1;
+  string owner_service = 2;
+  string owner_entity_type = 3;
+  string owner_entity_id = 4;
+  string reason = 5;
+}
+
+message ReleaseMediaResponse {
+  int32 released_count = 1;
+}
+
+message GetMediaBatchRequest {
+  repeated string media_ids = 1;
+}
+
+message GetMediaBatchResponse {
+  repeated MediaItemSummary items = 1;
+}
+
+message GetSignedReadUrlRequest {
+  string media_id = 1;
+  int32 expires_in_seconds = 2;
+}
+
+message GetSignedReadUrlResponse {
+  string media_id = 1;
+  string read_url = 2;
+  int32 expires_in_seconds = 3;
+}
+
+message ListStaleReservationsRequest {
+  string owner_service = 1;
+  int32 limit = 2;
+}
+
+message StaleReservationInfo {
+  string reservation_id = 1;
+  repeated string media_ids = 2;
+  string owner_entity_type = 3;
+  string owner_entity_id = 4;
+}
+
+message ListStaleReservationsResponse {
+  repeated StaleReservationInfo reservations = 1;
+}
+
+message ResolveReservationRequest {
+  string reservation_id = 1;
+  string outcome = 2; // COMMITTED | NOT_COMMITTED
+  string owner_service = 3;
+  string owner_entity_type = 4;
+  string owner_entity_id = 5;
+  repeated string replaced_media_ids = 6;
+}
+
+message ResolveReservationResponse {
+  string reservation_id = 1;
+  string resulting_status = 2;
+}
+
+message IngestDirectUploadRequest {
+  string uploader_user_id = 1;
+  string organization_id = 2;
+  string purpose = 3;
+  string file_name = 4;
+  string content_type = 5;
+  bytes content = 6;
+}
+
+message IngestDirectUploadResponse {
+  MediaItemSummary item = 1;
+}

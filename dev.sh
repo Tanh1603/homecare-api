@@ -5,10 +5,10 @@ set -euo pipefail
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 cd "$ROOT"
 LOG_DIR="$ROOT/build/dev-logs"
-SERVICES=(provider household booking commerce review notification gateway)
-declare -A HTTP=( [provider]=8083 [household]=8082 [booking]=8084 [commerce]=8085 [review]=8086 [notification]=8087 [gateway]=8080 )
-declare -A GRPC=( [provider]=9083 [household]=9082 [booking]=9084 [commerce]=9085 )
-declare -A DB=( [provider]=provider_db [household]=household_db [booking]=booking_db [commerce]=commerce_db [review]=review_db [notification]=notification_db )
+SERVICES=(provider household booking commerce review notification media gateway)
+declare -A HTTP=( [provider]=8083 [household]=8082 [booking]=8084 [commerce]=8085 [review]=8086 [notification]=8087 [media]=8088 [gateway]=8080 )
+declare -A GRPC=( [provider]=9083 [household]=9082 [booking]=9084 [commerce]=9085 [media]=9088 )
+declare -A DB=( [provider]=provider_db [household]=household_db [booking]=booking_db [commerce]=commerce_db [review]=review_db [notification]=notification_db [media]=media_db )
 
 is_windows_bash() {
     case "$(uname -s 2>/dev/null || true)" in
@@ -34,7 +34,7 @@ HomeCare API - Local terminal dev runner
   ./dev.sh booking                       Run one service in foreground (bootRun)
   ./dev.sh booking -Bg                   Build and run in background (bootJar)
   ./dev.sh provider household booking gateway
-  ./dev.sh all                           Build once, start all 7 services
+  ./dev.sh all                           Build once, start all 8 services
   ./dev.sh all -NewWindow                Background services + separate log terminals
   ./dev.sh all -NoBuild                  Reuse existing bootJar files
   ./dev.sh status                        Show service ports and tracked PID status
@@ -48,7 +48,7 @@ Options: -Bg / -Background / --background
          -NewWindow / --new-window
          -EnvFile PATH / --env-file PATH (overlay instead of .env.local)
          -Lines N / --lines N; -f / -Follow / --follow
-Services: provider household booking commerce review notification gateway
+Services: provider household booking commerce review notification media gateway
           Full names such as booking-service are also accepted.
 USAGE
 }
@@ -58,7 +58,7 @@ resolve() {
     local name=${1,,}
     name=${name%-service}
     case "$name" in
-        provider|household|booking|commerce|review|notification|gateway) printf '%s\n' "$name" ;;
+        provider|household|booking|commerce|review|notification|media|gateway) printf '%s\n' "$name" ;;
         *) die "Unknown service: $1" ;;
     esac
 }

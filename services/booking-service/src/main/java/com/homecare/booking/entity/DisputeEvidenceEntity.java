@@ -37,6 +37,9 @@ public class DisputeEvidenceEntity {
     @Column(name = "work_evidence_id")
     private UUID workEvidenceId;
 
+    @Column(name = "media_id")
+    private UUID mediaId;
+
     @Column(nullable = false, length = 120)
     private String bucket;
 

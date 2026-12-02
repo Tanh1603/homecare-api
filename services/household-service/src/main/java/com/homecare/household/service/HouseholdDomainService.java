@@ -97,6 +97,7 @@ public class HouseholdDomainService {
     private final ProviderOrgClient providerOrgClient;
     private final BookingUsageGrpcClient bookingUsageGrpcClient;
     private final HouseholdAccessPolicy accessPolicy;
+    private final com.homecare.household.client.HouseholdMediaAdapter householdMediaAdapter;
     private final ObjectMapper objectMapper;
 
     @Transactional
@@ -1418,7 +1419,23 @@ public class HouseholdDomainService {
                     "Not authorized to attach evidence to this warranty.");
         }
         // D-14: Submitting evidence NEVER transitions verificationStatus to VERIFIED
-        w.setAuthorizationEvidenceRef(request.evidenceRef().trim());
+        UUID mediaId = request.evidenceMediaId();
+        String ref = request.evidenceRef() != null ? request.evidenceRef().trim() : null;
+        if (mediaId == null && (ref == null || ref.isBlank())) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "Either evidenceMediaId or evidenceRef is required.");
+        }
+        if (mediaId != null) {
+            UUID targetOrg = w.getWarrantyResponsibleOrgId() != null
+                    ? w.getWarrantyResponsibleOrgId()
+                    : w.getOrganizationId();
+            householdMediaAdapter.reserveAndEnqueueWarrantyEvidence(
+                    actor, targetOrg, warrantyId, mediaId, Instant.now());
+            w.setAuthorizationEvidenceMediaId(mediaId);
+            w.setAuthorizationEvidenceRef(ref != null && !ref.isBlank() ? ref : mediaId.toString());
+        } else {
+            w.setAuthorizationEvidenceRef(ref);
+        }
         return toWarrantyResponse(warrantyRepository.saveAndFlush(w));
     }
 
@@ -1504,7 +1521,8 @@ public class HouseholdDomainService {
                 w.getVerifiedBy(),
                 w.getVerifiedAt(),
                 w.getVerificationNote(),
-                w.getVersion());
+                w.getVersion(),
+                w.getAuthorizationEvidenceMediaId());
     }
 
     private MaintenanceScheduleResponse toScheduleResponse(MaintenanceSchedule s) {

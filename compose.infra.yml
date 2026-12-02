@@ -26,7 +26,7 @@ services:
     env_file:
       - .env
     environment:
-      POSTGRES_MULTIPLE_DATABASES: ${POSTGRES_MULTIPLE_DATABASES:-household_db,provider_db,booking_db,commerce_db,review_db,notification_db}
+      POSTGRES_MULTIPLE_DATABASES: ${POSTGRES_MULTIPLE_DATABASES:-household_db,provider_db,booking_db,commerce_db,review_db,notification_db,media_db}
     ports:
       - "5432:5432"
     volumes:
