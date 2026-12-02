@@ -279,4 +279,37 @@ class SupabaseUserStatusTest {
             server.stop(0);
         }
     }
+
+    @Test
+    void fetchProfilesBatchHandlesPartialAuthAdminFailure() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/rest/v1/profiles", exchange -> {
+            byte[] json = "[]".getBytes(UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, json.length);
+            exchange.getResponseBody().write(json);
+            exchange.close();
+        });
+        server.createContext("/auth/v1/admin/users/bad-1", exchange -> {
+            exchange.sendResponseHeaders(404, -1);
+            exchange.close();
+        });
+        server.createContext("/auth/v1/admin/users/tech-2", exchange -> {
+            byte[] json = "{\"id\":\"tech-2\",\"email\":\"tech2@homecare.vn\",\"user_metadata\":{\"full_name\":\"KTV Hai\"}}".getBytes(UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, json.length);
+            exchange.getResponseBody().write(json);
+            exchange.close();
+        });
+        server.start();
+        try {
+            var client = new SupabaseRoleClient("http://127.0.0.1:" + server.getAddress().getPort(), "test-secret", "role");
+            var result = client.fetchProfilesBatch(java.util.List.of("bad-1", "tech-2"));
+            assertThat(result).containsOnlyKeys("tech-2");
+            assertThat(result.get("tech-2").fullName()).isEqualTo("KTV Hai");
+            assertThat(result.get("tech-2").email()).isEqualTo("tech2@homecare.vn");
+        } finally {
+            server.stop(0);
+        }
+    }
 }

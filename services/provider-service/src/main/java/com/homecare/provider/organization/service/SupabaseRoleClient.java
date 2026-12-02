@@ -137,24 +137,27 @@ public class SupabaseRoleClient {
             return Map.of();
         }
         Map<String, ProfileSummary> result = new LinkedHashMap<>();
-        String joined = String.join(",", distinctIds);
-        try {
-            List<Map<String, Object>> rows = restClient.get()
-                    .uri("/rest/v1/profiles?id=in.({ids})&select=id,full_name", joined)
-                    .header("apikey", secretKey)
-                    .header("Authorization", "Bearer " + secretKey)
-                    .retrieve()
-                    .body(new ParameterizedTypeReference<>() {});
-            if (rows != null) {
-                for (Map<String, Object> row : rows) {
-                    String id = asString(row.get("id"));
-                    if (id != null) {
-                        result.put(id, new ProfileSummary(asString(row.get("full_name")), null));
+        final int chunkSize = 100;
+        for (int start = 0; start < distinctIds.size(); start += chunkSize) {
+            String joined = String.join(",", distinctIds.subList(start, Math.min(start + chunkSize, distinctIds.size())));
+            try {
+                List<Map<String, Object>> rows = restClient.get()
+                        .uri("/rest/v1/profiles?id=in.({ids})&select=id,full_name", joined)
+                        .header("apikey", secretKey)
+                        .header("Authorization", "Bearer " + secretKey)
+                        .retrieve()
+                        .body(new ParameterizedTypeReference<>() {});
+                if (rows != null) {
+                    for (Map<String, Object> row : rows) {
+                        String id = asString(row.get("id"));
+                        if (id != null) {
+                            result.put(id, new ProfileSummary(asString(row.get("full_name")), null));
+                        }
                     }
                 }
+            } catch (Exception ex) {
+                log.warn("[ORG-MEMBERS] Failed batch profile lookup: {}", ex.getMessage());
             }
-        } catch (Exception ex) {
-            log.warn("[ORG-MEMBERS] Failed batch profile lookup: {}", ex.getMessage());
         }
         for (String id : distinctIds) {
             if (!result.containsKey(id)) {

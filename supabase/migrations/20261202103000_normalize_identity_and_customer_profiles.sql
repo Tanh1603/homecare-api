@@ -91,7 +91,10 @@ BEGIN
     FROM auth.users u
     WHERE u.id = v_user_id;
 
-    IF (v_banned_until IS NOT NULL AND v_banned_until > now())
+    IF UPPER(COALESCE(v_app_user_status, '')) = 'BANNED'
+       OR UPPER(COALESCE(v_profile_status, '')) = 'BANNED' THEN
+        v_effective_status := 'BANNED';
+    ELSIF (v_banned_until IS NOT NULL AND v_banned_until > now())
        OR UPPER(COALESCE(v_app_user_status, '')) = 'SUSPENDED'
        OR UPPER(COALESCE(v_profile_status, '')) = 'SUSPENDED' THEN
         v_effective_status := 'SUSPENDED';
@@ -155,6 +158,8 @@ CREATE OR REPLACE FUNCTION public.activate_customer_profile(
 DECLARE
     v_target_user_id UUID;
     v_meta JSONB;
+    v_banned_until TIMESTAMPTZ;
+    v_app_user_status TEXT;
     v_customer_role_id UUID;
 BEGIN
     v_target_user_id := COALESCE(p_user_id, auth.uid());
@@ -162,20 +167,18 @@ BEGIN
         RAISE EXCEPTION 'Target user ID is required' USING ERRCODE = '22023';
     END IF;
 
-    -- Callers other than service_role/admin may only activate their own customer profile.
-    IF auth.role() = 'authenticated'
-       AND v_target_user_id <> auth.uid()
-       AND NOT public.is_admin() THEN
-        RAISE EXCEPTION 'Forbidden to activate customer profile for another user' USING ERRCODE = '42501';
-    END IF;
-
-    SELECT u.raw_user_meta_data
-    INTO v_meta
+    SELECT u.raw_user_meta_data, u.banned_until, u.raw_app_meta_data->>'user_status'
+    INTO v_meta, v_banned_until, v_app_user_status
     FROM auth.users u
     WHERE u.id = v_target_user_id;
 
     IF NOT FOUND THEN
         RAISE EXCEPTION 'Auth user % not found', v_target_user_id USING ERRCODE = 'P0002';
+    END IF;
+
+    IF (v_banned_until IS NOT NULL AND v_banned_until > now())
+       OR UPPER(COALESCE(v_app_user_status, '')) IN ('SUSPENDED', 'BANNED') THEN
+        RAISE EXCEPTION 'Cannot activate customer profile for suspended or banned user' USING ERRCODE = '42501';
     END IF;
 
     INSERT INTO public.profiles (id, full_name, avatar_url, phone_number, status)
@@ -199,5 +202,5 @@ BEGIN
 END;
 $function$;
 
-GRANT EXECUTE ON FUNCTION "public"."activate_customer_profile"(UUID, TEXT, TEXT, TEXT) TO "authenticated", "service_role";
-REVOKE ALL ON FUNCTION "public"."activate_customer_profile"(UUID, TEXT, TEXT, TEXT) FROM PUBLIC, "anon";
+REVOKE ALL ON FUNCTION "public"."activate_customer_profile"(UUID, TEXT, TEXT, TEXT) FROM PUBLIC, "anon", "authenticated";
+GRANT EXECUTE ON FUNCTION "public"."activate_customer_profile"(UUID, TEXT, TEXT, TEXT) TO "service_role";
