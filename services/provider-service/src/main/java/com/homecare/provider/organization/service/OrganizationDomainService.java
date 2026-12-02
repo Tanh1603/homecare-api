@@ -302,9 +302,24 @@ public class OrganizationDomainService {
         };
     }
 
-    @Transactional(readOnly = true)
     public PageResponse<OrganizationMemberResponse> listMembersPage(UUID orgId, int page, int size) {
-        return slicePage(listMembers(orgId), page, size);
+        PageResponse.validate(page, size);
+        List<OrganizationMemberEntity> active = memberRepository.findByOrganizationIdOrderByJoinedAtAsc(orgId)
+                .stream()
+                .filter(m -> EntityStatus.ACTIVE.name().equalsIgnoreCase(m.getStatus()))
+                .toList();
+        if (active.isEmpty()) {
+            return PageResponse.of(List.of(), page, size, 0L);
+        }
+        int from = Math.min((page - 1) * size, active.size());
+        int to = Math.min(from + size, active.size());
+        List<OrganizationMemberEntity> slice = active.subList(from, to);
+        Map<String, SupabaseRoleClient.ProfileSummary> profiles = supabaseRoleClient.fetchProfilesBatch(
+                slice.stream().map(OrganizationMemberEntity::getUserId).toList());
+        List<OrganizationMemberResponse> items = slice.stream()
+                .map(m -> toMemberResponse(m, profiles.get(m.getUserId())))
+                .toList();
+        return PageResponse.of(items, page, size, active.size());
     }
 
     private static <T> PageResponse<T> slicePage(List<T> all, int page, int size) {
@@ -848,7 +863,6 @@ public class OrganizationDomainService {
         return toOrgResponse(saved);
     }
 
-    @Transactional(readOnly = true)
     public List<OrganizationMemberResponse> listMembers(UUID orgId) {
         List<OrganizationMemberEntity> active = memberRepository.findByOrganizationIdOrderByJoinedAtAsc(orgId)
                 .stream()
