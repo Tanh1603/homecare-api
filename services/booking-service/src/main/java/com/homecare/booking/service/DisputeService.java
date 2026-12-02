@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -491,12 +492,24 @@ public class DisputeService {
         if (evidenceIds == null || evidenceIds.isEmpty()) {
             return;
         }
-        java.util.List<UUID> mediaIdsToReserve = new java.util.ArrayList<>();
+        List<UUID> newDisputeMediaIds = new ArrayList<>();
         for (UUID evId : evidenceIds) {
             var existing = workEvidenceRepository.findById(evId)
                     .filter(ev -> bookingId.equals(ev.getBookingId()));
             if (existing.isPresent()) {
                 var ev = existing.get();
+                if (!"ATTACHED".equalsIgnoreCase(ev.getStatus()) && ev.getMediaId() != null) {
+                    storagePort.reserveAndEnqueueAttached(
+                            ev.getUploaderProfileId(),
+                            providerId,
+                            MediaPurpose.BOOKING_WORK_EVIDENCE.name(),
+                            "DISPUTE",
+                            disputeId,
+                            List.of(ev.getMediaId()),
+                            now);
+                    ev.setStatus("ATTACHED");
+                    workEvidenceRepository.save(ev);
+                }
                 evidenceRepository.save(DisputeEvidenceEntity.builder()
                         .id(UUID.randomUUID())
                         .disputeId(disputeId)
@@ -510,9 +523,6 @@ public class DisputeService {
                         .sizeBytes(ev.getSizeBytes())
                         .createdAt(now)
                         .build());
-                if (ev.getMediaId() != null) {
-                    mediaIdsToReserve.add(ev.getMediaId());
-                }
             } else {
                 WorkEvidenceStoragePort.StoredObject media = storagePort.lookupConfirmedMedia(evId);
                 if (media != null) {
@@ -528,14 +538,14 @@ public class DisputeService {
                             .sizeBytes(1L)
                             .createdAt(now)
                             .build());
-                    mediaIdsToReserve.add(evId);
+                    newDisputeMediaIds.add(evId);
                 }
             }
         }
-        if (!mediaIdsToReserve.isEmpty()) {
+        if (!newDisputeMediaIds.isEmpty()) {
             storagePort.reserveAndEnqueueAttached(
                     userId, providerId, MediaPurpose.DISPUTE_EVIDENCE.name(),
-                    "DISPUTE", disputeId, mediaIdsToReserve, now);
+                    "DISPUTE", disputeId, newDisputeMediaIds, now);
         }
     }
 

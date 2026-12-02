@@ -2,6 +2,7 @@ package com.homecare.booking.service;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -862,10 +863,11 @@ public class BookingLifecycleService {
             return List.of();
         }
         UUID bookingId = booking.getId();
-        List<WorkEvidenceEntity> resolved = new java.util.ArrayList<>(
+        List<WorkEvidenceEntity> existingResolved = new ArrayList<>(
                 workEvidenceRepository.findByIdInAndBookingId(requestedIds, bookingId));
-        if (resolved.size() < requestedIds.size()) {
-            java.util.Set<UUID> foundIds = resolved.stream().map(WorkEvidenceEntity::getId)
+        List<WorkEvidenceEntity> newlyLinked = new ArrayList<>();
+        if (existingResolved.size() < requestedIds.size()) {
+            java.util.Set<UUID> foundIds = existingResolved.stream().map(WorkEvidenceEntity::getId)
                     .collect(java.util.stream.Collectors.toSet());
             for (UUID candidateId : requestedIds) {
                 if (foundIds.contains(candidateId)) {
@@ -885,10 +887,13 @@ public class BookingLifecycleService {
                             .status("UPLOADED")
                             .createdAt(now)
                             .build());
-                    resolved.add(created);
+                    newlyLinked.add(created);
                 }
             }
         }
+        List<WorkEvidenceEntity> resolved = new ArrayList<>(existingResolved.size() + newlyLinked.size());
+        resolved.addAll(existingResolved);
+        resolved.addAll(newlyLinked);
         if (resolved.size() != requestedIds.size()) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "One or more evidence references are invalid.");
         }
@@ -899,7 +904,10 @@ public class BookingLifecycleService {
                 }
             }
         }
-        reserveEvidenceList(booking, actorUserId, purpose, entityType, entityId, resolved, now);
+        reserveEvidenceList(
+                booking, actorUserId, MediaPurpose.BOOKING_WORK_EVIDENCE.name(),
+                entityType, entityId, existingResolved, now);
+        reserveEvidenceList(booking, actorUserId, purpose, entityType, entityId, newlyLinked, now);
         return resolved;
     }
 
@@ -912,6 +920,7 @@ public class BookingLifecycleService {
             List<WorkEvidenceEntity> evidenceList,
             Instant now) {
         List<UUID> mediaIds = evidenceList.stream()
+                .filter(ev -> !"ATTACHED".equalsIgnoreCase(ev.getStatus()))
                 .map(WorkEvidenceEntity::getMediaId)
                 .filter(java.util.Objects::nonNull)
                 .distinct()

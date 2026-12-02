@@ -229,6 +229,7 @@ services:
       - ./services/gateway-service/.env
     environment:
       INTERNAL_GATEWAY_SECRET: "homecare-internal-secret-2026"
+      MEDIA_URL: "http://media-service:8088"
     ports:
       - "8080:8080"
     depends_on:

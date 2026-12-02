@@ -18,6 +18,7 @@ import jakarta.validation.Valid;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -101,6 +102,29 @@ public class MediaUploadController {
         String cleanKey = objectKey.startsWith("/") ? objectKey.substring(1) : objectKey;
         lifecycleService.storeLocalFallbackObject(bucket, cleanKey, payload, jwt != null ? jwt.getSubject() : null);
         return ResponseEntity.ok().build();
+    }
+
+    @Operation(summary = "Local fallback read endpoint when Supabase Storage is not configured")
+    @GetMapping("/api/v1/media/local/{bucket}/{*objectKey}")
+    public ResponseEntity<byte[]> readLocalFallback(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable String bucket,
+            @PathVariable String objectKey) {
+        String cleanKey = objectKey.startsWith("/") ? objectKey.substring(1) : objectKey;
+        MediaLifecycleService.LocalFallbackObject object = lifecycleService.readLocalFallbackObject(
+                bucket,
+                cleanKey,
+                jwt != null ? jwt.getSubject() : null,
+                jwt != null && isAdmin(jwt));
+        MediaType contentType;
+        try {
+            contentType = object.contentType() != null && !object.contentType().isBlank()
+                    ? MediaType.parseMediaType(object.contentType())
+                    : MediaType.APPLICATION_OCTET_STREAM;
+        } catch (IllegalArgumentException ex) {
+            contentType = MediaType.APPLICATION_OCTET_STREAM;
+        }
+        return ResponseEntity.ok().contentType(contentType).body(object.bytes());
     }
 
     @Operation(summary = "Admin dry-run or execution pass for orphaned media reconciliation")

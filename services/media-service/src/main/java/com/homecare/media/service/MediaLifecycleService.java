@@ -196,6 +196,32 @@ public class MediaLifecycleService {
         localFallbackObjects.put(localCacheKey(bucket, objectKey), bytes);
     }
 
+    public LocalFallbackObject readLocalFallbackObject(
+            String bucket, String objectKey, String actorUserId, boolean isAdmin) {
+        if (storageClient.isConfigured()) {
+            throw new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "Local fallback read is disabled.");
+        }
+        if (bucket == null || bucket.isBlank() || objectKey == null || objectKey.isBlank()
+                || bucket.contains("..") || objectKey.contains("..")) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Invalid storage bucket or object key.");
+        }
+        MediaAssetEntity entity = txTemplate.execute(s -> assetRepository.findByBucketAndObjectKey(bucket, objectKey)
+                .orElseThrow(() -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "Media not found.")));
+        assertCanReadPublicOrOwn(entity, actorUserId, isAdmin);
+        if (!CONFIRMED_STATES.contains(entity.getStatus())) {
+            throw new DomainException(
+                    CommonErrorCode.CONFLICT,
+                    "Media is not readable in status " + entity.getStatus() + ".");
+        }
+        byte[] bytes = localFallbackObjects.get(localCacheKey(bucket, objectKey));
+        if (bytes == null) {
+            throw new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "Local fallback object not found.");
+        }
+        return new LocalFallbackObject(
+                bytes,
+                nonBlankOr(entity.getDetectedContentType(), entity.getDeclaredContentType()));
+    }
+
     public MediaAssetResponse confirmUpload(UUID mediaId, String actorUserId) {
         MediaAssetEntity snapshot = txTemplate.execute(s -> assetRepository.findById(mediaId)
                 .orElseThrow(() -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "Media upload not found.")));
@@ -972,5 +998,8 @@ public class MediaLifecycleService {
             List<UUID> mediaIds,
             String ownerEntityType,
             String ownerEntityId) {
+    }
+
+    public record LocalFallbackObject(byte[] bytes, String contentType) {
     }
 }

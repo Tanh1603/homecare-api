@@ -89,10 +89,22 @@ class MediaUploadControllerWebTest {
                 .andExpect(jsonPath("$.data.visibility").value("PRIVATE"));
 
         // 4. Private read rules: uploader=200, stranger=403, admin=200
-        mvc.perform(get("/api/v1/media/{mediaId}/read-url", mediaId)
+        MvcResult readUrlResult = mvc.perform(get("/api/v1/media/{mediaId}/read-url", mediaId)
                         .with(jwt().jwt(j -> j.subject("user-a"))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.readUrl").isNotEmpty());
+                .andExpect(jsonPath("$.data.readUrl").isNotEmpty())
+                .andReturn();
+        String localReadUrl = objectMapper.readTree(readUrlResult.getResponse().getContentAsString())
+                .get("data").get("readUrl").asString();
+
+        mvc.perform(get(localReadUrl).with(jwt().jwt(j -> j.subject("user-a"))))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                        .contentType(MediaType.IMAGE_PNG))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().bytes(png));
+
+        mvc.perform(get(localReadUrl).with(jwt().jwt(j -> j.subject("user-other"))))
+                .andExpect(status().isForbidden());
 
         mvc.perform(get("/api/v1/media/{mediaId}/read-url", mediaId)
                         .with(jwt().jwt(j -> j.subject("user-other"))))
@@ -104,6 +116,14 @@ class MediaUploadControllerWebTest {
                                         .claim("permissions", java.util.List.of(RbacConstants.PERM_ADMIN_ALL)))
                                 .authorities(new SimpleGrantedAuthority(RbacConstants.PERM_ADMIN_ALL))))
                 .andExpect(status().isOk());
+
+        mvc.perform(get(localReadUrl)
+                        .with(jwt().jwt(j -> j.subject("admin-1")
+                                        .claim("roles", java.util.List.of(RbacConstants.ROLE_ADMIN))
+                                        .claim("permissions", java.util.List.of(RbacConstants.PERM_ADMIN_ALL)))
+                                .authorities(new SimpleGrantedAuthority(RbacConstants.PERM_ADMIN_ALL))))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().bytes(png));
 
         // 5. Non-admin blocked from admin reconcile; admin allowed
         mvc.perform(post("/api/v1/admin/media/reconcile-orphans?dryRun=true")
