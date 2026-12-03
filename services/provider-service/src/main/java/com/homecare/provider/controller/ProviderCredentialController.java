@@ -50,9 +50,8 @@ public class ProviderCredentialController {
             @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
             HttpServletRequest request) {
         ActorContext actor = resolveActor(jwt, rawOrgId);
-        List<CredentialResponse> items = actor.organizationId() == null
-                ? List.of()
-                : credentialService.listCurrentOrgCredentials(actor.organizationId());
+        CredentialService.requireOrgServiceManager(actor);
+        List<CredentialResponse> items = credentialService.listCurrentOrgCredentials(actor.organizationId());
         return ResponseEntity.ok(responseFactory.ok(ApiMessages.RETRIEVED, items, request));
     }
 
@@ -97,9 +96,9 @@ public class ProviderCredentialController {
             @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
             HttpServletRequest request) {
         ActorContext actor = resolveActor(jwt, rawOrgId);
-        List<CategoryEligibilityResponse> items = actor.organizationId() == null
-                ? List.of()
-                : eligibilityService.evaluateAllCategories(actor.organizationId(), category);
+        CredentialService.requireOrgServiceManager(actor);
+        List<CategoryEligibilityResponse> items = eligibilityService.evaluateAllCategories(
+                actor.organizationId(), category);
         return ResponseEntity.ok(responseFactory.ok(ApiMessages.RETRIEVED, items, request));
     }
 }

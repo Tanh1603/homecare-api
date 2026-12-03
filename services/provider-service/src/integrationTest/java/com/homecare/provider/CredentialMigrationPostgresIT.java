@@ -36,6 +36,7 @@ class CredentialMigrationPostgresIT {
         try (Connection conn = DriverManager.getConnection(
                 postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())) {
             try (Statement st = conn.createStatement()) {
+                st.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
                 st.execute("""
                         CREATE TABLE provider_category_qualifications (
                             id UUID PRIMARY KEY,
@@ -165,6 +166,137 @@ class CredentialMigrationPostgresIT {
                         "SELECT COUNT(*) FROM credential_history WHERE owner_id = '" + providerMulti + "'");
                 assertThat(rsHistory.next()).isTrue();
                 assertThat(rsHistory.getInt(1)).isEqualTo(1);
+            }
+        }
+    }
+
+    @Test
+    void upgradesFromExactAppliedV20261204_01WithoutChecksumMismatchAndBackfillsHistory() throws Exception {
+        UUID providerMulti = UUID.randomUUID();
+        UUID providerComma = UUID.randomUUID();
+        UUID mediaId1 = UUID.randomUUID();
+        UUID mediaId2 = UUID.randomUUID();
+
+        try (Connection conn = DriverManager.getConnection(
+                postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())) {
+            try (Statement st = conn.createStatement()) {
+                st.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+                st.execute("""
+                        CREATE TABLE provider_category_qualifications (
+                            id UUID PRIMARY KEY,
+                            provider_id UUID NOT NULL,
+                            category VARCHAR(50) NOT NULL,
+                            status VARCHAR(30) NOT NULL,
+                            evidence_refs TEXT NOT NULL DEFAULT '[]',
+                            reason VARCHAR(1000),
+                            verified_by VARCHAR(255),
+                            verified_at TIMESTAMPTZ,
+                            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                        )
+                        """);
+            }
+
+            ScriptUtils.executeSqlScript(
+                    conn, new ClassPathResource("db/migration/V20261203_01__service_categories.sql"));
+
+            try (PreparedStatement ps = conn.prepareStatement("""
+                    INSERT INTO provider_category_qualifications (
+                        id, provider_id, category, status, evidence_refs, reason
+                    ) VALUES (?, ?, ?, ?, ?, ?)
+                    """)) {
+                ps.setObject(1, UUID.randomUUID());
+                ps.setObject(2, providerMulti);
+                ps.setString(3, "ELECTRICAL_REPAIR");
+                ps.setString(4, "VERIFIED");
+                ps.setString(5, """
+                        [
+                          {"mediaId":"%s","objectKey":"orgs/up1/a.pdf","bucket":"private-docs","fileName":"a.pdf","contentType":"application/pdf","sizeBytes":1111},
+                          {"mediaId":"%s","objectKey":"orgs/up1/b.png","bucket":"private-docs","fileName":"b.png","contentType":"image/png","sizeBytes":2222}
+                        ]
+                        """.formatted(mediaId1, mediaId2));
+                ps.setString(6, null);
+                ps.executeUpdate();
+
+                ps.setObject(1, UUID.randomUUID());
+                ps.setObject(2, providerComma);
+                ps.setString(3, "AC_REPAIR_INSTALL");
+                ps.setString(4, "REJECTED");
+                ps.setString(5, "organizations/up2/doc1.pdf, organizations/up2/doc2.pdf");
+                ps.setString(6, "Thiếu trang");
+                ps.executeUpdate();
+            }
+
+            // Step 1: Simulate existing DB stopping at previously applied 20261204.01
+            Flyway.configure()
+                    .dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
+                    .locations("classpath:db/migration")
+                    .baselineOnMigrate(true)
+                    .baselineVersion("20261203.01")
+                    .target("20261204.01")
+                    .load()
+                    .migrate();
+
+            try (Statement st = conn.createStatement()) {
+                ResultSet rsChecksum = st.executeQuery(
+                        "SELECT checksum FROM flyway_schema_history WHERE version = '20261204.01'");
+                assertThat(rsChecksum.next()).isTrue();
+                assertThat(rsChecksum.getInt("checksum")).isEqualTo(-1433048348);
+
+                ResultSet rsPlaceholder = st.executeQuery(
+                        "SELECT COUNT(*) FROM credential_documents WHERE file_name = 'migrated-legacy-evidence'");
+                assertThat(rsPlaceholder.next()).isTrue();
+                assertThat(rsPlaceholder.getInt(1)).isEqualTo(2);
+            }
+
+            // Step 2: Upgrade cleanly to latest (V20261204_02) with Flyway validation active (NO repair)
+            Flyway.configure()
+                    .dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
+                    .locations("classpath:db/migration")
+                    .load()
+                    .migrate();
+
+            try (Statement st = conn.createStatement()) {
+                ResultSet rsPlaceholderAfter = st.executeQuery(
+                        "SELECT COUNT(*) FROM credential_documents WHERE file_name = 'migrated-legacy-evidence'");
+                assertThat(rsPlaceholderAfter.next()).isTrue();
+                assertThat(rsPlaceholderAfter.getInt(1)).isZero();
+
+                ResultSet rsDocs = st.executeQuery("""
+                        SELECT cd.media_id, cd.object_key, cd.bucket, cd.file_name
+                        FROM credential_documents cd
+                        JOIN credentials c ON c.id = cd.credential_id
+                        WHERE c.owner_id = '%s'
+                        ORDER BY cd.file_name ASC
+                        """.formatted(providerMulti));
+                List<String> actual = new ArrayList<>();
+                while (rsDocs.next()) {
+                    actual.add(rsDocs.getObject("media_id") + "|" + rsDocs.getString("object_key")
+                            + "|" + rsDocs.getString("bucket") + "|" + rsDocs.getString("file_name"));
+                }
+                assertThat(actual).containsExactly(
+                        mediaId1 + "|orgs/up1/a.pdf|private-docs|a.pdf",
+                        mediaId2 + "|orgs/up1/b.png|private-docs|b.png");
+
+                ResultSet rsComma = st.executeQuery("""
+                        SELECT cd.object_key, cd.bucket
+                        FROM credential_documents cd
+                        JOIN credentials c ON c.id = cd.credential_id
+                        WHERE c.owner_id = '%s'
+                        ORDER BY cd.object_key ASC
+                        """.formatted(providerComma));
+                List<String> commaKeys = new ArrayList<>();
+                while (rsComma.next()) {
+                    commaKeys.add(rsComma.getString("object_key") + "|" + rsComma.getString("bucket"));
+                }
+                assertThat(commaKeys).containsExactly(
+                        "organizations/up2/doc1.pdf|organization-evidence",
+                        "organizations/up2/doc2.pdf|organization-evidence");
+
+                ResultSet rsHistory = st.executeQuery(
+                        "SELECT COUNT(*) FROM credential_history WHERE owner_id IN ('" + providerMulti + "', '" + providerComma + "')");
+                assertThat(rsHistory.next()).isTrue();
+                assertThat(rsHistory.getInt(1)).isEqualTo(2);
             }
         }
     }

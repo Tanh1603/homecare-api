@@ -74,10 +74,10 @@ public class ServiceCategoryEntity {
     @Builder.Default
     private int defaultWorkmanshipDays = 30;
 
-    @Column(name = "created_at", nullable = false)
+    @Column(name = "created_at", nullable = false, columnDefinition = "timestamp with time zone default current_timestamp")
     private Instant createdAt;
 
-    @Column(name = "updated_at", nullable = false)
+    @Column(name = "updated_at", nullable = false, columnDefinition = "timestamp with time zone default current_timestamp")
     private Instant updatedAt;
 
     @Column(name = "created_by", length = 100)

@@ -4,11 +4,14 @@ import com.homecare.common.domain.EntityStatus;
 import com.homecare.common.error.CommonErrorCode;
 import com.homecare.common.error.DomainException;
 import com.homecare.common.event.DomainEventContracts;
+import com.homecare.common.security.OrgRolePermissionMapper;
 import com.homecare.common.security.RbacConstants;
 import com.homecare.common.storage.MediaPurpose;
 import com.homecare.common.web.EtagSupport;
 import com.homecare.common.web.PageResponse;
+import com.homecare.provider.entity.CredentialDocumentEntity;
 import com.homecare.provider.entity.CredentialEntity;
+import com.homecare.provider.entity.CredentialHistoryEntity;
 import com.homecare.provider.entity.CredentialStatus;
 import com.homecare.provider.entity.CredentialTargetScope;
 import com.homecare.provider.entity.ProviderEntity;
@@ -56,6 +59,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 @Service
@@ -373,24 +377,40 @@ public class OrganizationDomainService {
 
     @Transactional(readOnly = true)
     public void assertEvidenceObjectKeyAuthorized(UUID orgId, String userId, boolean isAdmin, String objectKey) {
+        resolveAuthorizedEvidenceBucket(orgId, userId, isAdmin, objectKey);
+    }
+
+    /**
+     * Authorizes read access for a non-mediaId evidence object key and returns the server-stored bucket
+     * associated with that evidence (or {@code null} to use the default evidence bucket for uncommitted
+     * caller upload prefixes). Never accepts or trusts a client-supplied bucket.
+     */
+    @Transactional(readOnly = true)
+    public String resolveAuthorizedEvidenceBucket(UUID orgId, String userId, boolean isAdmin, String objectKey) {
         if (!isSafeEvidenceObjectKey(objectKey)) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Invalid evidence object key.");
         }
-        OrganizationEntity org = loadAuthorizedOrganization(orgId, userId, isAdmin);
-        if (containsEvidenceKey(org.getIdentityEvidenceRefs(), objectKey)) {
-            return;
+        AuthorizedOrgMember authorized = loadAuthorizedOrgMember(orgId, userId, isAdmin);
+        OrganizationEntity org = authorized.org();
+        EvidenceMatch identityMatch = findObjectKeyMatch(org.getIdentityEvidenceRefs(), objectKey);
+        if (identityMatch.matched() && isOwnedOrganizationObjectKey(org, objectKey)) {
+            return identityMatch.bucket();
         }
-        boolean matchedQualification = matchesCredentialEvidence(orgId, objectKey, false);
-        if (matchedQualification) {
-            return;
+        EvidenceMatch credentialMatch = findCredentialObjectKeyMatch(orgId, objectKey);
+        if (credentialMatch.matched()) {
+            if (!authorized.canManageServices()) {
+                throw new DomainException(ProviderErrorCode.ORG_ROLE_FORBIDDEN,
+                        "Service management permission is required to access credential evidence.");
+            }
+            return credentialMatch.bucket();
         }
         String safeCallerPrefix = "organizations/" + sanitizeUserPrefix(userId) + "/";
         if (!isAdmin && objectKey.startsWith(safeCallerPrefix)) {
-            return;
+            return null;
         }
         String safeOwnerPrefix = "organizations/" + sanitizeUserPrefix(org.getOwnerUserId()) + "/";
         if (isAdmin && objectKey.startsWith(safeOwnerPrefix)) {
-            return;
+            return null;
         }
         throw new DomainException(ProviderErrorCode.ORG_ROLE_FORBIDDEN,
                 "Evidence object does not belong to this organization.");
@@ -398,13 +418,18 @@ public class OrganizationDomainService {
 
     @Transactional(readOnly = true)
     public void assertEvidenceMediaAuthorized(UUID orgId, String userId, boolean isAdmin, UUID mediaId) {
-        OrganizationEntity org = loadAuthorizedOrganization(orgId, userId, isAdmin);
+        AuthorizedOrgMember authorized = loadAuthorizedOrgMember(orgId, userId, isAdmin);
+        OrganizationEntity org = authorized.org();
         String target = mediaId.toString();
-        if (containsEvidenceKey(org.getIdentityEvidenceRefs(), target)) {
+        if (containsMediaId(org.getIdentityEvidenceRefs(), target)) {
             return;
         }
         boolean matchedQualification = matchesCredentialEvidence(orgId, target, true);
         if (matchedQualification) {
+            if (!authorized.canManageServices()) {
+                throw new DomainException(ProviderErrorCode.ORG_ROLE_FORBIDDEN,
+                        "Service management permission is required to access credential evidence.");
+            }
             return;
         }
         throw new DomainException(ProviderErrorCode.ORG_ROLE_FORBIDDEN,
@@ -413,16 +438,54 @@ public class OrganizationDomainService {
 
     @Transactional(readOnly = true)
     public void assertEvidenceDeletable(UUID orgId, String userId, boolean isAdmin, String objectKey) {
+        AuthorizedOrgMember authorized = loadAuthorizedOrgMember(orgId, userId, isAdmin);
+        if (!authorized.canManageOrganization()) {
+            throw new DomainException(ProviderErrorCode.ORG_ROLE_FORBIDDEN,
+                    "Organization management permission is required to delete evidence.");
+        }
         assertEvidenceObjectKeyAuthorized(orgId, userId, isAdmin, objectKey);
-        OrganizationEntity org = loadAuthorizedOrganization(orgId, userId, isAdmin);
-        if (containsEvidenceKey(org.getIdentityEvidenceRefs(), objectKey)
+        OrganizationEntity org = authorized.org();
+        if (findObjectKeyMatch(org.getIdentityEvidenceRefs(), objectKey).matched()
                 || isImmutableCredentialEvidence(orgId, objectKey)) {
             throw new DomainException(CommonErrorCode.OPERATION_FORBIDDEN,
                     "Attached verification evidence is immutable and cannot be deleted.");
         }
     }
 
+    private EvidenceMatch findCredentialObjectKeyMatch(UUID orgId, String objectKey) {
+        return providerRepository.findByOrganizationId(orgId)
+                .map(provider -> {
+                    List<UUID> credIds = credentialRepository
+                            .findByOwnerTypeAndOwnerIdOrderByUpdatedAtDescCreatedAtDesc(
+                                    CredentialTargetScope.ORGANIZATION, provider.getId())
+                            .stream()
+                            .map(CredentialEntity::getId)
+                            .toList();
+                    if (!credIds.isEmpty()) {
+                        for (CredentialDocumentEntity doc : credentialDocumentRepository
+                                .findByCredentialIdInOrderByCreatedAtAsc(credIds)) {
+                            if (objectKey.equals(doc.getObjectKey())) {
+                                return new EvidenceMatch(true, trimToNull(doc.getBucket()));
+                            }
+                        }
+                    }
+                    for (CredentialHistoryEntity h : credentialHistoryRepository
+                            .findByOwnerTypeAndOwnerIdOrderByOccurredAtDesc(
+                                    CredentialTargetScope.ORGANIZATION, provider.getId())) {
+                        EvidenceMatch match = findObjectKeyMatch(h.getDocumentsJson(), objectKey);
+                        if (match.matched()) {
+                            return match;
+                        }
+                    }
+                    return EvidenceMatch.NONE;
+                })
+                .orElse(EvidenceMatch.NONE);
+    }
+
     private boolean matchesCredentialEvidence(UUID orgId, String target, boolean isMediaId) {
+        if (!isMediaId) {
+            return findCredentialObjectKeyMatch(orgId, target).matched();
+        }
         return providerRepository.findByOrganizationId(orgId)
                 .map(provider -> {
                     List<UUID> credIds = credentialRepository
@@ -434,9 +497,7 @@ public class OrganizationDomainService {
                     boolean inCurrent = !credIds.isEmpty() && credentialDocumentRepository
                             .findByCredentialIdInOrderByCreatedAtAsc(credIds)
                             .stream()
-                            .anyMatch(d -> isMediaId
-                                    ? target.equals(d.getMediaId() != null ? d.getMediaId().toString() : null)
-                                    : target.equals(d.getObjectKey()));
+                            .anyMatch(d -> target.equals(d.getMediaId() != null ? d.getMediaId().toString() : null));
                     if (inCurrent) {
                         return true;
                     }
@@ -444,7 +505,7 @@ public class OrganizationDomainService {
                             .findByOwnerTypeAndOwnerIdOrderByOccurredAtDesc(
                                     CredentialTargetScope.ORGANIZATION, provider.getId())
                             .stream()
-                            .anyMatch(h -> containsEvidenceKey(h.getDocumentsJson(), target));
+                            .anyMatch(h -> containsMediaId(h.getDocumentsJson(), target));
                 })
                 .orElse(false);
     }
@@ -471,29 +532,147 @@ public class OrganizationDomainService {
                                     CredentialTargetScope.ORGANIZATION, provider.getId())
                             .stream()
                             .filter(h -> Set.of("VERIFIED", "REJECTED", "REVOKED").contains(h.getEventType()))
-                            .anyMatch(h -> containsEvidenceKey(h.getDocumentsJson(), objectKey));
+                            .anyMatch(h -> findObjectKeyMatch(h.getDocumentsJson(), objectKey).matched());
                 })
                 .orElse(false);
     }
 
     private OrganizationEntity loadAuthorizedOrganization(UUID orgId, String userId, boolean isAdmin) {
-        OrganizationEntity org = organizationRepository.findById(orgId)
-                .orElseThrow(() -> new DomainException(ProviderErrorCode.ORGANIZATION_NOT_FOUND));
-        if (!isAdmin) {
-            OrganizationMemberEntity member = memberRepository.findByOrganizationIdAndUserId(orgId, userId)
-                    .orElseThrow(() -> new DomainException(ProviderErrorCode.ORG_MEMBERSHIP_REQUIRED));
-            if (!EntityStatus.ACTIVE.name().equalsIgnoreCase(member.getStatus())) {
-                throw new DomainException(ProviderErrorCode.ORG_MEMBERSHIP_REQUIRED);
-            }
-        }
-        return org;
+        return loadAuthorizedOrgMember(orgId, userId, isAdmin).org();
     }
 
-    private static boolean containsEvidenceKey(String refs, String objectKey) {
+    private AuthorizedOrgMember loadAuthorizedOrgMember(UUID orgId, String userId, boolean isAdmin) {
+        OrganizationEntity org = organizationRepository.findById(orgId)
+                .orElseThrow(() -> new DomainException(ProviderErrorCode.ORGANIZATION_NOT_FOUND));
+        if (isAdmin) {
+            return new AuthorizedOrgMember(org, true, null);
+        }
+        OrganizationMemberEntity member = memberRepository.findByOrganizationIdAndUserId(orgId, userId)
+                .orElseThrow(() -> new DomainException(ProviderErrorCode.ORG_MEMBERSHIP_REQUIRED));
+        if (!EntityStatus.ACTIVE.name().equalsIgnoreCase(member.getStatus())) {
+            throw new DomainException(ProviderErrorCode.ORG_MEMBERSHIP_REQUIRED);
+        }
+        if (member.getRole() == OrgRole.ORG_TECHNICIAN) {
+            throw new DomainException(ProviderErrorCode.ORG_ROLE_FORBIDDEN,
+                    "Technicians cannot access organization management or evidence endpoints.");
+        }
+        return new AuthorizedOrgMember(org, false, member.getRole());
+    }
+
+    private record AuthorizedOrgMember(OrganizationEntity org, boolean isAdmin, OrgRole role) {
+        boolean canManageServices() {
+            return isAdmin || (role != null
+                    && OrgRolePermissionMapper.permissionsFor(role.name()).contains(RbacConstants.PERM_SERVICE_MANAGE));
+        }
+
+        boolean canManageOrganization() {
+            return isAdmin || (role != null
+                    && OrgRolePermissionMapper.permissionsFor(role.name()).contains(RbacConstants.PERM_ORGANIZATION_MANAGE));
+        }
+    }
+
+    private boolean isOwnedOrganizationObjectKey(OrganizationEntity org, String objectKey) {
+        if (objectKey == null || !objectKey.startsWith("organizations/")) {
+            return true;
+        }
+        if (objectKey.startsWith("organizations/" + sanitizeUserPrefix(org.getOwnerUserId()) + "/")) {
+            return true;
+        }
+        return memberRepository.findByOrganizationIdOrderByJoinedAtAsc(org.getId()).stream()
+                .filter(m -> EntityStatus.ACTIVE.name().equalsIgnoreCase(m.getStatus()))
+                .anyMatch(m -> objectKey.startsWith("organizations/" + sanitizeUserPrefix(m.getUserId()) + "/"));
+    }
+
+    private EvidenceMatch findObjectKeyMatch(String refs, String objectKey) {
         if (refs == null || refs.isBlank() || objectKey == null || objectKey.isBlank()) {
+            return EvidenceMatch.NONE;
+        }
+        String trimmed = refs.trim();
+        if (trimmed.equals(objectKey)) {
+            return new EvidenceMatch(true, null);
+        }
+        if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+            try {
+                JsonNode root = objectMapper.readTree(trimmed);
+                if (root.isObject()) {
+                    if (objectKey.equals(jsonText(root, "objectKey"))) {
+                        return new EvidenceMatch(true, jsonText(root, "bucket"));
+                    }
+                    return EvidenceMatch.NONE;
+                }
+                if (root.isArray()) {
+                    for (JsonNode item : root) {
+                        if (item.isString() && objectKey.equals(trimToNull(item.asString()))) {
+                            return new EvidenceMatch(true, null);
+                        }
+                        if (item.isObject() && objectKey.equals(jsonText(item, "objectKey"))) {
+                            return new EvidenceMatch(true, jsonText(item, "bucket"));
+                        }
+                    }
+                    return EvidenceMatch.NONE;
+                }
+            } catch (Exception ignored) {
+                return EvidenceMatch.NONE;
+            }
+        }
+        for (String part : trimmed.split(",")) {
+            if (objectKey.equals(part.trim())) {
+                return new EvidenceMatch(true, null);
+            }
+        }
+        return EvidenceMatch.NONE;
+    }
+
+    private boolean containsMediaId(String refs, String targetMediaId) {
+        if (refs == null || refs.isBlank() || targetMediaId == null || targetMediaId.isBlank()) {
             return false;
         }
-        return refs.trim().equals(objectKey) || refs.contains("\"" + objectKey + "\"");
+        String trimmed = refs.trim();
+        if (trimmed.equals(targetMediaId)) {
+            return true;
+        }
+        if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+            try {
+                JsonNode root = objectMapper.readTree(trimmed);
+                if (root.isObject()) {
+                    return targetMediaId.equals(jsonText(root, "mediaId"))
+                            || targetMediaId.equals(jsonText(root, "uploadId"));
+                }
+                if (root.isArray()) {
+                    for (JsonNode item : root) {
+                        if (item.isObject()
+                                && (targetMediaId.equals(jsonText(item, "mediaId"))
+                                        || targetMediaId.equals(jsonText(item, "uploadId")))) {
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    private static String jsonText(JsonNode node, String field) {
+        if (node == null || !node.hasNonNull(field)) {
+            return null;
+        }
+        JsonNode child = node.get(field);
+        return child != null && child.isString() ? trimToNull(child.asString()) : null;
+    }
+
+    private static String trimToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private record EvidenceMatch(boolean matched, String bucket) {
+        private static final EvidenceMatch NONE = new EvidenceMatch(false, null);
     }
 
     private static String sanitizeUserPrefix(String userId) {

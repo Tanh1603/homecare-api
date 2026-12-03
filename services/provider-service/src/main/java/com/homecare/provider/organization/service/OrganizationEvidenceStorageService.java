@@ -66,8 +66,19 @@ public class OrganizationEvidenceStorageService {
     }
 
     public String createSignedReadUrl(String objectKey) {
+        return createSignedReadUrl(null, objectKey);
+    }
+
+    /**
+     * Generates a read URL using an explicit server-resolved bucket (falling back to the default
+     * organization evidence bucket when legacy records have no stored bucket).
+     */
+    public String createSignedReadUrl(String bucketOverride, String objectKey) {
+        String targetBucket = (bucketOverride == null || bucketOverride.isBlank())
+                ? bucket
+                : bucketOverride.trim();
         return storageClient.createSignedReadUrl(
-                bucket,
+                targetBucket,
                 objectKey,
                 "/api/gateway/organizations/evidence/local/" + objectKey,
                 PRESIGN_EXPIRES_IN_SECONDS);

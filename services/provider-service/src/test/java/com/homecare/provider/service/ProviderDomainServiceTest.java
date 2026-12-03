@@ -28,12 +28,16 @@ import com.homecare.provider.dto.ProviderDtos.TechnicianInput;
 import com.homecare.provider.dto.ProviderDtos.TechnicianResponse;
 import com.homecare.provider.dto.ProviderDtos.UpdateScheduleWindowRequest;
 import com.homecare.provider.dto.ProviderDtos.UpsertServiceCoverageRequest;
+import com.homecare.provider.entity.CredentialDocumentEntity;
+import com.homecare.provider.entity.CredentialEntity;
 import com.homecare.provider.entity.CredentialStatus;
+import com.homecare.provider.entity.CredentialTargetScope;
 import com.homecare.provider.entity.InspectionFeePolicy;
 import com.homecare.provider.entity.ServicePriceType;
 import com.homecare.provider.exception.ProviderErrorCode;
-import com.homecare.provider.service.CredentialService.CredentialDocumentInput;
-import com.homecare.provider.service.CredentialService.UpsertCredentialRequest;
+import com.homecare.provider.repository.CredentialDocumentRepository;
+import com.homecare.provider.repository.CredentialRepository;
+import com.homecare.provider.repository.CredentialTypeRepository;
 import com.homecare.provider.service.ProviderDomainService.AllocationOutcome;
 import com.homecare.provider.service.ServiceCategoryService.CreateServiceCategoryRequest;
 
@@ -49,6 +53,15 @@ class ProviderDomainServiceTest {
 
     @Autowired
     private CredentialService credentialService;
+
+    @Autowired
+    private CredentialRepository credentialRepository;
+
+    @Autowired
+    private CredentialDocumentRepository credentialDocumentRepository;
+
+    @Autowired
+    private CredentialTypeRepository credentialTypeRepository;
 
     @Test
     void seedsCatalogRanksHighestScoreTechnicianAndEnforcesIdempotentIntentAndOverlapGuard() {
@@ -265,23 +278,36 @@ class ProviderDomainServiceTest {
 
         // Submit & verify electrical credential -> activation succeeds
         UUID electricalCertTypeId = UUID.fromString("22222222-2222-4222-8222-222222222202");
-        ActorContext orgActor = new ActorContext(
-                "org-owner-1", AccessMode.ORGANIZATION, ProviderDataInitializer.PROVIDER_1_ID,
-                Set.of(RbacConstants.ROLE_ORGANIZATION), Set.of(),
-                Set.of(RbacConstants.ORG_ROLE_OWNER), Set.of(RbacConstants.PERM_SERVICE_MANAGE));
-        var submittedCred = credentialService.submitOrgCredential(
-                electricalCertTypeId,
-                new UpsertCredentialRequest(
-                        Instant.now().plus(180, ChronoUnit.DAYS),
-                        "ELEC-101",
-                        "EVN",
-                        null,
-                        List.of(new CredentialDocumentInput(
-                                null, "orgs/p1/elec-cert.pdf", "private-docs", "elec-cert.pdf", "application/pdf", 2048L)),
-                        null),
-                orgActor);
+        var electricalType = credentialTypeRepository.findById(electricalCertTypeId).orElseThrow();
+        Instant now = Instant.now();
+        CredentialEntity pendingCred = credentialRepository.saveAndFlush(CredentialEntity.builder()
+                .id(UUID.randomUUID())
+                .ownerType(CredentialTargetScope.ORGANIZATION)
+                .ownerId(ProviderDataInitializer.PROVIDER_1_ID)
+                .credentialType(electricalType)
+                .certificateNumber("ELEC-101")
+                .issuedBy("EVN")
+                .expiresAt(now.plus(180, ChronoUnit.DAYS))
+                .status(CredentialStatus.PENDING)
+                .createdAt(now)
+                .updatedAt(now)
+                .createdBy("org-owner-1")
+                .updatedBy("org-owner-1")
+                .build());
+        credentialDocumentRepository.saveAndFlush(CredentialDocumentEntity.builder()
+                .id(UUID.randomUUID())
+                .credentialId(pendingCred.getId())
+                .mediaId(UUID.randomUUID())
+                .objectKey("private_document/org-owner-1/elec-cert.pdf")
+                .bucket("private-docs")
+                .fileName("elec-cert.pdf")
+                .contentType("application/pdf")
+                .fileSize(2048L)
+                .uploadedBy("org-owner-1")
+                .createdAt(now)
+                .build());
         credentialService.verifyCredential(
-                submittedCred.id(),
+                pendingCred.getId(),
                 CredentialStatus.VERIFIED,
                 null,
                 "admin-1");

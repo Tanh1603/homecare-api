@@ -25,11 +25,15 @@ import com.homecare.media.v1.StaleReservationInfo;
 import com.homecare.provider.organization.dto.OrganizationDtos.OrganizationResponse;
 import com.homecare.provider.organization.dto.OrganizationDtos.RegisterOrganizationRequest;
 import com.homecare.provider.organization.entity.LegalEntityType;
+import com.homecare.provider.organization.entity.OrgRole;
+import com.homecare.provider.organization.entity.OrganizationMemberEntity;
 import com.homecare.provider.organization.entity.OrganizationType;
 import com.homecare.provider.organization.entity.ProviderOutboxEventEntity;
+import com.homecare.provider.organization.repository.OrganizationMemberRepository;
 import com.homecare.provider.organization.repository.OrganizationRepository;
 import com.homecare.provider.organization.repository.ProviderOutboxEventRepository;
 import com.homecare.provider.organization.service.OrganizationDomainService;
+import com.homecare.provider.repository.CredentialDocumentRepository;
 import com.homecare.provider.service.CredentialService;
 import com.homecare.provider.service.CredentialService.UpsertCredentialRequest;
 import com.homecare.provider.service.ProviderDomainService;
@@ -69,7 +73,13 @@ class ProviderMediaIntegrationTest {
     private OrganizationRepository organizationRepository;
 
     @Autowired
+    private OrganizationMemberRepository organizationMemberRepository;
+
+    @Autowired
     private ProviderOutboxEventRepository outboxRepository;
+
+    @Autowired
+    private CredentialDocumentRepository credentialDocumentRepository;
 
     @Autowired
     private PlatformTransactionManager transactionManager;
@@ -190,5 +200,123 @@ class ProviderMediaIntegrationTest {
                 UUID.randomUUID(), "[{\"mediaId\":\"" + foreignMedia + "\"}]", Instant.now()))
                 .isInstanceOf(DomainException.class)
                 .hasMessageContaining("Wrong organization");
+    }
+
+    @Test
+    void enforcesCrossOrgMediaAndObjectKeyIsolationAndResolvesStoredLegacyBucket() {
+        String ownerA = "org-a-owner-" + UUID.randomUUID();
+        String ownerB = "org-b-owner-" + UUID.randomUUID();
+        String keyA = "organizations/" + ownerA + "/license-a.pdf";
+        String injectedVictimKey = "organizations/" + ownerA + "/victim-cccd.pdf";
+        UUID mediaA = UUID.randomUUID();
+
+        OrganizationResponse orgA = organizationService.registerOrganization(ownerA, new RegisterOrganizationRequest(
+                "Org A Services",
+                OrganizationType.SERVICE,
+                LegalEntityType.COMPANY,
+                "0312345678",
+                "0901234501",
+                "Hà Nội",
+                "10 Trần Phú",
+                "Dịch vụ A",
+                "[{\"documentType\":\"COMPANY\",\"fileName\":\"license-a.pdf\",\"objectKey\":\"" + keyA + "\",\"bucket\":\"private-docs\"}]"));
+        organizationService.approveOrganization(orgA.id(), "admin-1");
+
+        // Attacker orgB tries to inject ownerA's objectKey into identityEvidenceRefs during registration
+        OrganizationResponse orgB = organizationService.registerOrganization(ownerB, new RegisterOrganizationRequest(
+                "Org B Services",
+                OrganizationType.SERVICE,
+                LegalEntityType.COMPANY,
+                "0312345679",
+                "0901234502",
+                "Hà Nội",
+                "20 Trần Phú",
+                "Dịch vụ B",
+                "[{\"documentType\":\"COMPANY\",\"fileName\":\"victim-cccd.pdf\",\"objectKey\":\"" + injectedVictimKey + "\",\"bucket\":\"private-docs\"}]"));
+        organizationService.approveOrganization(orgB.id(), "admin-1");
+
+        // Org B cannot obtain a signed URL for victim key even though Org B wrote it into identityEvidenceRefs
+        assertThatThrownBy(() -> organizationService.resolveAuthorizedEvidenceBucket(orgB.id(), ownerB, false, injectedVictimKey))
+                .isInstanceOf(DomainException.class)
+                .hasMessageContaining("does not belong");
+
+        // Org B cannot submit ownerA's objectKey or mediaId to its credential
+        ActorContext actorB = new ActorContext(
+                ownerB, AccessMode.ORGANIZATION, orgB.id(),
+                Set.of(RbacConstants.ROLE_ORGANIZATION), Set.of(),
+                Set.of(RbacConstants.ORG_ROLE_OWNER), Set.of(RbacConstants.PERM_SERVICE_MANAGE));
+        UUID credTypeId = UUID.fromString("22222222-2222-4222-8222-222222222202");
+        assertThatThrownBy(() -> credentialService.submitOrgCredential(
+                credTypeId,
+                new UpsertCredentialRequest(
+                        Instant.now().plusSeconds(86400 * 30L),
+                        null, null, null, null,
+                        "[{\"objectKey\":\"" + injectedVictimKey + "\"}]"),
+                actorB))
+                .isInstanceOf(DomainException.class)
+                .hasMessageContaining("Media Service");
+
+        // Org A submits using its own valid legacy identity ref -> succeeds & resolves actual stored bucket ("private-docs")
+        ActorContext actorA = new ActorContext(
+                ownerA, AccessMode.ORGANIZATION, orgA.id(),
+                Set.of(RbacConstants.ROLE_ORGANIZATION), Set.of(),
+                Set.of(RbacConstants.ORG_ROLE_OWNER), Set.of(RbacConstants.PERM_SERVICE_MANAGE));
+        var credA = credentialService.submitOrgCredential(
+                credTypeId,
+                new UpsertCredentialRequest(
+                        Instant.now().plusSeconds(86400 * 30L),
+                        null, null, null, null,
+                        "[{\"objectKey\":\"" + keyA + "\"}]"),
+                actorA);
+        assertThat(organizationService.resolveAuthorizedEvidenceBucket(orgA.id(), ownerA, false, keyA))
+                .isEqualTo("private-docs");
+        assertThat(organizationService.resolveAuthorizedEvidenceBucket(orgA.id(), "admin-1", true, keyA))
+                .isEqualTo("private-docs");
+
+        // Persist a credential doc with mediaId on Org A and confirm Org B is blocked from cross-org mediaId read
+        var docWithMedia = credentialDocumentRepository.saveAndFlush(
+                com.homecare.provider.entity.CredentialDocumentEntity.builder()
+                        .id(UUID.randomUUID())
+                        .credentialId(credA.id())
+                        .mediaId(mediaA)
+                        .objectKey("private_document/" + ownerA + "/" + mediaA + ".pdf")
+                        .bucket("private-docs")
+                        .fileName("doc-a.pdf")
+                        .createdAt(Instant.now())
+                        .build());
+        assertThat(docWithMedia.getMediaId()).isEqualTo(mediaA);
+        organizationService.assertEvidenceMediaAuthorized(orgA.id(), ownerA, false, mediaA);
+        assertThatThrownBy(() -> organizationService.assertEvidenceMediaAuthorized(orgB.id(), ownerB, false, mediaA))
+                .isInstanceOf(DomainException.class)
+                .hasMessageContaining("does not belong");
+
+        // Same-org ORG_STAFF and ORG_TECHNICIAN without service:manage cannot sign credential proof media or object keys
+        String staffA = "org-a-staff-" + UUID.randomUUID();
+        String techA = "org-a-tech-" + UUID.randomUUID();
+        organizationMemberRepository.saveAllAndFlush(List.of(
+                OrganizationMemberEntity.builder()
+                        .id(UUID.randomUUID())
+                        .organizationId(orgA.id())
+                        .userId(staffA)
+                        .role(OrgRole.ORG_STAFF)
+                        .status(EntityStatus.ACTIVE.name())
+                        .joinedAt(Instant.now())
+                        .createdAt(Instant.now())
+                        .build(),
+                OrganizationMemberEntity.builder()
+                        .id(UUID.randomUUID())
+                        .organizationId(orgA.id())
+                        .userId(techA)
+                        .role(OrgRole.ORG_TECHNICIAN)
+                        .status(EntityStatus.ACTIVE.name())
+                        .joinedAt(Instant.now())
+                        .createdAt(Instant.now())
+                        .build()));
+        assertThatThrownBy(() -> organizationService.assertEvidenceMediaAuthorized(orgA.id(), staffA, false, mediaA))
+                .isInstanceOf(DomainException.class)
+                .hasMessageContaining("Service management permission");
+        assertThatThrownBy(() -> organizationService.assertEvidenceMediaAuthorized(orgA.id(), techA, false, mediaA))
+                .isInstanceOf(DomainException.class)
+                .hasMessageContaining("Technicians cannot access");
     }
 }
