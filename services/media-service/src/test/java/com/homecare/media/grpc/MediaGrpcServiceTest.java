@@ -63,7 +63,7 @@ class MediaGrpcServiceTest {
     void reserveFinalizeAbortBatchSignedUrlAndStaleResolutionWork() throws Exception {
         byte[] png = createTinyPng();
         InitUploadResponse init = lifecycleService.initUpload("user-g1", new InitUploadRequest(
-                "BOOKING_WORK_EVIDENCE", "g.png", "image/png", (long) png.length, null));
+                "PRIVATE_IMAGE", "g.png", "image/png", (long) png.length, null));
         lifecycleService.storeLocalFallbackObject(init.bucket(), init.objectKey(), png);
         lifecycleService.confirmUpload(init.mediaId(), "user-g1");
 
@@ -73,7 +73,7 @@ class MediaGrpcServiceTest {
                         .setReservationId(reservationId)
                         .addMediaIds(init.mediaId().toString())
                         .setUploaderUserId("user-g1")
-                        .setExpectedPurpose("BOOKING_WORK_EVIDENCE")
+                        .setExpectedPurpose("PRIVATE_IMAGE")
                         .setOwnerService("booking-service")
                         .setOwnerEntityType("WORK_UPDATE")
                         .setOwnerEntityId("wu-1")
@@ -148,7 +148,7 @@ class MediaGrpcServiceTest {
         IngestDirectUploadResponse direct = invoke(obs -> grpcService.ingestDirectUpload(
                 IngestDirectUploadRequest.newBuilder()
                         .setUploaderUserId("tech-direct")
-                        .setPurpose("BOOKING_WORK_EVIDENCE")
+                        .setPurpose("PRIVATE_IMAGE")
                         .setFileName("direct.png")
                         .setContentType("image/png")
                         .setContent(com.google.protobuf.ByteString.copyFrom(png))

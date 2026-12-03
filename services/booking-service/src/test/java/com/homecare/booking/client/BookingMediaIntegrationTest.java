@@ -86,7 +86,7 @@ class BookingMediaIntegrationTest {
 
         UUID bookingId = UUID.randomUUID();
         StoredObject stored = adapter.uploadForUser(
-                bookingId, "tech-1", MediaPurpose.BOOKING_WORK_EVIDENCE.name(),
+                bookingId, "tech-1", MediaPurpose.PRIVATE_IMAGE.name(),
                 "work.png", "image/png", new byte[]{1, 2, 3});
         assertThat(stored.mediaId()).isEqualTo(mediaId);
         assertThat(stored.bucket()).isEqualTo("booking-work-evidence");
@@ -94,12 +94,12 @@ class BookingMediaIntegrationTest {
         // Reserve & enqueue outbox id == reservationId inside ACID tx
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
         tx.executeWithoutResult(s -> adapter.reserveAndEnqueueAttached(
-                "tech-1", UUID.randomUUID(), MediaPurpose.BOOKING_WORK_EVIDENCE.name(),
+                "tech-1", UUID.randomUUID(), MediaPurpose.PRIVATE_IMAGE.name(),
                 "BOOKING_COMPLETION", bookingId, List.of(mediaId), Instant.now()));
 
         ArgumentCaptor<UUID> resCaptor = ArgumentCaptor.forClass(UUID.class);
         verify(mockClient).reserveMedia(resCaptor.capture(), eq(List.of(mediaId)), eq("tech-1"),
-                any(), eq("BOOKING_WORK_EVIDENCE"), eq("booking-service"),
+                any(), eq("PRIVATE_IMAGE"), eq("booking-service"),
                 eq("BOOKING_COMPLETION"), eq(bookingId.toString()));
 
         UUID committedResId = resCaptor.getValue();
@@ -119,7 +119,7 @@ class BookingMediaIntegrationTest {
         UUID media2 = UUID.randomUUID();
         assertThatThrownBy(() -> tx.executeWithoutResult(s -> {
             adapter.reserveAndEnqueueAttached(
-                    "tech-1", UUID.randomUUID(), MediaPurpose.DISPUTE_EVIDENCE.name(),
+                    "tech-1", UUID.randomUUID(), MediaPurpose.PRIVATE_DOCUMENT.name(),
                     "DISPUTE", UUID.randomUUID(), List.of(media2), Instant.now());
             throw new IllegalStateException("Tx failure");
         })).isInstanceOf(IllegalStateException.class);
@@ -152,7 +152,7 @@ class BookingMediaIntegrationTest {
                 .when(mockClient)
                 .reserveMedia(any(), anyList(), anyString(), any(), anyString(), anyString(), anyString(), anyString());
         assertThatThrownBy(() -> adapter.reserveRawEvidenceRefs(
-                "tech-1", UUID.randomUUID(), MediaPurpose.WARRANTY_EVIDENCE.name(),
+                "tech-1", UUID.randomUUID(), MediaPurpose.PRIVATE_DOCUMENT.name(),
                 "WARRANTY_CLAIM", UUID.randomUUID(), UUID.randomUUID().toString(), Instant.now()))
                 .isInstanceOf(DomainException.class)
                 .hasMessageContaining("Wrong tenant");

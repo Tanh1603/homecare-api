@@ -82,13 +82,13 @@ class MediaLifecyclePostgresIT {
         byte[] png = out.toByteArray();
 
         InitUploadResponse init = lifecycleService.initUpload("user-it", new InitUploadRequest(
-                "BOOKING_WORK_EVIDENCE", "it.png", "image/png", (long) png.length, null));
+                "PRIVATE_IMAGE", "it.png", "image/png", (long) png.length, null));
         lifecycleService.storeLocalFallbackObject(init.bucket(), init.objectKey(), png);
         lifecycleService.confirmUpload(init.mediaId(), "user-it");
 
         UUID reservationId = UUID.randomUUID();
         lifecycleService.reserveMedia(reservationId, List.of(init.mediaId()), "user-it", null,
-                "BOOKING_WORK_EVIDENCE", "booking-service", "WORK_UPDATE", "wu-it");
+                "PRIVATE_IMAGE", "booking-service", "WORK_UPDATE", "wu-it");
 
         UUID eventId = UUID.randomUUID();
         String payload = objectMapper.writeValueAsString(Map.of(

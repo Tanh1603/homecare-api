@@ -96,11 +96,11 @@ class ProviderMediaIntegrationTest {
 
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
         tx.executeWithoutResult(status -> isolatedAdapter.reserveAndEnqueueAttached(
-                "u1", orgId, MediaPurpose.ORG_LEGAL_EVIDENCE, "ORGANIZATION", orgId, refs, Instant.now()));
+                "u1", orgId, MediaPurpose.PRIVATE_DOCUMENT, "ORGANIZATION", orgId, refs, Instant.now()));
 
         ArgumentCaptor<UUID> resCaptor = ArgumentCaptor.forClass(UUID.class);
         verify(mockClient).reserveMedia(resCaptor.capture(), eq(List.of(mediaId)), eq("u1"), eq(orgId),
-                eq("ORG_LEGAL_EVIDENCE"), eq("provider-service"), eq("ORGANIZATION"), eq(orgId.toString()));
+                eq("PRIVATE_DOCUMENT"), eq("provider-service"), eq("ORGANIZATION"), eq(orgId.toString()));
 
         UUID reservationId = resCaptor.getValue();
         ProviderOutboxEventEntity outbox = outboxRepository.findById(reservationId).orElseThrow();
@@ -114,7 +114,7 @@ class ProviderMediaIntegrationTest {
         String refs2 = "[{\"mediaId\":\"" + media2 + "\"}]";
         assertThatThrownBy(() -> tx.executeWithoutResult(status -> {
             isolatedAdapter.reserveAndEnqueueAttached(
-                    "u1", failResOrg, MediaPurpose.ORG_LEGAL_EVIDENCE, "ORGANIZATION", failResOrg, refs2, Instant.now());
+                    "u1", failResOrg, MediaPurpose.PRIVATE_DOCUMENT, "ORGANIZATION", failResOrg, refs2, Instant.now());
             throw new IllegalStateException("Simulated DB failure");
         })).isInstanceOf(IllegalStateException.class);
         verify(mockClient).abortReservation(any(), eq(List.of(media2)), eq("provider_tx_rolled_back"));
@@ -178,7 +178,7 @@ class ProviderMediaIntegrationTest {
                 forbiddenClient, outboxRepository, objectMapper, securityProperties);
         UUID foreignMedia = UUID.randomUUID();
         assertThatThrownBy(() -> failingAdapter.reserveAndEnqueueAttached(
-                ownerId, org.id(), MediaPurpose.PROVIDER_QUALIFICATION, "CATEGORY_QUALIFICATION",
+                ownerId, org.id(), MediaPurpose.PRIVATE_DOCUMENT, "CATEGORY_QUALIFICATION",
                 UUID.randomUUID(), "[{\"mediaId\":\"" + foreignMedia + "\"}]", Instant.now()))
                 .isInstanceOf(DomainException.class)
                 .hasMessageContaining("Wrong organization");

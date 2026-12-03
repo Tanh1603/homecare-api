@@ -330,7 +330,7 @@ public class ProviderDomainService {
         qual.setUpdatedAt(now);
         CategoryQualificationEntity saved = categoryQualificationRepository.save(qual);
         mediaAdapter.reserveAndEnqueueAttached(
-                actor.userId(), actor.organizationId(), MediaPurpose.PROVIDER_QUALIFICATION,
+                actor.userId(), actor.organizationId(), MediaPurpose.PRIVATE_DOCUMENT,
                 "CATEGORY_QUALIFICATION", saved.getId(), evidenceRefs, now);
         return saved;
     }

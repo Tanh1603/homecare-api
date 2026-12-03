@@ -141,7 +141,7 @@ public class OrganizationDomainService {
                 .build());
 
         mediaAdapter.reserveAndEnqueueAttached(
-                userId, orgId, MediaPurpose.ORG_LEGAL_EVIDENCE, "ORGANIZATION", orgId, validated.identityEvidenceRefs(), now);
+                userId, orgId, MediaPurpose.PRIVATE_DOCUMENT, "ORGANIZATION", orgId, validated.identityEvidenceRefs(), now);
 
         return toOrgResponse(org);
     }
@@ -185,7 +185,7 @@ public class OrganizationDomainService {
         Instant now = Instant.now();
         org.setUpdatedAt(now);
         mediaAdapter.reserveAndEnqueueAttached(
-                userId, orgId, MediaPurpose.ORG_LEGAL_EVIDENCE, "ORGANIZATION", orgId, validated.identityEvidenceRefs(), now);
+                userId, orgId, MediaPurpose.PRIVATE_DOCUMENT, "ORGANIZATION", orgId, validated.identityEvidenceRefs(), now);
         return toOrgResponse(organizationRepository.save(org));
     }
 
@@ -723,7 +723,7 @@ public class OrganizationDomainService {
                 .status("SUBMITTED")
                 .build());
         mediaAdapter.reserveAndEnqueueAttached(
-                userId, orgId, MediaPurpose.ORG_APPEAL_EVIDENCE, "ORGANIZATION_APPEAL", saved.getId(), evidenceRefs, now);
+                userId, orgId, MediaPurpose.PRIVATE_DOCUMENT, "ORGANIZATION_APPEAL", saved.getId(), evidenceRefs, now);
         return saved;
     }
 
@@ -991,7 +991,7 @@ public class OrganizationDomainService {
         Instant now = Instant.now();
         org.setUpdatedAt(now);
         mediaAdapter.reserveAndEnqueueAttached(
-                userId, orgId, MediaPurpose.ORG_LEGAL_EVIDENCE, "ORGANIZATION", orgId, identityEvidenceRefs, now);
+                userId, orgId, MediaPurpose.PRIVATE_DOCUMENT, "ORGANIZATION", orgId, identityEvidenceRefs, now);
         return toOrgResponse(organizationRepository.save(org));
     }
 

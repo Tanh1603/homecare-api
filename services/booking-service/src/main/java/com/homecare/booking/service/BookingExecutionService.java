@@ -105,7 +105,7 @@ public class BookingExecutionService {
         WorkEvidenceStoragePort.StoredObject uploaded = workEvidenceStorage.uploadForUser(
                 bookingId,
                 actor.userId(),
-                MediaPurpose.BOOKING_WORK_EVIDENCE.name(),
+                MediaPurpose.PRIVATE_IMAGE.name(),
                 originalFilename,
                 normalizedType,
                 bytes);
@@ -347,7 +347,7 @@ public class BookingExecutionService {
         List<WorkEvidenceEntity> noShowEvidence = request.evidenceId() == null
                 ? List.of()
                 : lifecycleService.resolveAndReserveEvidence(
-                        booking, actor.userId(), MediaPurpose.BOOKING_NO_SHOW_EVIDENCE.name(),
+                        booking, actor.userId(), MediaPurpose.PRIVATE_IMAGE.name(),
                         "BOOKING_NO_SHOW", bookingId, List.of(request.evidenceId()), false, now);
         if (noShowEvidence.isEmpty()) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
@@ -431,7 +431,7 @@ public class BookingExecutionService {
             validEvidence = workEvidenceRepository.findByBookingId(bookingId);
         } else {
             validEvidence = lifecycleService.resolveAndReserveEvidence(
-                    booking, actor.userId(), MediaPurpose.BOOKING_WORK_EVIDENCE.name(),
+                    booking, actor.userId(), MediaPurpose.PRIVATE_IMAGE.name(),
                     "BOOKING_COMPLETION", bookingId, requestedIds, false, now);
         }
         if (validEvidence.isEmpty()) {
@@ -451,7 +451,7 @@ public class BookingExecutionService {
                 .build());
         if (requestedIds.isEmpty()) {
             lifecycleService.reserveEvidenceList(
-                    booking, actor.userId(), MediaPurpose.BOOKING_WORK_EVIDENCE.name(),
+                    booking, actor.userId(), MediaPurpose.PRIVATE_IMAGE.name(),
                     "WORK_UPDATE", completionUpdate.getId(), validEvidence, now);
         }
         for (WorkEvidenceEntity ev : validEvidence) {
