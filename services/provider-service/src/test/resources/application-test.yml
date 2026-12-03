@@ -7,6 +7,9 @@ spring:
   jpa:
     hibernate:
       ddl-auto: create-drop
+  task:
+    scheduling:
+      enabled: false
 
 grpc:
   server:
