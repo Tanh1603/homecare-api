@@ -1,0 +1,51 @@
+name: API CI
+
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: api-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Test, integration test and package
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Unit tests
+        run: bash ./gradlew test --no-daemon --max-workers=2 --no-parallel
+      - name: Integration tests (isolated Testcontainers)
+        run: bash ./gradlew integrationTest --no-daemon --max-workers=2 --no-parallel
+      - name: Package service JARs
+        run: bash ./gradlew bootJar --no-daemon --max-workers=2 --no-parallel
+      - name: Upload verified service JARs
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-jars-${{ github.sha }}
+          path: build/services/*/libs/*.jar
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-test-reports-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            build/**/reports/tests/
+            build/**/test-results/
+          if-no-files-found: warn
+          retention-days: 7
