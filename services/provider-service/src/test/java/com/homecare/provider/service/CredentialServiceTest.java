@@ -28,10 +28,6 @@ import com.homecare.provider.entity.ServiceCategoryEntity;
 import com.homecare.provider.entity.ServiceOffering;
 import com.homecare.provider.media.ProviderMediaAdapter;
 import com.homecare.provider.media.ProviderMediaAdapter.AuthoritativeMediaItem;
-import com.homecare.provider.organization.entity.OrganizationEntity;
-import com.homecare.provider.organization.entity.OrganizationStatus;
-import com.homecare.provider.organization.repository.OrganizationMemberRepository;
-import com.homecare.provider.organization.repository.OrganizationRepository;
 import com.homecare.provider.organization.repository.ProviderOutboxEventRepository;
 import com.homecare.provider.repository.CategoryRequirementRepository;
 import com.homecare.provider.repository.CredentialDocumentRepository;
@@ -68,8 +64,6 @@ class CredentialServiceTest {
     private ServiceCategoryRepository categoryRepository;
     private ServiceOfferingRepository offeringRepository;
     private ProviderRepository providerRepository;
-    private OrganizationRepository organizationRepository;
-    private OrganizationMemberRepository organizationMemberRepository;
     private ProviderOutboxEventRepository outboxRepository;
     private ProviderMediaAdapter mediaAdapter;
     private QualificationEligibilityService eligibilityService;
@@ -90,8 +84,6 @@ class CredentialServiceTest {
         categoryRepository = mock(ServiceCategoryRepository.class);
         offeringRepository = mock(ServiceOfferingRepository.class);
         providerRepository = mock(ProviderRepository.class);
-        organizationRepository = mock(OrganizationRepository.class);
-        organizationMemberRepository = mock(OrganizationMemberRepository.class);
         outboxRepository = mock(ProviderOutboxEventRepository.class);
         mediaAdapter = mock(ProviderMediaAdapter.class);
         eligibilityService = mock(QualificationEligibilityService.class);
@@ -106,8 +98,6 @@ class CredentialServiceTest {
                 categoryRepository,
                 offeringRepository,
                 providerRepository,
-                organizationRepository,
-                organizationMemberRepository,
                 outboxRepository,
                 mediaAdapter,
                 eligibilityService,
@@ -137,14 +127,6 @@ class CredentialServiceTest {
 
         when(providerRepository.findById(providerId)).thenReturn(Optional.of(
                 ProviderEntity.builder().id(providerId).organizationId(providerId).status("ACTIVE").build()));
-        when(organizationRepository.findById(providerId)).thenReturn(Optional.of(
-                OrganizationEntity.builder()
-                        .id(providerId)
-                        .ownerUserId("org-user-1")
-                        .status(OrganizationStatus.APPROVED)
-                        .identityVerified(true)
-                        .identityEvidenceRefs("[]")
-                        .build()));
         when(credentialTypeRepository.findById(credTypeId)).thenReturn(Optional.of(credType));
         when(credentialRepository.save(any(CredentialEntity.class))).thenAnswer(inv -> inv.getArgument(0));
         when(documentRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
@@ -418,25 +400,53 @@ class CredentialServiceTest {
         verify(credentialRepository, never()).save(any());
         verify(mediaAdapter, never()).reserveMediaIdsWithMetadata(any(), any(), any(), any(), any(), any(), any(), any());
 
-        // 2. Approved org identity evidence belonging to another user prefix is NOT reusable either
-        when(organizationRepository.findById(providerId)).thenReturn(Optional.of(
-                OrganizationEntity.builder()
-                        .id(providerId)
-                        .ownerUserId("org-user-1")
-                        .status(OrganizationStatus.APPROVED)
-                        .identityVerified(true)
-                        .identityEvidenceRefs("[{\"documentType\":\"COMPANY\",\"objectKey\":\"organizations/other-user/steal.pdf\",\"bucket\":\"private-docs\"}]")
+        // 2. Resubmitting a migrated legacy objectKey already owned by THIS credential preserves authoritative stored metadata
+        UUID migratedCredId = UUID.randomUUID();
+        when(credentialRepository.findByOwnerTypeAndOwnerIdAndCredentialTypeId(
+                CredentialTargetScope.ORGANIZATION, providerId, credTypeId))
+                .thenReturn(Optional.of(CredentialEntity.builder()
+                        .id(migratedCredId)
+                        .ownerType(CredentialTargetScope.ORGANIZATION)
+                        .ownerId(providerId)
+                        .credentialType(credType)
+                        .status(CredentialStatus.PENDING)
+                        .createdAt(FIXED_NOW.minusSeconds(3600))
+                        .updatedAt(FIXED_NOW.minusSeconds(3600))
                         .build()));
-        assertThatThrownBy(() -> service.submitOrgCredential(
+        when(documentRepository.findByCredentialIdOrderByCreatedAtAsc(migratedCredId))
+                .thenReturn(List.of(CredentialDocumentEntity.builder()
+                        .id(UUID.randomUUID())
+                        .credentialId(migratedCredId)
+                        .objectKey("organizations/org-user-1/migrated-cert.pdf")
+                        .bucket("private-docs")
+                        .fileName("server-cert.pdf")
+                        .contentType("application/pdf")
+                        .fileSize(2048L)
+                        .createdAt(FIXED_NOW.minusSeconds(3600))
+                        .build()));
+        CredentialResponse legacyCredResponse = service.submitOrgCredential(
                 credTypeId,
                 new UpsertCredentialRequest(
                         futureExpiry, null, null, null,
-                        List.of(new CredentialDocumentInput(null, "organizations/other-user/steal.pdf", null, null, null, null)),
+                        List.of(new CredentialDocumentInput(
+                                null,
+                                "organizations/org-user-1/migrated-cert.pdf",
+                                "spoofed-bucket",
+                                "spoofed.exe",
+                                "application/x-msdownload",
+                                1L)),
                         null),
-                orgActor))
-                .isInstanceOf(DomainException.class)
-                .extracting("errorCode")
-                .isEqualTo(CommonErrorCode.VALIDATION_FAILED.name());
+                orgActor);
+        assertThat(legacyCredResponse.documents()).hasSize(1);
+        assertThat(legacyCredResponse.documents().get(0).bucket()).isEqualTo("private-docs");
+        assertThat(legacyCredResponse.documents().get(0).fileName()).isEqualTo("server-cert.pdf");
+        assertThat(legacyCredResponse.documents().get(0).contentType()).isEqualTo("application/pdf");
+        assertThat(legacyCredResponse.documents().get(0).fileSize()).isEqualTo(2048L);
+
+        // Reset to fresh submission for Media Service metadata overwrite check
+        when(credentialRepository.findByOwnerTypeAndOwnerIdAndCredentialTypeId(
+                CredentialTargetScope.ORGANIZATION, providerId, credTypeId))
+                .thenReturn(Optional.empty());
 
         // 3. Valid mediaId with spoofed bucket/objectKey/fileName/contentType/fileSize saves authoritative Media Service values
         UUID validMediaId = UUID.randomUUID();
@@ -699,5 +709,136 @@ class CredentialServiceTest {
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo(CommonErrorCode.RESOURCE_FORBIDDEN.name());
+    }
+
+    @Test
+    void rejectsHistoryMediaWithMissingOrMismatchedOwnershipFields() {
+        UUID existingCredId = UUID.randomUUID();
+        UUID historyMediaId = UUID.randomUUID();
+        Instant futureExpiry = FIXED_NOW.plusSeconds(86400 * 30L);
+
+        when(credentialRepository.findByOwnerTypeAndOwnerIdAndCredentialTypeId(
+                CredentialTargetScope.ORGANIZATION, providerId, credTypeId))
+                .thenReturn(Optional.of(CredentialEntity.builder()
+                        .id(existingCredId)
+                        .ownerType(CredentialTargetScope.ORGANIZATION)
+                        .ownerId(providerId)
+                        .credentialType(credType)
+                        .status(CredentialStatus.REJECTED)
+                        .createdAt(FIXED_NOW.minusSeconds(7200))
+                        .updatedAt(FIXED_NOW.minusSeconds(3600))
+                        .build()));
+        when(historyRepository.findByCredentialIdOrderByOccurredAtDesc(existingCredId))
+                .thenReturn(List.of(CredentialHistoryEntity.builder()
+                        .id(UUID.randomUUID())
+                        .credentialId(existingCredId)
+                        .eventType("REJECTED")
+                        .status(CredentialStatus.REJECTED)
+                        .documentsJson("[{\"mediaId\":\"" + historyMediaId + "\",\"objectKey\":\"k.pdf\"}]")
+                        .occurredAt(FIXED_NOW.minusSeconds(3600))
+                        .build()));
+
+        List<AuthoritativeMediaItem> invalidOwnershipItems = List.of(
+                new AuthoritativeMediaItem(
+                        historyMediaId, "media-private", "k.pdf", "k.pdf", "application/pdf", 1000L, null,
+                        "PRIVATE_DOCUMENT", "ATTACHED", "provider-service", "CREDENTIAL", existingCredId.toString(),
+                        "org-user-1", null),
+                new AuthoritativeMediaItem(
+                        historyMediaId, "media-private", "k.pdf", "k.pdf", "application/pdf", 1000L, null,
+                        "PRIVATE_DOCUMENT", "ATTACHED", "provider-service", "CREDENTIAL", existingCredId.toString(),
+                        "org-user-1", UUID.randomUUID()),
+                new AuthoritativeMediaItem(
+                        historyMediaId, "media-private", "k.pdf", "k.pdf", "application/pdf", 1000L, null,
+                        "PRIVATE_DOCUMENT", "ATTACHED", null, "CREDENTIAL", existingCredId.toString(),
+                        "org-user-1", providerId),
+                new AuthoritativeMediaItem(
+                        historyMediaId, "media-private", "k.pdf", "k.pdf", "application/pdf", 1000L, null,
+                        "PRIVATE_DOCUMENT", "ATTACHED", "order-service", "CREDENTIAL", existingCredId.toString(),
+                        "org-user-1", providerId),
+                new AuthoritativeMediaItem(
+                        historyMediaId, "media-private", "k.pdf", "k.pdf", "application/pdf", 1000L, null,
+                        "PRIVATE_DOCUMENT", "ATTACHED", "provider-service", null, existingCredId.toString(),
+                        "org-user-1", providerId),
+                new AuthoritativeMediaItem(
+                        historyMediaId, "media-private", "k.pdf", "k.pdf", "application/pdf", 1000L, null,
+                        "PRIVATE_DOCUMENT", "ATTACHED", "provider-service", "ORGANIZATION", existingCredId.toString(),
+                        "org-user-1", providerId),
+                new AuthoritativeMediaItem(
+                        historyMediaId, "media-private", "k.pdf", "k.pdf", "application/pdf", 1000L, null,
+                        "PRIVATE_DOCUMENT", "ATTACHED", "provider-service", "CREDENTIAL", null,
+                        "org-user-1", providerId),
+                new AuthoritativeMediaItem(
+                        historyMediaId, "media-private", "k.pdf", "k.pdf", "application/pdf", 1000L, null,
+                        "PRIVATE_DOCUMENT", "ATTACHED", "provider-service", "CREDENTIAL", UUID.randomUUID().toString(),
+                        "org-user-1", providerId));
+
+        for (AuthoritativeMediaItem invalidItem : invalidOwnershipItems) {
+            when(mediaAdapter.getMediaBatch(List.of(historyMediaId))).thenReturn(List.of(invalidItem));
+            assertThatThrownBy(() -> service.submitOrgCredential(
+                    credTypeId,
+                    new UpsertCredentialRequest(
+                            futureExpiry, null, null, null,
+                            List.of(new CredentialDocumentInput(historyMediaId, null, null, null, null, null)),
+                            null),
+                    orgActor))
+                    .isInstanceOf(DomainException.class)
+                    .extracting("errorCode")
+                    .isEqualTo(CommonErrorCode.RESOURCE_FORBIDDEN.name());
+        }
+        verify(credentialRepository, never()).save(any());
+    }
+
+    @Test
+    void failsClosedWithoutDetachingMediaWhenReviewedHistoryJsonIsCorrupt() {
+        UUID existingCredId = UUID.randomUUID();
+        UUID draftMediaId = UUID.randomUUID();
+        UUID newMediaId = UUID.randomUUID();
+        Instant futureExpiry = FIXED_NOW.plusSeconds(86400 * 30L);
+
+        when(credentialRepository.findByOwnerTypeAndOwnerIdAndCredentialTypeId(
+                CredentialTargetScope.ORGANIZATION, providerId, credTypeId))
+                .thenReturn(Optional.of(CredentialEntity.builder()
+                        .id(existingCredId)
+                        .ownerType(CredentialTargetScope.ORGANIZATION)
+                        .ownerId(providerId)
+                        .credentialType(credType)
+                        .status(CredentialStatus.PENDING)
+                        .createdAt(FIXED_NOW.minusSeconds(7200))
+                        .updatedAt(FIXED_NOW.minusSeconds(3600))
+                        .build()));
+        when(documentRepository.findByCredentialIdOrderByCreatedAtAsc(existingCredId))
+                .thenReturn(List.of(CredentialDocumentEntity.builder()
+                        .id(UUID.randomUUID())
+                        .credentialId(existingCredId)
+                        .mediaId(draftMediaId)
+                        .objectKey("private_document/org-user-1/" + draftMediaId + ".pdf")
+                        .bucket("media-private")
+                        .fileName("draft.pdf")
+                        .createdAt(FIXED_NOW.minusSeconds(3600))
+                        .build()));
+        when(historyRepository.findByCredentialIdOrderByOccurredAtDesc(existingCredId))
+                .thenReturn(List.of(CredentialHistoryEntity.builder()
+                        .id(UUID.randomUUID())
+                        .credentialId(existingCredId)
+                        .eventType("VERIFIED")
+                        .status(CredentialStatus.VERIFIED)
+                        .documentsJson("{corrupt-json")
+                        .occurredAt(FIXED_NOW.minusSeconds(7200))
+                        .build()));
+
+        assertThatThrownBy(() -> service.submitOrgCredential(
+                credTypeId,
+                new UpsertCredentialRequest(
+                        futureExpiry, null, null, null,
+                        List.of(new CredentialDocumentInput(newMediaId, null, null, null, null, null)),
+                        null),
+                orgActor))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo(CommonErrorCode.INTERNAL_ERROR.name());
+
+        verify(mediaAdapter, never()).reserveMediaIdsWithMetadata(any(), any(), any(), any(), any(), any(), any(), any());
+        verify(mediaAdapter, never()).enqueueDetached(any(), any(), any(), any());
+        verify(credentialRepository, never()).save(any());
     }
 }

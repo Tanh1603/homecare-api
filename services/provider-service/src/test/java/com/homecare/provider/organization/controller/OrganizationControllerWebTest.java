@@ -9,6 +9,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.homecare.provider.entity.CredentialDocumentEntity;
+import com.homecare.provider.entity.CredentialEntity;
+import com.homecare.provider.entity.CredentialStatus;
+import com.homecare.provider.entity.CredentialTargetScope;
 import com.homecare.provider.organization.dto.OrganizationDtos.OrganizationResponse;
 import com.homecare.provider.organization.dto.OrganizationDtos.RegisterOrganizationRequest;
 import com.homecare.provider.organization.entity.LegalEntityType;
@@ -17,6 +21,11 @@ import com.homecare.provider.organization.entity.OrganizationMemberEntity;
 import com.homecare.provider.organization.entity.OrganizationType;
 import com.homecare.provider.organization.repository.OrganizationMemberRepository;
 import com.homecare.provider.organization.service.OrganizationDomainService;
+import com.homecare.provider.repository.CredentialDocumentRepository;
+import com.homecare.provider.repository.CredentialRepository;
+import com.homecare.provider.repository.CredentialTypeRepository;
+import com.homecare.provider.repository.ProviderRepository;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -43,6 +52,18 @@ class OrganizationControllerWebTest {
 
     @Autowired
     private OrganizationMemberRepository memberRepository;
+
+    @Autowired
+    private ProviderRepository providerRepository;
+
+    @Autowired
+    private CredentialRepository credentialRepository;
+
+    @Autowired
+    private CredentialTypeRepository credentialTypeRepository;
+
+    @Autowired
+    private CredentialDocumentRepository credentialDocumentRepository;
 
     private MockMvc mvc;
 
@@ -271,10 +292,45 @@ class OrganizationControllerWebTest {
                         .content(unverifiedKeyBody))
                 .andExpect(status().isBadRequest());
 
-        // Validated server-side legacy organization identity evidence ref succeeds and preserves server bucket
-        String credBody = jsonMapper.writeValueAsString(Map.of(
+        // Option A: org-level identityEvidenceRefs key without mediaId cannot be reused in credential submission
+        String orgIdentityReuseBody = jsonMapper.writeValueAsString(Map.of(
                 "expiresAt", futureExpiry,
                 "evidenceRefs", "[{\"objectKey\":\"" + legacyIdentityKey + "\",\"fileName\":\"spoofed.pdf\",\"bucket\":\"wrong-bucket\"}]"));
+        mvc.perform(post("/api/v1/providers/current/credentials/{credentialTypeId}", credTypeId)
+                        .with(jwt().jwt(j -> j.subject(ownerId)))
+                        .header("X-Organization-Id", org.id().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(orgIdentityReuseBody))
+                .andExpect(status().isBadRequest());
+
+        // Legacy objectKey already owned by THIS credential (e.g., migrated qualification row) succeeds and preserves server bucket/filename
+        UUID providerId = providerRepository.findById(org.id())
+                .or(() -> providerRepository.findByOrganizationId(org.id()))
+                .orElseThrow()
+                .getId();
+        UUID parsedCredTypeId = UUID.fromString(credTypeId);
+        String migratedCredKey = "organizations/" + ownerId + "/legacy-cred.pdf";
+        CredentialEntity migratedCred = credentialRepository.saveAndFlush(CredentialEntity.builder()
+                .id(UUID.randomUUID())
+                .ownerType(CredentialTargetScope.ORGANIZATION)
+                .ownerId(providerId)
+                .credentialType(credentialTypeRepository.findById(parsedCredTypeId).orElseThrow())
+                .status(CredentialStatus.PENDING)
+                .createdAt(Instant.now().minusSeconds(60))
+                .updatedAt(Instant.now().minusSeconds(60))
+                .build());
+        credentialDocumentRepository.saveAndFlush(CredentialDocumentEntity.builder()
+                .id(UUID.randomUUID())
+                .credentialId(migratedCred.getId())
+                .objectKey(migratedCredKey)
+                .bucket("private-docs")
+                .fileName("dkkd.pdf")
+                .createdAt(Instant.now().minusSeconds(60))
+                .build());
+
+        String credBody = jsonMapper.writeValueAsString(Map.of(
+                "expiresAt", futureExpiry,
+                "evidenceRefs", "[{\"objectKey\":\"" + migratedCredKey + "\",\"fileName\":\"spoofed.pdf\",\"bucket\":\"wrong-bucket\"}]"));
         String credResponse = mvc.perform(post("/api/v1/providers/current/credentials/{credentialTypeId}", credTypeId)
                         .with(jwt().jwt(j -> j.subject(ownerId)))
                         .header("X-Organization-Id", org.id().toString())

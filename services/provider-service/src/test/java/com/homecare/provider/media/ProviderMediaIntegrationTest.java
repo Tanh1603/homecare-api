@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 
 import com.homecare.common.config.HomecareSecurityProperties;
 import com.homecare.common.domain.EntityStatus;
+import com.homecare.common.error.CommonErrorCode;
 import com.homecare.common.error.DomainException;
 import com.homecare.common.event.DomainEventContracts;
 import com.homecare.common.security.AccessMode;
@@ -22,6 +23,10 @@ import com.homecare.grpc.client.MediaInternalClient;
 import com.homecare.media.v1.ListStaleReservationsResponse;
 import com.homecare.media.v1.ReserveMediaResponse;
 import com.homecare.media.v1.StaleReservationInfo;
+import com.homecare.provider.entity.CredentialDocumentEntity;
+import com.homecare.provider.entity.CredentialEntity;
+import com.homecare.provider.entity.CredentialStatus;
+import com.homecare.provider.entity.CredentialTargetScope;
 import com.homecare.provider.organization.dto.OrganizationDtos.OrganizationResponse;
 import com.homecare.provider.organization.dto.OrganizationDtos.RegisterOrganizationRequest;
 import com.homecare.provider.organization.entity.LegalEntityType;
@@ -34,6 +39,9 @@ import com.homecare.provider.organization.repository.OrganizationRepository;
 import com.homecare.provider.organization.repository.ProviderOutboxEventRepository;
 import com.homecare.provider.organization.service.OrganizationDomainService;
 import com.homecare.provider.repository.CredentialDocumentRepository;
+import com.homecare.provider.repository.CredentialRepository;
+import com.homecare.provider.repository.CredentialTypeRepository;
+import com.homecare.provider.repository.ProviderRepository;
 import com.homecare.provider.service.CredentialService;
 import com.homecare.provider.service.CredentialService.UpsertCredentialRequest;
 import com.homecare.provider.service.ProviderDomainService;
@@ -80,6 +88,15 @@ class ProviderMediaIntegrationTest {
 
     @Autowired
     private CredentialDocumentRepository credentialDocumentRepository;
+
+    @Autowired
+    private CredentialRepository credentialRepository;
+
+    @Autowired
+    private CredentialTypeRepository credentialTypeRepository;
+
+    @Autowired
+    private ProviderRepository providerRepository;
 
     @Autowired
     private PlatformTransactionManager transactionManager;
@@ -176,17 +193,20 @@ class ProviderMediaIntegrationTest {
                 .isInstanceOf(DomainException.class)
                 .hasMessageContaining("immutable");
 
-        // Credential submission with unattached mediaId skips when legacy string, or propagates FORBIDDEN from media-service
+        // Option A: Credential submission cannot reuse org-level identityEvidenceRefs without mediaId
         organizationService.approveOrganization(org.id(), "admin-1");
         ActorContext actor = new ActorContext(
                 ownerId, AccessMode.ORGANIZATION, org.id(),
                 Set.of(RbacConstants.ROLE_ORGANIZATION), Set.of(),
                 Set.of(RbacConstants.ORG_ROLE_OWNER), Set.of(RbacConstants.PERM_SERVICE_MANAGE));
         UUID electricalCertTypeId = UUID.fromString("22222222-2222-4222-8222-222222222202");
-        credentialService.submitOrgCredential(
+        assertThatThrownBy(() -> credentialService.submitOrgCredential(
                 electricalCertTypeId,
                 new UpsertCredentialRequest(Instant.now().plusSeconds(86400 * 30L), null, null, null, null, legacyRefs),
-                actor);
+                actor))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo(CommonErrorCode.VALIDATION_FAILED.name());
 
         // Cross-org gRPC error mapping check
         MediaInternalClient forbiddenClient = mock(MediaInternalClient.class);
@@ -256,21 +276,57 @@ class ProviderMediaIntegrationTest {
                 .isInstanceOf(DomainException.class)
                 .hasMessageContaining("Media Service");
 
-        // Org A submits using its own valid legacy identity ref -> succeeds & resolves actual stored bucket ("private-docs")
+        // Option A: Org A cannot submit its org-level KYC key without mediaId, but CAN resubmit a legacy key stored on THIS credential
         ActorContext actorA = new ActorContext(
                 ownerA, AccessMode.ORGANIZATION, orgA.id(),
                 Set.of(RbacConstants.ROLE_ORGANIZATION), Set.of(),
                 Set.of(RbacConstants.ORG_ROLE_OWNER), Set.of(RbacConstants.PERM_SERVICE_MANAGE));
-        var credA = credentialService.submitOrgCredential(
+        assertThatThrownBy(() -> credentialService.submitOrgCredential(
                 credTypeId,
                 new UpsertCredentialRequest(
                         Instant.now().plusSeconds(86400 * 30L),
                         null, null, null, null,
                         "[{\"objectKey\":\"" + keyA + "\"}]"),
+                actorA))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo(CommonErrorCode.VALIDATION_FAILED.name());
+
+        UUID providerAId = providerRepository.findById(orgA.id())
+                .or(() -> providerRepository.findByOrganizationId(orgA.id()))
+                .orElseThrow()
+                .getId();
+        String migratedCredKeyA = "organizations/" + ownerA + "/migrated-cert-a.pdf";
+        CredentialEntity seededCredA = credentialRepository.saveAndFlush(CredentialEntity.builder()
+                .id(UUID.randomUUID())
+                .ownerType(CredentialTargetScope.ORGANIZATION)
+                .ownerId(providerAId)
+                .credentialType(credentialTypeRepository.findById(credTypeId).orElseThrow())
+                .status(CredentialStatus.PENDING)
+                .createdAt(Instant.now().minusSeconds(60))
+                .updatedAt(Instant.now().minusSeconds(60))
+                .build());
+        credentialDocumentRepository.saveAndFlush(CredentialDocumentEntity.builder()
+                .id(UUID.randomUUID())
+                .credentialId(seededCredA.getId())
+                .objectKey(migratedCredKeyA)
+                .bucket("private-docs")
+                .fileName("license-a.pdf")
+                .createdAt(Instant.now().minusSeconds(60))
+                .build());
+
+        var credA = credentialService.submitOrgCredential(
+                credTypeId,
+                new UpsertCredentialRequest(
+                        Instant.now().plusSeconds(86400 * 30L),
+                        null, null, null, null,
+                        "[{\"objectKey\":\"" + migratedCredKeyA + "\",\"bucket\":\"spoofed-bucket\"}]"),
                 actorA);
         assertThat(organizationService.resolveAuthorizedEvidenceBucket(orgA.id(), ownerA, false, keyA))
                 .isEqualTo("private-docs");
-        assertThat(organizationService.resolveAuthorizedEvidenceBucket(orgA.id(), "admin-1", true, keyA))
+        assertThat(organizationService.resolveAuthorizedEvidenceBucket(orgA.id(), ownerA, false, migratedCredKeyA))
+                .isEqualTo("private-docs");
+        assertThat(organizationService.resolveAuthorizedEvidenceBucket(orgA.id(), "admin-1", true, migratedCredKeyA))
                 .isEqualTo("private-docs");
 
         // Persist a credential doc with mediaId on Org A and confirm Org B is blocked from cross-org mediaId read

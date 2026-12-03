@@ -21,13 +21,8 @@ import com.homecare.provider.entity.ServiceOffering;
 import com.homecare.provider.exception.ProviderErrorCode;
 import com.homecare.provider.media.ProviderMediaAdapter;
 import com.homecare.provider.media.ProviderMediaAdapter.AuthoritativeMediaItem;
-import com.homecare.provider.organization.entity.OrganizationEntity;
-import com.homecare.provider.organization.entity.OrganizationStatus;
 import com.homecare.provider.organization.entity.ProviderOutboxEventEntity;
-import com.homecare.provider.organization.repository.OrganizationMemberRepository;
-import com.homecare.provider.organization.repository.OrganizationRepository;
 import com.homecare.provider.organization.repository.ProviderOutboxEventRepository;
-import com.homecare.provider.organization.service.OrganizationDomainService;
 import com.homecare.provider.repository.CategoryRequirementRepository;
 import com.homecare.provider.repository.CredentialDocumentRepository;
 import com.homecare.provider.repository.CredentialHistoryRepository;
@@ -45,7 +40,6 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -65,9 +59,7 @@ public class CredentialService {
     private static final Pattern CODE_PATTERN = Pattern.compile("^[A-Z0-9_]{2,60}$");
     private static final Set<String> REVIEW_HISTORY_EVENTS = Set.of("VERIFIED", "REJECTED", "REVOKED");
     private static final Set<String> REUSABLE_MEDIA_STATUSES = Set.of("ATTACHED", "RESERVED", "VERIFIED");
-    private static final Set<String> ALLOWED_IDENTITY_DOC_TYPES = Set.of(
-            "COMPANY", "HOUSEHOLD_BUSINESS", "INDIVIDUAL", "IDENTITY", "BUSINESS_LICENSE", "TAX_REGISTRATION");
-    private static final String DEFAULT_LEGACY_EVIDENCE_BUCKET = "organization-evidence";
+    private static final String CREDENTIAL_OWNER_ENTITY_TYPE = "CREDENTIAL";
 
     public record CredentialTypeResponse(
             UUID id,
@@ -148,8 +140,6 @@ public class CredentialService {
     private final ServiceCategoryRepository categoryRepository;
     private final ServiceOfferingRepository offeringRepository;
     private final ProviderRepository providerRepository;
-    private final OrganizationRepository organizationRepository;
-    private final OrganizationMemberRepository organizationMemberRepository;
     private final ProviderOutboxEventRepository outboxRepository;
     private final ProviderMediaAdapter mediaAdapter;
     private final QualificationEligibilityService eligibilityService;
@@ -166,15 +156,12 @@ public class CredentialService {
             ServiceCategoryRepository categoryRepository,
             ServiceOfferingRepository offeringRepository,
             ProviderRepository providerRepository,
-            OrganizationRepository organizationRepository,
-            OrganizationMemberRepository organizationMemberRepository,
             ProviderOutboxEventRepository outboxRepository,
             ProviderMediaAdapter mediaAdapter,
             QualificationEligibilityService eligibilityService,
             ObjectMapper objectMapper) {
         this(credentialTypeRepository, requirementRepository, credentialRepository, documentRepository,
-                historyRepository, categoryRepository, offeringRepository, providerRepository,
-                organizationRepository, organizationMemberRepository, outboxRepository,
+                historyRepository, categoryRepository, offeringRepository, providerRepository, outboxRepository,
                 mediaAdapter, eligibilityService, objectMapper, Clock.systemUTC());
     }
 
@@ -187,8 +174,6 @@ public class CredentialService {
             ServiceCategoryRepository categoryRepository,
             ServiceOfferingRepository offeringRepository,
             ProviderRepository providerRepository,
-            OrganizationRepository organizationRepository,
-            OrganizationMemberRepository organizationMemberRepository,
             ProviderOutboxEventRepository outboxRepository,
             ProviderMediaAdapter mediaAdapter,
             QualificationEligibilityService eligibilityService,
@@ -202,8 +187,6 @@ public class CredentialService {
         this.categoryRepository = categoryRepository;
         this.offeringRepository = offeringRepository;
         this.providerRepository = providerRepository;
-        this.organizationRepository = organizationRepository;
-        this.organizationMemberRepository = organizationMemberRepository;
         this.outboxRepository = outboxRepository;
         this.mediaAdapter = mediaAdapter;
         this.eligibilityService = eligibilityService;
@@ -901,9 +884,7 @@ public class CredentialService {
             }
         }
 
-        UUID orgId = Objects.requireNonNullElse(provider.getOrganizationId(), actor.organizationId());
-        OrganizationEntity org = orgId != null ? organizationRepository.findById(orgId).orElse(null) : null;
-        Map<String, CredentialDocumentInput> trustedOrgIdentityByKey = resolveTrustedOrgIdentityRefsByKey(org);
+        UUID expectedOrgId = Objects.requireNonNullElse(provider.getOrganizationId(), actor.organizationId());
 
         List<UUID> historyMediaToValidate = new ArrayList<>();
         Set<UUID> seenMediaIds = new LinkedHashSet<>();
@@ -915,14 +896,6 @@ public class CredentialService {
         for (CredentialDocumentInput input : normalizedDocs) {
             UUID effectiveMediaId = input.mediaId();
             String rawKey = trimToNull(input.objectKey());
-
-            // Prevent stripping mediaId off an org identity ref in order to bypass Media Service.
-            if (effectiveMediaId == null && rawKey != null) {
-                CredentialDocumentInput orgEntry = trustedOrgIdentityByKey.get(rawKey);
-                if (orgEntry != null && orgEntry.mediaId() != null) {
-                    effectiveMediaId = orgEntry.mediaId();
-                }
-            }
 
             if (effectiveMediaId != null) {
                 if (!seenMediaIds.add(effectiveMediaId)) {
@@ -976,18 +949,6 @@ public class CredentialService {
                         .build()));
                 continue;
             }
-            CredentialDocumentInput trustedOrgDoc = trustedOrgIdentityByKey.get(rawKey);
-            if (trustedOrgDoc != null) {
-                interimPlans.add(new ResolvedDocPlan(null, CredentialDocumentEntity.builder()
-                        .credentialId(credId)
-                        .objectKey(trustedOrgDoc.objectKey())
-                        .bucket(trustedOrgDoc.bucket())
-                        .fileName(trustedOrgDoc.fileName())
-                        .contentType(trustedOrgDoc.contentType())
-                        .fileSize(trustedOrgDoc.fileSize())
-                        .build()));
-                continue;
-            }
             throw new DomainException(
                     CommonErrorCode.VALIDATION_FAILED,
                     "Tài liệu minh chứng mới bắt buộc phải tải lên qua Media Service (thiếu mediaId hợp lệ).");
@@ -995,7 +956,7 @@ public class CredentialService {
 
         if (!historyMediaToValidate.isEmpty()) {
             Map<UUID, AuthoritativeMediaItem> batchById = validateAndIndexHistoryMedia(
-                    credId, org, historyMediaToValidate);
+                    credId, expectedOrgId, historyMediaToValidate);
             for (int i = 0; i < interimPlans.size(); i++) {
                 ResolvedDocPlan plan = interimPlans.get(i);
                 CredentialDocumentEntity tpl = plan.resolvedEntityTemplate();
@@ -1026,7 +987,7 @@ public class CredentialService {
     }
 
     private Map<UUID, AuthoritativeMediaItem> validateAndIndexHistoryMedia(
-            UUID credId, OrganizationEntity org, List<UUID> historyMediaIds) {
+            UUID credId, UUID expectedOrgId, List<UUID> historyMediaIds) {
         List<AuthoritativeMediaItem> items = mediaAdapter.getMediaBatch(historyMediaIds);
         Map<UUID, AuthoritativeMediaItem> byId = new HashMap<>();
         if (items != null) {
@@ -1034,7 +995,6 @@ public class CredentialService {
                 byId.put(item.mediaId(), item);
             }
         }
-        UUID expectedOrgId = org != null ? org.getId() : null;
         for (UUID mediaId : historyMediaIds) {
             AuthoritativeMediaItem item = byId.get(mediaId);
             if (item == null) {
@@ -1052,26 +1012,17 @@ public class CredentialService {
                         CommonErrorCode.CONFLICT,
                         "Media lịch sử " + mediaId + " không còn hiệu lực tái sử dụng (status=" + item.status() + ").");
             }
-            if (expectedOrgId != null && item.organizationId() != null
-                    && !expectedOrgId.equals(item.organizationId())) {
+            if (expectedOrgId == null || !expectedOrgId.equals(item.organizationId())) {
                 throw new DomainException(
                         CommonErrorCode.RESOURCE_FORBIDDEN,
-                        "Media lịch sử " + mediaId + " thuộc về tổ chức khác.");
+                        "Media lịch sử " + mediaId + " không khớp tổ chức sở hữu.");
             }
-            if (item.organizationId() == null && !isOwnedByOrgMember(org, item.uploaderUserId())) {
+            if (!ProviderMediaAdapter.SERVICE_NAME.equals(item.ownerService())
+                    || !CREDENTIAL_OWNER_ENTITY_TYPE.equals(item.ownerEntityType())
+                    || !credId.toString().equals(item.ownerEntityId())) {
                 throw new DomainException(
                         CommonErrorCode.RESOURCE_FORBIDDEN,
-                        "Không thể xác minh quyền sở hữu tổ chức cho media lịch sử " + mediaId + ".");
-            }
-            if (item.ownerService() != null && !ProviderMediaAdapter.SERVICE_NAME.equals(item.ownerService())) {
-                throw new DomainException(
-                        CommonErrorCode.RESOURCE_FORBIDDEN,
-                        "Media lịch sử " + mediaId + " không thuộc provider-service.");
-            }
-            if (item.ownerEntityId() != null && !credId.toString().equals(item.ownerEntityId())) {
-                throw new DomainException(
-                        CommonErrorCode.RESOURCE_FORBIDDEN,
-                        "Media " + mediaId + " thuộc về hồ sơ chứng chỉ khác.");
+                        "Media lịch sử " + mediaId + " không khớp hồ sơ chứng chỉ sở hữu.");
             }
         }
         return byId;
@@ -1103,118 +1054,31 @@ public class CredentialService {
             Map<UUID, AuthoritativeMediaItem> reservedByMediaId) {
         List<CredentialDocumentEntity> result = new ArrayList<>(plans.size());
         for (ResolvedDocPlan plan : plans) {
+            CredentialDocumentEntity.CredentialDocumentEntityBuilder builder = CredentialDocumentEntity.builder()
+                    .id(UUID.randomUUID())
+                    .credentialId(credId)
+                    .uploadedBy(actorUserId)
+                    .createdAt(now);
             if (plan.newMediaIdToReserve() != null) {
                 AuthoritativeMediaItem media = reservedByMediaId.get(plan.newMediaIdToReserve());
-                result.add(CredentialDocumentEntity.builder()
-                        .id(UUID.randomUUID())
-                        .credentialId(credId)
-                        .mediaId(media.mediaId())
+                builder.mediaId(media.mediaId())
                         .objectKey(media.objectKey())
                         .bucket(media.bucket())
                         .fileName(deriveFileName(media.fileName(), media.objectKey()))
                         .contentType(media.contentType())
-                        .fileSize(media.fileSize())
-                        .uploadedBy(actorUserId)
-                        .createdAt(now)
-                        .build());
+                        .fileSize(media.fileSize());
             } else {
                 CredentialDocumentEntity tpl = plan.resolvedEntityTemplate();
-                result.add(CredentialDocumentEntity.builder()
-                        .id(UUID.randomUUID())
-                        .credentialId(credId)
-                        .mediaId(tpl.getMediaId())
+                builder.mediaId(tpl.getMediaId())
                         .objectKey(tpl.getObjectKey())
                         .bucket(tpl.getBucket())
                         .fileName(tpl.getFileName())
                         .contentType(tpl.getContentType())
-                        .fileSize(tpl.getFileSize())
-                        .uploadedBy(actorUserId)
-                        .createdAt(now)
-                        .build());
+                        .fileSize(tpl.getFileSize());
             }
+            result.add(builder.build());
         }
         return result;
-    }
-
-    private Map<String, CredentialDocumentInput> resolveTrustedOrgIdentityRefsByKey(OrganizationEntity org) {
-        if (org == null
-                || org.getStatus() != OrganizationStatus.APPROVED
-                || !org.isIdentityVerified()) {
-            return Map.of();
-        }
-        String rawRefs = trimToNull(org.getIdentityEvidenceRefs());
-        if (rawRefs == null || "[]".equals(rawRefs)) {
-            return Map.of();
-        }
-        Map<String, CredentialDocumentInput> byKey = new LinkedHashMap<>();
-        try {
-            JsonNode root = objectMapper.readTree(rawRefs);
-            Iterable<JsonNode> nodes = root.isArray()
-                    ? root
-                    : (root.isObject() ? List.of(root) : List.of());
-            for (JsonNode item : nodes) {
-                if (!item.isObject()) {
-                    continue;
-                }
-                String objectKey = jsonTextOrNull(item, "objectKey");
-                if (objectKey == null || !OrganizationDomainService.isSafeEvidenceObjectKey(objectKey)) {
-                    continue;
-                }
-                if (!isOwnedOrganizationKey(org, objectKey)) {
-                    continue;
-                }
-                String docType = jsonTextOrNull(item, "documentType");
-                if (docType != null && !ALLOWED_IDENTITY_DOC_TYPES.contains(docType.toUpperCase(Locale.ROOT))) {
-                    continue;
-                }
-                UUID mediaId = parseUuidOrNull(jsonTextOrNull(item, "mediaId"));
-                if (mediaId == null) {
-                    mediaId = parseUuidOrNull(jsonTextOrNull(item, "uploadId"));
-                }
-                String bucket = trimToNull(jsonTextOrNull(item, "bucket"));
-                if (mediaId == null && bucket == null) {
-                    bucket = DEFAULT_LEGACY_EVIDENCE_BUCKET;
-                }
-                Long fileSize = jsonLongOrNull(item, "sizeBytes");
-                if (fileSize == null) {
-                    fileSize = jsonLongOrNull(item, "fileSize");
-                }
-                String contentType = jsonTextOrNull(item, "mimeType");
-                if (contentType == null) {
-                    contentType = jsonTextOrNull(item, "contentType");
-                }
-                String fileName = deriveFileName(jsonTextOrNull(item, "fileName"), objectKey);
-                byKey.putIfAbsent(objectKey, new CredentialDocumentInput(
-                        mediaId, objectKey, bucket, fileName, contentType, fileSize));
-            }
-        } catch (Exception ignored) {
-            return Map.of();
-        }
-        return byKey;
-    }
-
-    private boolean isOwnedOrganizationKey(OrganizationEntity org, String objectKey) {
-        if (org == null || objectKey == null || !objectKey.startsWith("organizations/")) {
-            return false;
-        }
-        if (objectKey.startsWith("organizations/" + sanitizePrefix(org.getOwnerUserId()) + "/")) {
-            return true;
-        }
-        return organizationMemberRepository.findByOrganizationIdOrderByJoinedAtAsc(org.getId()).stream()
-                .filter(m -> EntityStatus.ACTIVE.name().equalsIgnoreCase(m.getStatus()))
-                .anyMatch(m -> objectKey.startsWith("organizations/" + sanitizePrefix(m.getUserId()) + "/"));
-    }
-
-    private boolean isOwnedByOrgMember(OrganizationEntity org, String userId) {
-        if (org == null || userId == null || userId.isBlank()) {
-            return false;
-        }
-        if (userId.equals(org.getOwnerUserId())) {
-            return true;
-        }
-        return organizationMemberRepository.findByOrganizationIdAndUserId(org.getId(), userId)
-                .map(m -> EntityStatus.ACTIVE.name().equalsIgnoreCase(m.getStatus()))
-                .orElse(false);
     }
 
     private List<CredentialDocumentSummary> parseHistoryDocuments(String documentsJson) {
@@ -1224,7 +1088,9 @@ public class CredentialService {
         try {
             return objectMapper.readValue(documentsJson, new TypeReference<>() {});
         } catch (Exception ex) {
-            return List.of();
+            throw new DomainException(
+                    CommonErrorCode.INTERNAL_ERROR,
+                    "Dữ liệu lịch sử chứng chỉ bị lỗi định dạng, không thể xử lý an toàn.");
         }
     }
 
@@ -1253,12 +1119,6 @@ public class CredentialService {
             }
         }
         return "credential-document";
-    }
-
-    private static String sanitizePrefix(String userId) {
-        return (userId == null || userId.isBlank())
-                ? "anonymous"
-                : userId.replaceAll("[^a-zA-Z0-9_-]", "_");
     }
 
     private static String trimToNull(String value) {

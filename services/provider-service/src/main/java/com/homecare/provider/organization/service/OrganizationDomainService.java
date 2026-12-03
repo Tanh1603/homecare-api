@@ -424,7 +424,7 @@ public class OrganizationDomainService {
         if (containsMediaId(org.getIdentityEvidenceRefs(), target)) {
             return;
         }
-        boolean matchedQualification = matchesCredentialEvidence(orgId, target, true);
+        boolean matchedQualification = matchesCredentialEvidence(orgId, target);
         if (matchedQualification) {
             if (!authorized.canManageServices()) {
                 throw new DomainException(ProviderErrorCode.ORG_ROLE_FORBIDDEN,
@@ -482,10 +482,7 @@ public class OrganizationDomainService {
                 .orElse(EvidenceMatch.NONE);
     }
 
-    private boolean matchesCredentialEvidence(UUID orgId, String target, boolean isMediaId) {
-        if (!isMediaId) {
-            return findCredentialObjectKeyMatch(orgId, target).matched();
-        }
+    private boolean matchesCredentialEvidence(UUID orgId, String targetMediaId) {
         return providerRepository.findByOrganizationId(orgId)
                 .map(provider -> {
                     List<UUID> credIds = credentialRepository
@@ -497,7 +494,7 @@ public class OrganizationDomainService {
                     boolean inCurrent = !credIds.isEmpty() && credentialDocumentRepository
                             .findByCredentialIdInOrderByCreatedAtAsc(credIds)
                             .stream()
-                            .anyMatch(d -> target.equals(d.getMediaId() != null ? d.getMediaId().toString() : null));
+                            .anyMatch(d -> targetMediaId.equals(d.getMediaId() != null ? d.getMediaId().toString() : null));
                     if (inCurrent) {
                         return true;
                     }
@@ -505,7 +502,7 @@ public class OrganizationDomainService {
                             .findByOwnerTypeAndOwnerIdOrderByOccurredAtDesc(
                                     CredentialTargetScope.ORGANIZATION, provider.getId())
                             .stream()
-                            .anyMatch(h -> containsMediaId(h.getDocumentsJson(), target));
+                            .anyMatch(h -> containsMediaId(h.getDocumentsJson(), targetMediaId));
                 })
                 .orElse(false);
     }
