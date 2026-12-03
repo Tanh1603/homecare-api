@@ -196,6 +196,7 @@ public class ProviderSecurityAndGrpcConfig {
                                 "/api/v1/technicians/*/schedule-exceptions/**")
                         .authenticated()
                         .requestMatchers(HttpMethod.GET,
+                                "/api/v1/service-categories", "/api/v1/service-categories/**",
                                 "/api/v1/services", "/api/v1/services/**",
                                 "/api/v1/providers", "/api/v1/providers/**",
                                 "/api/v1/technicians", "/api/v1/technicians/**")

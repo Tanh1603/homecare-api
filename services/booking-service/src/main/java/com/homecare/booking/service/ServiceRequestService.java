@@ -233,21 +233,24 @@ public class ServiceRequestService {
         UUID warrantyOrgId = null;
         UUID assignedProviderId = input.preferredProviderId();
         boolean isWarranty = "WARRANTY_CLAIM".equals(reqType) || input.warrantyId() != null;
+        ProviderGrpcClientAdapter grpc = providerGrpcClientProvider != null
+                ? providerGrpcClientProvider.getIfAvailable()
+                : null;
+        if (!isWarranty) {
+            requireActiveCategoryIfVerified(grpc, input.serviceCategory());
+        }
         if (!isWarranty && assignedProviderId == null) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
                     "preferredProviderId is required for directed 1-to-1 ServiceRequest (D-22).");
         }
         if (assignedProviderId != null) {
-            ProviderGrpcClientAdapter grpc = providerGrpcClientProvider != null
-                    ? providerGrpcClientProvider.getIfAvailable()
-                    : null;
             if (grpc != null && grpc.isUserMemberOfProvider(assignedProviderId, requesterProfileId)) {
                 throw new DomainException(CommonErrorCode.OPERATION_FORBIDDEN,
                         "Active organization members cannot create a personal service request for their own organization (D-29).");
             }
             if (input.serviceOfferingId() != null) {
                 VerifiedOfferingSnapshot verified = verifyOfferingAuthoritatively(
-                        grpc, input.serviceOfferingId(), assignedProviderId);
+                        grpc, input.serviceOfferingId(), assignedProviderId, isWarranty);
                 priceType = verified.priceType();
                 agreedFixedPrice = verified.agreedFixedPrice();
                 fee = verified.inspectionFee();
@@ -470,9 +473,14 @@ public class ServiceRequestService {
             throw new DomainException(CommonErrorCode.OPERATION_FORBIDDEN,
                     "Active organization members cannot select their own organization (D-29).");
         }
+        boolean isWarranty = "WARRANTY_CLAIM".equalsIgnoreCase(req.getRequestType())
+                && !"AWAITING_PAID_REPAIR_CONSENT".equals(req.getStatus());
+        if (!isWarranty) {
+            requireActiveCategoryIfVerified(grpc, req.getServiceCategory());
+        }
         if (input.serviceOfferingId() != null) {
             VerifiedOfferingSnapshot verified = verifyOfferingAuthoritatively(
-                    grpc, input.serviceOfferingId(), input.providerId());
+                    grpc, input.serviceOfferingId(), input.providerId(), isWarranty);
             fallbackPriceType = verified.priceType();
             fallbackFixedPrice = verified.agreedFixedPrice();
             fee = verified.inspectionFee();
@@ -542,6 +550,9 @@ public class ServiceRequestService {
                     if (grpc != null && grpc.isUserMemberOfProvider(input.providerId(), requesterProfileId)) {
                         throw new DomainException(CommonErrorCode.OPERATION_FORBIDDEN,
                                 "Active organization members cannot select their own organization (D-29).");
+                    }
+                    if (!"WARRANTY_CLAIM".equalsIgnoreCase(req.getRequestType())) {
+                        requireActiveCategoryIfVerified(grpc, req.getServiceCategory());
                     }
                 }
                 if (!input.providerId().equals(req.getAssignedProviderId())) {
@@ -638,10 +649,37 @@ public class ServiceRequestService {
             InspectionFeePolicy inspectionFeePolicy) {
     }
 
+    private void requireActiveCategoryIfVerified(ProviderGrpcClientAdapter grpc, String serviceCategory) {
+        if (grpc == null || serviceCategory == null || serviceCategory.isBlank()) {
+            return;
+        }
+        com.homecare.provider.v1.GetServiceCategoryResponse category;
+        try {
+            category = grpc.getServiceCategory(serviceCategory);
+        } catch (DomainException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new DomainException(BookingErrorCode.SERVICE_NOT_AVAILABLE,
+                    "Unable to verify service category.");
+        }
+        if (category == null) {
+            return;
+        }
+        if (!category.getFound()) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "Unknown ServiceCategory: " + serviceCategory);
+        }
+        if (!category.getActive()) {
+            throw new DomainException(CommonErrorCode.CONFLICT,
+                    "ServiceCategory is inactive: " + category.getCode());
+        }
+    }
+
     private VerifiedOfferingSnapshot verifyOfferingAuthoritatively(
             ProviderGrpcClientAdapter grpc,
             UUID serviceOfferingId,
-            UUID expectedProviderId) {
+            UUID expectedProviderId,
+            boolean isWarranty) {
         if (grpc == null) {
             throw new DomainException(BookingErrorCode.SERVICE_NOT_AVAILABLE,
                     "Unable to verify selected service offering.");
@@ -655,8 +693,13 @@ public class ServiceRequestService {
             throw new DomainException(BookingErrorCode.SERVICE_NOT_AVAILABLE,
                     "Unable to verify selected service offering.");
         }
-        if (offering == null || !offering.getActive()) {
-            throw new DomainException(CommonErrorCode.CONFLICT, "Selected service offering is not active.");
+        boolean available = offering != null && (offering.getActive()
+                || (isWarranty && offering.getCategoryInactive() && offering.getWarrantyEligible()));
+        if (!available) {
+            String message = offering != null && offering.getCategoryInactive()
+                    ? "Selected service category is inactive."
+                    : "Selected service offering is not active.";
+            throw new DomainException(CommonErrorCode.CONFLICT, message);
         }
         if (offering.getProviderId().isBlank()
                 || !expectedProviderId.toString().equals(offering.getProviderId())) {

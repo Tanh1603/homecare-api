@@ -6,7 +6,6 @@ import com.homecare.common.web.ApiResponse;
 import com.homecare.common.web.servlet.ServletApiResponseFactory;
 import com.homecare.provider.entity.CategoryQualificationEntity;
 import com.homecare.provider.entity.CategoryQualificationStatus;
-import com.homecare.provider.entity.ServiceCategory;
 import com.homecare.provider.service.ProviderDomainService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -44,7 +43,7 @@ public class AdminProviderQualificationController {
     public record CategoryQualificationResponse(
             UUID id,
             UUID providerId,
-            ServiceCategory category,
+            String category,
             CategoryQualificationStatus status,
             String evidenceRefs,
             String reason,
@@ -70,7 +69,7 @@ public class AdminProviderQualificationController {
     @PostMapping("/{providerId}/qualifications/{category}/verify")
     public ResponseEntity<ApiResponse<CategoryQualificationResponse>> verifyQualification(
             @PathVariable UUID providerId,
-            @PathVariable ServiceCategory category,
+            @PathVariable String category,
             @Valid @RequestBody VerifyQualificationRequest request,
             @AuthenticationPrincipal Jwt jwt,
             HttpServletRequest httpRequest) {

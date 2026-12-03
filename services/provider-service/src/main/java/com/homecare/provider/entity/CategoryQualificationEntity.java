@@ -29,9 +29,8 @@ public class CategoryQualificationEntity {
     @Column(name = "provider_id", nullable = false)
     private UUID providerId;
 
-    @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 50)
-    private ServiceCategory category;
+    private String category;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 30)

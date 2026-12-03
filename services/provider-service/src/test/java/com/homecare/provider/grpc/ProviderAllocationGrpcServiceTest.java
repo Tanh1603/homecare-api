@@ -90,9 +90,38 @@ class ProviderAllocationGrpcServiceTest {
 
         assertThat(verifyHolder[0]).isNotNull();
         assertThat(verifyHolder[0].getActive()).isTrue();
-        assertThat(verifyHolder[0].getCategory()).isEqualTo("AC");
+        assertThat(verifyHolder[0].getCategory()).isEqualTo("AC_CLEANING_MAINTENANCE");
+        assertThat(verifyHolder[0].getHasCategoryBounds()).isTrue();
+        assertThat(verifyHolder[0].getMinWorkmanshipDays()).isEqualTo(0);
+        assertThat(verifyHolder[0].getMaxWorkmanshipDays()).isEqualTo(30);
+        assertThat(verifyHolder[0].getDefaultWorkmanshipDays()).isEqualTo(14);
         assertThat(verifyHolder[0].getBasePrice()).isEqualTo(250_000L);
         assertThat(verifyHolder[0].getInspectionFee()).isEqualTo(0L);
+
+        final com.homecare.provider.v1.GetServiceCategoryResponse[] catHolder =
+                new com.homecare.provider.v1.GetServiceCategoryResponse[1];
+        grpcService.getServiceCategory(
+                com.homecare.provider.v1.GetServiceCategoryRequest.newBuilder()
+                        .setCode("AC_REPAIR_INSTALL")
+                        .build(),
+                new StreamObserver<>() {
+                    @Override
+                    public void onNext(com.homecare.provider.v1.GetServiceCategoryResponse value) {
+                        catHolder[0] = value;
+                    }
+
+                    @Override
+                    public void onError(Throwable t) {}
+
+                    @Override
+                    public void onCompleted() {}
+                });
+        assertThat(catHolder[0]).isNotNull();
+        assertThat(catHolder[0].getFound()).isTrue();
+        assertThat(catHolder[0].getActive()).isTrue();
+        assertThat(catHolder[0].getRequiresQualification()).isTrue();
+        assertThat(catHolder[0].getMinWorkmanshipDays()).isEqualTo(7);
+        assertThat(catHolder[0].getMaxWorkmanshipDays()).isEqualTo(90);
 
         UUID bookingId = UUID.randomUUID();
         Instant start = Instant.now().plus(5, ChronoUnit.HOURS);

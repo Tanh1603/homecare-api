@@ -1,16 +1,19 @@
 package com.homecare.provider.grpc;
 
 import com.homecare.provider.dto.ProviderDtos.ServiceOfferingResponse;
-import com.homecare.provider.entity.ServiceCategory;
+import com.homecare.provider.entity.ServiceCategoryEntity;
 import com.homecare.provider.organization.service.OrganizationDomainService;
 import com.homecare.provider.service.ProviderDomainService;
 import com.homecare.provider.service.ProviderDomainService.AllocationOutcome;
+import com.homecare.provider.service.ServiceCategoryService;
 import com.homecare.provider.v1.AllocateTechnicianRequest;
 import com.homecare.provider.v1.BookingTechnicianAvailabilityRequest;
 import com.homecare.provider.v1.BookingTechnicianAvailabilityResponse;
 import com.homecare.provider.v1.AllocateTechnicianResponse;
 import com.homecare.provider.v1.GetBookingAllocationRequest;
 import com.homecare.provider.v1.GetBookingAllocationResponse;
+import com.homecare.provider.v1.GetServiceCategoryRequest;
+import com.homecare.provider.v1.GetServiceCategoryResponse;
 import com.homecare.provider.v1.IsUserMemberOfProviderRequest;
 import com.homecare.provider.v1.IsUserMemberOfProviderResponse;
 import com.homecare.provider.v1.ListProviderNotificationRecipientsRequest;
@@ -37,6 +40,33 @@ public class ProviderAllocationGrpcService extends ProviderAllocationServiceGrpc
 
     private final ProviderDomainService domainService;
     private final OrganizationDomainService organizationService;
+    private final ServiceCategoryService categoryService;
+
+    @Override
+    public void getServiceCategory(
+            GetServiceCategoryRequest request,
+            StreamObserver<GetServiceCategoryResponse> responseObserver) {
+        var found = categoryService.findByCode(request.getCode());
+        if (found.isEmpty()) {
+            responseObserver.onNext(GetServiceCategoryResponse.newBuilder()
+                    .setFound(false)
+                    .setCode(request.getCode())
+                    .build());
+        } else {
+            ServiceCategoryEntity cat = found.get();
+            responseObserver.onNext(GetServiceCategoryResponse.newBuilder()
+                    .setFound(true)
+                    .setCode(cat.getCode())
+                    .setName(cat.getName())
+                    .setActive(cat.isActive())
+                    .setRequiresQualification(cat.isRequiresQualification())
+                    .setMinWorkmanshipDays(cat.getMinWorkmanshipDays())
+                    .setMaxWorkmanshipDays(cat.getMaxWorkmanshipDays())
+                    .setDefaultWorkmanshipDays(cat.getDefaultWorkmanshipDays())
+                    .build());
+        }
+        responseObserver.onCompleted();
+    }
 
     @Override
     public void listBookingTechnicianAvailability(BookingTechnicianAvailabilityRequest request,
@@ -62,16 +92,19 @@ public class ProviderAllocationGrpcService extends ProviderAllocationServiceGrpc
             UUID serviceId = UUID.fromString(request.getServiceId());
             ServiceOfferingResponse offering = domainService.getOffering(serviceId);
             boolean providerActive = domainService.isProviderActive(offering.providerId());
-            ServiceCategory cat = ServiceCategory.fromCode(offering.category()).orElse(null);
-            boolean requiresQual = cat != null && cat.requiresQualification();
-            boolean qualVerified = !requiresQual || domainService.isCategoryQualificationVerified(offering.providerId(), cat);
+            ServiceCategoryEntity cat = categoryService.findByCode(offering.category()).orElse(null);
+            boolean categoryActive = cat != null && cat.isActive();
+            boolean requiresQual = cat != null && cat.isRequiresQualification();
+            boolean qualVerified = !requiresQual
+                    || domainService.isCategoryQualificationVerified(offering.providerId(), offering.category());
             boolean identityVerified = domainService.isProviderIdentityVerified(offering.providerId());
-            VerifyOfferingResponse response = VerifyOfferingResponse.newBuilder()
+            boolean warrantyEligible = offering.active() && providerActive && qualVerified;
+            VerifyOfferingResponse.Builder builder = VerifyOfferingResponse.newBuilder()
                     .setServiceId(offering.id().toString())
                     .setProviderId(offering.providerId().toString())
                     .setName(offering.name())
                     .setBasePrice(offering.basePrice())
-                    .setActive(offering.active() && providerActive && qualVerified)
+                    .setActive(warrantyEligible && categoryActive)
                     .setCategory(offering.category())
                     .setEstimatedDurationMinutes(offering.estimatedDurationMinutes())
                     .setProviderName(offering.providerName())
@@ -82,8 +115,15 @@ public class ProviderAllocationGrpcService extends ProviderAllocationServiceGrpc
                     .setProviderIdentityVerified(identityVerified)
                     .setPriceType(offering.priceType().name())
                     .setInspectionFee(offering.inspectionFee() != null ? offering.inspectionFee() : 0L)
-                    .build();
-            responseObserver.onNext(response);
+                    .setCategoryInactive(!categoryActive)
+                    .setWarrantyEligible(warrantyEligible);
+            if (cat != null) {
+                builder.setHasCategoryBounds(true)
+                        .setMinWorkmanshipDays(cat.getMinWorkmanshipDays())
+                        .setMaxWorkmanshipDays(cat.getMaxWorkmanshipDays())
+                        .setDefaultWorkmanshipDays(cat.getDefaultWorkmanshipDays());
+            }
+            responseObserver.onNext(builder.build());
             responseObserver.onCompleted();
         } catch (Exception e) {
             VerifyOfferingResponse response = VerifyOfferingResponse.newBuilder()

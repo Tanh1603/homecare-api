@@ -15,7 +15,6 @@ import com.homecare.provider.dto.ProviderDtos.TechnicianInput;
 import com.homecare.provider.dto.ProviderDtos.TechnicianResponse;
 import com.homecare.provider.dto.ProviderDtos.UpdateTechnicianOnlineStatusRequest;
 import com.homecare.provider.dto.ProviderDtos.UpsertServiceCoverageRequest;
-import com.homecare.provider.entity.ServiceCategory;
 import com.homecare.provider.organization.controller.AdminProviderQualificationController.CategoryQualificationResponse;
 import com.homecare.provider.security.ProviderAccessPolicy;
 import com.homecare.provider.service.ProviderDomainService;
@@ -198,7 +197,7 @@ public class ProviderManagementController {
 
     @PostMapping("/providers/current/qualifications/{category}")
     public ResponseEntity<ApiResponse<CategoryQualificationResponse>> submitQualification(
-            @PathVariable ServiceCategory category,
+            @PathVariable String category,
             @Valid @RequestBody SubmitQualificationRequest body,
             @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
             @AuthenticationPrincipal Jwt jwt,
@@ -210,7 +209,7 @@ public class ProviderManagementController {
 
     @DeleteMapping("/providers/current/qualifications/{category}")
     public ResponseEntity<Void> deleteQualification(
-            @PathVariable ServiceCategory category,
+            @PathVariable String category,
             @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
             @AuthenticationPrincipal Jwt jwt) {
         service.deleteCategoryQualification(category, resolveActor(jwt, rawOrgId));

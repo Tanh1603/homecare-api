@@ -19,6 +19,7 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.homecare.booking.client.ProviderGrpcClientAdapter;
 import com.homecare.booking.entity.BookingEntity;
 import com.homecare.booking.entity.BookingOutboxEventEntity;
 import com.homecare.booking.entity.BookingPurpose;
@@ -44,9 +45,11 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import tools.jackson.databind.ObjectMapper;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class QuotationService {
@@ -66,6 +69,7 @@ public class QuotationService {
     private final ServiceRequestService serviceRequestService;
     private final BookingPaymentService bookingPaymentService;
     private final ObjectProvider<WarrantySnapshotService> warrantySnapshotServiceProvider;
+    private final ObjectProvider<ProviderGrpcClientAdapter> providerGrpcClientProvider;
     private final PlatformTransactionManager transactionManager;
     private final ObjectMapper objectMapper;
 
@@ -236,7 +240,7 @@ public class QuotationService {
                 ? Math.min(inspectionFeePaid, itemsTotal) : 0;
 
         if (input.workmanshipDurationDays() != null) {
-            WarrantySnapshotService.validateWorkmanshipDuration(req.getServiceCategory(), input.workmanshipDurationDays());
+            validateWorkmanshipWithCategory(req.getServiceCategory(), input.workmanshipDurationDays());
         }
 
         UUID quoteId = UUID.randomUUID();
@@ -361,7 +365,11 @@ public class QuotationService {
                 : null;
         if (snapshotService != null) {
             snapshotService.recordQuotationCommitment(
-                    repairBooking.getId(), quote, repairBooking.getPurpose(), requesterProfileId);
+                    repairBooking.getId(),
+                    quote,
+                    req.getServiceCategory(),
+                    requesterProfileId,
+                    resolveCategoryDefaultWorkmanshipDays(req.getServiceCategory()));
         }
 
         publishQuotationEvent("quotation.accepted.v1", quote, requesterProfileId, now);
@@ -476,7 +484,7 @@ public class QuotationService {
                     "Chỉ gửi báo giá phát sinh cho lịch đã phân công, đang thực hiện hoặc đang chờ linh kiện.");
         }
         if (workmanshipDurationDays != null) {
-            WarrantySnapshotService.validateWorkmanshipDuration(booking.getDeviceType(), workmanshipDurationDays);
+            validateWorkmanshipWithCategory(booking.getDeviceType(), workmanshipDurationDays);
         }
         if (quotationRepository.existsByBookingIdAndQuoteKindAndStatus(booking.getId(), QUOTE_KIND_REVISED, "SENT")) {
             throw new DomainException(CommonErrorCode.CONFLICT,
@@ -560,8 +568,15 @@ public class QuotationService {
                 ? warrantySnapshotServiceProvider.getIfAvailable()
                 : null;
         if (snapshotService != null) {
+            String category = (booking.getDeviceType() != null && !booking.getDeviceType().isBlank())
+                    ? booking.getDeviceType()
+                    : booking.getPurpose();
             snapshotService.recordQuotationCommitment(
-                    booking.getId(), quote, booking.getPurpose(), requesterProfileId);
+                    booking.getId(),
+                    quote,
+                    category,
+                    requesterProfileId,
+                    resolveCategoryDefaultWorkmanshipDays(category));
         }
 
         syncLinkedWorkUpdateStatus(bookingId, quoteId, true, requesterProfileId, now);
@@ -827,5 +842,42 @@ public class QuotationService {
         } else {
             reconcile.run();
         }
+    }
+
+    private void validateWorkmanshipWithCategory(String serviceCategory, int durationDays) {
+        ProviderGrpcClientAdapter grpc = providerGrpcClientProvider != null
+                ? providerGrpcClientProvider.getIfAvailable()
+                : null;
+        if (grpc != null && serviceCategory != null && !serviceCategory.isBlank()) {
+            com.homecare.provider.v1.GetServiceCategoryResponse cat = null;
+            try {
+                cat = grpc.getServiceCategory(serviceCategory);
+            } catch (Exception ex) {
+                log.debug("gRPC getServiceCategory fallback for {}: {}", serviceCategory, ex.getMessage());
+            }
+            if (cat != null && cat.getFound()) {
+                WarrantySnapshotService.validateWorkmanshipDuration(
+                        serviceCategory, durationDays, cat.getMinWorkmanshipDays(), cat.getMaxWorkmanshipDays());
+                return;
+            }
+        }
+        WarrantySnapshotService.validateWorkmanshipDuration(serviceCategory, durationDays);
+    }
+
+    private Integer resolveCategoryDefaultWorkmanshipDays(String serviceCategory) {
+        ProviderGrpcClientAdapter grpc = providerGrpcClientProvider != null
+                ? providerGrpcClientProvider.getIfAvailable()
+                : null;
+        if (grpc != null && serviceCategory != null && !serviceCategory.isBlank()) {
+            try {
+                var cat = grpc.getServiceCategory(serviceCategory);
+                if (cat != null && cat.getFound()) {
+                    return cat.getDefaultWorkmanshipDays();
+                }
+            } catch (Exception ignored) {
+                // Fallback to WarrantySnapshotService default.
+            }
+        }
+        return null;
     }
 }

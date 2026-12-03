@@ -10,8 +10,11 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.homecare.common.domain.EntityStatus;
+import com.homecare.provider.entity.CategoryQualificationEntity;
+import com.homecare.provider.entity.CategoryQualificationStatus;
 import com.homecare.provider.entity.ProviderEntity;
 import com.homecare.provider.entity.ScheduleWindow;
+import com.homecare.provider.entity.ServiceCategoryEntity;
 import com.homecare.provider.entity.ServiceOffering;
 import com.homecare.provider.entity.Technician;
 import com.homecare.provider.organization.entity.LegalEntityType;
@@ -22,8 +25,10 @@ import com.homecare.provider.organization.entity.OrganizationStatus;
 import com.homecare.provider.organization.entity.OrganizationType;
 import com.homecare.provider.organization.repository.OrganizationMemberRepository;
 import com.homecare.provider.organization.repository.OrganizationRepository;
+import com.homecare.provider.repository.CategoryQualificationRepository;
 import com.homecare.provider.repository.ProviderRepository;
 import com.homecare.provider.repository.ScheduleWindowRepository;
+import com.homecare.provider.repository.ServiceCategoryRepository;
 import com.homecare.provider.repository.ServiceOfferingRepository;
 import com.homecare.provider.repository.TechnicianRepository;
 
@@ -44,7 +49,9 @@ public class ProviderDataInitializer implements CommandLineRunner {
     public static final UUID DEMO_TECH_ID = UUID.fromString("44444444-4444-4444-4444-444444444401");
 
     private final ProviderRepository providerRepository;
+    private final ServiceCategoryRepository serviceCategoryRepository;
     private final ServiceOfferingRepository offeringRepository;
+    private final CategoryQualificationRepository categoryQualificationRepository;
     private final TechnicianRepository technicianRepository;
     private final ScheduleWindowRepository scheduleWindowRepository;
     private final OrganizationRepository organizationRepository;
@@ -54,6 +61,7 @@ public class ProviderDataInitializer implements CommandLineRunner {
     @Transactional
     public void run(String... args) {
         Instant now = Instant.now();
+        seedServiceCategoriesIfEmpty(now);
         seedOrganizationsIfEmpty(now);
 
         if (providerRepository.count() > 0) {
@@ -91,9 +99,10 @@ public class ProviderDataInitializer implements CommandLineRunner {
                         .id(SERVICE_AC_CLEAN_ID)
                         .providerId(p1.getId())
                         .name("Vệ sinh & Bơm gas Máy lạnh treo tường")
-                        .category("AC")
+                        .category("AC_CLEANING_MAINTENANCE")
                         .description("Vệ sinh dàn nóng/lạnh, thông ống thoát nước, kiểm tra áp suất gas")
                         .basePrice(250_000L)
+                        .workmanshipDurationDays(14)
                         .estimatedDurationMinutes(60)
                         .active(true)
                         .createdAt(now)
@@ -102,9 +111,10 @@ public class ProviderDataInitializer implements CommandLineRunner {
                         .id(SERVICE_AC_REPAIR_ID)
                         .providerId(p1.getId())
                         .name("Chẩn đoán & Sửa chữa Máy lạnh Inverter")
-                        .category("AC")
+                        .category("AC_REPAIR_INSTALL")
                         .description("Khắc phục lỗi bo mạch, rò gas, máy lạnh không lạnh")
                         .basePrice(450_000L)
+                        .workmanshipDurationDays(30)
                         .estimatedDurationMinutes(90)
                         .active(true)
                         .createdAt(now)
@@ -113,9 +123,10 @@ public class ProviderDataInitializer implements CommandLineRunner {
                         .id(SERVICE_WASHER_CLEAN_ID)
                         .providerId(p1.getId())
                         .name("Vệ sinh lồng giặt Máy giặt cửa ngang/cửa trên")
-                        .category("WASHER")
+                        .category("APPLIANCE_REPAIR")
                         .description("Tháo lồng giặt, khử khuẩn cặn bẩn và kiểm tra dây curoa")
                         .basePrice(350_000L)
+                        .workmanshipDurationDays(30)
                         .estimatedDurationMinutes(90)
                         .active(true)
                         .createdAt(now)
@@ -124,9 +135,10 @@ public class ProviderDataInitializer implements CommandLineRunner {
                         .id(SERVICE_FRIDGE_REPAIR_ID)
                         .providerId(p1.getId())
                         .name("Bảo dưỡng & Sửa Tủ lạnh Side-by-Side")
-                        .category("FRIDGE")
+                        .category("APPLIANCE_REPAIR")
                         .description("Kiểm tra block, cảm biến nhiệt độ, quạt dàn lạnh")
                         .basePrice(500_000L)
+                        .workmanshipDurationDays(30)
                         .estimatedDurationMinutes(90)
                         .active(true)
                         .createdAt(now)
@@ -135,9 +147,10 @@ public class ProviderDataInitializer implements CommandLineRunner {
                         .id(SERVICE_WATER_PURIFIER_ID)
                         .providerId(p2.getId())
                         .name("Thay lõi & Bảo dưỡng Máy lọc nước RO")
-                        .category("WATER_PURIFIER")
+                        .category("PLUMBING")
                         .description("Đo TDS, sục rửa màng RO và kiểm tra bình áp")
                         .basePrice(200_000L)
+                        .workmanshipDurationDays(30)
                         .estimatedDurationMinutes(45)
                         .active(true)
                         .createdAt(now)
@@ -146,12 +159,37 @@ public class ProviderDataInitializer implements CommandLineRunner {
                         .id(SERVICE_ELECTRICAL_ID)
                         .providerId(p2.getId())
                         .name("Kiểm tra an toàn điện & bình nóng lạnh")
-                        .category("ELECTRICAL")
+                        .category("ELECTRICAL_REPAIR")
                         .description("Chống giật ELCB, xả cặn bình nước nóng, đo dòng rò")
                         .basePrice(300_000L)
+                        .workmanshipDurationDays(30)
                         .estimatedDurationMinutes(60)
                         .active(true)
                         .createdAt(now)
+                        .build()));
+
+        categoryQualificationRepository.saveAll(List.of(
+                CategoryQualificationEntity.builder()
+                        .id(UUID.randomUUID())
+                        .providerId(p1.getId())
+                        .category("AC_REPAIR_INSTALL")
+                        .status(CategoryQualificationStatus.VERIFIED)
+                        .evidenceRefs("[]")
+                        .verifiedBy("system-seed")
+                        .verifiedAt(now)
+                        .createdAt(now)
+                        .updatedAt(now)
+                        .build(),
+                CategoryQualificationEntity.builder()
+                        .id(UUID.randomUUID())
+                        .providerId(p2.getId())
+                        .category("ELECTRICAL_REPAIR")
+                        .status(CategoryQualificationStatus.VERIFIED)
+                        .evidenceRefs("[]")
+                        .verifiedBy("system-seed")
+                        .verifiedAt(now)
+                        .createdAt(now)
+                        .updatedAt(now)
                         .build()));
 
         Technician tech1 = technicianRepository.save(Technician.builder()
@@ -159,7 +197,7 @@ public class ProviderDataInitializer implements CommandLineRunner {
                 .profileId("demo-technician")
                 .providerId(p1.getId())
                 .fullName("Trần Văn Kỹ Thuật (Demo Technician)")
-                .specialties("AC,WASHER,FRIDGE,WATER_PURIFIER,ELECTRICAL")
+                .specialties("AC_CLEANING_MAINTENANCE,AC_REPAIR_INSTALL,APPLIANCE_REPAIR,PLUMBING,ELECTRICAL_REPAIR")
                 .experienceYears(7)
                 .ratingAvg(4.95)
                 .activeAllocations(0)
@@ -172,7 +210,7 @@ public class ProviderDataInitializer implements CommandLineRunner {
                 .profileId("tech-2-profile")
                 .providerId(p1.getId())
                 .fullName("Lê Hoàng Minh")
-                .specialties("AC,FRIDGE")
+                .specialties("AC_CLEANING_MAINTENANCE,AC_REPAIR_INSTALL,APPLIANCE_REPAIR")
                 .experienceYears(4)
                 .ratingAvg(4.7)
                 .activeAllocations(1)
@@ -185,7 +223,7 @@ public class ProviderDataInitializer implements CommandLineRunner {
                 .profileId("tech-3-profile")
                 .providerId(p2.getId())
                 .fullName("Nguyễn Quốc Bảo")
-                .specialties("WATER_PURIFIER,ELECTRICAL,AC")
+                .specialties("PLUMBING,ELECTRICAL_REPAIR,AC_CLEANING_MAINTENANCE,AC_REPAIR_INSTALL")
                 .experienceYears(6)
                 .ratingAvg(4.85)
                 .activeAllocations(0)
@@ -205,6 +243,62 @@ public class ProviderDataInitializer implements CommandLineRunner {
                     .createdAt(now)
                     .build());
         }
+    }
+
+    private void seedServiceCategoriesIfEmpty(Instant now) {
+        if (serviceCategoryRepository.count() > 0) {
+            return;
+        }
+        serviceCategoryRepository.saveAll(List.of(
+                seedCategory("11111111-1111-4111-8111-111111111101", "AC_CLEANING_MAINTENANCE",
+                        "Vệ sinh & Bảo dưỡng máy lạnh", "Vệ sinh, bảo dưỡng định kỳ máy lạnh dân dụng",
+                        "wind", 1, false, 0, 30, 14, now),
+                seedCategory("11111111-1111-4111-8111-111111111102", "AC_REPAIR_INSTALL",
+                        "Sửa chữa & Lắp đặt máy lạnh", "Kiểm tra, sửa chữa, nạp gas và lắp đặt máy lạnh",
+                        "wrench", 2, true, 7, 90, 30, now),
+                seedCategory("11111111-1111-4111-8111-111111111103", "ELECTRICAL_REPAIR",
+                        "Sửa chữa điện dân dụng", "Xử lý sự cố điện, ổ cắm, aptomat và chiếu sáng",
+                        "zap", 3, true, 7, 90, 30, now),
+                seedCategory("11111111-1111-4111-8111-111111111104", "PLUMBING",
+                        "Sửa chữa ống nước", "Sửa chữa rò rỉ, thông tắc và thay thế thiết bị nước",
+                        "droplets", 4, false, 7, 90, 30, now),
+                seedCategory("11111111-1111-4111-8111-111111111105", "APPLIANCE_REPAIR",
+                        "Sửa chữa thiết bị gia dụng", "Sửa chữa tủ lạnh, máy giặt, lò vi sóng và thiết bị gia dụng",
+                        "refrigerator", 5, false, 7, 90, 30, now),
+                seedCategory("11111111-1111-4111-8111-111111111106", "WATER_HEATER_GAS",
+                        "Máy nước nóng & Thiết bị gas", "Lắp đặt, bảo trì và sửa chữa máy nước nóng, bếp gas",
+                        "flame", 6, true, 7, 90, 30, now)));
+    }
+
+    private static ServiceCategoryEntity seedCategory(
+            String id,
+            String code,
+            String name,
+            String description,
+            String iconName,
+            int displayOrder,
+            boolean requiresQualification,
+            int minDays,
+            int maxDays,
+            int defaultDays,
+            Instant now) {
+        return ServiceCategoryEntity.builder()
+                .id(UUID.fromString(id))
+                .code(code)
+                .name(name)
+                .description(description)
+                .iconName(iconName)
+                .displayOrder(displayOrder)
+                .active(true)
+                .requiresQualification(requiresQualification)
+                .minWorkmanshipDays(minDays)
+                .maxWorkmanshipDays(maxDays)
+                .defaultWorkmanshipDays(defaultDays)
+                .createdAt(now)
+                .updatedAt(now)
+                .createdBy("system-seed")
+                .updatedBy("system-seed")
+                .build();
     }
 
     private void seedOrganizationsIfEmpty(Instant now) {

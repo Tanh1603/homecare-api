@@ -71,6 +71,10 @@ public class WarrantySnapshotService {
         boolean maintenance = isMaintenanceOrCleaningCategory(serviceCategory);
         int min = maintenance ? MAINTENANCE_MIN_DAYS : REPAIR_MIN_DAYS;
         int max = maintenance ? MAINTENANCE_MAX_DAYS : REPAIR_MAX_DAYS;
+        validateWorkmanshipDuration(serviceCategory, durationDays, min, max);
+    }
+
+    public static void validateWorkmanshipDuration(String serviceCategory, int durationDays, int min, int max) {
         if (durationDays < min || durationDays > max) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
                     "workmanshipDurationDays (" + durationDays + ") must be within Platform Hard Cap ["
@@ -177,6 +181,23 @@ public class WarrantySnapshotService {
             List<Map<String, Object>> committedParts,
             String policySummary,
             String committedByProfileId) {
+        return recordCommitmentSnapshot(
+                bookingId, quotationId, quotationVersion, serviceCategory, requestedDurationDays,
+                committedParts, policySummary, committedByProfileId, null, true);
+    }
+
+    @Transactional
+    public WarrantyCommitmentSnapshotEntity recordCommitmentSnapshot(
+            UUID bookingId,
+            UUID quotationId,
+            int quotationVersion,
+            String serviceCategory,
+            Integer requestedDurationDays,
+            List<Map<String, Object>> committedParts,
+            String policySummary,
+            String committedByProfileId,
+            Integer categoryDefaultDays,
+            boolean validateBounds) {
         if (commitmentRepository.existsByBookingIdAndQuotationVersion(bookingId, quotationVersion)) {
             return commitmentRepository.findByBookingIdOrderByQuotationVersionAsc(bookingId).stream()
                     .filter(s -> s.getQuotationVersion() == quotationVersion)
@@ -184,8 +205,11 @@ public class WarrantySnapshotService {
                     .orElseThrow();
         }
         String category = (serviceCategory == null || serviceCategory.isBlank()) ? "REPAIR" : serviceCategory.trim().toUpperCase();
-        int duration = requestedDurationDays != null ? requestedDurationDays : defaultWorkmanshipDays(category);
-        validateWorkmanshipDuration(category, duration);
+        int fallbackDefault = categoryDefaultDays != null ? categoryDefaultDays : defaultWorkmanshipDays(category);
+        int duration = requestedDurationDays != null ? requestedDurationDays : fallbackDefault;
+        if (validateBounds) {
+            validateWorkmanshipDuration(category, duration);
+        }
 
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         return commitmentRepository.saveAndFlush(WarrantyCommitmentSnapshotEntity.builder()
@@ -208,6 +232,16 @@ public class WarrantySnapshotService {
             QuotationEntity quotation,
             String serviceCategory,
             String committedByProfileId) {
+        return recordQuotationCommitment(bookingId, quotation, serviceCategory, committedByProfileId, null);
+    }
+
+    @Transactional
+    public WarrantyCommitmentSnapshotEntity recordQuotationCommitment(
+            UUID bookingId,
+            QuotationEntity quotation,
+            String serviceCategory,
+            String committedByProfileId,
+            Integer categoryDefaultDays) {
         List<QuotationItemEntity> items = quotationItemRepository.findByQuotationIdOrderByRowIndexAsc(quotation.getId());
         List<Map<String, Object>> materialItems = new ArrayList<>();
         for (QuotationItemEntity item : items) {
@@ -227,7 +261,9 @@ public class WarrantySnapshotService {
                 quotation.getWorkmanshipDurationDays(),
                 materialItems,
                 "Quotation v" + quotation.getVersion() + " approved",
-                committedByProfileId);
+                committedByProfileId,
+                categoryDefaultDays,
+                false);
     }
 
     @Transactional

@@ -33,7 +33,7 @@ import com.homecare.provider.entity.ScheduleException;
 import com.homecare.provider.entity.ScheduleExceptionType;
 import com.homecare.provider.entity.ScheduleWindow;
 import com.homecare.provider.entity.ScheduleWindowStatus;
-import com.homecare.provider.entity.ServiceCategory;
+import com.homecare.provider.entity.ServiceCategoryEntity;
 import com.homecare.provider.entity.ServiceCoverageAreaEntity;
 import com.homecare.provider.entity.ServiceOffering;
 import com.homecare.provider.entity.ServicePriceType;
@@ -55,6 +55,7 @@ import com.homecare.provider.repository.ProviderAllocationOperationRepository;
 import com.homecare.provider.repository.ProviderRepository;
 import com.homecare.provider.repository.ScheduleExceptionRepository;
 import com.homecare.provider.repository.ScheduleWindowRepository;
+import com.homecare.provider.repository.ServiceCategoryRepository;
 import com.homecare.provider.repository.ServiceCoverageAreaRepository;
 import com.homecare.provider.repository.ServiceOfferingRepository;
 import com.homecare.provider.repository.TechnicianAllocationRepository;
@@ -183,11 +184,17 @@ public class ProviderDomainService {
             item.setPriceVersion(1);
         }
         if (input.name() != null) item.setName(input.name());
-        String effectiveCategoryCode = input.category() != null ? input.category() : item.getCategory();
-        ServiceCategory category = ServiceCategory.fromCode(effectiveCategoryCode)
-                .orElseThrow(() -> new DomainException(CommonErrorCode.VALIDATION_FAILED,
-                        "Invalid v0.1 ServiceCategory: " + effectiveCategoryCode));
-        item.setCategory(category.name());
+        String effectiveCategoryCode = ServiceCategoryEntity.normalizeCode(
+                input.category() != null ? input.category() : item.getCategory());
+        boolean categoryChanged = id != null
+                && input.category() != null
+                && !effectiveCategoryCode.equalsIgnoreCase(item.getCategory());
+        boolean nextActive = input.active() != null ? input.active() : item.isActive();
+        boolean activating = id == null ? nextActive : (!wasActive && nextActive);
+        ServiceCategoryEntity category = (id == null || categoryChanged || activating)
+                ? categoryService.requireActiveCategory(effectiveCategoryCode)
+                : categoryService.requireCategory(effectiveCategoryCode);
+        item.setCategory(category.getCode());
 
         if (input.description() != null) item.setDescription(input.description());
         if (input.basePrice() != null) {
@@ -209,15 +216,17 @@ public class ProviderDomainService {
         long softThreshold = governanceService.getInspectionFeeSoftWarningVnd();
         item.setInspectionFeeAuditFlag(item.getInspectionFee() != null && item.getInspectionFee() > softThreshold);
 
-        int workmanshipDays = input.workmanshipDurationDays() != null
-                ? input.workmanshipDurationDays()
-                : (id == null ? Math.max(7, category.minWorkmanshipDays()) : item.getWorkmanshipDurationDays());
-        if (!category.isValidWorkmanshipDays(workmanshipDays)) {
-            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
-                    "workmanshipDurationDays for " + category.name() + " must be within ["
-                            + category.minWorkmanshipDays() + ", " + category.maxWorkmanshipDays() + "].");
+        if (id == null || input.workmanshipDurationDays() != null || categoryChanged) {
+            int workmanshipDays = input.workmanshipDurationDays() != null
+                    ? input.workmanshipDurationDays()
+                    : category.getDefaultWorkmanshipDays();
+            if (!category.isValidWorkmanshipDays(workmanshipDays)) {
+                throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                        "workmanshipDurationDays for " + category.getCode() + " must be within ["
+                                + category.getMinWorkmanshipDays() + ", " + category.getMaxWorkmanshipDays() + "].");
+            }
+            item.setWorkmanshipDurationDays(workmanshipDays);
         }
-        item.setWorkmanshipDurationDays(workmanshipDays);
 
         if (priceChanged) {
             item.setPriceVersion(Math.max(1, item.getPriceVersion()) + 1);
@@ -226,13 +235,14 @@ public class ProviderDomainService {
         if (input.active() != null) item.setActive(input.active());
 
         if (item.isActive()) {
-            if (category.requiresQualification()) {
-                boolean qualified = categoryQualificationRepository.findByProviderIdAndCategory(provider, category)
+            if (category.isRequiresQualification()) {
+                boolean qualified = categoryQualificationRepository
+                        .findByProviderIdAndCategoryIgnoreCase(provider, category.getCode())
                         .map(q -> q.getStatus() == CategoryQualificationStatus.VERIFIED)
                         .orElse(false);
                 if (!qualified) {
                     throw new DomainException(ProviderErrorCode.ORGANIZATION_NOT_APPROVED,
-                            "Admin Qualification Verification is required before activating " + category.name() + " offerings.");
+                            "Admin Qualification Verification is required before activating " + category.getCode() + " offerings.");
                 }
             }
             if (coverageAreaRepository.countByServiceOfferingIdAndActiveTrue(item.getId()) == 0) {
@@ -297,16 +307,17 @@ public class ProviderDomainService {
 
     @Transactional
     public CategoryQualificationEntity submitCategoryQualification(
-            ServiceCategory category, String evidenceRefs, ActorContext actor) {
+            String rawCategory, String evidenceRefs, ActorContext actor) {
         if (actor == null || actor.mode() != AccessMode.ORGANIZATION || actor.organizationId() == null) {
             throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN, "Organization context is required.");
         }
         if (!actor.hasOrgPermission(RbacConstants.PERM_SERVICE_MANAGE)) {
             throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN, "Missing service manage permission.");
         }
-        if (!category.requiresQualification()) {
+        ServiceCategoryEntity category = categoryService.requireActiveCategory(rawCategory);
+        if (!category.isRequiresQualification()) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
-                    "Category " + category.name() + " does not require qualification verification.");
+                    "Category " + category.getCode() + " does not require qualification verification.");
         }
         if (evidenceRefs == null || evidenceRefs.isBlank()) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Qualification evidenceRefs is required.");
@@ -315,11 +326,11 @@ public class ProviderDomainService {
                 .orElseThrow(() -> new DomainException(ProviderErrorCode.PROVIDER_NOT_FOUND));
         Instant now = Instant.now();
         CategoryQualificationEntity qual = categoryQualificationRepository
-                .findByProviderIdAndCategory(provider.getId(), category)
+                .findByProviderIdAndCategoryIgnoreCase(provider.getId(), category.getCode())
                 .orElse(CategoryQualificationEntity.builder()
                         .id(UUID.randomUUID())
                         .providerId(provider.getId())
-                        .category(category)
+                        .category(category.getCode())
                         .createdAt(now)
                         .build());
         qual.setEvidenceRefs(evidenceRefs.trim());
@@ -336,18 +347,19 @@ public class ProviderDomainService {
     }
 
     @Transactional
-    public void deleteCategoryQualification(ServiceCategory category, ActorContext actor) {
+    public void deleteCategoryQualification(String rawCategory, ActorContext actor) {
         if (actor == null || actor.mode() != AccessMode.ORGANIZATION || actor.organizationId() == null) {
             throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN, "Organization context is required.");
         }
         if (!actor.hasOrgPermission(RbacConstants.PERM_SERVICE_MANAGE)) {
             throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN, "Missing service manage permission.");
         }
+        ServiceCategoryEntity category = categoryService.requireCategory(rawCategory);
         ProviderEntity provider = providerRepository.findByOrganizationId(actor.organizationId())
                 .orElseThrow(() -> new DomainException(ProviderErrorCode.PROVIDER_NOT_FOUND));
-        if (category.requiresQualification()) {
+        if (category.isRequiresQualification()) {
             List<ServiceOffering> activeInCat = offeringRepository.findByProviderIdAndActiveTrue(provider.getId()).stream()
-                    .filter(o -> category.name().equalsIgnoreCase(o.getCategory()))
+                    .filter(o -> category.getCode().equalsIgnoreCase(o.getCategory()))
                     .toList();
             for (ServiceOffering o : activeInCat) {
                 o.setActive(false);
@@ -355,13 +367,14 @@ public class ProviderDomainService {
                 enqueueOfferingDeactivatedEvent(o, "QUALIFICATION_REMOVED");
             }
         }
-        categoryQualificationRepository.findByProviderIdAndCategory(provider.getId(), category)
+        categoryQualificationRepository.findByProviderIdAndCategoryIgnoreCase(provider.getId(), category.getCode())
                 .ifPresent(categoryQualificationRepository::delete);
     }
 
     @Transactional
     public CategoryQualificationEntity verifyCategoryQualification(
-            UUID providerOrOrgId, ServiceCategory category, CategoryQualificationStatus decision, String reason, String adminUserId) {
+            UUID providerOrOrgId, String rawCategory, CategoryQualificationStatus decision, String reason, String adminUserId) {
+        ServiceCategoryEntity category = categoryService.requireCategory(rawCategory);
         ProviderEntity provider = providerRepository.findById(providerOrOrgId)
                 .or(() -> providerRepository.findByOrganizationId(providerOrOrgId))
                 .orElseThrow(() -> new DomainException(ProviderErrorCode.PROVIDER_NOT_FOUND));
@@ -370,11 +383,12 @@ public class ProviderDomainService {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Decision must be VERIFIED, REJECTED, or REVOKED.");
         }
         Instant now = Instant.now();
-        CategoryQualificationEntity qual = categoryQualificationRepository.findByProviderIdAndCategory(providerId, category)
+        CategoryQualificationEntity qual = categoryQualificationRepository
+                .findByProviderIdAndCategoryIgnoreCase(providerId, category.getCode())
                 .orElse(CategoryQualificationEntity.builder()
                         .id(UUID.randomUUID())
                         .providerId(providerId)
-                        .category(category)
+                        .category(category.getCode())
                         .createdAt(now)
                         .build());
         qual.setStatus(decision);
@@ -386,7 +400,7 @@ public class ProviderDomainService {
 
         if (decision == CategoryQualificationStatus.REVOKED || decision == CategoryQualificationStatus.REJECTED) {
             List<ServiceOffering> activeInCat = offeringRepository.findByProviderIdAndActiveTrue(providerId).stream()
-                    .filter(o -> category.name().equalsIgnoreCase(o.getCategory()))
+                    .filter(o -> category.getCode().equalsIgnoreCase(o.getCategory()))
                     .toList();
             for (ServiceOffering offering : activeInCat) {
                 offering.setActive(false);
@@ -462,9 +476,16 @@ public class ProviderDomainService {
                 .stream()
                 .collect(Collectors.groupingBy(ServiceCoverageAreaEntity::getServiceOfferingId));
 
+        Map<String, ServiceCategoryEntity> categoriesByCode = categoryRepository.findAll().stream()
+                .collect(Collectors.toMap(c -> ServiceCategoryEntity.normalizeCode(c.getCode()), c -> c, (a, b) -> a));
+
         return activeOfferings.stream()
                 .filter(o -> activeProviders.containsKey(o.getProviderId()))
-                .filter(o -> isOfferingQualificationSatisfied(o))
+                .filter(o -> {
+                    ServiceCategoryEntity cat = categoriesByCode.get(ServiceCategoryEntity.normalizeCode(o.getCategory()));
+                    return cat != null && cat.isActive()
+                            && (!cat.isRequiresQualification() || isCategoryQualificationVerified(o.getProviderId(), cat.getCode()));
+                })
                 .filter(o -> matchesCoverage(coverageByOffering.getOrDefault(o.getId(), List.of()), normProvince, normWard))
                 .sorted(Comparator
                         .comparingInt((ServiceOffering o) -> coverageRank(coverageByOffering.getOrDefault(o.getId(), List.of()), normProvince, normWard))
@@ -476,14 +497,14 @@ public class ProviderDomainService {
 
     @Transactional(readOnly = true)
     public boolean isOfferingQualificationSatisfied(ServiceOffering o) {
-        return ServiceCategory.fromCode(o.getCategory())
-                .map(cat -> !cat.requiresQualification() || isCategoryQualificationVerified(o.getProviderId(), cat))
+        return categoryService.findByCode(o.getCategory())
+                .map(cat -> !cat.isRequiresQualification() || isCategoryQualificationVerified(o.getProviderId(), cat.getCode()))
                 .orElse(true);
     }
 
     @Transactional(readOnly = true)
-    public boolean isCategoryQualificationVerified(UUID providerId, ServiceCategory category) {
-        return categoryQualificationRepository.findByProviderIdAndCategory(providerId, category)
+    public boolean isCategoryQualificationVerified(UUID providerId, String categoryCode) {
+        return categoryQualificationRepository.findByProviderIdAndCategoryIgnoreCase(providerId, categoryCode)
                 .map(q -> q.getStatus() == CategoryQualificationStatus.VERIFIED)
                 .orElse(false);
     }
@@ -550,7 +571,29 @@ public class ProviderDomainService {
         if (input.profileId() != null && id != null && !input.profileId().equals(item.getProfileId())) throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
         if (input.profileId() != null) item.setProfileId(input.profileId());
         if (input.fullName() != null) item.setFullName(input.fullName());
-        if (input.specialties() != null) item.setSpecialties(String.join(",", input.specialties()));
+        if (input.specialties() != null) {
+            Set<String> existingSpecialties = item.getSpecialties() == null || item.getSpecialties().isBlank()
+                    ? Set.of()
+                    : Arrays.stream(item.getSpecialties().split(","))
+                            .map(ServiceCategoryEntity::normalizeCode)
+                            .filter(s -> !s.isEmpty())
+                            .collect(Collectors.toSet());
+            Set<String> normalized = new java.util.LinkedHashSet<>();
+            for (String rawSpec : input.specialties()) {
+                String code = ServiceCategoryEntity.normalizeCode(rawSpec);
+                if (code.isEmpty()) {
+                    continue;
+                }
+                if (!"ALL".equals(code) && !existingSpecialties.contains(code)) {
+                    code = categoryService.requireActiveCategory(code).getCode();
+                }
+                normalized.add(code);
+            }
+            if (normalized.isEmpty()) {
+                throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "At least 1 specialty is required.");
+            }
+            item.setSpecialties(String.join(",", normalized));
+        }
         if (input.experienceYears() != null) item.setExperienceYears(input.experienceYears());
         if (input.status() != null) {
             if ("INACTIVE".equals(input.status()) && item.getActiveAllocations() > 0) throw new DomainException(ProviderErrorCode.SCHEDULE_ALLOCATION_CONFLICT);
@@ -710,6 +753,8 @@ public class ProviderDomainService {
     private final WeeklyScheduleRuleRepository weeklyScheduleRuleRepository;
     private final TechnicianScheduleAuditRepository technicianScheduleAuditRepository;
     private final ProviderMediaAdapter mediaAdapter;
+    private final ServiceCategoryService categoryService;
+    private final ServiceCategoryRepository categoryRepository;
 
     @Value("${homecare.schedule.immediate-booking-threshold-minutes:120}")
     private int immediateBookingThresholdMinutes = 120;
@@ -1643,14 +1688,16 @@ public class ProviderDomainService {
 
     private boolean matchesSpecialty(Technician t, String requiredSpecialty, String offeringCategory) {
         String required = specialtyKey(requiredSpecialty);
+        String normOffering = ServiceCategoryEntity.normalizeCode(offeringCategory);
         String legacyRequired = switch (required) {
             case "AC_CLEANING_MAINTENANCE", "AC_REPAIR_INSTALL" -> "AIR_CONDITIONER";
             default -> required;
         };
         return Arrays.stream(t.getSpecialties().split(","))
                 .map(ProviderDomainService::specialtyKey)
-                .anyMatch(specialty -> specialty.equals("ALL") || (ServiceCategory.fromCode(specialty).isPresent()
-                        ? specialty.equals(offeringCategory) : specialty.equals(legacyRequired)));
+                .anyMatch(specialty -> specialty.equals("ALL")
+                        || specialty.equals(normOffering)
+                        || specialty.equals(legacyRequired));
     }
 
     private static String specialtyKey(String value) {

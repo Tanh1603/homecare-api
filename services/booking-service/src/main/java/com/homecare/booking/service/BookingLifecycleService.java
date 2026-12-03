@@ -161,7 +161,9 @@ public class BookingLifecycleService {
             throw new DomainException(BookingErrorCode.SERVICE_NOT_AVAILABLE);
         }
 
-        if (!offering.getActive()) {
+        boolean available = offering != null && (offering.getActive()
+                || (isWarrantyClaim && offering.getCategoryInactive() && offering.getWarrantyEligible()));
+        if (!available) {
             throw new DomainException(BookingErrorCode.SERVICE_NOT_AVAILABLE);
         }
         if (!isWarrantyClaim && "QUOTE_REQUIRED".equals(offering.getPriceType())) {
@@ -288,15 +290,23 @@ public class BookingLifecycleService {
                         ? warrantySnapshotServiceProvider.getIfAvailable()
                         : null;
                 if (snapshotService != null) {
+                    int committedWorkmanshipDays = offering.getHasCategoryBounds()
+                            ? offering.getWorkmanshipDurationDays()
+                            : WarrantySnapshotService.defaultWorkmanshipDays(finalDeviceType);
+                    Integer categoryDefault = offering.getHasCategoryBounds()
+                            ? offering.getDefaultWorkmanshipDays()
+                            : null;
                     snapshotService.recordCommitmentSnapshot(
                             bookingId,
                             null,
                             1,
                             finalDeviceType,
-                            WarrantySnapshotService.defaultWorkmanshipDays(finalDeviceType),
+                            committedWorkmanshipDays,
                             List.of(),
                             "Fixed-price booking commitment",
-                            requesterProfileId);
+                            requesterProfileId,
+                            categoryDefault,
+                            !offering.getHasCategoryBounds());
                 }
             }
         });

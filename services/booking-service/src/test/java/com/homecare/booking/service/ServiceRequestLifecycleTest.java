@@ -27,6 +27,8 @@ import com.homecare.booking.repository.WorkUpdateRepository;
 import com.homecare.booking.service.QuotationService.AcceptQuotationInput;
 import com.homecare.booking.dto.BookingDtos.CreateWorkUpdateRequest;
 import com.homecare.common.web.EtagSupport;
+import com.homecare.provider.v1.GetServiceCategoryResponse;
+import com.homecare.provider.v1.VerifyOfferingResponse;
 import com.homecare.booking.service.QuotationService.CreateQuotationInput;
 import com.homecare.booking.service.QuotationService.QuotationItemInput;
 import com.homecare.booking.service.QuotationService.QuotationResponse;
@@ -756,6 +758,196 @@ class ServiceRequestLifecycleTest {
         assertThat(bookingRepository.findById(diag.getId()).orElseThrow().getStatus()).isEqualTo("ASSIGNED");
         assertThat(serviceRequestRepository.findById(created.id()).orElseThrow().getStatus())
                 .isEqualTo("DIAGNOSTIC_BOOKED");
+    }
+
+    @Test
+    void enforcesActiveCategoryOnIntakeAndFallbackWhilePreservingInFlightQuotationAcceptanceAndWarranty() {
+        UUID providerId = UUID.randomUUID();
+        UUID offeringId = UUID.randomUUID();
+
+        when(providerGrpcClient.getServiceCategory("INACTIVE_CAT")).thenReturn(
+                com.homecare.provider.v1.GetServiceCategoryResponse.newBuilder()
+                        .setFound(true)
+                        .setCode("INACTIVE_CAT")
+                        .setName("Danh mục tạm ngưng")
+                        .setActive(false)
+                        .setMinWorkmanshipDays(7)
+                        .setMaxWorkmanshipDays(30)
+                        .setDefaultWorkmanshipDays(14)
+                        .build());
+
+        assertThatThrownBy(() -> serviceRequestService.createRequest(
+                "cat-cust-1",
+                "Customer",
+                new CreateServiceRequestInput(
+                        "PAID_REPAIR", "INACTIVE_CAT", null, "QUOTE_REQUIRED", false, 0L,
+                        null, null, null, providerId, null, "123 Đường A", "Hỏng", null, null)))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("CONFLICT");
+
+        UUID warrantyId = UUID.randomUUID();
+        when(householdClient.checkWarrantyStatus(warrantyId, "cat-cust-w"))
+                .thenReturn(new WarrantyCheckStatus(
+                        true, false, warrantyId, UUID.randomUUID(), "INACTIVE_CAT", providerId, "Org", "ACTIVE"));
+        ServiceRequestResponse warrantyReq = serviceRequestService.createRequest(
+                "cat-cust-w",
+                "Customer",
+                new CreateServiceRequestInput(
+                        "WARRANTY_CLAIM", "INACTIVE_CAT", null, "FIXED", false, 0L,
+                        null, null, warrantyId, providerId, null, "123 Đường A", "Bảo hành", null, null));
+        assertThat(warrantyReq.status()).isEqualTo("AWAITING_PROVIDER");
+
+        when(providerGrpcClient.getServiceCategory("CUSTOM_MAINT")).thenReturn(
+                com.homecare.provider.v1.GetServiceCategoryResponse.newBuilder()
+                        .setFound(true)
+                        .setCode("CUSTOM_MAINT")
+                        .setName("Bảo dưỡng đặc biệt")
+                        .setActive(true)
+                        .setMinWorkmanshipDays(0)
+                        .setMaxWorkmanshipDays(14)
+                        .setDefaultWorkmanshipDays(0)
+                        .build());
+        when(providerGrpcClient.verifyOffering(offeringId)).thenReturn(
+                com.homecare.provider.v1.VerifyOfferingResponse.newBuilder()
+                        .setActive(true)
+                        .setProviderId(providerId.toString())
+                        .setCategory("CUSTOM_MAINT")
+                        .setPriceType("QUOTE_REQUIRED")
+                        .setInspectionFee(0L)
+                        .setInspectionFeePolicy("NO_FEE")
+                        .setHasCategoryBounds(true)
+                        .setMinWorkmanshipDays(0)
+                        .setMaxWorkmanshipDays(14)
+                        .setDefaultWorkmanshipDays(0)
+                        .build());
+
+        ServiceRequestResponse sr = serviceRequestService.createRequest(
+                "cat-cust-2",
+                "Customer 2",
+                new CreateServiceRequestInput(
+                        "PAID_REPAIR", "CUSTOM_MAINT", offeringId, "QUOTE_REQUIRED", false, 0L,
+                        null, null, null, providerId, null, "123 Đường B", "Bảo dưỡng",
+                        Instant.now().plus(3, ChronoUnit.HOURS), Instant.now().plus(4, ChronoUnit.HOURS)));
+        serviceRequestService.providerAccept(orgActor("org-op", providerId), sr.id(), 0L);
+
+        // 0-day workmanship succeeds using category [0, 14] bounds even though code lacks CLEAN/MAINT heuristic
+        QuotationResponse quote = quotationService.issueQuotation(
+                orgActor("org-op", providerId),
+                sr.id(),
+                new CreateQuotationInput(
+                        List.of(new QuotationItemInput("LABOR", "Bảo dưỡng", 1, 200_000L)),
+                        null,
+                        null,
+                        null,
+                        0,
+                        "Bảo dưỡng xong"));
+        assertThat(quote.status()).isEqualTo("SENT");
+
+        // Category is deactivated mid-flight: fallback offering selection is blocked, but accepting the SENT quote succeeds
+        when(providerGrpcClient.getServiceCategory("CUSTOM_MAINT")).thenReturn(
+                com.homecare.provider.v1.GetServiceCategoryResponse.newBuilder()
+                        .setFound(true)
+                        .setCode("CUSTOM_MAINT")
+                        .setName("Bảo dưỡng đặc biệt")
+                        .setActive(false)
+                        .setMinWorkmanshipDays(0)
+                        .setMaxWorkmanshipDays(14)
+                        .setDefaultWorkmanshipDays(0)
+                        .build());
+
+        QuotationResponse acceptedQuote = quotationService.acceptQuotation(
+                "cat-cust-2",
+                sr.id(),
+                quote.id(),
+                new AcceptQuotationInput(
+                        quote.version(),
+                        Instant.now().plus(5, ChronoUnit.HOURS),
+                        Instant.now().plus(6, ChronoUnit.HOURS)));
+        assertThat(acceptedQuote.status()).isEqualTo("ACCEPTED");
+        assertThat(acceptedQuote.repairBookingId()).isNotNull();
+
+        // Fallback selection for an open request rejects inactive category offering
+        UUID fallbackProvider = UUID.randomUUID();
+        UUID fallbackOffering = UUID.randomUUID();
+        ServiceRequestResponse openReq = serviceRequestService.createRequest(
+                "cat-cust-3",
+                "Customer 3",
+                new CreateServiceRequestInput(
+                        "PAID_REPAIR", "PLUMBING", null, "QUOTE_REQUIRED", false, 0L,
+                        null, null, null, providerId, null, "123 Đường C", "Rò nước",
+                        Instant.now().plus(3, ChronoUnit.HOURS), Instant.now().plus(4, ChronoUnit.HOURS)));
+        serviceRequestService.providerAccept(orgActor("org-op", providerId), openReq.id(), 0L);
+
+        // Active DB category bounds [14, 30]: issueQuotation with 45 days must fail VALIDATION_FAILED (not fall back to [7, 90])
+        when(providerGrpcClient.getServiceCategory("PLUMBING")).thenReturn(
+                GetServiceCategoryResponse.newBuilder()
+                        .setFound(true)
+                        .setCode("PLUMBING")
+                        .setActive(true)
+                        .setMinWorkmanshipDays(14)
+                        .setMaxWorkmanshipDays(30)
+                        .setDefaultWorkmanshipDays(21)
+                        .build());
+        assertThatThrownBy(() -> quotationService.issueQuotation(
+                orgActor("org-op", providerId),
+                openReq.id(),
+                new CreateQuotationInput(
+                        List.of(new QuotationItemInput("LABOR", "Sửa lần 2", 1, 300_000L)),
+                        null,
+                        null,
+                        null,
+                        45,
+                        "Báo giá vượt giới hạn danh mục")))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("VALIDATION_FAILED");
+
+        QuotationResponse q2 = quotationService.issueQuotation(
+                orgActor("org-op", providerId),
+                openReq.id(),
+                new CreateQuotationInput(
+                        List.of(new QuotationItemInput("LABOR", "Sửa", 1, 300_000L)),
+                        null,
+                        null,
+                        null,
+                        30,
+                        "Báo giá"));
+        quotationService.rejectQuotation("cat-cust-3", openReq.id(), q2.id(),
+                new QuotationService.RejectQuotationInput("Đắt quá"));
+        when(providerGrpcClient.verifyOffering(fallbackOffering)).thenReturn(
+                VerifyOfferingResponse.newBuilder()
+                        .setActive(false)
+                        .setCategoryInactive(true)
+                        .setWarrantyEligible(true)
+                        .setProviderId(fallbackProvider.toString())
+                        .build());
+        assertThatThrownBy(() -> serviceRequestService.customerSelectFallbackProvider(
+                "cat-cust-3",
+                openReq.id(),
+                new SelectFallbackProviderInput(fallbackProvider, fallbackOffering, "QUOTE_REQUIRED", false, 0L)))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("CONFLICT");
+
+        // adjustScope selecting a provider on an inactive category must also fail CONFLICT
+        when(providerGrpcClient.getServiceCategory("PLUMBING")).thenReturn(
+                com.homecare.provider.v1.GetServiceCategoryResponse.newBuilder()
+                        .setFound(true)
+                        .setCode("PLUMBING")
+                        .setActive(false)
+                        .build());
+        assertThatThrownBy(() -> serviceRequestService.adjustScope(
+                "cat-cust-3",
+                openReq.id(),
+                new ServiceRequestService.AdjustScopeInput(
+                        "Mô tả mới",
+                        null,
+                        null,
+                        fallbackProvider)))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("CONFLICT");
     }
 
     private static ActorContext orgActor(String userId, UUID orgId) {

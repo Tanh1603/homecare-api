@@ -10,6 +10,8 @@ import com.homecare.common.storage.MediaPurpose;
 import com.homecare.grpc.client.MediaInternalClient;
 import com.homecare.media.v1.ListStaleReservationsResponse;
 import com.homecare.media.v1.MediaInternalServiceGrpc.MediaInternalServiceBlockingStub;
+import com.homecare.media.v1.MediaItemSummary;
+import com.homecare.media.v1.ReserveMediaResponse;
 import com.homecare.media.v1.StaleReservationInfo;
 import com.homecare.provider.organization.entity.ProviderOutboxEventEntity;
 import com.homecare.provider.organization.repository.ProviderOutboxEventRepository;
@@ -76,13 +78,38 @@ public class ProviderMediaAdapter {
             String rawEvidenceRefs,
             Instant now) {
         List<UUID> mediaIds = MediaEventPayloads.extractMediaIdsFromRefs(rawEvidenceRefs);
-        if (mediaIds.isEmpty()) {
-            return;
+        reserveMediaIdsAndEnqueueAttached(uploaderUserId, organizationId, purpose, entityType, entityId, mediaIds, now);
+    }
+
+    public void reserveMediaIdsAndEnqueueAttached(
+            String uploaderUserId,
+            UUID organizationId,
+            MediaPurpose purpose,
+            String entityType,
+            UUID entityId,
+            List<UUID> mediaIds,
+            Instant now) {
+        reserveMediaIdsAndEnqueueAttached(
+                uploaderUserId, organizationId, purpose, entityType, entityId, mediaIds, List.of(), now);
+    }
+
+    public List<String> reserveMediaIdsAndEnqueueAttached(
+            String uploaderUserId,
+            UUID organizationId,
+            MediaPurpose purpose,
+            String entityType,
+            UUID entityId,
+            List<UUID> mediaIds,
+            List<UUID> replacedMediaIds,
+            Instant now) {
+        if (mediaIds == null || mediaIds.isEmpty()) {
+            return List.of();
         }
         MediaInternalClient client = requireClient();
         UUID reservationId = UUID.randomUUID();
+        ReserveMediaResponse response;
         try {
-            client.reserveMedia(
+            response = client.reserveMedia(
                     reservationId,
                     mediaIds,
                     uploaderUserId,
@@ -106,6 +133,7 @@ public class ProviderMediaAdapter {
             });
         }
 
+        List<UUID> replaced = replacedMediaIds == null ? List.of() : replacedMediaIds;
         Map<String, Object> envelope = MediaEventPayloads.mediaAttachedEnvelope(
                 reservationId,
                 reservationId,
@@ -113,20 +141,53 @@ public class ProviderMediaAdapter {
                 SERVICE_NAME,
                 entityType,
                 entityId.toString(),
-                List.of(),
+                replaced,
                 now);
+        saveOutboxEvent(reservationId, entityType, entityId, DomainEventContracts.MEDIA_ATTACHED, envelope, now);
+        return response == null ? List.of() : response.getItemsList().stream()
+                .map(MediaItemSummary::getPublicUrl)
+                .filter(url -> url != null && !url.isBlank())
+                .toList();
+    }
+
+    public void enqueueDetached(
+            String entityType,
+            UUID entityId,
+            List<UUID> mediaIds,
+            Instant now) {
+        if (mediaIds == null || mediaIds.isEmpty()) {
+            return;
+        }
+        UUID eventId = UUID.randomUUID();
+        Map<String, Object> data = Map.of(
+                "mediaIds", mediaIds.stream().map(UUID::toString).toList(),
+                "ownerService", SERVICE_NAME,
+                "ownerEntityType", entityType,
+                "ownerEntityId", entityId.toString());
+        Map<String, Object> envelope = MediaEventPayloads.wrapEnvelope(
+                eventId, DomainEventContracts.MEDIA_DETACHED, SERVICE_NAME, now, data);
+        saveOutboxEvent(eventId, entityType, entityId, DomainEventContracts.MEDIA_DETACHED, envelope, now);
+    }
+
+    private void saveOutboxEvent(
+            UUID eventId,
+            String entityType,
+            UUID entityId,
+            String eventType,
+            Map<String, Object> envelope,
+            Instant now) {
         String json;
         try {
             json = objectMapper.writeValueAsString(envelope);
         } catch (Exception ex) {
-            throw new IllegalStateException("Failed to serialize media.attached.v1 payload", ex);
+            throw new IllegalStateException("Failed to serialize " + eventType + " payload", ex);
         }
         outboxRepository.save(ProviderOutboxEventEntity.builder()
-                .id(reservationId)
+                .id(eventId)
                 .aggregateType(entityType)
                 .aggregateId(entityId)
-                .eventType(DomainEventContracts.MEDIA_ATTACHED)
-                .routingKey(DomainEventContracts.MEDIA_ATTACHED)
+                .eventType(eventType)
+                .routingKey(eventType)
                 .payloadJson(json)
                 .status(EntityStatus.PENDING.name())
                 .retryCount(0)

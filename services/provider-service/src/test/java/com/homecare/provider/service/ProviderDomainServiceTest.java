@@ -24,14 +24,16 @@ import com.homecare.provider.dto.ProviderDtos.CreateScheduleWindowRequest;
 import com.homecare.provider.dto.ProviderDtos.OfferingInput;
 import com.homecare.provider.dto.ProviderDtos.ScheduleWindowResponse;
 import com.homecare.provider.dto.ProviderDtos.ServiceOfferingResponse;
+import com.homecare.provider.dto.ProviderDtos.TechnicianInput;
+import com.homecare.provider.dto.ProviderDtos.TechnicianResponse;
 import com.homecare.provider.dto.ProviderDtos.UpdateScheduleWindowRequest;
 import com.homecare.provider.dto.ProviderDtos.UpsertServiceCoverageRequest;
 import com.homecare.provider.entity.CategoryQualificationStatus;
 import com.homecare.provider.entity.InspectionFeePolicy;
-import com.homecare.provider.entity.ServiceCategory;
 import com.homecare.provider.entity.ServicePriceType;
 import com.homecare.provider.exception.ProviderErrorCode;
 import com.homecare.provider.service.ProviderDomainService.AllocationOutcome;
+import com.homecare.provider.service.ServiceCategoryService.CreateServiceCategoryRequest;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -39,6 +41,9 @@ class ProviderDomainServiceTest {
 
     @Autowired
     private ProviderDomainService service;
+
+    @Autowired
+    private ServiceCategoryService categoryService;
 
     @Test
     void seedsCatalogRanksHighestScoreTechnicianAndEnforcesIdempotentIntentAndOverlapGuard() {
@@ -211,7 +216,7 @@ class ProviderDomainServiceTest {
                 new OfferingInput(
                         ProviderDataInitializer.PROVIDER_1_ID,
                         "Khảo sát sửa ống nước",
-                        ServiceCategory.PLUMBING.name(),
+                        "PLUMBING",
                         "Test soft-warning fee",
                         150_000L,
                         60,
@@ -231,7 +236,7 @@ class ProviderDomainServiceTest {
                 new OfferingInput(
                         ProviderDataInitializer.PROVIDER_1_ID,
                         "Sửa điện dân dụng",
-                        ServiceCategory.ELECTRICAL_REPAIR.name(),
+                        "ELECTRICAL_REPAIR",
                         "High-risk electrical",
                         200_000L,
                         60,
@@ -256,7 +261,7 @@ class ProviderDomainServiceTest {
         // Verify qualification -> activation succeeds
         service.verifyCategoryQualification(
                 ProviderDataInitializer.PROVIDER_1_ID,
-                ServiceCategory.ELECTRICAL_REPAIR,
+                "ELECTRICAL_REPAIR",
                 CategoryQualificationStatus.VERIFIED,
                 "Valid electrical certificate",
                 "admin-1");
@@ -281,7 +286,7 @@ class ProviderDomainServiceTest {
                 new OfferingInput(
                         ProviderDataInitializer.PROVIDER_1_ID,
                         "Sửa máy lạnh HCM Tỉnh",
-                        ServiceCategory.AC_CLEANING_MAINTENANCE.name(),
+                        "AC_CLEANING_MAINTENANCE",
                         "Province coverage",
                         200_000L,
                         60,
@@ -300,7 +305,7 @@ class ProviderDomainServiceTest {
                 new OfferingInput(
                         ProviderDataInitializer.PROVIDER_2_ID,
                         "Sửa máy lạnh Phường Bến Nghé",
-                        ServiceCategory.AC_CLEANING_MAINTENANCE.name(),
+                        "AC_CLEANING_MAINTENANCE",
                         "Ward coverage",
                         220_000L,
                         60,
@@ -324,12 +329,12 @@ class ProviderDomainServiceTest {
 
         // Querying HCM + Ward 26734 returns both, with exact WARD match ranked before PROVINCE match
         List<ServiceOfferingResponse> hcmEligible = service.listEligibleOfferings(
-                ServiceCategory.AC_CLEANING_MAINTENANCE.name(), "79", "26734");
+                "AC_CLEANING_MAINTENANCE", "79", "26734");
         assertThat(hcmEligible).extracting(ServiceOfferingResponse::id)
                 .containsExactly(p2Offering.id(), p1Offering.id());
 
         // Querying Hanoi (Province 01) excludes both HCM offerings
-        assertThat(service.listEligibleOfferings(ServiceCategory.AC_CLEANING_MAINTENANCE.name(), "01", "00001")).isEmpty();
+        assertThat(service.listEligibleOfferings("AC_CLEANING_MAINTENANCE", "01", "00001")).isEmpty();
 
         // Updating price increments priceVersion
         ServiceOfferingResponse updatedP1 = service.saveOffering(
@@ -337,6 +342,117 @@ class ProviderDomainServiceTest {
                 new OfferingInput(null, null, null, null, 250_000L, null, null, null, 150_000L),
                 adminActor);
         assertThat(updatedP1.priceVersion()).isEqualTo(2);
+    }
+
+    @Test
+    void deactivatingCategoryBlocksNewOfferingsActivationsAndSpecialtiesWhilePreservingExistingRecords() {
+        ActorContext adminActor = new ActorContext(
+                "admin-user",
+                AccessMode.PERSONAL,
+                null,
+                Set.of(RbacConstants.ROLE_ADMIN),
+                Set.of(),
+                Set.of(),
+                Set.of(RbacConstants.PERM_SERVICE_MANAGE, RbacConstants.PERM_TECHNICIAN_MANAGE));
+
+        String catCode = "CUSTOM_CAT_" + UUID.randomUUID().toString().substring(0, 6).toUpperCase();
+        var cat = categoryService.createCategory(
+                new CreateServiceCategoryRequest(
+                        catCode, "Danh mục thử nghiệm", "Test", null, null, "wrench", 99, true, false, 7, 45, 14),
+                "admin-1");
+
+        ServiceOfferingResponse activeOffering = service.saveOffering(
+                null,
+                new OfferingInput(
+                        ProviderDataInitializer.PROVIDER_1_ID,
+                        "Dịch vụ thử nghiệm",
+                        catCode,
+                        "Mô tả",
+                        180_000L,
+                        45,
+                        false,
+                        ServicePriceType.FIXED,
+                        null,
+                        InspectionFeePolicy.NO_FEE,
+                        14),
+                adminActor);
+        UUID activeOfferingId = activeOffering.id();
+        service.replaceOfferingCoverage(
+                activeOfferingId,
+                new UpsertServiceCoverageRequest(List.of(new CoverageAreaItem("79", "PROVINCE", true))),
+                adminActor);
+        activeOffering = service.saveOffering(
+                activeOfferingId,
+                new OfferingInput(null, null, null, null, null, null, true),
+                adminActor);
+        assertThat(activeOffering.active()).isTrue();
+
+        TechnicianResponse tech = service.saveTechnician(
+                null,
+                new TechnicianInput(
+                        ProviderDataInitializer.PROVIDER_1_ID,
+                        "tech-cat-" + UUID.randomUUID().toString().substring(0, 6),
+                        "KTV Test",
+                        List.of(catCode),
+                        3,
+                        "ACTIVE"),
+                adminActor);
+
+        // Admin deactivates category
+        categoryService.updateCategoryStatus(cat.id(), false, "admin-1");
+
+        // Public catalog hides existing active offering in deactivated category
+        assertThat(service.listEligibleOfferings(catCode, "79", null)).isEmpty();
+        assertThat(service.offeringsPage(catCode, null, null, false, 1, 20).items()).isEmpty();
+
+        // Creating new offering in deactivated category is blocked
+        assertThatThrownBy(() -> service.saveOffering(
+                null,
+                new OfferingInput(
+                        ProviderDataInitializer.PROVIDER_1_ID,
+                        "Dịch vụ mới bị chặn",
+                        catCode,
+                        null,
+                        100_000L,
+                        30,
+                        false),
+                adminActor))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("CONFLICT");
+
+        // Editing price/description on already-active offering succeeds without mutating active flag
+        ServiceOfferingResponse edited = service.saveOffering(
+                activeOfferingId,
+                new OfferingInput(null, null, null, "Mô tả cập nhật", 210_000L, null, null),
+                adminActor);
+        assertThat(edited.active()).isTrue();
+        assertThat(edited.basePrice()).isEqualTo(210_000L);
+
+        // Deactivating offering then attempting false->true reactivation fails while category is inactive
+        service.saveOffering(activeOfferingId, new OfferingInput(null, null, null, null, null, null, false), adminActor);
+        assertThatThrownBy(() -> service.saveOffering(
+                activeOfferingId,
+                new OfferingInput(null, null, null, null, null, null, true),
+                adminActor))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("CONFLICT");
+
+        // Existing technician retains historical inactive specialty on edit, while adding a new unknown specialty fails
+        TechnicianResponse updatedTech = service.saveTechnician(
+                tech.id(),
+                new TechnicianInput(null, null, "KTV Test Updated", List.of(catCode, "PLUMBING"), 4, "ACTIVE"),
+                adminActor);
+        assertThat(updatedTech.specialties()).containsExactlyInAnyOrder(catCode, "PLUMBING");
+
+        assertThatThrownBy(() -> service.saveTechnician(
+                tech.id(),
+                new TechnicianInput(null, null, null, List.of(catCode, "UNKNOWN_CAT"), null, null),
+                adminActor))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("VALIDATION_FAILED");
     }
 
     private static ActorContext personalActor(String userId) {

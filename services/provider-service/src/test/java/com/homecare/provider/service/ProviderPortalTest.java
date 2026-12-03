@@ -118,7 +118,7 @@ class ProviderPortalTest {
         mvc.perform(get("/api/v1/services?q=MVP%20offering")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items.length()").value(0));
         String tech = """
-                {"providerId":"%s","profileId":"%s","fullName":"MVP technician","specialties":["AC"],"experienceYears":2}
+                {"providerId":"%s","profileId":"%s","fullName":"MVP technician","specialties":["AC_CLEANING_MAINTENANCE"],"experienceYears":2}
                 """
                 .formatted(ProviderDataInitializer.PROVIDER_1_ID, UUID.randomUUID());
         created = mvc

@@ -22,7 +22,6 @@ import com.homecare.grpc.client.MediaInternalClient;
 import com.homecare.media.v1.ListStaleReservationsResponse;
 import com.homecare.media.v1.ReserveMediaResponse;
 import com.homecare.media.v1.StaleReservationInfo;
-import com.homecare.provider.entity.ServiceCategory;
 import com.homecare.provider.organization.dto.OrganizationDtos.OrganizationResponse;
 import com.homecare.provider.organization.dto.OrganizationDtos.RegisterOrganizationRequest;
 import com.homecare.provider.organization.entity.LegalEntityType;
@@ -168,7 +167,7 @@ class ProviderMediaIntegrationTest {
                 ownerId, AccessMode.ORGANIZATION, org.id(),
                 Set.of(RbacConstants.ROLE_ORGANIZATION), Set.of(),
                 Set.of(RbacConstants.ORG_ROLE_OWNER), Set.of(RbacConstants.PERM_SERVICE_MANAGE));
-        providerService.submitCategoryQualification(ServiceCategory.ELECTRICAL_REPAIR, legacyRefs, actor);
+        providerService.submitCategoryQualification("ELECTRICAL_REPAIR", legacyRefs, actor);
 
         // Cross-org gRPC error mapping check
         MediaInternalClient forbiddenClient = mock(MediaInternalClient.class);

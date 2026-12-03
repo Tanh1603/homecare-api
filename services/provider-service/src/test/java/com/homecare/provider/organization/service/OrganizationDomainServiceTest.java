@@ -214,7 +214,7 @@ class OrganizationDomainServiceTest {
         var createdTech = providerDomainService.saveTechnician(
                 null,
                 new TechnicianInput(
-                        provider.getId(), techUserId, "KTV Test", List.of("AC"), 2, "ACTIVE"),
+                        provider.getId(), techUserId, "KTV Test", List.of("AC_CLEANING_MAINTENANCE"), 2, "ACTIVE"),
                 adminActor);
         assertThat(outboxRepository.findAll())
                 .anyMatch(e -> DomainEventContracts.ORG_MEMBER_CHANGED.equals(e.getEventType())

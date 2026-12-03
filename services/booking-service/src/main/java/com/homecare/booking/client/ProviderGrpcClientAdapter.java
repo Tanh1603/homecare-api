@@ -12,6 +12,8 @@ import com.homecare.provider.v1.BookingTechnicianAvailabilityResponse;
 import com.homecare.provider.v1.AllocateTechnicianResponse;
 import com.homecare.provider.v1.GetBookingAllocationRequest;
 import com.homecare.provider.v1.GetBookingAllocationResponse;
+import com.homecare.provider.v1.GetServiceCategoryRequest;
+import com.homecare.provider.v1.GetServiceCategoryResponse;
 import com.homecare.provider.v1.IsUserMemberOfProviderRequest;
 import com.homecare.provider.v1.IsUserMemberOfProviderResponse;
 import com.homecare.provider.v1.ListProviderNotificationRecipientsRequest;
@@ -63,6 +65,17 @@ public class ProviderGrpcClientAdapter implements OrganizationMembershipVerifier
                 .withDeadlineAfter(3, TimeUnit.SECONDS)
                 .verifyOffering(VerifyOfferingRequest.newBuilder()
                         .setServiceId(serviceId.toString())
+                        .build());
+    }
+
+    public GetServiceCategoryResponse getServiceCategory(String code) {
+        if (code == null || code.isBlank()) {
+            return null;
+        }
+        return withInternalMetadata(providerStub)
+                .withDeadlineAfter(3, TimeUnit.SECONDS)
+                .getServiceCategory(GetServiceCategoryRequest.newBuilder()
+                        .setCode(code.trim())
                         .build());
     }
 

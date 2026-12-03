@@ -8,6 +8,7 @@ option java_outer_classname = "ProviderServiceProto";
 
 service ProviderAllocationService {
   rpc VerifyOffering (VerifyOfferingRequest) returns (VerifyOfferingResponse);
+  rpc GetServiceCategory (GetServiceCategoryRequest) returns (GetServiceCategoryResponse);
   rpc ListBookingTechnicianAvailability (BookingTechnicianAvailabilityRequest) returns (BookingTechnicianAvailabilityResponse);
   rpc AllocateTechnician (AllocateTechnicianRequest) returns (AllocateTechnicianResponse);
   rpc ReassignTechnician (ReassignTechnicianRequest) returns (AllocateTechnicianResponse);
@@ -38,6 +39,27 @@ message VerifyOfferingResponse {
   bool provider_identity_verified = 13;
   string price_type = 14;
   int64 inspection_fee = 15;
+  bool category_inactive = 16;
+  bool warranty_eligible = 17;
+  bool has_category_bounds = 18;
+  int32 min_workmanship_days = 19;
+  int32 max_workmanship_days = 20;
+  int32 default_workmanship_days = 21;
+}
+
+message GetServiceCategoryRequest {
+  string code = 1;
+}
+
+message GetServiceCategoryResponse {
+  bool found = 1;
+  string code = 2;
+  string name = 3;
+  bool active = 4;
+  bool requires_qualification = 5;
+  int32 min_workmanship_days = 6;
+  int32 max_workmanship_days = 7;
+  int32 default_workmanship_days = 8;
 }
 
 message AllocateTechnicianRequest {

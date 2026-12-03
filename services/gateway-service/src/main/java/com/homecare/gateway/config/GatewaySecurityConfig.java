@@ -34,6 +34,8 @@ public class GatewaySecurityConfig {
                         .authenticated()
                         .pathMatchers(
                                 HttpMethod.GET,
+                                "/api/v1/service-categories",
+                                "/api/v1/service-categories/**",
                                 "/api/v1/services",
                                 "/api/v1/services/**",
                                 "/api/v1/providers",
