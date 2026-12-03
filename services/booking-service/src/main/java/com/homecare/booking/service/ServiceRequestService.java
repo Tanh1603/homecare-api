@@ -250,7 +250,7 @@ public class ServiceRequestService {
             }
             if (input.serviceOfferingId() != null) {
                 VerifiedOfferingSnapshot verified = verifyOfferingAuthoritatively(
-                        grpc, input.serviceOfferingId(), assignedProviderId, isWarranty);
+                        grpc, input.serviceOfferingId(), assignedProviderId, isWarranty, input.serviceCategory());
                 priceType = verified.priceType();
                 agreedFixedPrice = verified.agreedFixedPrice();
                 fee = verified.inspectionFee();
@@ -480,7 +480,7 @@ public class ServiceRequestService {
         }
         if (input.serviceOfferingId() != null) {
             VerifiedOfferingSnapshot verified = verifyOfferingAuthoritatively(
-                    grpc, input.serviceOfferingId(), input.providerId(), isWarranty);
+                    grpc, input.serviceOfferingId(), input.providerId(), isWarranty, req.getServiceCategory());
             fallbackPriceType = verified.priceType();
             fallbackFixedPrice = verified.agreedFixedPrice();
             fee = verified.inspectionFee();
@@ -679,7 +679,8 @@ public class ServiceRequestService {
             ProviderGrpcClientAdapter grpc,
             UUID serviceOfferingId,
             UUID expectedProviderId,
-            boolean isWarranty) {
+            boolean isWarranty,
+            String expectedCategory) {
         if (grpc == null) {
             throw new DomainException(BookingErrorCode.SERVICE_NOT_AVAILABLE,
                     "Unable to verify selected service offering.");
@@ -705,6 +706,14 @@ public class ServiceRequestService {
                 || !expectedProviderId.toString().equals(offering.getProviderId())) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
                     "serviceOfferingId does not belong to selected provider.");
+        }
+        String offeringCategory = offering.getCategory() == null ? "" : offering.getCategory().trim();
+        if (!offeringCategory.isBlank()
+                && expectedCategory != null
+                && !expectedCategory.isBlank()
+                && !offeringCategory.equalsIgnoreCase(expectedCategory.trim())) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "Selected serviceOfferingId does not match serviceCategory " + expectedCategory + ".");
         }
         if (offering.getInspectionFee() < 0) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "inspectionFee must be >= 0.");

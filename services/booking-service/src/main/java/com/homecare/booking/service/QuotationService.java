@@ -484,7 +484,7 @@ public class QuotationService {
                     "Chỉ gửi báo giá phát sinh cho lịch đã phân công, đang thực hiện hoặc đang chờ linh kiện.");
         }
         if (workmanshipDurationDays != null) {
-            validateWorkmanshipWithCategory(booking.getDeviceType(), workmanshipDurationDays);
+            validateWorkmanshipWithCategory(resolveAuthoritativeServiceCategory(booking), workmanshipDurationDays);
         }
         if (quotationRepository.existsByBookingIdAndQuoteKindAndStatus(booking.getId(), QUOTE_KIND_REVISED, "SENT")) {
             throw new DomainException(CommonErrorCode.CONFLICT,
@@ -568,9 +568,7 @@ public class QuotationService {
                 ? warrantySnapshotServiceProvider.getIfAvailable()
                 : null;
         if (snapshotService != null) {
-            String category = (booking.getDeviceType() != null && !booking.getDeviceType().isBlank())
-                    ? booking.getDeviceType()
-                    : booking.getPurpose();
+            String category = resolveAuthoritativeServiceCategory(booking);
             snapshotService.recordQuotationCommitment(
                     booking.getId(),
                     quote,
@@ -842,6 +840,34 @@ public class QuotationService {
         } else {
             reconcile.run();
         }
+    }
+
+    private String resolveAuthoritativeServiceCategory(BookingEntity booking) {
+        if (booking.getServiceRequestId() != null) {
+            String reqCategory = requestRepository.findById(booking.getServiceRequestId())
+                    .map(ServiceRequestEntity::getServiceCategory)
+                    .orElse(null);
+            if (reqCategory != null && !reqCategory.isBlank()) {
+                return reqCategory.trim();
+            }
+        }
+        ProviderGrpcClientAdapter grpc = providerGrpcClientProvider != null
+                ? providerGrpcClientProvider.getIfAvailable()
+                : null;
+        if (grpc != null && booking.getServiceId() != null) {
+            try {
+                var offering = grpc.verifyOffering(booking.getServiceId());
+                if (offering != null && !offering.getCategory().isBlank()) {
+                    return offering.getCategory().trim();
+                }
+            } catch (Exception ex) {
+                log.debug("gRPC verifyOffering category fallback for booking {}: {}",
+                        booking.getId(), ex.getMessage());
+            }
+        }
+        return (booking.getDeviceType() != null && !booking.getDeviceType().isBlank())
+                ? booking.getDeviceType()
+                : booking.getPurpose();
     }
 
     private void validateWorkmanshipWithCategory(String serviceCategory, int durationDays) {
