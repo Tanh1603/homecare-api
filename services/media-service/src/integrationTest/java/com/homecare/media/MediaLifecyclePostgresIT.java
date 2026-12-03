@@ -63,6 +63,9 @@ class MediaLifecyclePostgresIT {
     @Autowired
     private ObjectMapper objectMapper;
 
+    @Autowired
+    private DataSource dataSource;
+
     @BeforeAll
     static void migrate(@Autowired DataSource dataSource) {
         Flyway.configure()
@@ -112,5 +115,133 @@ class MediaLifecyclePostgresIT {
                     .isEqualTo(MediaStatus.ATTACHED);
             assertThat(processedEventRepository.existsById(eventId)).isTrue();
         });
+    }
+
+    @Test
+    void upgradesLegacyV2DatabaseWithHistoricalMediaToV3PreservingIdsOwnershipAndStates() throws Exception {
+        String schema = "legacy_upgrade_test";
+        Flyway.configure()
+                .dataSource(dataSource)
+                .schemas(schema)
+                .createSchemas(true)
+                .locations("classpath:db/migration")
+                .target("2")
+                .load()
+                .migrate();
+
+        UUID legalId = UUID.randomUUID();
+        UUID disputeId = UUID.randomUUID();
+        UUID disputeResId = UUID.randomUUID();
+        UUID workId = UUID.randomUUID();
+        UUID productId = UUID.randomUUID();
+        UUID logoId = UUID.randomUUID();
+        UUID orgId = UUID.randomUUID();
+
+        try (var conn = dataSource.getConnection();
+                var stmt = conn.prepareStatement("""
+                        INSERT INTO legacy_upgrade_test.media_assets (
+                            id, uploader_user_id, organization_id, purpose, visibility, immutable, status,
+                            bucket, object_key, public_url, original_file_name, declared_content_type,
+                            reservation_id, owner_service, owner_entity_type, owner_entity_id,
+                            upload_url_expires_at, expires_at, created_at, updated_at, version
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW() + INTERVAL '1 day', NOW(), NOW(), 0)
+                        """)) {
+            insertLegacyRow(stmt, legalId, "u-1", orgId, "ORG_LEGAL_EVIDENCE", "PRIVATE", true, "ATTACHED",
+                    "organization-evidence", "org_legal_evidence/u-1/doc.pdf", null, "doc.pdf", "application/pdf",
+                    null, "provider-service", "ORGANIZATION", orgId.toString());
+            insertLegacyRow(stmt, disputeId, "u-2", orgId, "DISPUTE_EVIDENCE", "PRIVATE", true, "RESERVED",
+                    "booking-work-evidence", "dispute_evidence/u-2/ev.pdf", null, "ev.pdf", "application/pdf",
+                    disputeResId, "booking-service", "DISPUTE", "disp-1");
+            insertLegacyRow(stmt, workId, "tech-1", orgId, "BOOKING_WORK_EVIDENCE", "PRIVATE", true, "ATTACHED",
+                    "booking-work-evidence", "booking_work_evidence/tech-1/w.jpg", null, "w.jpg", "image/jpeg",
+                    null, "booking-service", "WORK_UPDATE", "wu-1");
+            insertLegacyRow(stmt, productId, "seller-1", orgId, "CATALOG_PRODUCT_IMAGE", "PUBLIC", false, "ATTACHED",
+                    "public-catalog", "catalog_product_image/p.png", "https://cdn.supa/p.png", "p.png", "image/png",
+                    null, "commerce-service", "PRODUCT", "prod-1");
+            insertLegacyRow(stmt, logoId, "u-1", orgId, "ORG_LOGO", "PUBLIC", false, "VERIFIED",
+                    "public-catalog", "org_logo/l.png", "https://cdn.supa/l.png", "l.png", "image/png",
+                    null, null, null, null);
+        }
+
+        var result = Flyway.configure()
+                .dataSource(dataSource)
+                .schemas(schema)
+                .locations("classpath:db/migration")
+                .load()
+                .migrate();
+        assertThat(result.migrationsExecuted).isEqualTo(1);
+
+        try (var conn = dataSource.getConnection();
+                var st = conn.createStatement();
+                var rs = st.executeQuery("""
+                        SELECT id, purpose, visibility, immutable, status, bucket, object_key, public_url,
+                               reservation_id, owner_service, owner_entity_type, owner_entity_id
+                        FROM legacy_upgrade_test.media_assets
+                        """)) {
+            int count = 0;
+            while (rs.next()) {
+                count++;
+                UUID id = (UUID) rs.getObject("id");
+                if (id.equals(legalId)) {
+                    assertThat(rs.getString("purpose")).isEqualTo("PRIVATE_DOCUMENT");
+                    assertThat(rs.getString("status")).isEqualTo("ATTACHED");
+                    assertThat(rs.getString("bucket")).isEqualTo("organization-evidence");
+                    assertThat(rs.getString("owner_service")).isEqualTo("provider-service");
+                } else if (id.equals(disputeId)) {
+                    assertThat(rs.getString("purpose")).isEqualTo("PRIVATE_EVIDENCE");
+                    assertThat(rs.getString("status")).isEqualTo("RESERVED");
+                    assertThat((UUID) rs.getObject("reservation_id")).isEqualTo(disputeResId);
+                    assertThat(rs.getString("owner_entity_id")).isEqualTo("disp-1");
+                } else if (id.equals(workId)) {
+                    assertThat(rs.getString("purpose")).isEqualTo("PRIVATE_IMAGE");
+                    assertThat(rs.getString("object_key")).isEqualTo("booking_work_evidence/tech-1/w.jpg");
+                } else if (id.equals(productId)) {
+                    assertThat(rs.getString("purpose")).isEqualTo("PUBLIC_IMAGE");
+                    assertThat(rs.getBoolean("immutable")).isFalse();
+                    assertThat(rs.getString("public_url")).isEqualTo("https://cdn.supa/p.png");
+                } else if (id.equals(logoId)) {
+                    assertThat(rs.getString("purpose")).isEqualTo("PUBLIC_AVATAR");
+                    assertThat(rs.getString("visibility")).isEqualTo("PUBLIC");
+                }
+            }
+            assertThat(count).isEqualTo(5);
+        }
+    }
+
+    private static void insertLegacyRow(
+            java.sql.PreparedStatement stmt,
+            UUID id,
+            String uploader,
+            UUID orgId,
+            String purpose,
+            String visibility,
+            boolean immutable,
+            String status,
+            String bucket,
+            String objectKey,
+            String publicUrl,
+            String fileName,
+            String contentType,
+            UUID reservationId,
+            String ownerService,
+            String ownerEntityType,
+            String ownerEntityId) throws Exception {
+        stmt.setObject(1, id);
+        stmt.setString(2, uploader);
+        stmt.setObject(3, orgId);
+        stmt.setString(4, purpose);
+        stmt.setString(5, visibility);
+        stmt.setBoolean(6, immutable);
+        stmt.setString(7, status);
+        stmt.setString(8, bucket);
+        stmt.setString(9, objectKey);
+        stmt.setString(10, publicUrl);
+        stmt.setString(11, fileName);
+        stmt.setString(12, contentType);
+        stmt.setObject(13, reservationId);
+        stmt.setString(14, ownerService);
+        stmt.setString(15, ownerEntityType);
+        stmt.setString(16, ownerEntityId);
+        stmt.executeUpdate();
     }
 }

@@ -440,6 +440,34 @@ class MediaLifecycleServiceTest {
                 "PRIVATE_EVIDENCE", "booking-service", "DISPUTE", "d-2"))
                 .isInstanceOf(DomainException.class)
                 .hasMessageContaining("not VERIFIED");
+
+        // Idempotent retry with same reservationId succeeds when all attributes match
+        List<MediaAssetEntity> idempotentOk = service.reserveMedia(
+                resId, List.of(init.mediaId()), "user-auth", orgA,
+                "PRIVATE_EVIDENCE", "booking-service", "DISPUTE", "d-1");
+        assertThat(idempotentOk).hasSize(1);
+
+        // Idempotent retry with mismatched uploader, org, policy, or target entity is rejected
+        assertThatThrownBy(() -> service.reserveMedia(
+                resId, List.of(init.mediaId()), "other-user", orgA,
+                "PRIVATE_EVIDENCE", "booking-service", "DISPUTE", "d-1"))
+                .isInstanceOf(DomainException.class)
+                .hasMessageContaining("different uploader");
+        assertThatThrownBy(() -> service.reserveMedia(
+                resId, List.of(init.mediaId()), "user-auth", orgB,
+                "PRIVATE_EVIDENCE", "booking-service", "DISPUTE", "d-1"))
+                .isInstanceOf(DomainException.class)
+                .hasMessageContaining("different organization");
+        assertThatThrownBy(() -> service.reserveMedia(
+                resId, List.of(init.mediaId()), "user-auth", orgA,
+                "PUBLIC_IMAGE", "booking-service", "DISPUTE", "d-1"))
+                .isInstanceOf(DomainException.class)
+                .hasMessageContaining("instead of PUBLIC_IMAGE");
+        assertThatThrownBy(() -> service.reserveMedia(
+                resId, List.of(init.mediaId()), "user-auth", orgA,
+                "PRIVATE_EVIDENCE", "booking-service", "DISPUTE", "d-other"))
+                .isInstanceOf(DomainException.class)
+                .hasMessageContaining("different target entity");
     }
 
     private void stubPresignedUrl() {
