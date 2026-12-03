@@ -111,7 +111,7 @@ class CommerceMediaReplacementTest {
 
         ArgumentCaptor<UUID> resCaptor = ArgumentCaptor.forClass(UUID.class);
         verify(mockClient).reserveMedia(resCaptor.capture(), eq(List.of(newMediaId)), eq("seller-1"), eq(orgId),
-                eq(MediaPurpose.CATALOG_PRODUCT_IMAGE.name()), eq("commerce-service"),
+                eq(MediaPurpose.PUBLIC_IMAGE.name()), eq("commerce-service"),
                 eq("PRODUCT"), eq(productId.toString()));
 
         UUID committedResId = resCaptor.getValue();

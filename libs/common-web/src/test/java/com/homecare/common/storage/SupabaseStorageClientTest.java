@@ -29,8 +29,8 @@ class SupabaseStorageClientTest {
         assertThat(result.localFallback()).isTrue();
         assertThat(result.uploadUrl()).isEqualTo("/api/gateway/services/local/photo.webp");
         assertThat(result.method()).isEqualTo("PUT");
-        assertThat(client.buildPublicUrl("public-catalog", "CATALOG_PRODUCT_IMAGE/a.png"))
-                .isEqualTo("/api/v1/media/local/public-catalog/CATALOG_PRODUCT_IMAGE/a.png");
+        assertThat(client.buildPublicUrl("public-catalog", "public_image/a.png"))
+                .isEqualTo("/api/v1/media/local/public-catalog/public_image/a.png");
     }
 
     @Test

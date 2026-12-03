@@ -63,7 +63,7 @@ class MediaUploadControllerWebTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
-                                  "purpose": "BOOKING_WORK_EVIDENCE",
+                                  "purpose": "PRIVATE_IMAGE",
                                   "fileName": "evidence.png",
                                   "contentType": "image/png",
                                   "expectedSizeBytes": %d

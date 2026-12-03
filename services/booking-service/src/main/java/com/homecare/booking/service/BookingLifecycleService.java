@@ -871,7 +871,7 @@ public class BookingLifecycleService {
         List<UUID> evidenceIds = request.evidenceIds();
         if (evidenceIds != null && !evidenceIds.isEmpty()) {
             List<WorkEvidenceEntity> evidenceList = resolveAndReserveEvidence(
-                    booking, actor.userId(), MediaPurpose.BOOKING_WORK_EVIDENCE.name(),
+                    booking, actor.userId(), MediaPurpose.PRIVATE_IMAGE.name(),
                     "WORK_UPDATE", savedUpdate.getId(), evidenceIds, true, now);
             for (WorkEvidenceEntity ev : evidenceList) {
                 ev.setWorkUpdateId(savedUpdate.getId());
@@ -946,7 +946,7 @@ public class BookingLifecycleService {
             }
         }
         reserveEvidenceList(
-                booking, actorUserId, MediaPurpose.BOOKING_WORK_EVIDENCE.name(),
+                booking, actorUserId, MediaPurpose.PRIVATE_IMAGE.name(),
                 entityType, entityId, existingResolved, now);
         reserveEvidenceList(booking, actorUserId, purpose, entityType, entityId, newlyLinked, now);
         return resolved;

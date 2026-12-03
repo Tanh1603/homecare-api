@@ -25,6 +25,7 @@ import java.util.Collections;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -105,7 +106,7 @@ public class MediaLifecycleService {
         String safeUser = uploaderUserId.replaceAll("[^a-zA-Z0-9_-]", "_");
         String ext = SupabaseStorageClient.resolveExtension(normalizedContentType, request.fileName());
         String initialBucket = purpose.isPublic() ? properties.getStagingBucket() : purpose.defaultBucket();
-        String initialKey = purpose.name().toLowerCase() + "/" + safeUser + "/" + mediaId + ext;
+        String initialKey = purpose.name().toLowerCase(Locale.ROOT) + "/" + safeUser + "/" + mediaId + ext;
 
         Instant now = Instant.now();
         Instant uploadUrlExpiresAt = now.plusSeconds(SupabaseStorageClient.SIGNED_UPLOAD_URL_TTL_SECONDS);
@@ -270,7 +271,7 @@ public class MediaLifecycleService {
             String ext = SupabaseStorageClient.resolveExtension(
                     validated.detectedContentType(), snapshot.getOriginalFileName());
             finalBucket = properties.getPublicBucket();
-            finalKey = snapshot.getPurpose().name().toLowerCase() + "/" + snapshot.getId() + ext;
+            finalKey = snapshot.getPurpose().name().toLowerCase(Locale.ROOT) + "/" + snapshot.getId() + ext;
             String trackedBucket = finalBucket;
             String trackedKey = finalKey;
 
@@ -408,28 +409,27 @@ public class MediaLifecycleService {
                     reservationId.equals(a.getReservationId())
                             && (a.getStatus() == MediaStatus.RESERVED || a.getStatus() == MediaStatus.ATTACHED));
             if (allIdempotentMatch) {
+                String expectedOwnerService = ownerService.trim();
+                String expectedEntityType = trimToNull(ownerEntityType);
+                String expectedEntityId = trimToNull(ownerEntityId);
+                for (MediaAssetEntity asset : assets) {
+                    assertReservationMatch(asset, uploaderUserId, organizationId, requiredPurpose, true);
+                    if (!Objects.equals(expectedOwnerService, asset.getOwnerService())
+                            || !Objects.equals(expectedEntityType, asset.getOwnerEntityType())
+                            || !Objects.equals(expectedEntityId, asset.getOwnerEntityId())) {
+                        throw new DomainException(
+                                CommonErrorCode.CONFLICT,
+                                "Reservation " + reservationId + " belongs to a different target entity.");
+                    }
+                }
                 return assets;
             }
 
             Instant resExpires = now.plus(Duration.ofMinutes(Math.max(1, properties.getReservationSoftTtlMinutes())));
             for (MediaAssetEntity asset : assets) {
-                if (uploaderUserId != null && !uploaderUserId.isBlank()
-                        && !uploaderUserId.equals(asset.getUploaderUserId())) {
-                    throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN,
-                            "Media " + asset.getId() + " belongs to a different uploader.");
-                }
-                if (organizationId != null && asset.getOrganizationId() != null
-                        && !organizationId.equals(asset.getOrganizationId())) {
-                    throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN,
-                            "Media " + asset.getId() + " belongs to a different organization.");
-                }
+                assertReservationMatch(asset, uploaderUserId, organizationId, requiredPurpose, false);
                 if (asset.getOrganizationId() == null && organizationId != null) {
                     asset.setOrganizationId(organizationId);
-                }
-                if (requiredPurpose != null && asset.getPurpose() != requiredPurpose) {
-                    throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
-                            "Media " + asset.getId() + " has purpose " + asset.getPurpose()
-                                    + " instead of " + requiredPurpose + ".");
                 }
                 if (asset.getStatus() != MediaStatus.VERIFIED) {
                     throw new DomainException(CommonErrorCode.CONFLICT,
@@ -640,14 +640,14 @@ public class MediaLifecycleService {
         MediaPurpose purpose = MediaPurpose.fromString(purposeRaw);
         String declaredType = contentType == null || contentType.isBlank()
                 ? "application/octet-stream"
-                : contentType.trim().toLowerCase();
+                : contentType.trim().toLowerCase(Locale.ROOT);
         ValidatedMedia validated = MediaContentValidator.validate(bytes, purpose);
 
         UUID mediaId = UUID.randomUUID();
         String safeUser = uploaderUserId.replaceAll("[^a-zA-Z0-9_-]", "_");
         String ext = SupabaseStorageClient.resolveExtension(validated.detectedContentType(), fileName);
         String targetBucket = purpose.isPublic() ? properties.getPublicBucket() : purpose.defaultBucket();
-        String targetKey = purpose.name().toLowerCase() + "/" + safeUser + "/" + mediaId + ext;
+        String targetKey = purpose.name().toLowerCase(Locale.ROOT) + "/" + safeUser + "/" + mediaId + ext;
 
         Instant now = Instant.now();
         Instant sessionExpires = now.plus(Duration.ofHours(Math.max(1, properties.getSessionTtlHours())));
@@ -927,6 +927,31 @@ public class MediaLifecycleService {
             return true;
         } catch (DataIntegrityViolationException duplicate) {
             return false;
+        }
+    }
+
+    private static void assertReservationMatch(
+            MediaAssetEntity asset,
+            String uploaderUserId,
+            UUID organizationId,
+            MediaPurpose requiredPurpose,
+            boolean strictOrgMatch) {
+        if (uploaderUserId != null && !uploaderUserId.isBlank()
+                && !uploaderUserId.equals(asset.getUploaderUserId())) {
+            throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN,
+                    "Media " + asset.getId() + " belongs to a different uploader.");
+        }
+        if (organizationId != null
+                && ((strictOrgMatch && !organizationId.equals(asset.getOrganizationId()))
+                        || (!strictOrgMatch && asset.getOrganizationId() != null
+                                && !organizationId.equals(asset.getOrganizationId())))) {
+            throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN,
+                    "Media " + asset.getId() + " belongs to a different organization.");
+        }
+        if (requiredPurpose != null && asset.getPurpose() != requiredPurpose) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "Media " + asset.getId() + " has purpose " + asset.getPurpose()
+                            + " instead of " + requiredPurpose + ".");
         }
     }
 

@@ -325,7 +325,7 @@ class ExecutionAcceptanceDisputeFeature4Test {
 
         // 1. Fix #2: Already-ATTACHED work evidence is skipped when submitting completion
         UUID workMediaId = UUID.randomUUID();
-        when(storagePort.uploadForUser(any(), eq(tech), eq(MediaPurpose.BOOKING_WORK_EVIDENCE.name()), anyString(), anyString(), any()))
+        when(storagePort.uploadForUser(any(), eq(tech), eq(MediaPurpose.PRIVATE_IMAGE.name()), anyString(), anyString(), any()))
                 .thenReturn(new WorkEvidenceStoragePort.StoredObject("media-staging", "booking_work/work.jpg", workMediaId));
 
         BookingEntity compBooking = seedBooking(customer, providerId, tech, BookingStatus.IN_PROGRESS.name());
@@ -342,14 +342,14 @@ class ExecutionAcceptanceDisputeFeature4Test {
         assertThat(completed.status()).isEqualTo(BookingStatus.COMPLETED_PENDING_ACCEPTANCE.name());
         // Only once (at appendWorkUpdate), NOT twice on submitCompletionForAcceptance
         org.mockito.Mockito.verify(storagePort, org.mockito.Mockito.times(1))
-                .reserveAndEnqueueAttached(eq(tech), eq(providerId), eq(MediaPurpose.BOOKING_WORK_EVIDENCE.name()),
+                .reserveAndEnqueueAttached(eq(tech), eq(providerId), eq(MediaPurpose.PRIVATE_IMAGE.name()),
                         anyString(), any(), eq(List.of(workMediaId)), any());
 
         // 2. Fix #3: CUSTOMER_NO_SHOW preserves BOOKING_WORK_EVIDENCE for WorkEvidenceEntity,
         //    and uses BOOKING_NO_SHOW_EVIDENCE for direct confirmed mediaId
         UUID nsWorkMediaId = UUID.randomUUID();
         UUID nsDirectMediaId = UUID.randomUUID();
-        when(storagePort.uploadForUser(any(), eq(tech), eq(MediaPurpose.BOOKING_WORK_EVIDENCE.name()), eq("ns-work.jpg"), anyString(), any()))
+        when(storagePort.uploadForUser(any(), eq(tech), eq(MediaPurpose.PRIVATE_IMAGE.name()), eq("ns-work.jpg"), anyString(), any()))
                 .thenReturn(new WorkEvidenceStoragePort.StoredObject("media-staging", "booking_work/ns.jpg", nsWorkMediaId));
         when(storagePort.lookupConfirmedMedia(nsDirectMediaId))
                 .thenReturn(new WorkEvidenceStoragePort.StoredObject("media-staging", "no_show/direct.jpg", nsDirectMediaId));
@@ -364,7 +364,7 @@ class ExecutionAcceptanceDisputeFeature4Test {
                 techActor(tech), nsWorkBooking.getId(), EtagSupport.format(nsWorkBooking.getVersion()),
                 new CustomerNoShowRequest(nsUploaded.id(), "Khách vắng mặt"));
         org.mockito.Mockito.verify(storagePort).reserveAndEnqueueAttached(
-                eq(tech), eq(providerId), eq(MediaPurpose.BOOKING_WORK_EVIDENCE.name()),
+                eq(tech), eq(providerId), eq(MediaPurpose.PRIVATE_IMAGE.name()),
                 eq("BOOKING_NO_SHOW"), eq(nsWorkBooking.getId()), eq(List.of(nsWorkMediaId)), any());
 
         BookingEntity nsDirectBooking = seedBooking(customer, providerId, tech, BookingStatus.ASSIGNED.name());
@@ -374,7 +374,7 @@ class ExecutionAcceptanceDisputeFeature4Test {
                 techActor(tech), nsDirectBooking.getId(), EtagSupport.format(nsDirectBooking.getVersion()),
                 new CustomerNoShowRequest(nsDirectMediaId, "Khách không nghe máy"));
         org.mockito.Mockito.verify(storagePort).reserveAndEnqueueAttached(
-                eq(tech), eq(providerId), eq(MediaPurpose.BOOKING_NO_SHOW_EVIDENCE.name()),
+                eq(tech), eq(providerId), eq(MediaPurpose.PRIVATE_IMAGE.name()),
                 eq("BOOKING_NO_SHOW"), eq(nsDirectBooking.getId()), eq(List.of(nsDirectMediaId)), any());
 
         // 3. Fix #4: Dispute links attached WorkEvidence without re-reserve, unattached WorkEvidence
@@ -382,9 +382,9 @@ class ExecutionAcceptanceDisputeFeature4Test {
         UUID dispAttachedWorkMediaId = UUID.randomUUID();
         UUID dispUnattachedWorkMediaId = UUID.randomUUID();
         UUID dispDirectMediaId = UUID.randomUUID();
-        when(storagePort.uploadForUser(any(), eq(tech), eq(MediaPurpose.BOOKING_WORK_EVIDENCE.name()), eq("disp-attached.jpg"), anyString(), any()))
+        when(storagePort.uploadForUser(any(), eq(tech), eq(MediaPurpose.PRIVATE_IMAGE.name()), eq("disp-attached.jpg"), anyString(), any()))
                 .thenReturn(new WorkEvidenceStoragePort.StoredObject("media-staging", "booking_work/disp-a.jpg", dispAttachedWorkMediaId));
-        when(storagePort.uploadForUser(any(), eq(tech), eq(MediaPurpose.BOOKING_WORK_EVIDENCE.name()), eq("disp-unattached.jpg"), anyString(), any()))
+        when(storagePort.uploadForUser(any(), eq(tech), eq(MediaPurpose.PRIVATE_IMAGE.name()), eq("disp-unattached.jpg"), anyString(), any()))
                 .thenReturn(new WorkEvidenceStoragePort.StoredObject("media-staging", "booking_work/disp-u.jpg", dispUnattachedWorkMediaId));
         when(storagePort.lookupConfirmedMedia(dispDirectMediaId))
                 .thenReturn(new WorkEvidenceStoragePort.StoredObject("media-staging", "dispute/direct.jpg", dispDirectMediaId));
@@ -412,13 +412,13 @@ class ExecutionAcceptanceDisputeFeature4Test {
                 .reserveAndEnqueueAttached(anyString(), eq(providerId), anyString(), anyString(), any(), eq(List.of(dispAttachedWorkMediaId)), any());
         // Unattached WorkEvidence reserved under uploader (tech) + BOOKING_WORK_EVIDENCE
         org.mockito.Mockito.verify(storagePort).reserveAndEnqueueAttached(
-                eq(tech), eq(providerId), eq(MediaPurpose.BOOKING_WORK_EVIDENCE.name()),
+                eq(tech), eq(providerId), eq(MediaPurpose.PRIVATE_IMAGE.name()),
                 eq("DISPUTE"), eq(disputeResp.id()), eq(List.of(dispUnattachedWorkMediaId)), any());
         assertThat(workEvidenceRepository.findById(unattachedWork.id()).orElseThrow().getStatus())
                 .isEqualTo("ATTACHED");
-        // Direct dispute upload reserved under caller (customer) + DISPUTE_EVIDENCE
+        // Direct dispute upload reserved under caller (customer) + PRIVATE_EVIDENCE
         org.mockito.Mockito.verify(storagePort).reserveAndEnqueueAttached(
-                eq(customer), eq(providerId), eq(MediaPurpose.DISPUTE_EVIDENCE.name()),
+                eq(customer), eq(providerId), eq(MediaPurpose.PRIVATE_EVIDENCE.name()),
                 eq("DISPUTE"), eq(disputeResp.id()), eq(List.of(dispDirectMediaId)), any());
     }
 

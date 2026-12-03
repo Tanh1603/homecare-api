@@ -78,7 +78,7 @@ public class BookingMediaAdapter implements WorkEvidenceStoragePort {
         return uploadForUser(
                 bookingId,
                 "system",
-                MediaPurpose.BOOKING_WORK_EVIDENCE.name(),
+                MediaPurpose.PRIVATE_IMAGE.name(),
                 originalFilename,
                 contentType,
                 bytes);

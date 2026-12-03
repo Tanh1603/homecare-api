@@ -92,7 +92,7 @@ public class CommerceMediaAdapter {
                     List.of(newMediaId),
                     actor != null ? actor.userId() : "",
                     merchant.getOrganizationId(),
-                    MediaPurpose.CATALOG_PRODUCT_IMAGE.name(),
+                    MediaPurpose.PUBLIC_IMAGE.name(),
                     SERVICE_NAME,
                     "PRODUCT",
                     item.getId().toString());

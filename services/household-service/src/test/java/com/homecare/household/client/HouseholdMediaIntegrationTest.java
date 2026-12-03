@@ -78,7 +78,7 @@ class HouseholdMediaIntegrationTest {
 
         ArgumentCaptor<UUID> resCaptor = ArgumentCaptor.forClass(UUID.class);
         verify(mockClient).reserveMedia(resCaptor.capture(), eq(List.of(mediaId)), eq("cust-1"), eq(null),
-                eq(MediaPurpose.WARRANTY_EVIDENCE.name()), eq("household-service"),
+                eq(MediaPurpose.PRIVATE_EVIDENCE.name()), eq("household-service"),
                 eq("WARRANTY"), eq(warrantyId.toString()));
 
         UUID committedResId = resCaptor.getValue();

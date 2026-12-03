@@ -14,6 +14,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.homecare.common.error.DomainException;
+import com.homecare.common.storage.MediaPurpose;
 import com.homecare.common.storage.SupabaseStorageClient;
 import com.homecare.common.storage.SupabaseStorageClient.FetchedObject;
 import com.homecare.common.storage.SupabaseStorageClient.PresignedUploadResult;
@@ -85,7 +86,7 @@ class MediaLifecycleServiceTest {
                 });
 
         InitUploadResponse res = service.initUpload("user-1", new InitUploadRequest(
-                "ORG_LEGAL_EVIDENCE", "license.pdf", "application/pdf", 100L, null));
+                "PRIVATE_DOCUMENT", "license.pdf", "application/pdf", 100L, null));
         assertThat(res.bucket()).isEqualTo("organization-evidence");
         assertThat(assetRepository.findById(res.mediaId()).orElseThrow().getStatus()).isEqualTo(MediaStatus.PENDING);
 
@@ -94,7 +95,7 @@ class MediaLifecycleServiceTest {
                 .thenThrow(new IllegalStateException("Supabase timeout"));
 
         assertThatThrownBy(() -> service.initUpload("user-1", new InitUploadRequest(
-                "ORG_LEGAL_EVIDENCE", "bad.pdf", "application/pdf", 100L, null)))
+                "PRIVATE_DOCUMENT", "bad.pdf", "application/pdf", 100L, null)))
                 .isInstanceOf(IllegalStateException.class);
         assertThat(assetRepository.findAll().stream().filter(a -> a.getStatus() == MediaStatus.CANCELLED)).hasSize(1);
     }
@@ -109,7 +110,7 @@ class MediaLifecycleServiceTest {
                 .thenAnswer(inv -> "https://cdn.supa/" + inv.getArgument(1));
 
         InitUploadResponse init = service.initUpload("seller-1", new InitUploadRequest(
-                "CATALOG_PRODUCT_IMAGE", "washer.png", "image/png", (long) png.length, null));
+                "PUBLIC_IMAGE", "washer.png", "image/png", (long) png.length, null));
         assertThat(init.bucket()).isEqualTo("media-staging");
         assertThat(init.visibility()).isEqualTo("PUBLIC");
         assertThat(init.immutable()).isFalse();
@@ -117,7 +118,7 @@ class MediaLifecycleServiceTest {
         MediaAssetResponse confirmed = service.confirmUpload(init.mediaId(), "seller-1");
         assertThat(confirmed.status()).isEqualTo("VERIFIED");
         assertThat(confirmed.bucket()).isEqualTo("public-catalog");
-        assertThat(confirmed.publicUrl()).startsWith("https://cdn.supa/catalog_product_image/");
+        assertThat(confirmed.publicUrl()).startsWith("https://cdn.supa/public_image/");
         assertThat(confirmed.sha256()).hasSize(64);
         verify(remoteStorage).uploadBytes(eq("public-catalog"), anyString(), eq(png), eq("image/png"), eq(true));
         verify(remoteStorage).deleteObjectOrThrow(eq("media-staging"), eq(init.objectKey()));
@@ -132,7 +133,7 @@ class MediaLifecycleServiceTest {
     void rejectsSpoofedContentOversizedAndUnauthorizedUsers() {
         stubPresignedUrl();
         InitUploadResponse init = service.initUpload("owner-1", new InitUploadRequest(
-                "BOOKING_WORK_EVIDENCE", "photo.jpg", "image/jpeg", 50L, null));
+                "PRIVATE_IMAGE", "photo.jpg", "image/jpeg", 50L, null));
 
         // Stranger cannot confirm or read private media
         assertThatThrownBy(() -> service.confirmUpload(init.mediaId(), "stranger-2"))
@@ -144,7 +145,7 @@ class MediaLifecycleServiceTest {
 
         // Oversized expectation rejected at init
         assertThatThrownBy(() -> service.initUpload("owner-1", new InitUploadRequest(
-                "BOOKING_WORK_EVIDENCE", "huge.jpg", "image/jpeg", 10_000_000L, null)))
+                "PRIVATE_IMAGE", "huge.jpg", "image/jpeg", 10_000_000L, null)))
                 .isInstanceOf(DomainException.class);
 
         // Spoofed bytes rejected on confirm and record marked CANCELLED for deletion
@@ -163,7 +164,7 @@ class MediaLifecycleServiceTest {
         byte[] jpeg = createTinyImage("jpeg");
         stubPresignedUrl();
         InitUploadResponse pendingCancel = service.initUpload("u1", new InitUploadRequest(
-                "BOOKING_WORK_EVIDENCE", "cancel.jpg", "image/jpeg", null, null));
+                "PRIVATE_IMAGE", "cancel.jpg", "image/jpeg", null, null));
 
         service.cancelUpload(pendingCancel.mediaId(), "u1", false);
         MediaAssetEntity cancelled = assetRepository.findById(pendingCancel.mediaId()).orElseThrow();
@@ -185,7 +186,7 @@ class MediaLifecycleServiceTest {
 
         // Unattached VERIFIED past 24h TTL expires and is cleaned up
         InitUploadResponse abandoned = service.initUpload("u1", new InitUploadRequest(
-                "BOOKING_WORK_EVIDENCE", "abandoned.jpg", "image/jpeg", (long) jpeg.length, null));
+                "PRIVATE_IMAGE", "abandoned.jpg", "image/jpeg", (long) jpeg.length, null));
         when(remoteStorage.downloadObject(eq("booking-work-evidence"), eq(abandoned.objectKey())))
                 .thenReturn(new FetchedObject(jpeg, "image/jpeg", jpeg.length));
         service.confirmUpload(abandoned.mediaId(), "u1");
@@ -205,14 +206,14 @@ class MediaLifecycleServiceTest {
         byte[] jpeg = createTinyImage("jpeg");
         stubPresignedUrl();
         InitUploadResponse upload = service.initUpload("tech-1", new InitUploadRequest(
-                "BOOKING_WORK_EVIDENCE", "work.jpg", "image/jpeg", (long) jpeg.length, null));
+                "PRIVATE_IMAGE", "work.jpg", "image/jpeg", (long) jpeg.length, null));
         when(remoteStorage.downloadObject(eq("booking-work-evidence"), eq(upload.objectKey())))
                 .thenReturn(new FetchedObject(jpeg, "image/jpeg", jpeg.length));
         service.confirmUpload(upload.mediaId(), "tech-1");
 
         UUID reservationId = UUID.randomUUID();
         service.reserveMedia(reservationId, List.of(upload.mediaId()), "tech-1", null,
-                "BOOKING_WORK_EVIDENCE", "booking-service", "BOOKING", "b-1");
+                "PRIVATE_IMAGE", "booking-service", "BOOKING", "b-1");
 
         // Tightened private read: once RESERVED/ATTACHED, uploader cannot bypass domain auth via direct read; admin can
         assertThatThrownBy(() -> service.getMetadata(upload.mediaId(), "tech-1", false))
@@ -252,7 +253,7 @@ class MediaLifecycleServiceTest {
         byte[] jpeg = createTinyImage("jpeg");
         stubPresignedUrl();
         InitUploadResponse upload = service.initUpload("u1", new InitUploadRequest(
-                "BOOKING_WORK_EVIDENCE", "race.jpg", "image/jpeg", (long) jpeg.length, null));
+                "PRIVATE_IMAGE", "race.jpg", "image/jpeg", (long) jpeg.length, null));
         when(remoteStorage.downloadObject(eq("booking-work-evidence"), eq(upload.objectKey())))
                 .thenReturn(new FetchedObject(jpeg, "image/jpeg", jpeg.length));
         service.confirmUpload(upload.mediaId(), "u1");
@@ -270,7 +271,7 @@ class MediaLifecycleServiceTest {
                 go.await();
                 try {
                     service.reserveMedia(UUID.randomUUID(), List.of(upload.mediaId()), "u1", null,
-                            "BOOKING_WORK_EVIDENCE", "booking-service", "BOOKING", "b-race");
+                            "PRIVATE_IMAGE", "booking-service", "BOOKING", "b-race");
                     return true;
                 } catch (Exception ex) {
                     return false;
@@ -299,7 +300,7 @@ class MediaLifecycleServiceTest {
         byte[] png = createTinyImage("png");
         stubPresignedUrl();
         InitUploadResponse upload = service.initUpload("seller-1", new InitUploadRequest(
-                "CATALOG_PRODUCT_IMAGE", "interrupted.png", "image/png", (long) png.length, null));
+                "PUBLIC_IMAGE", "interrupted.png", "image/png", (long) png.length, null));
         when(remoteStorage.downloadObject(eq("media-staging"), eq(upload.objectKey())))
                 .thenReturn(new FetchedObject(png, "image/png", png.length));
         doThrow(new IllegalStateException("Network interruption after promotion"))
@@ -313,7 +314,7 @@ class MediaLifecycleServiceTest {
         // Both staging and target public key are tracked!
         assertThat(interrupted.getStagingObjectKey()).isEqualTo(upload.objectKey());
         assertThat(interrupted.getBucket()).isEqualTo("public-catalog");
-        assertThat(interrupted.getObjectKey()).startsWith("catalog_product_image/");
+        assertThat(interrupted.getObjectKey()).startsWith("public_image/");
 
         interrupted.setExpiresAt(Instant.now().minusSeconds(60));
         interrupted.setUploadUrlExpiresAt(Instant.now().minusSeconds(60));
@@ -355,20 +356,20 @@ class MediaLifecycleServiceTest {
                 .thenAnswer(inv -> "https://cdn.supa/" + inv.getArgument(1));
 
         InitUploadResponse oldInit = service.initUpload("seller-1", new InitUploadRequest(
-                "CATALOG_PRODUCT_IMAGE", "old.png", "image/png", (long) png.length, null));
+                "PUBLIC_IMAGE", "old.png", "image/png", (long) png.length, null));
         service.confirmUpload(oldInit.mediaId(), "seller-1");
         UUID oldRes = UUID.randomUUID();
         service.reserveMedia(oldRes, List.of(oldInit.mediaId()), "seller-1", null,
-                "CATALOG_PRODUCT_IMAGE", "commerce-service", "PRODUCT", "prod-1");
+                "PUBLIC_IMAGE", "commerce-service", "PRODUCT", "prod-1");
         service.finalizeAttachment(UUID.randomUUID(), "media.attached.v1", oldRes,
                 List.of(oldInit.mediaId()), "commerce-service", "PRODUCT", "prod-1", List.of());
 
         InitUploadResponse newInit = service.initUpload("seller-1", new InitUploadRequest(
-                "CATALOG_PRODUCT_IMAGE", "new.png", "image/png", (long) png.length, null));
+                "PUBLIC_IMAGE", "new.png", "image/png", (long) png.length, null));
         service.confirmUpload(newInit.mediaId(), "seller-1");
         UUID newRes = UUID.randomUUID();
         service.reserveMedia(newRes, List.of(newInit.mediaId()), "seller-1", null,
-                "CATALOG_PRODUCT_IMAGE", "commerce-service", "PRODUCT", "prod-1");
+                "PUBLIC_IMAGE", "commerce-service", "PRODUCT", "prod-1");
         int[] counts = service.finalizeAttachment(UUID.randomUUID(), "media.attached.v1", newRes,
                 List.of(newInit.mediaId()), "commerce-service", "PRODUCT", "prod-1", List.of(oldInit.mediaId()));
 
@@ -378,6 +379,95 @@ class MediaLifecycleServiceTest {
                 .isEqualTo(MediaStatus.ATTACHED);
         assertThat(assetRepository.findById(oldInit.mediaId()).orElseThrow().getStatus())
                 .isEqualTo(MediaStatus.DELETE_PENDING);
+    }
+
+    @Test
+    void legacyPurposeAliasesNormalizeToCanonicalPoliciesAcrossUploadAndReserve() throws Exception {
+        byte[] jpeg = createTinyImage("jpeg");
+        stubPresignedUrl();
+        InitUploadResponse init = service.initUpload("user-legacy", new InitUploadRequest(
+                "ORG_LEGAL_EVIDENCE", "legacy.jpg", "image/jpeg", (long) jpeg.length, null));
+        assertThat(init.purpose()).isEqualTo("PRIVATE_DOCUMENT");
+
+        when(remoteStorage.downloadObject(eq("organization-evidence"), eq(init.objectKey())))
+                .thenReturn(new FetchedObject(jpeg, "image/jpeg", jpeg.length));
+        MediaAssetResponse confirmed = service.confirmUpload(init.mediaId(), "user-legacy");
+        assertThat(confirmed.purpose()).isEqualTo("PRIVATE_DOCUMENT");
+
+        List<MediaAssetEntity> reserved = service.reserveMedia(
+                UUID.randomUUID(), List.of(init.mediaId()), "user-legacy", null,
+                "PRIVATE_DOCUMENT", "provider-service", "ORGANIZATION", "org-legacy");
+        assertThat(reserved).hasSize(1);
+        assertThat(reserved.get(0).getPurpose()).isEqualTo(MediaPurpose.PRIVATE_DOCUMENT);
+    }
+
+    @Test
+    void enforcesCrossOrganizationCrossPurposeAndPreventsAttachedReassignment() throws Exception {
+        byte[] jpeg = createTinyImage("jpeg");
+        stubPresignedUrl();
+        UUID orgA = UUID.randomUUID();
+        UUID orgB = UUID.randomUUID();
+
+        InitUploadResponse init = service.initUpload("user-auth", new InitUploadRequest(
+                "PRIVATE_EVIDENCE", "proof.jpg", "image/jpeg", (long) jpeg.length, orgA));
+        when(remoteStorage.downloadObject(eq("booking-work-evidence"), eq(init.objectKey())))
+                .thenReturn(new FetchedObject(jpeg, "image/jpeg", jpeg.length));
+        service.confirmUpload(init.mediaId(), "user-auth");
+
+        // Cross-organization reservation rejected
+        assertThatThrownBy(() -> service.reserveMedia(
+                UUID.randomUUID(), List.of(init.mediaId()), "user-auth", orgB,
+                "PRIVATE_EVIDENCE", "booking-service", "DISPUTE", "d-1"))
+                .isInstanceOf(DomainException.class)
+                .hasMessageContaining("different organization");
+
+        // Cross-purpose reservation rejected
+        assertThatThrownBy(() -> service.reserveMedia(
+                UUID.randomUUID(), List.of(init.mediaId()), "user-auth", orgA,
+                "PUBLIC_IMAGE", "commerce-service", "PRODUCT", "p-1"))
+                .isInstanceOf(DomainException.class)
+                .hasMessageContaining("instead of PUBLIC_IMAGE");
+
+        // Valid reservation + attach, then reassignment attempt rejected
+        UUID resId = UUID.randomUUID();
+        service.reserveMedia(resId, List.of(init.mediaId()), "user-auth", orgA,
+                "PRIVATE_EVIDENCE", "booking-service", "DISPUTE", "d-1");
+        service.finalizeAttachment(UUID.randomUUID(), "media.attached.v1", resId,
+                List.of(init.mediaId()), "booking-service", "DISPUTE", "d-1", List.of());
+
+        assertThatThrownBy(() -> service.reserveMedia(
+                UUID.randomUUID(), List.of(init.mediaId()), "user-auth", orgA,
+                "PRIVATE_EVIDENCE", "booking-service", "DISPUTE", "d-2"))
+                .isInstanceOf(DomainException.class)
+                .hasMessageContaining("not VERIFIED");
+
+        // Idempotent retry with same reservationId succeeds when all attributes match
+        List<MediaAssetEntity> idempotentOk = service.reserveMedia(
+                resId, List.of(init.mediaId()), "user-auth", orgA,
+                "PRIVATE_EVIDENCE", "booking-service", "DISPUTE", "d-1");
+        assertThat(idempotentOk).hasSize(1);
+
+        // Idempotent retry with mismatched uploader, org, policy, or target entity is rejected
+        assertThatThrownBy(() -> service.reserveMedia(
+                resId, List.of(init.mediaId()), "other-user", orgA,
+                "PRIVATE_EVIDENCE", "booking-service", "DISPUTE", "d-1"))
+                .isInstanceOf(DomainException.class)
+                .hasMessageContaining("different uploader");
+        assertThatThrownBy(() -> service.reserveMedia(
+                resId, List.of(init.mediaId()), "user-auth", orgB,
+                "PRIVATE_EVIDENCE", "booking-service", "DISPUTE", "d-1"))
+                .isInstanceOf(DomainException.class)
+                .hasMessageContaining("different organization");
+        assertThatThrownBy(() -> service.reserveMedia(
+                resId, List.of(init.mediaId()), "user-auth", orgA,
+                "PUBLIC_IMAGE", "booking-service", "DISPUTE", "d-1"))
+                .isInstanceOf(DomainException.class)
+                .hasMessageContaining("instead of PUBLIC_IMAGE");
+        assertThatThrownBy(() -> service.reserveMedia(
+                resId, List.of(init.mediaId()), "user-auth", orgA,
+                "PRIVATE_EVIDENCE", "booking-service", "DISPUTE", "d-other"))
+                .isInstanceOf(DomainException.class)
+                .hasMessageContaining("different target entity");
     }
 
     private void stubPresignedUrl() {
