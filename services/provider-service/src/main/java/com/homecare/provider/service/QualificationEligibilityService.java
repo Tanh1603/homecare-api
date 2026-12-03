@@ -234,7 +234,7 @@ public class QualificationEligibilityService {
             boolean eligible = !category.isRequiresQualification();
             String reason = eligible
                     ? null
-                    : "Danh mục " + category.getCode() + " yêu cầu xác minh nhưng chưa có cấu hình hồ sơ.";
+                    : "Danh mục " + category.getCode() + " chưa cấu hình hồ sơ yêu cầu hợp lệ.";
             return new CategoryEligibilityResponse(
                     category.getId(),
                     category.getCode(),
@@ -261,7 +261,7 @@ public class QualificationEligibilityService {
                 category.getName(),
                 category.getRiskLevel(),
                 category.isActive(),
-                category.isRequiresQualification() || items.stream().anyMatch(RequirementEligibilityItem::required),
+                items.stream().anyMatch(RequirementEligibilityItem::required),
                 allRequiredSatisfied,
                 allRequiredSatisfied ? null : blockingReason,
                 items);

@@ -296,11 +296,14 @@ public class BookingLifecycleService {
                     Integer categoryDefault = offering.getHasCategoryBounds()
                             ? offering.getDefaultWorkmanshipDays()
                             : null;
+                    String authoritativeCategory = (offering.getCategory() != null && !offering.getCategory().isBlank())
+                            ? offering.getCategory().trim()
+                            : finalDeviceType;
                     snapshotService.recordCommitmentSnapshot(
                             bookingId,
                             null,
                             1,
-                            finalDeviceType,
+                            authoritativeCategory,
                             committedWorkmanshipDays,
                             List.of(),
                             "Fixed-price booking commitment",

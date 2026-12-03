@@ -8,6 +8,8 @@ import com.homecare.common.security.RbacConstants;
 import com.homecare.common.storage.MediaPurpose;
 import com.homecare.common.web.EtagSupport;
 import com.homecare.common.web.PageResponse;
+import com.homecare.provider.entity.CredentialEntity;
+import com.homecare.provider.entity.CredentialStatus;
 import com.homecare.provider.entity.CredentialTargetScope;
 import com.homecare.provider.entity.ProviderEntity;
 import com.homecare.provider.exception.ProviderErrorCode;
@@ -35,6 +37,7 @@ import com.homecare.provider.organization.repository.OrganizationRepository;
 import com.homecare.provider.organization.repository.ProviderOutboxEventRepository;
 import com.homecare.provider.organization.security.OrgContext;
 import com.homecare.provider.repository.CredentialDocumentRepository;
+import com.homecare.provider.repository.CredentialHistoryRepository;
 import com.homecare.provider.repository.CredentialRepository;
 import com.homecare.provider.repository.ProviderRepository;
 import com.homecare.provider.service.PlatformGovernanceService;
@@ -43,6 +46,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
@@ -74,6 +78,7 @@ public class OrganizationDomainService {
     private final ProviderRepository providerRepository;
     private final CredentialRepository credentialRepository;
     private final CredentialDocumentRepository credentialDocumentRepository;
+    private final CredentialHistoryRepository credentialHistoryRepository;
     private final SupabaseRoleClient supabaseRoleClient;
     private final PlatformGovernanceService governanceService;
     private final ProviderMediaAdapter mediaAdapter;
@@ -375,20 +380,7 @@ public class OrganizationDomainService {
         if (containsEvidenceKey(org.getIdentityEvidenceRefs(), objectKey)) {
             return;
         }
-        boolean matchedQualification = providerRepository.findByOrganizationId(orgId)
-                .map(provider -> {
-                    List<UUID> credIds = credentialRepository
-                            .findByOwnerTypeAndOwnerIdOrderByUpdatedAtDescCreatedAtDesc(
-                                    CredentialTargetScope.ORGANIZATION, provider.getId())
-                            .stream()
-                            .map(c -> c.getId())
-                            .toList();
-                    return !credIds.isEmpty() && credentialDocumentRepository
-                            .findByCredentialIdInOrderByCreatedAtAsc(credIds)
-                            .stream()
-                            .anyMatch(d -> objectKey.equals(d.getObjectKey()));
-                })
-                .orElse(false);
+        boolean matchedQualification = matchesCredentialEvidence(orgId, objectKey, false);
         if (matchedQualification) {
             return;
         }
@@ -411,20 +403,7 @@ public class OrganizationDomainService {
         if (containsEvidenceKey(org.getIdentityEvidenceRefs(), target)) {
             return;
         }
-        boolean matchedQualification = providerRepository.findByOrganizationId(orgId)
-                .map(provider -> {
-                    List<UUID> credIds = credentialRepository
-                            .findByOwnerTypeAndOwnerIdOrderByUpdatedAtDescCreatedAtDesc(
-                                    CredentialTargetScope.ORGANIZATION, provider.getId())
-                            .stream()
-                            .map(c -> c.getId())
-                            .toList();
-                    return !credIds.isEmpty() && credentialDocumentRepository
-                            .findByCredentialIdInOrderByCreatedAtAsc(credIds)
-                            .stream()
-                            .anyMatch(d -> mediaId.equals(d.getMediaId()));
-                })
-                .orElse(false);
+        boolean matchedQualification = matchesCredentialEvidence(orgId, target, true);
         if (matchedQualification) {
             return;
         }
@@ -436,10 +415,65 @@ public class OrganizationDomainService {
     public void assertEvidenceDeletable(UUID orgId, String userId, boolean isAdmin, String objectKey) {
         assertEvidenceObjectKeyAuthorized(orgId, userId, isAdmin, objectKey);
         OrganizationEntity org = loadAuthorizedOrganization(orgId, userId, isAdmin);
-        if (containsEvidenceKey(org.getIdentityEvidenceRefs(), objectKey)) {
+        if (containsEvidenceKey(org.getIdentityEvidenceRefs(), objectKey)
+                || isImmutableCredentialEvidence(orgId, objectKey)) {
             throw new DomainException(CommonErrorCode.OPERATION_FORBIDDEN,
-                    "Attached organization verification evidence is immutable and cannot be deleted.");
+                    "Attached verification evidence is immutable and cannot be deleted.");
         }
+    }
+
+    private boolean matchesCredentialEvidence(UUID orgId, String target, boolean isMediaId) {
+        return providerRepository.findByOrganizationId(orgId)
+                .map(provider -> {
+                    List<UUID> credIds = credentialRepository
+                            .findByOwnerTypeAndOwnerIdOrderByUpdatedAtDescCreatedAtDesc(
+                                    CredentialTargetScope.ORGANIZATION, provider.getId())
+                            .stream()
+                            .map(CredentialEntity::getId)
+                            .toList();
+                    boolean inCurrent = !credIds.isEmpty() && credentialDocumentRepository
+                            .findByCredentialIdInOrderByCreatedAtAsc(credIds)
+                            .stream()
+                            .anyMatch(d -> isMediaId
+                                    ? target.equals(d.getMediaId() != null ? d.getMediaId().toString() : null)
+                                    : target.equals(d.getObjectKey()));
+                    if (inCurrent) {
+                        return true;
+                    }
+                    return credentialHistoryRepository
+                            .findByOwnerTypeAndOwnerIdOrderByOccurredAtDesc(
+                                    CredentialTargetScope.ORGANIZATION, provider.getId())
+                            .stream()
+                            .anyMatch(h -> containsEvidenceKey(h.getDocumentsJson(), target));
+                })
+                .orElse(false);
+    }
+
+    private boolean isImmutableCredentialEvidence(UUID orgId, String objectKey) {
+        return providerRepository.findByOrganizationId(orgId)
+                .map(provider -> {
+                    List<UUID> auditedCredIds = credentialRepository
+                            .findByOwnerTypeAndOwnerIdOrderByUpdatedAtDescCreatedAtDesc(
+                                    CredentialTargetScope.ORGANIZATION, provider.getId())
+                            .stream()
+                            .filter(c -> c.getStatus() != CredentialStatus.PENDING || c.getVerifiedAt() != null)
+                            .map(CredentialEntity::getId)
+                            .toList();
+                    boolean inAuditedCurrent = !auditedCredIds.isEmpty() && credentialDocumentRepository
+                            .findByCredentialIdInOrderByCreatedAtAsc(auditedCredIds)
+                            .stream()
+                            .anyMatch(d -> objectKey.equals(d.getObjectKey()));
+                    if (inAuditedCurrent) {
+                        return true;
+                    }
+                    return credentialHistoryRepository
+                            .findByOwnerTypeAndOwnerIdOrderByOccurredAtDesc(
+                                    CredentialTargetScope.ORGANIZATION, provider.getId())
+                            .stream()
+                            .filter(h -> Set.of("VERIFIED", "REJECTED", "REVOKED").contains(h.getEventType()))
+                            .anyMatch(h -> containsEvidenceKey(h.getDocumentsJson(), objectKey));
+                })
+                .orElse(false);
     }
 
     private OrganizationEntity loadAuthorizedOrganization(UUID orgId, String userId, boolean isAdmin) {

@@ -99,6 +99,8 @@ public class ServiceCategoryService {
 
         public static ServiceCategoryResponse from(
                 ServiceCategoryEntity e, List<CategoryRequirementResponse> requirements) {
+            List<CategoryRequirementResponse> safeReqs = requirements != null ? requirements : List.of();
+            boolean requiresQual = safeReqs.stream().anyMatch(CategoryRequirementResponse::required);
             return new ServiceCategoryResponse(
                     e.getId(),
                     e.getCode(),
@@ -109,12 +111,12 @@ public class ServiceCategoryService {
                     e.getIconName(),
                     e.getDisplayOrder(),
                     e.isActive(),
-                    e.isRequiresQualification(),
+                    requiresQual,
                     e.getRiskLevel() != null ? e.getRiskLevel() : CategoryRiskLevel.LOW,
                     e.getMinWorkmanshipDays(),
                     e.getMaxWorkmanshipDays(),
                     e.getDefaultWorkmanshipDays(),
-                    requirements != null ? requirements : List.of());
+                    safeReqs);
         }
     }
 
@@ -145,6 +147,7 @@ public class ServiceCategoryService {
                 long offeringCount,
                 List<CategoryRequirementResponse> requirements) {
             List<CategoryRequirementResponse> safeReqs = requirements != null ? requirements : List.of();
+            boolean requiresQual = safeReqs.stream().anyMatch(CategoryRequirementResponse::required);
             long reqCount = safeReqs.size();
             return new AdminServiceCategoryResponse(
                     e.getId(),
@@ -156,7 +159,7 @@ public class ServiceCategoryService {
                     e.getIconName(),
                     e.getDisplayOrder(),
                     e.isActive(),
-                    e.isRequiresQualification(),
+                    requiresQual,
                     e.getRiskLevel() != null ? e.getRiskLevel() : CategoryRiskLevel.LOW,
                     e.getMinWorkmanshipDays(),
                     e.getMaxWorkmanshipDays(),
@@ -279,9 +282,12 @@ public class ServiceCategoryService {
         List<CategoryRequirementEntity> preparedReqs = req.requirements() != null
                 ? buildAndValidateRequirements(id, req.requirements(), active, now)
                 : List.of();
-        boolean requiresQual = req.requirements() != null
-                ? preparedReqs.stream().anyMatch(CategoryRequirementEntity::isRequired)
-                : Boolean.TRUE.equals(req.requiresQualification());
+        boolean requiresQual = preparedReqs.stream().anyMatch(CategoryRequirementEntity::isRequired);
+        if (req.requiresQualification() != null && req.requiresQualification() != requiresQual) {
+            throw new DomainException(
+                    CommonErrorCode.VALIDATION_FAILED,
+                    "requiresQualification được suy diễn tự động từ category_requirements và không thể đặt mâu thuẫn.");
+        }
         CategoryRiskLevel riskLevel = req.riskLevel() != null
                 ? req.riskLevel()
                 : (requiresQual ? CategoryRiskLevel.HIGH : CategoryRiskLevel.LOW);
@@ -362,13 +368,16 @@ public class ServiceCategoryService {
             requirementRepository.deleteByCategoryId(existing.getId());
             requirementRepository.flush();
             finalReqs = nextReqs.isEmpty() ? List.of() : requirementRepository.saveAll(nextReqs);
-            existing.setRequiresQualification(finalReqs.stream().anyMatch(CategoryRequirementEntity::isRequired));
         } else {
-            if (req.requiresQualification() != null) {
-                existing.setRequiresQualification(req.requiresQualification());
-            }
             finalReqs = requirementRepository.findByCategoryIdOrderByDisplayOrderAscCreatedAtAsc(existing.getId());
         }
+        boolean derivedRequiresQual = finalReqs.stream().anyMatch(CategoryRequirementEntity::isRequired);
+        if (req.requiresQualification() != null && req.requiresQualification() != derivedRequiresQual) {
+            throw new DomainException(
+                    CommonErrorCode.VALIDATION_FAILED,
+                    "requiresQualification được suy diễn tự động từ category_requirements và không thể cập nhật độc lập.");
+        }
+        existing.setRequiresQualification(derivedRequiresQual);
 
         int minDays = req.minWorkmanshipDays() != null ? req.minWorkmanshipDays() : existing.getMinWorkmanshipDays();
         int maxDays = req.maxWorkmanshipDays() != null ? req.maxWorkmanshipDays() : existing.getMaxWorkmanshipDays();

@@ -11,12 +11,12 @@ import com.homecare.common.storage.MediaPurpose;
 import com.homecare.provider.entity.CategoryRequirementEntity;
 import com.homecare.provider.entity.CredentialDocumentEntity;
 import com.homecare.provider.entity.CredentialEntity;
+import com.homecare.provider.entity.CredentialHistoryEntity;
 import com.homecare.provider.entity.CredentialStatus;
 import com.homecare.provider.entity.CredentialTargetScope;
 import com.homecare.provider.entity.CredentialTypeEntity;
 import com.homecare.provider.entity.EffectiveRequirementStatus;
 import com.homecare.provider.entity.ProviderEntity;
-import com.homecare.provider.entity.ServiceCategoryEntity;
 import com.homecare.provider.entity.ServiceOffering;
 import com.homecare.provider.exception.ProviderErrorCode;
 import com.homecare.provider.media.ProviderMediaAdapter;
@@ -24,6 +24,7 @@ import com.homecare.provider.organization.entity.ProviderOutboxEventEntity;
 import com.homecare.provider.organization.repository.ProviderOutboxEventRepository;
 import com.homecare.provider.repository.CategoryRequirementRepository;
 import com.homecare.provider.repository.CredentialDocumentRepository;
+import com.homecare.provider.repository.CredentialHistoryRepository;
 import com.homecare.provider.repository.CredentialRepository;
 import com.homecare.provider.repository.CredentialTypeRepository;
 import com.homecare.provider.repository.ProviderRepository;
@@ -45,6 +46,7 @@ import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -52,6 +54,7 @@ import tools.jackson.databind.ObjectMapper;
 public class CredentialService {
 
     private static final Pattern CODE_PATTERN = Pattern.compile("^[A-Z0-9_]{2,60}$");
+    private static final Set<String> REVIEW_HISTORY_EVENTS = Set.of("VERIFIED", "REJECTED", "REVOKED");
 
     public record CredentialTypeResponse(
             UUID id,
@@ -110,10 +113,25 @@ public class CredentialService {
             Instant createdAt,
             Instant updatedAt) {}
 
+    public record CredentialHistoryResponse(
+            UUID id,
+            UUID credentialId,
+            String eventType,
+            CredentialStatus status,
+            String certificateNumber,
+            String issuedBy,
+            Instant issuedAt,
+            Instant expiresAt,
+            String reason,
+            String actorId,
+            List<CredentialDocumentSummary> documents,
+            Instant occurredAt) {}
+
     private final CredentialTypeRepository credentialTypeRepository;
     private final CategoryRequirementRepository requirementRepository;
     private final CredentialRepository credentialRepository;
     private final CredentialDocumentRepository documentRepository;
+    private final CredentialHistoryRepository historyRepository;
     private final ServiceCategoryRepository categoryRepository;
     private final ServiceOfferingRepository offeringRepository;
     private final ProviderRepository providerRepository;
@@ -129,6 +147,7 @@ public class CredentialService {
             CategoryRequirementRepository requirementRepository,
             CredentialRepository credentialRepository,
             CredentialDocumentRepository documentRepository,
+            CredentialHistoryRepository historyRepository,
             ServiceCategoryRepository categoryRepository,
             ServiceOfferingRepository offeringRepository,
             ProviderRepository providerRepository,
@@ -137,7 +156,7 @@ public class CredentialService {
             QualificationEligibilityService eligibilityService,
             ObjectMapper objectMapper) {
         this(credentialTypeRepository, requirementRepository, credentialRepository, documentRepository,
-                categoryRepository, offeringRepository, providerRepository, outboxRepository,
+                historyRepository, categoryRepository, offeringRepository, providerRepository, outboxRepository,
                 mediaAdapter, eligibilityService, objectMapper, Clock.systemUTC());
     }
 
@@ -146,6 +165,7 @@ public class CredentialService {
             CategoryRequirementRepository requirementRepository,
             CredentialRepository credentialRepository,
             CredentialDocumentRepository documentRepository,
+            CredentialHistoryRepository historyRepository,
             ServiceCategoryRepository categoryRepository,
             ServiceOfferingRepository offeringRepository,
             ProviderRepository providerRepository,
@@ -158,6 +178,7 @@ public class CredentialService {
         this.requirementRepository = requirementRepository;
         this.credentialRepository = credentialRepository;
         this.documentRepository = documentRepository;
+        this.historyRepository = historyRepository;
         this.categoryRepository = categoryRepository;
         this.offeringRepository = offeringRepository;
         this.providerRepository = providerRepository;
@@ -297,6 +318,7 @@ public class CredentialService {
                 .orElse(null);
 
         boolean wasVerified = existing != null && existing.getStatus() == CredentialStatus.VERIFIED;
+        boolean preservePreviousMedia = existing != null && hasAuditHistory(existing);
         UUID credId = existing != null ? existing.getId() : UUID.randomUUID();
         List<UUID> previousMediaIds = existing != null
                 ? documentRepository.findByCredentialIdOrderByCreatedAtAsc(credId).stream()
@@ -355,14 +377,25 @@ public class CredentialService {
         List<UUID> addedMediaIds = nextMediaIds.stream()
                 .filter(id -> !previousMediaIds.contains(id))
                 .toList();
-        List<UUID> removedMediaIds = previousMediaIds.stream()
-                .filter(id -> !nextMediaIds.contains(id))
-                .toList();
+        // Preserve previously reviewed proof media for auditability when replacing VERIFIED/REJECTED/REVOKED records.
+        List<UUID> removedMediaIds = preservePreviousMedia
+                ? List.of()
+                : previousMediaIds.stream()
+                        .filter(id -> !nextMediaIds.contains(id))
+                        .toList();
         if (!addedMediaIds.isEmpty() || !removedMediaIds.isEmpty()) {
             mediaAdapter.reserveMediaIdsAndEnqueueAttached(
                     actor.userId(), actor.organizationId(), MediaPurpose.PRIVATE_DOCUMENT,
                     "CREDENTIAL", saved.getId(), addedMediaIds, removedMediaIds, now);
         }
+
+        recordHistory(
+                saved,
+                existing == null ? "SUBMITTED" : "RESUBMITTED",
+                null,
+                actor.userId(),
+                savedDocs,
+                now);
 
         if (wasVerified) {
             deactivateIneligibleActiveOfferings(provider.getId(), "CREDENTIAL_RESUBMITTED", now);
@@ -380,6 +413,11 @@ public class CredentialService {
                 || !existing.getOwnerId().equals(provider.getId())) {
             throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN, "Credential does not belong to organization.");
         }
+        if (hasAuditHistory(existing)) {
+            throw new DomainException(
+                    CommonErrorCode.CONFLICT,
+                    "Không thể xóa chứng chỉ đã được duyệt, từ chối, thu hồi hoặc có lịch sử xét duyệt. Vui lòng nộp bản cập nhật mới nếu cần thay thế hoặc gia hạn.");
+        }
         List<CredentialDocumentEntity> docs = documentRepository.findByCredentialIdOrderByCreatedAtAsc(existing.getId());
         List<UUID> mediaIds = docs.stream()
                 .map(CredentialDocumentEntity::getMediaId)
@@ -387,6 +425,7 @@ public class CredentialService {
                 .toList();
 
         Instant now = clock.instant();
+        historyRepository.deleteByCredentialId(existing.getId());
         documentRepository.deleteByCredentialId(existing.getId());
         credentialRepository.delete(existing);
         credentialRepository.flush();
@@ -395,6 +434,31 @@ public class CredentialService {
         if (!mediaIds.isEmpty()) {
             mediaAdapter.enqueueDetached("CREDENTIAL", existing.getId(), mediaIds, now);
         }
+    }
+
+    @Transactional(readOnly = true)
+    public List<CredentialHistoryResponse> listAdminCredentialHistory(UUID credentialId) {
+        if (!credentialRepository.existsById(credentialId)) {
+            throw new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "Credential not found.");
+        }
+        return historyRepository.findByCredentialIdOrderByOccurredAtDesc(credentialId).stream()
+                .map(this::toHistoryResponse)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<CredentialHistoryResponse> listCurrentOrgCredentialHistory(UUID credentialId, ActorContext actor) {
+        requireOrgServiceManager(actor);
+        ProviderEntity provider = resolveProviderEntity(actor.organizationId());
+        CredentialEntity existing = credentialRepository.findById(credentialId)
+                .orElseThrow(() -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "Credential not found."));
+        if (existing.getOwnerType() != CredentialTargetScope.ORGANIZATION
+                || !existing.getOwnerId().equals(provider.getId())) {
+            throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN, "Credential does not belong to organization.");
+        }
+        return historyRepository.findByCredentialIdOrderByOccurredAtDesc(credentialId).stream()
+                .map(this::toHistoryResponse)
+                .toList();
     }
 
     @Transactional
@@ -444,10 +508,77 @@ public class CredentialService {
         cred.setUpdatedBy(adminUserId);
         CredentialEntity saved = credentialRepository.save(cred);
 
+        recordHistory(saved, decision.name(), saved.getRejectionReason(), adminUserId, docs, now);
+
         if (decision == CredentialStatus.REJECTED || decision == CredentialStatus.REVOKED) {
             deactivateIneligibleActiveOfferings(saved.getOwnerId(), "CREDENTIAL_" + decision.name(), now);
         }
         return toCredentialResponse(saved, docs, linkedReqs, resolveCategoryCodesById(linkedReqs), now);
+    }
+
+    private boolean hasAuditHistory(CredentialEntity existing) {
+        return existing.getStatus() != CredentialStatus.PENDING
+                || existing.getVerifiedAt() != null
+                || historyRepository.existsByCredentialIdAndEventTypeIn(existing.getId(), REVIEW_HISTORY_EVENTS);
+    }
+
+    private void recordHistory(
+            CredentialEntity cred,
+            String eventType,
+            String reason,
+            String actorId,
+            List<CredentialDocumentEntity> docs,
+            Instant occurredAt) {
+        List<CredentialDocumentSummary> summaries = docs == null
+                ? List.of()
+                : docs.stream().map(CredentialDocumentSummary::from).toList();
+        String docsJson;
+        try {
+            docsJson = objectMapper.writeValueAsString(summaries);
+        } catch (Exception ex) {
+            throw new IllegalStateException("Failed to serialize credential history documents.", ex);
+        }
+        historyRepository.save(CredentialHistoryEntity.builder()
+                .id(UUID.randomUUID())
+                .credentialId(cred.getId())
+                .ownerType(cred.getOwnerType())
+                .ownerId(cred.getOwnerId())
+                .credentialTypeId(cred.getCredentialType().getId())
+                .eventType(eventType)
+                .status(cred.getStatus())
+                .certificateNumber(cred.getCertificateNumber())
+                .issuedBy(cred.getIssuedBy())
+                .issuedAt(cred.getIssuedAt())
+                .expiresAt(cred.getExpiresAt())
+                .reason(trimToNull(reason))
+                .actorId(trimToNull(actorId))
+                .documentsJson(docsJson)
+                .occurredAt(occurredAt)
+                .build());
+    }
+
+    private CredentialHistoryResponse toHistoryResponse(CredentialHistoryEntity h) {
+        List<CredentialDocumentSummary> docs;
+        try {
+            docs = h.getDocumentsJson() == null || h.getDocumentsJson().isBlank()
+                    ? List.of()
+                    : objectMapper.readValue(h.getDocumentsJson(), new TypeReference<>() {});
+        } catch (Exception ex) {
+            docs = List.of();
+        }
+        return new CredentialHistoryResponse(
+                h.getId(),
+                h.getCredentialId(),
+                h.getEventType(),
+                h.getStatus(),
+                h.getCertificateNumber(),
+                h.getIssuedBy(),
+                h.getIssuedAt(),
+                h.getExpiresAt(),
+                h.getReason(),
+                h.getActorId(),
+                docs,
+                h.getOccurredAt());
     }
 
     private List<CredentialResponse> listCredentialsForOwner(UUID ownerId) {

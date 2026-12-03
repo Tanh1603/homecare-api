@@ -8,6 +8,7 @@ import com.homecare.common.web.ApiResponse;
 import com.homecare.common.web.servlet.ServletApiResponseFactory;
 import com.homecare.provider.security.ProviderAccessPolicy;
 import com.homecare.provider.service.CredentialService;
+import com.homecare.provider.service.CredentialService.CredentialHistoryResponse;
 import com.homecare.provider.service.CredentialService.CredentialResponse;
 import com.homecare.provider.service.CredentialService.UpsertCredentialRequest;
 import com.homecare.provider.service.QualificationEligibilityService;
@@ -75,6 +76,18 @@ public class ProviderCredentialController {
             @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId) {
         credentialService.deleteOrgCredential(credentialId, resolveActor(jwt, rawOrgId));
         return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/credentials/{credentialId}/history")
+    public ResponseEntity<ApiResponse<List<CredentialHistoryResponse>>> listCredentialHistory(
+            @PathVariable UUID credentialId,
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
+            HttpServletRequest request) {
+        return ResponseEntity.ok(responseFactory.ok(
+                ApiMessages.RETRIEVED,
+                credentialService.listCurrentOrgCredentialHistory(credentialId, resolveActor(jwt, rawOrgId)),
+                request));
     }
 
     @GetMapping("/eligibility")

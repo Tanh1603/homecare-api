@@ -6,6 +6,7 @@ import com.homecare.common.web.ApiResponse;
 import com.homecare.common.web.servlet.ServletApiResponseFactory;
 import com.homecare.provider.entity.CredentialStatus;
 import com.homecare.provider.service.CredentialService;
+import com.homecare.provider.service.CredentialService.CredentialHistoryResponse;
 import com.homecare.provider.service.CredentialService.CredentialResponse;
 import com.homecare.provider.service.CredentialService.CredentialTypeResponse;
 import com.homecare.provider.service.CredentialService.SaveCredentialTypeRequest;
@@ -111,6 +112,16 @@ public class AdminCredentialController {
         return ResponseEntity.ok(responseFactory.ok(
                 ApiMessages.UPDATED,
                 credentialService.verifyCredential(credentialId, body.decision(), body.reason(), jwt.getSubject()),
+                request));
+    }
+
+    @GetMapping("/credentials/{credentialId}/history")
+    public ResponseEntity<ApiResponse<List<CredentialHistoryResponse>>> listCredentialHistory(
+            @PathVariable UUID credentialId,
+            HttpServletRequest request) {
+        return ResponseEntity.ok(responseFactory.ok(
+                ApiMessages.RETRIEVED,
+                credentialService.listAdminCredentialHistory(credentialId),
                 request));
     }
 }

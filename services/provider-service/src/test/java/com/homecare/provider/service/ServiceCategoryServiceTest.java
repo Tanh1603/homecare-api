@@ -300,4 +300,37 @@ class ServiceCategoryServiceTest {
         assertThat(page.items().getFirst().offeringCount()).isEqualTo(3L);
         assertThat(page.items().getFirst().referenced()).isTrue();
     }
+
+    @Test
+    void rejectsContradictoryRequiresQualificationWithoutMatchingRequirements() {
+        when(categoryRepository.existsByCodeIgnoreCase("TEST_QUAL")).thenReturn(false);
+        assertThatThrownBy(() -> service.createCategory(
+                new CreateServiceCategoryRequest(
+                        "TEST_QUAL", "Test", null, null, null, null, 1, true, true, 7, 30, 14, null, null),
+                "admin-1"))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo(CommonErrorCode.VALIDATION_FAILED.name());
+
+        UUID catId = UUID.randomUUID();
+        when(categoryRepository.findById(catId)).thenReturn(Optional.of(ServiceCategoryEntity.builder()
+                .id(catId)
+                .code("PLUMBING")
+                .name("Ống nước")
+                .requiresQualification(false)
+                .minWorkmanshipDays(7)
+                .maxWorkmanshipDays(90)
+                .defaultWorkmanshipDays(30)
+                .build()));
+        when(requirementRepository.findByCategoryIdOrderByDisplayOrderAscCreatedAtAsc(catId)).thenReturn(List.of());
+
+        assertThatThrownBy(() -> service.updateCategory(
+                catId,
+                new UpdateServiceCategoryRequest(
+                        null, null, null, null, null, null, null, true, null, null, null, null, null, null),
+                "admin-1"))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo(CommonErrorCode.VALIDATION_FAILED.name());
+    }
 }

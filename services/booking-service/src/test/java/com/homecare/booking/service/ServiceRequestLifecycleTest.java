@@ -1088,6 +1088,54 @@ class ServiceRequestLifecycleTest {
         QuotationResponse acceptedRevised = quotationService.acceptRevisedQuotation(
                 customer, repairBooking.getId(), validRevised.id(), new AcceptQuotationInput(1));
         assertThat(acceptedRevised.status()).isEqualTo("ACCEPTED");
+
+        // Verify gRPC unavailability fails closed rather than bypassing category bounds or dropping to deviceType fallback
+        when(providerGrpcClient.getServiceCategory("AC_CLEANING_MAINTENANCE"))
+                .thenThrow(new RuntimeException("provider-service unreachable"));
+        assertThatThrownBy(() -> quotationService.issueRevisedQuotation(
+                providerActor,
+                repairBooking.getId(),
+                new QuotationService.CreateRevisedQuotationInput(
+                        List.of(new QuotationItemInput("MATERIAL", "Kiểm tra lại", 1, 50_000L)),
+                        "Kiểm tra bổ sung",
+                        null,
+                        14)))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("SERVICE_NOT_AVAILABLE");
+
+        // Offering-backed fixed booking without serviceRequestId must also fail closed when verifyOffering fails
+        BookingEntity fixedBooking = bookingRepository.saveAndFlush(BookingEntity.builder()
+                .id(UUID.randomUUID())
+                .requesterProfileId(customer)
+                .serviceId(UUID.randomUUID())
+                .serviceName("Vệ sinh điều hòa")
+                .providerId(providerId)
+                .bookingType("STANDARD")
+                .purpose("REPAIR")
+                .deviceType("AC")
+                .address("123 Đường B")
+                .preferredStart(repairStart)
+                .preferredEnd(repairEnd)
+                .status("IN_PROGRESS")
+                .allocationStatus("ALLOCATED")
+                .quotedPrice(200_000L)
+                .createdAt(Instant.now())
+                .updatedAt(Instant.now())
+                .build());
+        when(providerGrpcClient.verifyOffering(fixedBooking.getServiceId()))
+                .thenThrow(new RuntimeException("provider-service unreachable"));
+        assertThatThrownBy(() -> quotationService.issueRevisedQuotation(
+                providerActor,
+                fixedBooking.getId(),
+                new QuotationService.CreateRevisedQuotationInput(
+                        List.of(new QuotationItemInput("MATERIAL", "Vật tư", 1, 80_000L)),
+                        "Bổ sung vật tư",
+                        null,
+                        45)))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("SERVICE_NOT_AVAILABLE");
     }
 
     private static ActorContext orgActor(String userId, UUID orgId) {

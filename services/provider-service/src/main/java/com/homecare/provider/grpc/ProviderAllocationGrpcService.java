@@ -96,8 +96,11 @@ public class ProviderAllocationGrpcService extends ProviderAllocationServiceGrpc
             boolean providerActive = domainService.isProviderActive(offering.providerId());
             ServiceCategoryEntity cat = categoryService.findByCode(offering.category()).orElse(null);
             boolean categoryActive = cat != null && cat.isActive();
-            boolean requiresQual = cat != null && cat.isRequiresQualification();
-            boolean qualVerified = qualificationEligibilityService.isEligible(offering.providerId(), offering.category());
+            var eligibility = cat != null
+                    ? qualificationEligibilityService.evaluateCategory(offering.providerId(), cat)
+                    : null;
+            boolean requiresQual = eligibility != null && eligibility.requiresQualification();
+            boolean qualVerified = eligibility != null && eligibility.eligible();
             boolean identityVerified = domainService.isProviderIdentityVerified(offering.providerId());
             boolean warrantyEligible = offering.active() && providerActive && qualVerified;
             VerifyOfferingResponse.Builder builder = VerifyOfferingResponse.newBuilder()

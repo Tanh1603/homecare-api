@@ -70,7 +70,14 @@ class AdminServiceCategoryControllerTest {
                   "iconName": "lock",
                   "displayOrder": 10,
                   "active": true,
-                  "requiresQualification": true,
+                  "requirements": [
+                    {
+                      "credentialTypeId": "22222222-2222-4222-8222-222222222202",
+                      "targetScope": "ORGANIZATION",
+                      "required": true,
+                      "requiresExpiry": true
+                    }
+                  ],
                   "minWorkmanshipDays": 7,
                   "maxWorkmanshipDays": 60,
                   "defaultWorkmanshipDays": 30

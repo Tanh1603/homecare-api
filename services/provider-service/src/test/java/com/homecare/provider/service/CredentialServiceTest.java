@@ -17,6 +17,7 @@ import com.homecare.common.storage.MediaPurpose;
 import com.homecare.provider.entity.CategoryRequirementEntity;
 import com.homecare.provider.entity.CredentialDocumentEntity;
 import com.homecare.provider.entity.CredentialEntity;
+import com.homecare.provider.entity.CredentialHistoryEntity;
 import com.homecare.provider.entity.CredentialStatus;
 import com.homecare.provider.entity.CredentialTargetScope;
 import com.homecare.provider.entity.CredentialTypeEntity;
@@ -28,6 +29,7 @@ import com.homecare.provider.media.ProviderMediaAdapter;
 import com.homecare.provider.organization.repository.ProviderOutboxEventRepository;
 import com.homecare.provider.repository.CategoryRequirementRepository;
 import com.homecare.provider.repository.CredentialDocumentRepository;
+import com.homecare.provider.repository.CredentialHistoryRepository;
 import com.homecare.provider.repository.CredentialRepository;
 import com.homecare.provider.repository.CredentialTypeRepository;
 import com.homecare.provider.repository.ProviderRepository;
@@ -56,6 +58,7 @@ class CredentialServiceTest {
     private CategoryRequirementRepository requirementRepository;
     private CredentialRepository credentialRepository;
     private CredentialDocumentRepository documentRepository;
+    private CredentialHistoryRepository historyRepository;
     private ServiceCategoryRepository categoryRepository;
     private ServiceOfferingRepository offeringRepository;
     private ProviderRepository providerRepository;
@@ -75,6 +78,7 @@ class CredentialServiceTest {
         requirementRepository = mock(CategoryRequirementRepository.class);
         credentialRepository = mock(CredentialRepository.class);
         documentRepository = mock(CredentialDocumentRepository.class);
+        historyRepository = mock(CredentialHistoryRepository.class);
         categoryRepository = mock(ServiceCategoryRepository.class);
         offeringRepository = mock(ServiceOfferingRepository.class);
         providerRepository = mock(ProviderRepository.class);
@@ -88,6 +92,7 @@ class CredentialServiceTest {
                 requirementRepository,
                 credentialRepository,
                 documentRepository,
+                historyRepository,
                 categoryRepository,
                 offeringRepository,
                 providerRepository,
@@ -220,9 +225,73 @@ class CredentialServiceTest {
         assertThat(saved.status()).isEqualTo(CredentialStatus.PENDING);
         assertThat(saved.effectiveStatus()).isEqualTo(EffectiveRequirementStatus.PENDING);
         assertThat(saved.verifiedBy()).isNull();
+        // Historical verified proof media (oldMediaId) must NOT be detached when submitting a renewal
         verify(mediaAdapter).reserveMediaIdsAndEnqueueAttached(
                 eq("org-user-1"), eq(providerId), eq(MediaPurpose.PRIVATE_DOCUMENT),
-                eq("CREDENTIAL"), eq(existingCredId), eq(List.of(mediaId)), eq(List.of(oldMediaId)), any(Instant.class));
+                eq("CREDENTIAL"), eq(existingCredId), eq(List.of(mediaId)), eq(List.of()), any(Instant.class));
+        verify(historyRepository).save(any(CredentialHistoryEntity.class));
+    }
+
+    @Test
+    void deleteAllowsUnreviewedPendingDraftAndBlocksAuditedCredentials() {
+        UUID pendingId = UUID.randomUUID();
+        UUID draftMediaId = UUID.randomUUID();
+        CredentialEntity pendingDraft = CredentialEntity.builder()
+                .id(pendingId)
+                .ownerType(CredentialTargetScope.ORGANIZATION)
+                .ownerId(providerId)
+                .credentialType(credType)
+                .status(CredentialStatus.PENDING)
+                .createdAt(FIXED_NOW)
+                .updatedAt(FIXED_NOW)
+                .build();
+        when(credentialRepository.findById(pendingId)).thenReturn(Optional.of(pendingDraft));
+        when(historyRepository.existsByCredentialIdAndEventTypeIn(eq(pendingId), any())).thenReturn(false);
+        when(documentRepository.findByCredentialIdOrderByCreatedAtAsc(pendingId))
+                .thenReturn(List.of(CredentialDocumentEntity.builder()
+                        .id(UUID.randomUUID())
+                        .credentialId(pendingId)
+                        .mediaId(draftMediaId)
+                        .fileName("draft.pdf")
+                        .createdAt(FIXED_NOW)
+                        .build()));
+
+        service.deleteOrgCredential(pendingId, orgActor);
+        verify(historyRepository).deleteByCredentialId(pendingId);
+        verify(documentRepository).deleteByCredentialId(pendingId);
+        verify(credentialRepository).delete(pendingDraft);
+        verify(mediaAdapter).enqueueDetached(eq("CREDENTIAL"), eq(pendingId), eq(List.of(draftMediaId)), eq(FIXED_NOW));
+
+        // VERIFIED, REVOKED, REJECTED, or re-submitted PENDING with prior review history cannot be deleted
+        UUID auditedId = UUID.randomUUID();
+        CredentialEntity verified = CredentialEntity.builder()
+                .id(auditedId)
+                .ownerType(CredentialTargetScope.ORGANIZATION)
+                .ownerId(providerId)
+                .credentialType(credType)
+                .status(CredentialStatus.VERIFIED)
+                .verifiedAt(FIXED_NOW)
+                .build();
+        when(credentialRepository.findById(auditedId)).thenReturn(Optional.of(verified));
+        assertThatThrownBy(() -> service.deleteOrgCredential(auditedId, orgActor))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo(CommonErrorCode.CONFLICT.name());
+
+        UUID resubmittedId = UUID.randomUUID();
+        CredentialEntity resubmitted = CredentialEntity.builder()
+                .id(resubmittedId)
+                .ownerType(CredentialTargetScope.ORGANIZATION)
+                .ownerId(providerId)
+                .credentialType(credType)
+                .status(CredentialStatus.PENDING)
+                .build();
+        when(credentialRepository.findById(resubmittedId)).thenReturn(Optional.of(resubmitted));
+        when(historyRepository.existsByCredentialIdAndEventTypeIn(eq(resubmittedId), any())).thenReturn(true);
+        assertThatThrownBy(() -> service.deleteOrgCredential(resubmittedId, orgActor))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo(CommonErrorCode.CONFLICT.name());
     }
 
     @Test
