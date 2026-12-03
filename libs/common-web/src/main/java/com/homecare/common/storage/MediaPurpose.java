@@ -2,6 +2,7 @@ package com.homecare.common.storage;
 
 import com.homecare.common.error.CommonErrorCode;
 import com.homecare.common.error.DomainException;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -20,6 +21,15 @@ public enum MediaPurpose {
             6000,
             6000,
             25_000_000L),
+    PRIVATE_EVIDENCE(
+            Visibility.PRIVATE,
+            true,
+            "booking-work-evidence",
+            5L * 1024 * 1024,
+            Set.of("application/pdf", "image/jpeg", "image/png", "image/webp"),
+            4096,
+            4096,
+            16_777_216L),
     PRIVATE_IMAGE(
             Visibility.PRIVATE,
             true,
@@ -52,8 +62,8 @@ public enum MediaPurpose {
             Map.entry("ORG_LEGAL_EVIDENCE", PRIVATE_DOCUMENT),
             Map.entry("ORG_APPEAL_EVIDENCE", PRIVATE_DOCUMENT),
             Map.entry("PROVIDER_QUALIFICATION", PRIVATE_DOCUMENT),
-            Map.entry("DISPUTE_EVIDENCE", PRIVATE_DOCUMENT),
-            Map.entry("WARRANTY_EVIDENCE", PRIVATE_DOCUMENT),
+            Map.entry("DISPUTE_EVIDENCE", PRIVATE_EVIDENCE),
+            Map.entry("WARRANTY_EVIDENCE", PRIVATE_EVIDENCE),
             Map.entry("BOOKING_WORK_EVIDENCE", PRIVATE_IMAGE),
             Map.entry("BOOKING_NO_SHOW_EVIDENCE", PRIVATE_IMAGE),
             Map.entry("SERVICE_REQUEST_ATTACHMENT", PRIVATE_IMAGE),
@@ -134,7 +144,7 @@ public enum MediaPurpose {
         if (raw == null || raw.isBlank()) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Media purpose is required.");
         }
-        String normalized = raw.trim().toUpperCase();
+        String normalized = raw.trim().toUpperCase(Locale.ROOT);
         MediaPurpose legacy = LEGACY_ALIASES.get(normalized);
         if (legacy != null) {
             return legacy;

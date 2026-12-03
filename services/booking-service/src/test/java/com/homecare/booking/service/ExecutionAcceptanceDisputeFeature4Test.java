@@ -416,9 +416,9 @@ class ExecutionAcceptanceDisputeFeature4Test {
                 eq("DISPUTE"), eq(disputeResp.id()), eq(List.of(dispUnattachedWorkMediaId)), any());
         assertThat(workEvidenceRepository.findById(unattachedWork.id()).orElseThrow().getStatus())
                 .isEqualTo("ATTACHED");
-        // Direct dispute upload reserved under caller (customer) + DISPUTE_EVIDENCE
+        // Direct dispute upload reserved under caller (customer) + PRIVATE_EVIDENCE
         org.mockito.Mockito.verify(storagePort).reserveAndEnqueueAttached(
-                eq(customer), eq(providerId), eq(MediaPurpose.PRIVATE_DOCUMENT.name()),
+                eq(customer), eq(providerId), eq(MediaPurpose.PRIVATE_EVIDENCE.name()),
                 eq("DISPUTE"), eq(disputeResp.id()), eq(List.of(dispDirectMediaId)), any());
     }
 

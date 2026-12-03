@@ -72,12 +72,30 @@ class MediaContentValidatorTest {
     @Test
     void normalizesLegacyBusinessPurposesToCanonicalTechnicalPolicies() {
         assertThat(MediaPurpose.fromString("ORG_LEGAL_EVIDENCE")).isEqualTo(MediaPurpose.PRIVATE_DOCUMENT);
-        assertThat(MediaPurpose.fromString("DISPUTE_EVIDENCE")).isEqualTo(MediaPurpose.PRIVATE_DOCUMENT);
+        assertThat(MediaPurpose.fromString("DISPUTE_EVIDENCE")).isEqualTo(MediaPurpose.PRIVATE_EVIDENCE);
+        assertThat(MediaPurpose.fromString("WARRANTY_EVIDENCE")).isEqualTo(MediaPurpose.PRIVATE_EVIDENCE);
         assertThat(MediaPurpose.fromString("BOOKING_WORK_EVIDENCE")).isEqualTo(MediaPurpose.PRIVATE_IMAGE);
         assertThat(MediaPurpose.fromString("SERVICE_REQUEST_ATTACHMENT")).isEqualTo(MediaPurpose.PRIVATE_IMAGE);
         assertThat(MediaPurpose.fromString("CATALOG_PRODUCT_IMAGE")).isEqualTo(MediaPurpose.PUBLIC_IMAGE);
         assertThat(MediaPurpose.fromString("ORG_LOGO")).isEqualTo(MediaPurpose.PUBLIC_AVATAR);
         assertThat(MediaPurpose.fromString("PUBLIC_IMAGE")).isEqualTo(MediaPurpose.PUBLIC_IMAGE);
+    }
+
+    @Test
+    void preservesFiveMibLimitOnPrivateEvidenceWhileDocumentAllowsTenMib() {
+        byte[] sixMibPdfHeader = new byte[6 * 1024 * 1024];
+        byte[] prefix = "%PDF-1.7\n".getBytes(StandardCharsets.US_ASCII);
+        byte[] suffix = "\n%%EOF\n".getBytes(StandardCharsets.US_ASCII);
+        System.arraycopy(prefix, 0, sixMibPdfHeader, 0, prefix.length);
+        System.arraycopy(suffix, 0, sixMibPdfHeader, sixMibPdfHeader.length - suffix.length, suffix.length);
+
+        assertThat(MediaPurpose.PRIVATE_EVIDENCE.maxSizeBytes()).isEqualTo(5L * 1024 * 1024);
+        assertThat(MediaPurpose.PRIVATE_EVIDENCE.defaultBucket()).isEqualTo("booking-work-evidence");
+        assertThatThrownBy(() -> MediaContentValidator.validate(sixMibPdfHeader, MediaPurpose.PRIVATE_EVIDENCE))
+                .isInstanceOf(DomainException.class)
+                .hasMessageContaining("exceeds maximum");
+        assertThat(MediaContentValidator.validate(sixMibPdfHeader, MediaPurpose.PRIVATE_DOCUMENT).detectedContentType())
+                .isEqualTo("application/pdf");
     }
 
     private static byte[] createImage(String format, int width, int height) throws Exception {

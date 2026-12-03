@@ -294,7 +294,7 @@ public class WarrantyClaimService {
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         claim.setUpdatedAt(now);
         workEvidenceStorage.reserveRawEvidenceRefs(
-                actor.userId(), claim.getProviderId(), MediaPurpose.PRIVATE_DOCUMENT.name(),
+                actor.userId(), claim.getProviderId(), MediaPurpose.PRIVATE_EVIDENCE.name(),
                 "WARRANTY_CLAIM", claimId, ref, now);
         return toResponse(claimRepository.saveAndFlush(claim));
     }

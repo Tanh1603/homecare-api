@@ -256,7 +256,7 @@ public class DisputeService {
         }
 
         WorkEvidenceStoragePort.StoredObject uploaded = storagePort.uploadForUser(
-                snapshot.getBookingId(), actor.userId(), MediaPurpose.PRIVATE_DOCUMENT.name(),
+                snapshot.getBookingId(), actor.userId(), MediaPurpose.PRIVATE_EVIDENCE.name(),
                 originalFilename, normalizedType, bytes);
         WorkEvidenceStoragePort.StoredObject stored = uploaded != null
                 ? uploaded
@@ -268,7 +268,7 @@ public class DisputeService {
             Instant now = Instant.now();
             if (stored.mediaId() != null) {
                 storagePort.reserveAndEnqueueAttached(
-                        actor.userId(), snapshot.getProviderId(), MediaPurpose.PRIVATE_DOCUMENT.name(),
+                        actor.userId(), snapshot.getProviderId(), MediaPurpose.PRIVATE_EVIDENCE.name(),
                         "DISPUTE", disputeId, List.of(stored.mediaId()), now);
             }
             return evidenceRepository.saveAndFlush(DisputeEvidenceEntity.builder()
@@ -545,7 +545,7 @@ public class DisputeService {
         }
         if (!newDisputeMediaIds.isEmpty()) {
             storagePort.reserveAndEnqueueAttached(
-                    userId, providerId, MediaPurpose.PRIVATE_DOCUMENT.name(),
+                    userId, providerId, MediaPurpose.PRIVATE_EVIDENCE.name(),
                     "DISPUTE", disputeId, newDisputeMediaIds, now);
         }
     }

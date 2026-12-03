@@ -83,7 +83,7 @@ public class HouseholdMediaAdapter {
                     List.of(mediaId),
                     actor != null ? actor.userId() : "",
                     organizationId,
-                    MediaPurpose.PRIVATE_DOCUMENT.name(),
+                    MediaPurpose.PRIVATE_EVIDENCE.name(),
                     SERVICE_NAME,
                     "WARRANTY",
                     warrantyId.toString());

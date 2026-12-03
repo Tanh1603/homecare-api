@@ -25,6 +25,7 @@ import java.util.Collections;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -105,7 +106,7 @@ public class MediaLifecycleService {
         String safeUser = uploaderUserId.replaceAll("[^a-zA-Z0-9_-]", "_");
         String ext = SupabaseStorageClient.resolveExtension(normalizedContentType, request.fileName());
         String initialBucket = purpose.isPublic() ? properties.getStagingBucket() : purpose.defaultBucket();
-        String initialKey = purpose.name().toLowerCase() + "/" + safeUser + "/" + mediaId + ext;
+        String initialKey = purpose.name().toLowerCase(Locale.ROOT) + "/" + safeUser + "/" + mediaId + ext;
 
         Instant now = Instant.now();
         Instant uploadUrlExpiresAt = now.plusSeconds(SupabaseStorageClient.SIGNED_UPLOAD_URL_TTL_SECONDS);
@@ -270,7 +271,7 @@ public class MediaLifecycleService {
             String ext = SupabaseStorageClient.resolveExtension(
                     validated.detectedContentType(), snapshot.getOriginalFileName());
             finalBucket = properties.getPublicBucket();
-            finalKey = snapshot.getPurpose().name().toLowerCase() + "/" + snapshot.getId() + ext;
+            finalKey = snapshot.getPurpose().name().toLowerCase(Locale.ROOT) + "/" + snapshot.getId() + ext;
             String trackedBucket = finalBucket;
             String trackedKey = finalKey;
 
@@ -640,14 +641,14 @@ public class MediaLifecycleService {
         MediaPurpose purpose = MediaPurpose.fromString(purposeRaw);
         String declaredType = contentType == null || contentType.isBlank()
                 ? "application/octet-stream"
-                : contentType.trim().toLowerCase();
+                : contentType.trim().toLowerCase(Locale.ROOT);
         ValidatedMedia validated = MediaContentValidator.validate(bytes, purpose);
 
         UUID mediaId = UUID.randomUUID();
         String safeUser = uploaderUserId.replaceAll("[^a-zA-Z0-9_-]", "_");
         String ext = SupabaseStorageClient.resolveExtension(validated.detectedContentType(), fileName);
         String targetBucket = purpose.isPublic() ? properties.getPublicBucket() : purpose.defaultBucket();
-        String targetKey = purpose.name().toLowerCase() + "/" + safeUser + "/" + mediaId + ext;
+        String targetKey = purpose.name().toLowerCase(Locale.ROOT) + "/" + safeUser + "/" + mediaId + ext;
 
         Instant now = Instant.now();
         Instant sessionExpires = now.plus(Duration.ofHours(Math.max(1, properties.getSessionTtlHours())));

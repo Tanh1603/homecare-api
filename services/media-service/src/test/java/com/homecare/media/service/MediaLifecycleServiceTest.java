@@ -401,6 +401,47 @@ class MediaLifecycleServiceTest {
         assertThat(reserved.get(0).getPurpose()).isEqualTo(MediaPurpose.PRIVATE_DOCUMENT);
     }
 
+    @Test
+    void enforcesCrossOrganizationCrossPurposeAndPreventsAttachedReassignment() throws Exception {
+        byte[] jpeg = createTinyImage("jpeg");
+        stubPresignedUrl();
+        UUID orgA = UUID.randomUUID();
+        UUID orgB = UUID.randomUUID();
+
+        InitUploadResponse init = service.initUpload("user-auth", new InitUploadRequest(
+                "PRIVATE_EVIDENCE", "proof.jpg", "image/jpeg", (long) jpeg.length, orgA));
+        when(remoteStorage.downloadObject(eq("booking-work-evidence"), eq(init.objectKey())))
+                .thenReturn(new FetchedObject(jpeg, "image/jpeg", jpeg.length));
+        service.confirmUpload(init.mediaId(), "user-auth");
+
+        // Cross-organization reservation rejected
+        assertThatThrownBy(() -> service.reserveMedia(
+                UUID.randomUUID(), List.of(init.mediaId()), "user-auth", orgB,
+                "PRIVATE_EVIDENCE", "booking-service", "DISPUTE", "d-1"))
+                .isInstanceOf(DomainException.class)
+                .hasMessageContaining("different organization");
+
+        // Cross-purpose reservation rejected
+        assertThatThrownBy(() -> service.reserveMedia(
+                UUID.randomUUID(), List.of(init.mediaId()), "user-auth", orgA,
+                "PUBLIC_IMAGE", "commerce-service", "PRODUCT", "p-1"))
+                .isInstanceOf(DomainException.class)
+                .hasMessageContaining("instead of PUBLIC_IMAGE");
+
+        // Valid reservation + attach, then reassignment attempt rejected
+        UUID resId = UUID.randomUUID();
+        service.reserveMedia(resId, List.of(init.mediaId()), "user-auth", orgA,
+                "PRIVATE_EVIDENCE", "booking-service", "DISPUTE", "d-1");
+        service.finalizeAttachment(UUID.randomUUID(), "media.attached.v1", resId,
+                List.of(init.mediaId()), "booking-service", "DISPUTE", "d-1", List.of());
+
+        assertThatThrownBy(() -> service.reserveMedia(
+                UUID.randomUUID(), List.of(init.mediaId()), "user-auth", orgA,
+                "PRIVATE_EVIDENCE", "booking-service", "DISPUTE", "d-2"))
+                .isInstanceOf(DomainException.class)
+                .hasMessageContaining("not VERIFIED");
+    }
+
     private void stubPresignedUrl() {
         when(remoteStorage.createPresignedUpload(anyString(), anyString(), anyString(), anyInt()))
                 .thenAnswer(inv -> new PresignedUploadResult(
