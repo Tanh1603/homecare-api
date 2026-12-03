@@ -5,6 +5,7 @@ import com.homecare.provider.entity.ServiceCategoryEntity;
 import com.homecare.provider.organization.service.OrganizationDomainService;
 import com.homecare.provider.service.ProviderDomainService;
 import com.homecare.provider.service.ProviderDomainService.AllocationOutcome;
+import com.homecare.provider.service.QualificationEligibilityService;
 import com.homecare.provider.service.ServiceCategoryService;
 import com.homecare.provider.v1.AllocateTechnicianRequest;
 import com.homecare.provider.v1.BookingTechnicianAvailabilityRequest;
@@ -41,6 +42,7 @@ public class ProviderAllocationGrpcService extends ProviderAllocationServiceGrpc
     private final ProviderDomainService domainService;
     private final OrganizationDomainService organizationService;
     private final ServiceCategoryService categoryService;
+    private final QualificationEligibilityService qualificationEligibilityService;
 
     @Override
     public void getServiceCategory(
@@ -95,8 +97,7 @@ public class ProviderAllocationGrpcService extends ProviderAllocationServiceGrpc
             ServiceCategoryEntity cat = categoryService.findByCode(offering.category()).orElse(null);
             boolean categoryActive = cat != null && cat.isActive();
             boolean requiresQual = cat != null && cat.isRequiresQualification();
-            boolean qualVerified = !requiresQual
-                    || domainService.isCategoryQualificationVerified(offering.providerId(), offering.category());
+            boolean qualVerified = qualificationEligibilityService.isEligible(offering.providerId(), offering.category());
             boolean identityVerified = domainService.isProviderIdentityVerified(offering.providerId());
             boolean warrantyEligible = offering.active() && providerActive && qualVerified;
             VerifyOfferingResponse.Builder builder = VerifyOfferingResponse.newBuilder()

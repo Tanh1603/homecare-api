@@ -28,10 +28,12 @@ import com.homecare.provider.dto.ProviderDtos.TechnicianInput;
 import com.homecare.provider.dto.ProviderDtos.TechnicianResponse;
 import com.homecare.provider.dto.ProviderDtos.UpdateScheduleWindowRequest;
 import com.homecare.provider.dto.ProviderDtos.UpsertServiceCoverageRequest;
-import com.homecare.provider.entity.CategoryQualificationStatus;
+import com.homecare.provider.entity.CredentialStatus;
 import com.homecare.provider.entity.InspectionFeePolicy;
 import com.homecare.provider.entity.ServicePriceType;
 import com.homecare.provider.exception.ProviderErrorCode;
+import com.homecare.provider.service.CredentialService.CredentialDocumentInput;
+import com.homecare.provider.service.CredentialService.UpsertCredentialRequest;
 import com.homecare.provider.service.ProviderDomainService.AllocationOutcome;
 import com.homecare.provider.service.ServiceCategoryService.CreateServiceCategoryRequest;
 
@@ -44,6 +46,9 @@ class ProviderDomainServiceTest {
 
     @Autowired
     private ServiceCategoryService categoryService;
+
+    @Autowired
+    private CredentialService credentialService;
 
     @Test
     void seedsCatalogRanksHighestScoreTechnicianAndEnforcesIdempotentIntentAndOverlapGuard() {
@@ -258,12 +263,27 @@ class ProviderDomainServiceTest {
                 .extracting("errorCode")
                 .isEqualTo(ProviderErrorCode.ORGANIZATION_NOT_APPROVED.name());
 
-        // Verify qualification -> activation succeeds
-        service.verifyCategoryQualification(
-                ProviderDataInitializer.PROVIDER_1_ID,
-                "ELECTRICAL_REPAIR",
-                CategoryQualificationStatus.VERIFIED,
-                "Valid electrical certificate",
+        // Submit & verify electrical credential -> activation succeeds
+        UUID electricalCertTypeId = UUID.fromString("22222222-2222-4222-8222-222222222202");
+        ActorContext orgActor = new ActorContext(
+                "org-owner-1", AccessMode.ORGANIZATION, ProviderDataInitializer.PROVIDER_1_ID,
+                Set.of(RbacConstants.ROLE_ORGANIZATION), Set.of(),
+                Set.of(RbacConstants.ORG_ROLE_OWNER), Set.of(RbacConstants.PERM_SERVICE_MANAGE));
+        var submittedCred = credentialService.submitOrgCredential(
+                electricalCertTypeId,
+                new UpsertCredentialRequest(
+                        Instant.now().plus(180, ChronoUnit.DAYS),
+                        "ELEC-101",
+                        "EVN",
+                        null,
+                        List.of(new CredentialDocumentInput(
+                                null, "orgs/p1/elec-cert.pdf", "private-docs", "elec-cert.pdf", "application/pdf", 2048L)),
+                        null),
+                orgActor);
+        credentialService.verifyCredential(
+                submittedCred.id(),
+                CredentialStatus.VERIFIED,
+                null,
                 "admin-1");
         ServiceOfferingResponse elecActive = service.saveOffering(
                 elecDraft.id(),
@@ -358,7 +378,7 @@ class ProviderDomainServiceTest {
         String catCode = "CUSTOM_CAT_" + UUID.randomUUID().toString().substring(0, 6).toUpperCase();
         var cat = categoryService.createCategory(
                 new CreateServiceCategoryRequest(
-                        catCode, "Danh mục thử nghiệm", "Test", null, null, "wrench", 99, true, false, 7, 45, 14),
+                        catCode, "Danh mục thử nghiệm", "Test", null, null, "wrench", 99, true, false, 7, 45, 14, null, null),
                 "admin-1");
 
         ServiceOfferingResponse activeOffering = service.saveOffering(

@@ -58,6 +58,8 @@ import com.homecare.common.security.RbacConstants;
 @TestPropertySource(properties = {
         "spring.flyway.enabled=true",
         "spring.jpa.hibernate.ddl-auto=validate",
+        "spring.task.scheduling.enabled=false",
+        "spring.rabbitmq.listener.simple.auto-startup=false",
         "homecare.booking.acceptance-timer-poll-ms=3600000",
         "homecare.booking.warranty-claim-sla-poll-ms=3600000",
         "homecare.dispute.sla-poll-ms=3600000"

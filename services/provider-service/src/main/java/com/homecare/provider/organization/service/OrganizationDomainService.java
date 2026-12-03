@@ -8,6 +8,7 @@ import com.homecare.common.security.RbacConstants;
 import com.homecare.common.storage.MediaPurpose;
 import com.homecare.common.web.EtagSupport;
 import com.homecare.common.web.PageResponse;
+import com.homecare.provider.entity.CredentialTargetScope;
 import com.homecare.provider.entity.ProviderEntity;
 import com.homecare.provider.exception.ProviderErrorCode;
 import com.homecare.provider.media.ProviderMediaAdapter;
@@ -33,7 +34,8 @@ import com.homecare.provider.organization.repository.OrganizationMemberRepositor
 import com.homecare.provider.organization.repository.OrganizationRepository;
 import com.homecare.provider.organization.repository.ProviderOutboxEventRepository;
 import com.homecare.provider.organization.security.OrgContext;
-import com.homecare.provider.repository.CategoryQualificationRepository;
+import com.homecare.provider.repository.CredentialDocumentRepository;
+import com.homecare.provider.repository.CredentialRepository;
 import com.homecare.provider.repository.ProviderRepository;
 import com.homecare.provider.service.PlatformGovernanceService;
 import java.time.Instant;
@@ -70,7 +72,8 @@ public class OrganizationDomainService {
     private final OrganizationAppealRepository appealRepository;
     private final ProviderOutboxEventRepository outboxRepository;
     private final ProviderRepository providerRepository;
-    private final CategoryQualificationRepository categoryQualificationRepository;
+    private final CredentialRepository credentialRepository;
+    private final CredentialDocumentRepository credentialDocumentRepository;
     private final SupabaseRoleClient supabaseRoleClient;
     private final PlatformGovernanceService governanceService;
     private final ProviderMediaAdapter mediaAdapter;
@@ -373,8 +376,18 @@ public class OrganizationDomainService {
             return;
         }
         boolean matchedQualification = providerRepository.findByOrganizationId(orgId)
-                .map(provider -> categoryQualificationRepository.findByProviderId(provider.getId()).stream()
-                        .anyMatch(q -> containsEvidenceKey(q.getEvidenceRefs(), objectKey)))
+                .map(provider -> {
+                    List<UUID> credIds = credentialRepository
+                            .findByOwnerTypeAndOwnerIdOrderByUpdatedAtDescCreatedAtDesc(
+                                    CredentialTargetScope.ORGANIZATION, provider.getId())
+                            .stream()
+                            .map(c -> c.getId())
+                            .toList();
+                    return !credIds.isEmpty() && credentialDocumentRepository
+                            .findByCredentialIdInOrderByCreatedAtAsc(credIds)
+                            .stream()
+                            .anyMatch(d -> objectKey.equals(d.getObjectKey()));
+                })
                 .orElse(false);
         if (matchedQualification) {
             return;
@@ -399,8 +412,18 @@ public class OrganizationDomainService {
             return;
         }
         boolean matchedQualification = providerRepository.findByOrganizationId(orgId)
-                .map(provider -> categoryQualificationRepository.findByProviderId(provider.getId()).stream()
-                        .anyMatch(q -> containsEvidenceKey(q.getEvidenceRefs(), target)))
+                .map(provider -> {
+                    List<UUID> credIds = credentialRepository
+                            .findByOwnerTypeAndOwnerIdOrderByUpdatedAtDescCreatedAtDesc(
+                                    CredentialTargetScope.ORGANIZATION, provider.getId())
+                            .stream()
+                            .map(c -> c.getId())
+                            .toList();
+                    return !credIds.isEmpty() && credentialDocumentRepository
+                            .findByCredentialIdInOrderByCreatedAtAsc(credIds)
+                            .stream()
+                            .anyMatch(d -> mediaId.equals(d.getMediaId()));
+                })
                 .orElse(false);
         if (matchedQualification) {
             return;

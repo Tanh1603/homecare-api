@@ -30,6 +30,8 @@ import com.homecare.provider.organization.entity.ProviderOutboxEventEntity;
 import com.homecare.provider.organization.repository.OrganizationRepository;
 import com.homecare.provider.organization.repository.ProviderOutboxEventRepository;
 import com.homecare.provider.organization.service.OrganizationDomainService;
+import com.homecare.provider.service.CredentialService;
+import com.homecare.provider.service.CredentialService.UpsertCredentialRequest;
 import com.homecare.provider.service.ProviderDomainService;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
@@ -56,6 +58,9 @@ class ProviderMediaIntegrationTest {
 
     @Autowired
     private OrganizationDomainService organizationService;
+
+    @Autowired
+    private CredentialService credentialService;
 
     @Autowired
     private ProviderDomainService providerService;
@@ -161,13 +166,17 @@ class ProviderMediaIntegrationTest {
                 .isInstanceOf(DomainException.class)
                 .hasMessageContaining("immutable");
 
-        // Qualification submission with unattached mediaId skips when legacy string, or propagates FORBIDDEN from media-service
+        // Credential submission with unattached mediaId skips when legacy string, or propagates FORBIDDEN from media-service
         organizationService.approveOrganization(org.id(), "admin-1");
         ActorContext actor = new ActorContext(
                 ownerId, AccessMode.ORGANIZATION, org.id(),
                 Set.of(RbacConstants.ROLE_ORGANIZATION), Set.of(),
                 Set.of(RbacConstants.ORG_ROLE_OWNER), Set.of(RbacConstants.PERM_SERVICE_MANAGE));
-        providerService.submitCategoryQualification("ELECTRICAL_REPAIR", legacyRefs, actor);
+        UUID electricalCertTypeId = UUID.fromString("22222222-2222-4222-8222-222222222202");
+        credentialService.submitOrgCredential(
+                electricalCertTypeId,
+                new UpsertCredentialRequest(Instant.now().plusSeconds(86400 * 30L), null, null, null, null, legacyRefs),
+                actor);
 
         // Cross-org gRPC error mapping check
         MediaInternalClient forbiddenClient = mock(MediaInternalClient.class);

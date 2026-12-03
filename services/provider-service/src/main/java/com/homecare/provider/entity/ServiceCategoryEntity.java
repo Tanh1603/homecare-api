@@ -2,6 +2,8 @@ package com.homecare.provider.entity;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
@@ -54,6 +56,11 @@ public class ServiceCategoryEntity {
     @Column(name = "requires_qualification", nullable = false)
     @Builder.Default
     private boolean requiresQualification = false;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "risk_level", nullable = false, length = 20, columnDefinition = "varchar(20) default 'LOW'")
+    @Builder.Default
+    private CategoryRiskLevel riskLevel = CategoryRiskLevel.LOW;
 
     @Column(name = "min_workmanship_days", nullable = false)
     @Builder.Default

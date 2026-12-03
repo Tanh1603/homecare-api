@@ -10,8 +10,13 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.homecare.common.domain.EntityStatus;
-import com.homecare.provider.entity.CategoryQualificationEntity;
-import com.homecare.provider.entity.CategoryQualificationStatus;
+import com.homecare.provider.entity.CategoryRequirementEntity;
+import com.homecare.provider.entity.CategoryRiskLevel;
+import com.homecare.provider.entity.CredentialDocumentEntity;
+import com.homecare.provider.entity.CredentialEntity;
+import com.homecare.provider.entity.CredentialStatus;
+import com.homecare.provider.entity.CredentialTargetScope;
+import com.homecare.provider.entity.CredentialTypeEntity;
 import com.homecare.provider.entity.ProviderEntity;
 import com.homecare.provider.entity.ScheduleWindow;
 import com.homecare.provider.entity.ServiceCategoryEntity;
@@ -25,7 +30,10 @@ import com.homecare.provider.organization.entity.OrganizationStatus;
 import com.homecare.provider.organization.entity.OrganizationType;
 import com.homecare.provider.organization.repository.OrganizationMemberRepository;
 import com.homecare.provider.organization.repository.OrganizationRepository;
-import com.homecare.provider.repository.CategoryQualificationRepository;
+import com.homecare.provider.repository.CategoryRequirementRepository;
+import com.homecare.provider.repository.CredentialDocumentRepository;
+import com.homecare.provider.repository.CredentialRepository;
+import com.homecare.provider.repository.CredentialTypeRepository;
 import com.homecare.provider.repository.ProviderRepository;
 import com.homecare.provider.repository.ScheduleWindowRepository;
 import com.homecare.provider.repository.ServiceCategoryRepository;
@@ -51,7 +59,10 @@ public class ProviderDataInitializer implements CommandLineRunner {
     private final ProviderRepository providerRepository;
     private final ServiceCategoryRepository serviceCategoryRepository;
     private final ServiceOfferingRepository offeringRepository;
-    private final CategoryQualificationRepository categoryQualificationRepository;
+    private final CredentialTypeRepository credentialTypeRepository;
+    private final CategoryRequirementRepository categoryRequirementRepository;
+    private final CredentialRepository credentialRepository;
+    private final CredentialDocumentRepository credentialDocumentRepository;
     private final TechnicianRepository technicianRepository;
     private final ScheduleWindowRepository scheduleWindowRepository;
     private final OrganizationRepository organizationRepository;
@@ -168,29 +179,25 @@ public class ProviderDataInitializer implements CommandLineRunner {
                         .createdAt(now)
                         .build()));
 
-        categoryQualificationRepository.saveAll(List.of(
-                CategoryQualificationEntity.builder()
-                        .id(UUID.randomUUID())
-                        .providerId(p1.getId())
-                        .category("AC_REPAIR_INSTALL")
-                        .status(CategoryQualificationStatus.VERIFIED)
-                        .evidenceRefs("[]")
-                        .verifiedBy("system-seed")
-                        .verifiedAt(now)
-                        .createdAt(now)
-                        .updatedAt(now)
-                        .build(),
-                CategoryQualificationEntity.builder()
-                        .id(UUID.randomUUID())
-                        .providerId(p2.getId())
-                        .category("ELECTRICAL_REPAIR")
-                        .status(CategoryQualificationStatus.VERIFIED)
-                        .evidenceRefs("[]")
-                        .verifiedBy("system-seed")
-                        .verifiedAt(now)
-                        .createdAt(now)
-                        .updatedAt(now)
-                        .build()));
+        CredentialTypeEntity refrigCert = ensureSeededCredentialType(
+                "22222222-2222-4222-8222-222222222201", "REFRIGERATION_LICENSE",
+                "Chứng chỉ hành nghề điện lạnh",
+                "Giấy phép / chứng chỉ hành nghề lắp đặt, sửa chữa và xử lý môi chất lạnh", now);
+        CredentialTypeEntity elecCert = ensureSeededCredentialType(
+                "22222222-2222-4222-8222-222222222202", "ELECTRICAL_SAFETY_CERT",
+                "Chứng chỉ an toàn điện",
+                "Thẻ an toàn điện / chứng nhận đủ điều kiện thi công sửa chữa điện dân dụng", now);
+        CredentialTypeEntity gasCert = ensureSeededCredentialType(
+                "22222222-2222-4222-8222-222222222203", "GAS_APPLIANCE_SAFETY_CERT",
+                "Chứng nhận an toàn thiết bị gas & nhiệt",
+                "Chứng nhận kiểm định và an toàn lắp đặt bảo trì bình nóng lạnh, thiết bị gas", now);
+
+        seedRequirementIfMissing("33333333-3333-4333-8333-333333333301", "AC_REPAIR_INSTALL", refrigCert, now);
+        seedRequirementIfMissing("33333333-3333-4333-8333-333333333302", "ELECTRICAL_REPAIR", elecCert, now);
+        seedRequirementIfMissing("33333333-3333-4333-8333-333333333303", "WATER_HEATER_GAS", gasCert, now);
+
+        seedDemoVerifiedCredential(p1.getId(), refrigCert, "seed/demo-refrig-license.pdf", now);
+        seedDemoVerifiedCredential(p2.getId(), elecCert, "seed/demo-electrical-cert.pdf", now);
 
         Technician tech1 = technicianRepository.save(Technician.builder()
                 .id(DEMO_TECH_ID)
@@ -291,6 +298,7 @@ public class ProviderDataInitializer implements CommandLineRunner {
                 .displayOrder(displayOrder)
                 .active(true)
                 .requiresQualification(requiresQualification)
+                .riskLevel(requiresQualification ? CategoryRiskLevel.HIGH : CategoryRiskLevel.LOW)
                 .minWorkmanshipDays(minDays)
                 .maxWorkmanshipDays(maxDays)
                 .defaultWorkmanshipDays(defaultDays)
@@ -356,6 +364,75 @@ public class ProviderDataInitializer implements CommandLineRunner {
                 .role(OrgRole.ORG_ADMIN)
                 .status(EntityStatus.ACTIVE.name())
                 .joinedAt(now)
+                .createdAt(now)
+                .build());
+    }
+
+    private CredentialTypeEntity ensureSeededCredentialType(
+            String id, String code, String name, String description, Instant now) {
+        return credentialTypeRepository.findByCodeIgnoreCase(code)
+                .orElseGet(() -> credentialTypeRepository.save(CredentialTypeEntity.builder()
+                        .id(UUID.fromString(id))
+                        .code(code)
+                        .name(name)
+                        .description(description)
+                        .defaultTargetScope(CredentialTargetScope.ORGANIZATION)
+                        .defaultRequiresExpiry(true)
+                        .active(true)
+                        .createdAt(now)
+                        .updatedAt(now)
+                        .createdBy("system-seed")
+                        .updatedBy("system-seed")
+                        .build()));
+    }
+
+    private void seedRequirementIfMissing(
+            String reqId, String categoryCode, CredentialTypeEntity credType, Instant now) {
+        serviceCategoryRepository.findByCodeIgnoreCase(categoryCode).ifPresent(cat -> {
+            if (categoryRequirementRepository
+                    .findByCategoryIdOrderByDisplayOrderAscCreatedAtAsc(cat.getId()).isEmpty()) {
+                categoryRequirementRepository.save(CategoryRequirementEntity.builder()
+                        .id(UUID.fromString(reqId))
+                        .categoryId(cat.getId())
+                        .credentialType(credType)
+                        .targetScope(CredentialTargetScope.ORGANIZATION)
+                        .required(true)
+                        .requiresExpiry(true)
+                        .displayOrder(1)
+                        .createdAt(now)
+                        .updatedAt(now)
+                        .build());
+            }
+        });
+    }
+
+    private void seedDemoVerifiedCredential(
+            UUID providerId, CredentialTypeEntity credType, String objectKey, Instant now) {
+        if (credentialRepository.findByOwnerTypeAndOwnerIdAndCredentialTypeId(
+                CredentialTargetScope.ORGANIZATION, providerId, credType.getId()).isPresent()) {
+            return;
+        }
+        CredentialEntity cred = credentialRepository.save(CredentialEntity.builder()
+                .id(UUID.randomUUID())
+                .ownerType(CredentialTargetScope.ORGANIZATION)
+                .ownerId(providerId)
+                .credentialType(credType)
+                .expiresAt(now.plus(365, ChronoUnit.DAYS))
+                .status(CredentialStatus.VERIFIED)
+                .verifiedBy("system-seed")
+                .verifiedAt(now)
+                .createdAt(now)
+                .updatedAt(now)
+                .createdBy("system-seed")
+                .updatedBy("system-seed")
+                .build());
+        credentialDocumentRepository.save(CredentialDocumentEntity.builder()
+                .id(UUID.randomUUID())
+                .credentialId(cred.getId())
+                .objectKey(objectKey)
+                .bucket("private-docs")
+                .fileName("demo-certificate.pdf")
+                .uploadedBy("system-seed")
                 .createdAt(now)
                 .build());
     }

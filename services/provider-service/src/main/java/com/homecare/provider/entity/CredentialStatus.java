@@ -1,7 +1,7 @@
 package com.homecare.provider.entity;
 
-public enum CategoryQualificationStatus {
-    UNVERIFIED,
+public enum CredentialStatus {
+    PENDING,
     VERIFIED,
     REJECTED,
     REVOKED

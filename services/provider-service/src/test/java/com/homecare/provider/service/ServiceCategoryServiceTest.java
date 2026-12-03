@@ -13,12 +13,18 @@ import com.homecare.common.error.CommonErrorCode;
 import com.homecare.common.error.DomainException;
 import com.homecare.common.storage.MediaPurpose;
 import com.homecare.common.web.PageResponse;
+import com.homecare.provider.entity.CategoryRequirementEntity;
+import com.homecare.provider.entity.CategoryRiskLevel;
+import com.homecare.provider.entity.CredentialTargetScope;
+import com.homecare.provider.entity.CredentialTypeEntity;
 import com.homecare.provider.entity.ServiceCategoryEntity;
 import com.homecare.provider.media.ProviderMediaAdapter;
-import com.homecare.provider.repository.CategoryQualificationRepository;
+import com.homecare.provider.repository.CategoryRequirementRepository;
+import com.homecare.provider.repository.CredentialTypeRepository;
 import com.homecare.provider.repository.ServiceCategoryRepository;
 import com.homecare.provider.repository.ServiceOfferingRepository;
 import com.homecare.provider.service.ServiceCategoryService.AdminServiceCategoryResponse;
+import com.homecare.provider.service.ServiceCategoryService.CategoryRequirementInput;
 import com.homecare.provider.service.ServiceCategoryService.CreateServiceCategoryRequest;
 import com.homecare.provider.service.ServiceCategoryService.UpdateServiceCategoryRequest;
 import java.time.Instant;
@@ -34,7 +40,8 @@ class ServiceCategoryServiceTest {
 
     private ServiceCategoryRepository categoryRepository;
     private ServiceOfferingRepository offeringRepository;
-    private CategoryQualificationRepository qualificationRepository;
+    private CategoryRequirementRepository requirementRepository;
+    private CredentialTypeRepository credentialTypeRepository;
     private ProviderMediaAdapter mediaAdapter;
     private ServiceCategoryService service;
 
@@ -42,10 +49,11 @@ class ServiceCategoryServiceTest {
     void setUp() {
         categoryRepository = mock(ServiceCategoryRepository.class);
         offeringRepository = mock(ServiceOfferingRepository.class);
-        qualificationRepository = mock(CategoryQualificationRepository.class);
+        requirementRepository = mock(CategoryRequirementRepository.class);
+        credentialTypeRepository = mock(CredentialTypeRepository.class);
         mediaAdapter = mock(ProviderMediaAdapter.class);
         service = new ServiceCategoryService(
-                categoryRepository, offeringRepository, qualificationRepository, mediaAdapter);
+                categoryRepository, offeringRepository, requirementRepository, credentialTypeRepository, mediaAdapter);
     }
 
     @Test
@@ -72,12 +80,15 @@ class ServiceCategoryServiceTest {
                         false,
                         0,
                         14,
-                        0),
+                        0,
+                        CategoryRiskLevel.LOW,
+                        null),
                 "admin-1");
 
         assertThat(created.code()).isEqualTo("SOLAR_CLEAN");
         assertThat(created.minWorkmanshipDays()).isEqualTo(0);
         assertThat(created.defaultWorkmanshipDays()).isEqualTo(0);
+        assertThat(created.riskLevel()).isEqualTo(CategoryRiskLevel.LOW);
         assertThat(created.thumbnailMediaId()).isEqualTo(mediaId);
         assertThat(created.thumbnailUrl()).isEqualTo("https://cdn.example/public-catalog/solar.webp");
         verify(mediaAdapter).reserveMediaIdsAndEnqueueAttached(
@@ -86,12 +97,83 @@ class ServiceCategoryServiceTest {
     }
 
     @Test
+    void createSyncsInlineRequirementsAndBlocksActiveRequiredTechnicianScopeUntil033() {
+        UUID orgCertId = UUID.randomUUID();
+        UUID techCertId = UUID.randomUUID();
+        CredentialTypeEntity orgCert = CredentialTypeEntity.builder()
+                .id(orgCertId)
+                .code("ELEC_CONTRACTOR")
+                .name("Hồ sơ năng lực thi công điện")
+                .defaultTargetScope(CredentialTargetScope.ORGANIZATION)
+                .defaultRequiresExpiry(true)
+                .active(true)
+                .build();
+        CredentialTypeEntity techCert = CredentialTypeEntity.builder()
+                .id(techCertId)
+                .code("ELEC_TECH_CERT")
+                .name("Chứng chỉ chuyên môn điện")
+                .defaultTargetScope(CredentialTargetScope.TECHNICIAN)
+                .defaultRequiresExpiry(true)
+                .active(true)
+                .build();
+        when(categoryRepository.existsByCodeIgnoreCase("SOLAR_PANEL_CARE")).thenReturn(false);
+        when(credentialTypeRepository.findAllById(any())).thenReturn(List.of(orgCert, techCert));
+        when(categoryRepository.save(any(ServiceCategoryEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(requirementRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        // Active publish with required TECHNICIAN requirement is blocked in 03.1
+        assertThatThrownBy(() -> service.createCategory(
+                new CreateServiceCategoryRequest(
+                        "SOLAR_PANEL_CARE", "Lắp đặt & bảo trì điện mặt trời", null, null, null, "sun",
+                        8, true, null, 7, 90, 30, CategoryRiskLevel.MEDIUM,
+                        List.of(
+                                new CategoryRequirementInput(orgCertId, CredentialTargetScope.ORGANIZATION, true, true, 1),
+                                new CategoryRequirementInput(techCertId, CredentialTargetScope.TECHNICIAN, true, true, 2))),
+                "admin-1"))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo(CommonErrorCode.CONFLICT.name());
+
+        // Saving as INACTIVE draft with required TECHNICIAN requirement is permitted for preview
+        AdminServiceCategoryResponse draft = service.createCategory(
+                new CreateServiceCategoryRequest(
+                        "SOLAR_PANEL_CARE", "Lắp đặt & bảo trì điện mặt trời", null, null, null, "sun",
+                        8, false, null, 7, 90, 30, CategoryRiskLevel.MEDIUM,
+                        List.of(
+                                new CategoryRequirementInput(orgCertId, CredentialTargetScope.ORGANIZATION, true, true, 1),
+                                new CategoryRequirementInput(techCertId, CredentialTargetScope.TECHNICIAN, true, true, 2))),
+                "admin-1");
+        assertThat(draft.active()).isFalse();
+        assertThat(draft.requiresQualification()).isTrue();
+        assertThat(draft.riskLevel()).isEqualTo(CategoryRiskLevel.MEDIUM);
+        assertThat(draft.requirements()).hasSize(2);
+
+        // Activating later via status toggle is still blocked while required TECHNICIAN requirement exists
+        ServiceCategoryEntity storedDraft = ServiceCategoryEntity.builder()
+                .id(draft.id())
+                .code("SOLAR_PANEL_CARE")
+                .name("Lắp đặt & bảo trì điện mặt trời")
+                .active(false)
+                .requiresQualification(true)
+                .riskLevel(CategoryRiskLevel.MEDIUM)
+                .build();
+        when(categoryRepository.findById(draft.id())).thenReturn(Optional.of(storedDraft));
+        when(requirementRepository.existsByCategoryIdAndTargetScopeAndRequiredTrue(
+                draft.id(), CredentialTargetScope.TECHNICIAN)).thenReturn(true);
+
+        assertThatThrownBy(() -> service.updateCategoryStatus(draft.id(), true, "admin-1"))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo(CommonErrorCode.CONFLICT.name());
+    }
+
+    @Test
     void createRejectsDuplicateCodeAndInvalidBounds() {
         when(categoryRepository.existsByCodeIgnoreCase("PLUMBING")).thenReturn(true);
 
         assertThatThrownBy(() -> service.createCategory(
                 new CreateServiceCategoryRequest(
-                        "plumbing", "Ống nước", null, null, null, null, 1, true, false, 7, 90, 30),
+                        "plumbing", "Ống nước", null, null, null, null, 1, true, false, 7, 90, 30, null, null),
                 "admin-1"))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
@@ -100,21 +182,21 @@ class ServiceCategoryServiceTest {
         when(categoryRepository.existsByCodeIgnoreCase("NEW_CAT")).thenReturn(false);
         assertThatThrownBy(() -> service.createCategory(
                 new CreateServiceCategoryRequest(
-                        "NEW_CAT", "New", null, null, null, null, 1, true, false, 7, 30, 5),
+                        "NEW_CAT", "New", null, null, null, null, 1, true, false, 7, 30, 5, null, null),
                 "admin-1"))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo(CommonErrorCode.VALIDATION_FAILED.name());
         assertThatThrownBy(() -> service.createCategory(
                 new CreateServiceCategoryRequest(
-                        "NEW_CAT", "New", "x".repeat(501), null, null, null, 1, true, false, 7, 30, 14),
+                        "NEW_CAT", "New", "x".repeat(501), null, null, null, 1, true, false, 7, 30, 14, null, null),
                 "admin-1"))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo(CommonErrorCode.VALIDATION_FAILED.name());
         assertThatThrownBy(() -> service.createCategory(
                 new CreateServiceCategoryRequest(
-                        "NEW_CAT", "New", null, null, "https://spoofed.example/a.png", null, 1, true, false, 7, 30, 14),
+                        "NEW_CAT", "New", null, null, "https://spoofed.example/a.png", null, 1, true, false, 7, 30, 14, null, null),
                 "admin-1"))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
@@ -136,6 +218,7 @@ class ServiceCategoryServiceTest {
                 .displayOrder(3)
                 .active(true)
                 .requiresQualification(true)
+                .riskLevel(CategoryRiskLevel.HIGH)
                 .minWorkmanshipDays(7)
                 .maxWorkmanshipDays(90)
                 .defaultWorkmanshipDays(30)
@@ -146,6 +229,8 @@ class ServiceCategoryServiceTest {
         when(categoryRepository.findById(id)).thenReturn(Optional.of(existing));
         when(categoryRepository.save(any(ServiceCategoryEntity.class)))
                 .thenAnswer(inv -> inv.getArgument(0));
+        when(requirementRepository.findByCategoryIdOrderByDisplayOrderAscCreatedAtAsc(id))
+                .thenReturn(List.of());
         when(mediaAdapter.reserveMediaIdsAndEnqueueAttached(
                 eq("admin-1"), eq(null), eq(MediaPurpose.PUBLIC_IMAGE),
                 eq("SERVICE_CATEGORY"), eq(id), eq(List.of(newMediaId)), eq(List.of(oldMediaId)), any(Instant.class)))
@@ -154,7 +239,7 @@ class ServiceCategoryServiceTest {
         assertThatThrownBy(() -> service.updateCategory(
                 id,
                 new UpdateServiceCategoryRequest(
-                        "OTHER_CODE", null, null, null, null, null, null, null, null, null, null, null),
+                        "OTHER_CODE", null, null, null, null, null, null, null, null, null, null, null, null, null),
                 "admin-1"))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
@@ -163,7 +248,7 @@ class ServiceCategoryServiceTest {
         AdminServiceCategoryResponse replaced = service.updateCategory(
                 id,
                 new UpdateServiceCategoryRequest(
-                        null, "Điện dân dụng Pro", null, newMediaId, null, null, null, null, null, null, null, false),
+                        null, "Điện dân dụng Pro", null, newMediaId, null, null, null, null, null, null, null, false, null, null),
                 "admin-1");
         assertThat(replaced.name()).isEqualTo("Điện dân dụng Pro");
         assertThat(replaced.thumbnailMediaId()).isEqualTo(newMediaId);
@@ -175,7 +260,7 @@ class ServiceCategoryServiceTest {
         AdminServiceCategoryResponse cleared = service.updateCategory(
                 id,
                 new UpdateServiceCategoryRequest(
-                        null, null, null, null, null, null, null, null, null, null, null, true),
+                        null, null, null, null, null, null, null, null, null, null, null, true, null, null),
                 "admin-1");
         assertThat(cleared.thumbnailMediaId()).isNull();
         assertThat(cleared.thumbnailUrl()).isNull();
@@ -195,6 +280,7 @@ class ServiceCategoryServiceTest {
                 .code("PLUMBING")
                 .name("Sửa chữa ống nước")
                 .active(true)
+                .riskLevel(CategoryRiskLevel.LOW)
                 .displayOrder(4)
                 .minWorkmanshipDays(7)
                 .maxWorkmanshipDays(90)
@@ -206,7 +292,7 @@ class ServiceCategoryServiceTest {
                 .thenReturn(new PageImpl<>(List.of(cat)));
         when(offeringRepository.countByCategoryCodes(List.of("PLUMBING")))
                 .thenReturn(List.<Object[]>of(new Object[]{"PLUMBING", 3L}));
-        when(qualificationRepository.countByCategoryCodes(List.of("PLUMBING")))
+        when(requirementRepository.findByCategoryIdInOrderByDisplayOrderAscCreatedAtAsc(List.of(cat.getId())))
                 .thenReturn(List.of());
 
         PageResponse<AdminServiceCategoryResponse> page = service.listAdminCategories("ống", true, 1, 20);

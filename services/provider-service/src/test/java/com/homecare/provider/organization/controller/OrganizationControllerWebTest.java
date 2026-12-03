@@ -249,20 +249,35 @@ class OrganizationControllerWebTest {
                         .param("objectKey", "organizations/" + ownerId + "/%2e%2e/victim/cccd.pdf"))
                 .andExpect(status().isBadRequest());
 
-        mvc.perform(post("/api/v1/providers/current/qualifications/ELECTRICAL_REPAIR")
+        String credTypeId = "22222222-2222-4222-8222-222222222202";
+        String futureExpiry = java.time.Instant.now().plusSeconds(86400 * 90L).toString();
+        String credBody = new tools.jackson.databind.ObjectMapper().writeValueAsString(Map.of(
+                "expiresAt", futureExpiry,
+                "evidenceRefs", "[{\"objectKey\":\"organizations/" + ownerId + "/cert.pdf\",\"fileName\":\"cert.pdf\"}]"));
+        String credResponse = mvc.perform(post("/api/v1/providers/current/credentials/{credentialTypeId}", credTypeId)
                         .with(jwt().jwt(j -> j.subject(ownerId)))
                         .header("X-Organization-Id", org.id().toString())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"evidenceRefs\":\"[{\\\"objectKey\\\":\\\"organizations/" + ownerId + "/cert.pdf\\\"}]\"}"))
+                        .content(credBody))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.category").value("ELECTRICAL_REPAIR"))
-                .andExpect(jsonPath("$.data.status").value("UNVERIFIED"));
+                .andExpect(jsonPath("$.data.credentialTypeCode").value("ELECTRICAL_SAFETY_CERT"))
+                .andExpect(jsonPath("$.data.status").value("PENDING"))
+                .andReturn().getResponse().getContentAsString();
+        String credId = new tools.jackson.databind.ObjectMapper().readTree(credResponse).path("data").path("id").asString();
 
-        mvc.perform(get("/api/v1/providers/current/qualifications")
+        mvc.perform(get("/api/v1/providers/current/credentials")
                         .with(jwt().jwt(j -> j.subject(ownerId)))
                         .header("X-Organization-Id", org.id().toString()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data[0].category").value("ELECTRICAL_REPAIR"));
+                .andExpect(jsonPath("$.data[0].credentialTypeCode").value("ELECTRICAL_SAFETY_CERT"));
+
+        mvc.perform(get("/api/v1/providers/current/eligibility")
+                        .with(jwt().jwt(j -> j.subject(ownerId)))
+                        .header("X-Organization-Id", org.id().toString())
+                        .param("category", "ELECTRICAL_REPAIR"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].eligible").value(false))
+                .andExpect(jsonPath("$.data[0].requirements[0].effectiveStatus").value("PENDING"));
 
         // Delete evidence object rejects cross-tenant key with 403 and deletes own key with 204
         mvc.perform(delete("/api/v1/organizations/{id}/evidence", org.id())
@@ -275,13 +290,13 @@ class OrganizationControllerWebTest {
                         .param("objectKey", "organizations/" + ownerId + "/cert.pdf"))
                 .andExpect(status().isNoContent());
 
-        // Delete qualification removes record and returns empty list
-        mvc.perform(delete("/api/v1/providers/current/qualifications/ELECTRICAL_REPAIR")
+        // Delete credential removes record and returns empty list
+        mvc.perform(delete("/api/v1/providers/current/credentials/{credentialId}", credId)
                         .with(jwt().jwt(j -> j.subject(ownerId)))
                         .header("X-Organization-Id", org.id().toString()))
                 .andExpect(status().isNoContent());
 
-        mvc.perform(get("/api/v1/providers/current/qualifications")
+        mvc.perform(get("/api/v1/providers/current/credentials")
                         .with(jwt().jwt(j -> j.subject(ownerId)))
                         .header("X-Organization-Id", org.id().toString()))
                 .andExpect(status().isOk())

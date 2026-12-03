@@ -24,8 +24,6 @@ import com.homecare.provider.dto.ProviderDtos.TechnicianResponse;
 import com.homecare.provider.dto.ProviderDtos.UpdateScheduleWindowRequest;
 import com.homecare.provider.dto.ProviderDtos.UpsertServiceCoverageRequest;
 import com.homecare.provider.dto.RecurringScheduleDtos.ScheduleConflictItem;
-import com.homecare.provider.entity.CategoryQualificationEntity;
-import com.homecare.provider.entity.CategoryQualificationStatus;
 import com.homecare.provider.entity.InspectionFeePolicy;
 import com.homecare.provider.entity.ProviderAllocationOperation;
 import com.homecare.provider.entity.ProviderEntity;
@@ -50,7 +48,6 @@ import com.homecare.provider.organization.entity.ProviderOutboxEventEntity;
 import com.homecare.provider.organization.repository.OrganizationMemberRepository;
 import com.homecare.provider.organization.repository.OrganizationRepository;
 import com.homecare.provider.organization.repository.ProviderOutboxEventRepository;
-import com.homecare.provider.repository.CategoryQualificationRepository;
 import com.homecare.provider.repository.ProviderAllocationOperationRepository;
 import com.homecare.provider.repository.ProviderRepository;
 import com.homecare.provider.repository.ScheduleExceptionRepository;
@@ -106,7 +103,7 @@ public class ProviderDomainService {
             String category, UUID providerId, String q, boolean includeInactive, int page, int size) {
         var result = includeInactive
                 ? offeringRepository.searchIncludingInactive(blankToNull(category), providerId, blankToNull(q), pageRequest(page, size))
-                : offeringRepository.search(blankToNull(category), providerId, blankToNull(q), pageRequest(page, size));
+                : offeringRepository.search(blankToNull(category), providerId, blankToNull(q), Instant.now(), pageRequest(page, size));
         Set<UUID> providerIds = result.getContent().stream().map(ServiceOffering::getProviderId).collect(Collectors.toSet());
         Map<UUID, String> providerNames = providerIds.isEmpty() ? Map.of() : providerRepository.findAllById(providerIds).stream()
                 .collect(Collectors.toMap(ProviderEntity::getId, ProviderEntity::getName));
@@ -235,16 +232,7 @@ public class ProviderDomainService {
         if (input.active() != null) item.setActive(input.active());
 
         if (item.isActive()) {
-            if (category.isRequiresQualification()) {
-                boolean qualified = categoryQualificationRepository
-                        .findByProviderIdAndCategoryIgnoreCase(provider, category.getCode())
-                        .map(q -> q.getStatus() == CategoryQualificationStatus.VERIFIED)
-                        .orElse(false);
-                if (!qualified) {
-                    throw new DomainException(ProviderErrorCode.ORGANIZATION_NOT_APPROVED,
-                            "Admin Qualification Verification is required before activating " + category.getCode() + " offerings.");
-                }
-            }
+            qualificationEligibilityService.assertEligible(provider, category.getCode());
             if (coverageAreaRepository.countByServiceOfferingIdAndActiveTrue(item.getId()) == 0) {
                 throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
                         "At least 1 active ServiceCoverageArea is required before activating a ServiceOffering.");
@@ -295,120 +283,6 @@ public class ProviderDomainService {
                     .build());
         }
         return getOfferingCoverage(offeringId);
-    }
-
-    @Transactional(readOnly = true)
-    public List<CategoryQualificationEntity> listCategoryQualifications(UUID providerOrOrgId) {
-        return providerRepository.findById(providerOrOrgId)
-                .or(() -> providerRepository.findByOrganizationId(providerOrOrgId))
-                .map(p -> categoryQualificationRepository.findByProviderId(p.getId()))
-                .orElse(List.of());
-    }
-
-    @Transactional
-    public CategoryQualificationEntity submitCategoryQualification(
-            String rawCategory, String evidenceRefs, ActorContext actor) {
-        if (actor == null || actor.mode() != AccessMode.ORGANIZATION || actor.organizationId() == null) {
-            throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN, "Organization context is required.");
-        }
-        if (!actor.hasOrgPermission(RbacConstants.PERM_SERVICE_MANAGE)) {
-            throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN, "Missing service manage permission.");
-        }
-        ServiceCategoryEntity category = categoryService.requireActiveCategory(rawCategory);
-        if (!category.isRequiresQualification()) {
-            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
-                    "Category " + category.getCode() + " does not require qualification verification.");
-        }
-        if (evidenceRefs == null || evidenceRefs.isBlank()) {
-            throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Qualification evidenceRefs is required.");
-        }
-        ProviderEntity provider = providerRepository.findByOrganizationId(actor.organizationId())
-                .orElseThrow(() -> new DomainException(ProviderErrorCode.PROVIDER_NOT_FOUND));
-        Instant now = Instant.now();
-        CategoryQualificationEntity qual = categoryQualificationRepository
-                .findByProviderIdAndCategoryIgnoreCase(provider.getId(), category.getCode())
-                .orElse(CategoryQualificationEntity.builder()
-                        .id(UUID.randomUUID())
-                        .providerId(provider.getId())
-                        .category(category.getCode())
-                        .createdAt(now)
-                        .build());
-        qual.setEvidenceRefs(evidenceRefs.trim());
-        qual.setStatus(CategoryQualificationStatus.UNVERIFIED);
-        qual.setReason(null);
-        qual.setVerifiedBy(null);
-        qual.setVerifiedAt(null);
-        qual.setUpdatedAt(now);
-        CategoryQualificationEntity saved = categoryQualificationRepository.save(qual);
-        mediaAdapter.reserveAndEnqueueAttached(
-                actor.userId(), actor.organizationId(), MediaPurpose.PRIVATE_DOCUMENT,
-                "CATEGORY_QUALIFICATION", saved.getId(), evidenceRefs, now);
-        return saved;
-    }
-
-    @Transactional
-    public void deleteCategoryQualification(String rawCategory, ActorContext actor) {
-        if (actor == null || actor.mode() != AccessMode.ORGANIZATION || actor.organizationId() == null) {
-            throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN, "Organization context is required.");
-        }
-        if (!actor.hasOrgPermission(RbacConstants.PERM_SERVICE_MANAGE)) {
-            throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN, "Missing service manage permission.");
-        }
-        ServiceCategoryEntity category = categoryService.requireCategory(rawCategory);
-        ProviderEntity provider = providerRepository.findByOrganizationId(actor.organizationId())
-                .orElseThrow(() -> new DomainException(ProviderErrorCode.PROVIDER_NOT_FOUND));
-        if (category.isRequiresQualification()) {
-            List<ServiceOffering> activeInCat = offeringRepository.findByProviderIdAndActiveTrue(provider.getId()).stream()
-                    .filter(o -> category.getCode().equalsIgnoreCase(o.getCategory()))
-                    .toList();
-            for (ServiceOffering o : activeInCat) {
-                o.setActive(false);
-                offeringRepository.save(o);
-                enqueueOfferingDeactivatedEvent(o, "QUALIFICATION_REMOVED");
-            }
-        }
-        categoryQualificationRepository.findByProviderIdAndCategoryIgnoreCase(provider.getId(), category.getCode())
-                .ifPresent(categoryQualificationRepository::delete);
-    }
-
-    @Transactional
-    public CategoryQualificationEntity verifyCategoryQualification(
-            UUID providerOrOrgId, String rawCategory, CategoryQualificationStatus decision, String reason, String adminUserId) {
-        ServiceCategoryEntity category = categoryService.requireCategory(rawCategory);
-        ProviderEntity provider = providerRepository.findById(providerOrOrgId)
-                .or(() -> providerRepository.findByOrganizationId(providerOrOrgId))
-                .orElseThrow(() -> new DomainException(ProviderErrorCode.PROVIDER_NOT_FOUND));
-        UUID providerId = provider.getId();
-        if (decision == null || decision == CategoryQualificationStatus.UNVERIFIED) {
-            throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Decision must be VERIFIED, REJECTED, or REVOKED.");
-        }
-        Instant now = Instant.now();
-        CategoryQualificationEntity qual = categoryQualificationRepository
-                .findByProviderIdAndCategoryIgnoreCase(providerId, category.getCode())
-                .orElse(CategoryQualificationEntity.builder()
-                        .id(UUID.randomUUID())
-                        .providerId(providerId)
-                        .category(category.getCode())
-                        .createdAt(now)
-                        .build());
-        qual.setStatus(decision);
-        qual.setReason(reason != null ? reason.trim() : null);
-        qual.setVerifiedBy(adminUserId);
-        qual.setVerifiedAt(now);
-        qual.setUpdatedAt(now);
-        CategoryQualificationEntity saved = categoryQualificationRepository.save(qual);
-
-        if (decision == CategoryQualificationStatus.REVOKED || decision == CategoryQualificationStatus.REJECTED) {
-            List<ServiceOffering> activeInCat = offeringRepository.findByProviderIdAndActiveTrue(providerId).stream()
-                    .filter(o -> category.getCode().equalsIgnoreCase(o.getCategory()))
-                    .toList();
-            for (ServiceOffering offering : activeInCat) {
-                offering.setActive(false);
-                offeringRepository.save(offering);
-                enqueueOfferingDeactivatedEvent(offering, "QUALIFICATION_" + decision.name());
-            }
-        }
-        return saved;
     }
 
     private void enqueueOfferingDeactivatedEvent(ServiceOffering offering, String reason) {
@@ -484,7 +358,7 @@ public class ProviderDomainService {
                 .filter(o -> {
                     ServiceCategoryEntity cat = categoriesByCode.get(ServiceCategoryEntity.normalizeCode(o.getCategory()));
                     return cat != null && cat.isActive()
-                            && (!cat.isRequiresQualification() || isCategoryQualificationVerified(o.getProviderId(), cat.getCode()));
+                            && qualificationEligibilityService.isEligible(o.getProviderId(), cat.getCode());
                 })
                 .filter(o -> matchesCoverage(coverageByOffering.getOrDefault(o.getId(), List.of()), normProvince, normWard))
                 .sorted(Comparator
@@ -497,16 +371,12 @@ public class ProviderDomainService {
 
     @Transactional(readOnly = true)
     public boolean isOfferingQualificationSatisfied(ServiceOffering o) {
-        return categoryService.findByCode(o.getCategory())
-                .map(cat -> !cat.isRequiresQualification() || isCategoryQualificationVerified(o.getProviderId(), cat.getCode()))
-                .orElse(true);
+        return qualificationEligibilityService.isEligible(o.getProviderId(), o.getCategory());
     }
 
     @Transactional(readOnly = true)
     public boolean isCategoryQualificationVerified(UUID providerId, String categoryCode) {
-        return categoryQualificationRepository.findByProviderIdAndCategoryIgnoreCase(providerId, categoryCode)
-                .map(q -> q.getStatus() == CategoryQualificationStatus.VERIFIED)
-                .orElse(false);
+        return qualificationEligibilityService.isEligible(providerId, categoryCode);
     }
 
     @Transactional(readOnly = true)
@@ -744,7 +614,7 @@ public class ProviderDomainService {
     private final OrganizationMemberRepository organizationMemberRepository;
     private final ProviderAccessPolicy accessPolicy;
     private final PlatformTransactionManager transactionManager;
-    private final CategoryQualificationRepository categoryQualificationRepository;
+    private final QualificationEligibilityService qualificationEligibilityService;
     private final PlatformGovernanceService governanceService;
     private final ProviderOutboxEventRepository outboxRepository;
     private final ObjectMapper objectMapper;

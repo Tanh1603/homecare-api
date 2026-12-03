@@ -4,19 +4,28 @@ import com.homecare.common.error.CommonErrorCode;
 import com.homecare.common.error.DomainException;
 import com.homecare.common.storage.MediaPurpose;
 import com.homecare.common.web.PageResponse;
+import com.homecare.provider.entity.CategoryRequirementEntity;
+import com.homecare.provider.entity.CategoryRiskLevel;
+import com.homecare.provider.entity.CredentialTargetScope;
+import com.homecare.provider.entity.CredentialTypeEntity;
 import com.homecare.provider.entity.ServiceCategoryEntity;
 import com.homecare.provider.media.ProviderMediaAdapter;
-import com.homecare.provider.repository.CategoryQualificationRepository;
+import com.homecare.provider.repository.CategoryRequirementRepository;
+import com.homecare.provider.repository.CredentialTypeRepository;
 import com.homecare.provider.repository.ServiceCategoryRepository;
 import com.homecare.provider.repository.ServiceOfferingRepository;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -32,11 +41,44 @@ public class ServiceCategoryService {
     private static final int MAX_DESCRIPTION_LENGTH = 500;
     private static final int MAX_ICON_NAME_LENGTH = 60;
     private static final int MAX_THUMBNAIL_URL_LENGTH = 500;
+    private static final String TECH_SCOPE_PUBLISH_ERROR =
+            "Chưa thể kích hoạt danh mục có hồ sơ bắt buộc dành cho Kỹ thuật viên trong MVP-03.1 (tính năng thuộc MVP-03.3). Vui lòng để danh mục ở trạng thái Tạm ngưng hoặc chuyển sang phạm vi Doanh nghiệp.";
 
     private final ServiceCategoryRepository categoryRepository;
     private final ServiceOfferingRepository offeringRepository;
-    private final CategoryQualificationRepository qualificationRepository;
+    private final CategoryRequirementRepository requirementRepository;
+    private final CredentialTypeRepository credentialTypeRepository;
     private final ProviderMediaAdapter mediaAdapter;
+
+    public record CategoryRequirementInput(
+            UUID credentialTypeId,
+            CredentialTargetScope targetScope,
+            Boolean required,
+            Boolean requiresExpiry,
+            Integer displayOrder) {}
+
+    public record CategoryRequirementResponse(
+            UUID id,
+            UUID credentialTypeId,
+            String credentialTypeCode,
+            String credentialTypeName,
+            CredentialTargetScope targetScope,
+            boolean required,
+            boolean requiresExpiry,
+            int displayOrder) {
+
+        public static CategoryRequirementResponse from(CategoryRequirementEntity e) {
+            return new CategoryRequirementResponse(
+                    e.getId(),
+                    e.getCredentialType().getId(),
+                    e.getCredentialType().getCode(),
+                    e.getCredentialType().getName(),
+                    e.getTargetScope(),
+                    e.isRequired(),
+                    e.isRequiresExpiry(),
+                    e.getDisplayOrder());
+        }
+    }
 
     public record ServiceCategoryResponse(
             UUID id,
@@ -49,11 +91,14 @@ public class ServiceCategoryService {
             int displayOrder,
             boolean active,
             boolean requiresQualification,
+            CategoryRiskLevel riskLevel,
             int minWorkmanshipDays,
             int maxWorkmanshipDays,
-            int defaultWorkmanshipDays) {
+            int defaultWorkmanshipDays,
+            List<CategoryRequirementResponse> requirements) {
 
-        public static ServiceCategoryResponse from(ServiceCategoryEntity e) {
+        public static ServiceCategoryResponse from(
+                ServiceCategoryEntity e, List<CategoryRequirementResponse> requirements) {
             return new ServiceCategoryResponse(
                     e.getId(),
                     e.getCode(),
@@ -65,9 +110,11 @@ public class ServiceCategoryService {
                     e.getDisplayOrder(),
                     e.isActive(),
                     e.isRequiresQualification(),
+                    e.getRiskLevel() != null ? e.getRiskLevel() : CategoryRiskLevel.LOW,
                     e.getMinWorkmanshipDays(),
                     e.getMaxWorkmanshipDays(),
-                    e.getDefaultWorkmanshipDays());
+                    e.getDefaultWorkmanshipDays(),
+                    requirements != null ? requirements : List.of());
         }
     }
 
@@ -82,17 +129,23 @@ public class ServiceCategoryService {
             int displayOrder,
             boolean active,
             boolean requiresQualification,
+            CategoryRiskLevel riskLevel,
             int minWorkmanshipDays,
             int maxWorkmanshipDays,
             int defaultWorkmanshipDays,
             long offeringCount,
             long qualificationCount,
             boolean referenced,
+            List<CategoryRequirementResponse> requirements,
             Instant createdAt,
             Instant updatedAt) {
 
         public static AdminServiceCategoryResponse from(
-                ServiceCategoryEntity e, long offeringCount, long qualificationCount) {
+                ServiceCategoryEntity e,
+                long offeringCount,
+                List<CategoryRequirementResponse> requirements) {
+            List<CategoryRequirementResponse> safeReqs = requirements != null ? requirements : List.of();
+            long reqCount = safeReqs.size();
             return new AdminServiceCategoryResponse(
                     e.getId(),
                     e.getCode(),
@@ -104,12 +157,14 @@ public class ServiceCategoryService {
                     e.getDisplayOrder(),
                     e.isActive(),
                     e.isRequiresQualification(),
+                    e.getRiskLevel() != null ? e.getRiskLevel() : CategoryRiskLevel.LOW,
                     e.getMinWorkmanshipDays(),
                     e.getMaxWorkmanshipDays(),
                     e.getDefaultWorkmanshipDays(),
                     offeringCount,
-                    qualificationCount,
-                    offeringCount + qualificationCount > 0,
+                    reqCount,
+                    offeringCount + reqCount > 0,
+                    safeReqs,
                     e.getCreatedAt(),
                     e.getUpdatedAt());
         }
@@ -127,7 +182,9 @@ public class ServiceCategoryService {
             Boolean requiresQualification,
             Integer minWorkmanshipDays,
             Integer maxWorkmanshipDays,
-            Integer defaultWorkmanshipDays) {}
+            Integer defaultWorkmanshipDays,
+            CategoryRiskLevel riskLevel,
+            List<CategoryRequirementInput> requirements) {}
 
     public record UpdateServiceCategoryRequest(
             String code,
@@ -141,12 +198,16 @@ public class ServiceCategoryService {
             Integer minWorkmanshipDays,
             Integer maxWorkmanshipDays,
             Integer defaultWorkmanshipDays,
-            Boolean clearThumbnail) {}
+            Boolean clearThumbnail,
+            CategoryRiskLevel riskLevel,
+            List<CategoryRequirementInput> requirements) {}
 
     @Transactional(readOnly = true)
     public List<ServiceCategoryResponse> listActiveCategories() {
-        return categoryRepository.findByActiveTrueOrderByDisplayOrderAscNameAsc().stream()
-                .map(ServiceCategoryResponse::from)
+        List<ServiceCategoryEntity> active = categoryRepository.findByActiveTrueOrderByDisplayOrderAscNameAsc();
+        Map<UUID, List<CategoryRequirementResponse>> reqsByCat = loadRequirementsByCategory(active);
+        return active.stream()
+                .map(c -> ServiceCategoryResponse.from(c, reqsByCat.getOrDefault(c.getId(), List.of())))
                 .toList();
     }
 
@@ -157,7 +218,11 @@ public class ServiceCategoryService {
                 .filter(ServiceCategoryEntity::isActive)
                 .orElseThrow(() -> new DomainException(
                         CommonErrorCode.RESOURCE_NOT_FOUND, "Service category not found: " + rawCode));
-        return ServiceCategoryResponse.from(entity);
+        List<CategoryRequirementResponse> reqs = requirementRepository
+                .findByCategoryIdOrderByDisplayOrderAscCreatedAtAsc(entity.getId()).stream()
+                .map(CategoryRequirementResponse::from)
+                .toList();
+        return ServiceCategoryResponse.from(entity, reqs);
     }
 
     @Transactional(readOnly = true)
@@ -175,14 +240,12 @@ public class ServiceCategoryService {
         Map<String, Long> offeringCounts = codes.isEmpty()
                 ? Map.of()
                 : toCountMap(offeringRepository.countByCategoryCodes(codes));
-        Map<String, Long> qualificationCounts = codes.isEmpty()
-                ? Map.of()
-                : toCountMap(qualificationRepository.countByCategoryCodes(codes));
+        Map<UUID, List<CategoryRequirementResponse>> reqsByCat = loadRequirementsByCategory(content);
         List<AdminServiceCategoryResponse> items = content.stream()
                 .map(e -> AdminServiceCategoryResponse.from(
                         e,
                         offeringCounts.getOrDefault(e.getCode().toUpperCase(Locale.ROOT), 0L),
-                        qualificationCounts.getOrDefault(e.getCode().toUpperCase(Locale.ROOT), 0L)))
+                        reqsByCat.getOrDefault(e.getId(), List.of())))
                 .toList();
         return PageResponse.of(items, page, size, result.getTotalElements());
     }
@@ -210,8 +273,19 @@ public class ServiceCategoryService {
                 : Math.max(minDays, Math.min(30, maxDays));
         validateWorkmanshipBounds(minDays, maxDays, defaultDays);
 
+        boolean active = req.active() == null || req.active();
         Instant now = Instant.now();
         UUID id = UUID.randomUUID();
+        List<CategoryRequirementEntity> preparedReqs = req.requirements() != null
+                ? buildAndValidateRequirements(id, req.requirements(), active, now)
+                : List.of();
+        boolean requiresQual = req.requirements() != null
+                ? preparedReqs.stream().anyMatch(CategoryRequirementEntity::isRequired)
+                : Boolean.TRUE.equals(req.requiresQualification());
+        CategoryRiskLevel riskLevel = req.riskLevel() != null
+                ? req.riskLevel()
+                : (requiresQual ? CategoryRiskLevel.HIGH : CategoryRiskLevel.LOW);
+
         ServiceCategoryEntity entity = ServiceCategoryEntity.builder()
                 .id(id)
                 .code(code)
@@ -221,8 +295,9 @@ public class ServiceCategoryService {
                 .thumbnailUrl(thumbnailUrl)
                 .iconName(iconName)
                 .displayOrder(req.displayOrder() != null ? req.displayOrder() : 0)
-                .active(req.active() == null || req.active())
-                .requiresQualification(Boolean.TRUE.equals(req.requiresQualification()))
+                .active(active)
+                .requiresQualification(requiresQual)
+                .riskLevel(riskLevel)
                 .minWorkmanshipDays(minDays)
                 .maxWorkmanshipDays(maxDays)
                 .defaultWorkmanshipDays(defaultDays)
@@ -233,6 +308,10 @@ public class ServiceCategoryService {
                 .build();
 
         ServiceCategoryEntity saved = categoryRepository.save(entity);
+        List<CategoryRequirementEntity> savedReqs = List.of();
+        if (!preparedReqs.isEmpty()) {
+            savedReqs = requirementRepository.saveAll(preparedReqs);
+        }
         if (saved.getThumbnailMediaId() != null) {
             List<String> urls = mediaAdapter.reserveMediaIdsAndEnqueueAttached(
                     adminUserId, null, MediaPurpose.PUBLIC_IMAGE,
@@ -242,7 +321,7 @@ public class ServiceCategoryService {
                 saved = categoryRepository.save(saved);
             }
         }
-        return toAdminResponse(saved);
+        return toAdminResponse(saved, savedReqs.stream().map(CategoryRequirementResponse::from).toList());
     }
 
     @Transactional
@@ -271,9 +350,26 @@ public class ServiceCategoryService {
         if (req.displayOrder() != null) {
             existing.setDisplayOrder(req.displayOrder());
         }
-        if (req.requiresQualification() != null) {
-            existing.setRequiresQualification(req.requiresQualification());
+        if (req.riskLevel() != null) {
+            existing.setRiskLevel(req.riskLevel());
         }
+
+        Instant now = Instant.now();
+        List<CategoryRequirementEntity> finalReqs;
+        if (req.requirements() != null) {
+            List<CategoryRequirementEntity> nextReqs = buildAndValidateRequirements(
+                    existing.getId(), req.requirements(), existing.isActive(), now);
+            requirementRepository.deleteByCategoryId(existing.getId());
+            requirementRepository.flush();
+            finalReqs = nextReqs.isEmpty() ? List.of() : requirementRepository.saveAll(nextReqs);
+            existing.setRequiresQualification(finalReqs.stream().anyMatch(CategoryRequirementEntity::isRequired));
+        } else {
+            if (req.requiresQualification() != null) {
+                existing.setRequiresQualification(req.requiresQualification());
+            }
+            finalReqs = requirementRepository.findByCategoryIdOrderByDisplayOrderAscCreatedAtAsc(existing.getId());
+        }
+
         int minDays = req.minWorkmanshipDays() != null ? req.minWorkmanshipDays() : existing.getMinWorkmanshipDays();
         int maxDays = req.maxWorkmanshipDays() != null ? req.maxWorkmanshipDays() : existing.getMaxWorkmanshipDays();
         int defaultDays = req.defaultWorkmanshipDays() != null ? req.defaultWorkmanshipDays() : existing.getDefaultWorkmanshipDays();
@@ -282,7 +378,6 @@ public class ServiceCategoryService {
         existing.setMaxWorkmanshipDays(maxDays);
         existing.setDefaultWorkmanshipDays(defaultDays);
 
-        Instant now = Instant.now();
         UUID previousMediaId = existing.getThumbnailMediaId();
         boolean clearThumbnail = Boolean.TRUE.equals(req.clearThumbnail());
         boolean attachNewThumbnail = !clearThumbnail
@@ -321,17 +416,26 @@ public class ServiceCategoryService {
                 saved = categoryRepository.save(saved);
             }
         }
-        return toAdminResponse(saved);
+        return toAdminResponse(saved, finalReqs.stream().map(CategoryRequirementResponse::from).toList());
     }
 
     @Transactional
     public AdminServiceCategoryResponse updateCategoryStatus(UUID id, boolean active, String adminUserId) {
         ServiceCategoryEntity existing = categoryRepository.findById(id)
                 .orElseThrow(() -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "Service category not found."));
+        if (active && requirementRepository.existsByCategoryIdAndTargetScopeAndRequiredTrue(
+                existing.getId(), CredentialTargetScope.TECHNICIAN)) {
+            throw new DomainException(CommonErrorCode.CONFLICT, TECH_SCOPE_PUBLISH_ERROR);
+        }
         existing.setActive(active);
         existing.setUpdatedAt(Instant.now());
         existing.setUpdatedBy(adminUserId);
-        return toAdminResponse(categoryRepository.save(existing));
+        ServiceCategoryEntity saved = categoryRepository.save(existing);
+        List<CategoryRequirementResponse> reqs = requirementRepository
+                .findByCategoryIdOrderByDisplayOrderAscCreatedAtAsc(saved.getId()).stream()
+                .map(CategoryRequirementResponse::from)
+                .toList();
+        return toAdminResponse(saved, reqs);
     }
 
     @Transactional(readOnly = true)
@@ -361,10 +465,82 @@ public class ServiceCategoryService {
         return category;
     }
 
-    private AdminServiceCategoryResponse toAdminResponse(ServiceCategoryEntity e) {
+    private List<CategoryRequirementEntity> buildAndValidateRequirements(
+            UUID categoryId,
+            List<CategoryRequirementInput> inputs,
+            boolean targetActive,
+            Instant now) {
+        if (inputs.isEmpty()) {
+            return List.of();
+        }
+        Set<UUID> typeIds = new HashSet<>();
+        for (CategoryRequirementInput input : inputs) {
+            if (input == null || input.credentialTypeId() == null) {
+                throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "credentialTypeId is required.");
+            }
+            typeIds.add(input.credentialTypeId());
+        }
+        Map<UUID, CredentialTypeEntity> typesById = credentialTypeRepository.findAllById(typeIds).stream()
+                .collect(Collectors.toMap(CredentialTypeEntity::getId, t -> t));
+
+        Set<String> dedupKeys = new HashSet<>();
+        List<CategoryRequirementEntity> built = new ArrayList<>(inputs.size());
+        int idx = 1;
+        for (CategoryRequirementInput input : inputs) {
+            CredentialTypeEntity type = typesById.get(input.credentialTypeId());
+            if (type == null || !type.isActive()) {
+                throw new DomainException(
+                        CommonErrorCode.VALIDATION_FAILED,
+                        "CredentialType not found or inactive: " + input.credentialTypeId());
+            }
+            CredentialTargetScope scope = input.targetScope() != null
+                    ? input.targetScope()
+                    : type.getDefaultTargetScope();
+            boolean required = input.required() == null || input.required();
+            boolean requiresExpiry = input.requiresExpiry() != null
+                    ? input.requiresExpiry()
+                    : type.isDefaultRequiresExpiry();
+            if (targetActive && scope == CredentialTargetScope.TECHNICIAN && required) {
+                throw new DomainException(CommonErrorCode.CONFLICT, TECH_SCOPE_PUBLISH_ERROR);
+            }
+            String key = type.getId() + ":" + scope.name();
+            if (!dedupKeys.add(key)) {
+                throw new DomainException(
+                        CommonErrorCode.CONFLICT,
+                        "Duplicate requirement for " + type.getCode() + " in scope " + scope.name());
+            }
+            built.add(CategoryRequirementEntity.builder()
+                    .id(UUID.randomUUID())
+                    .categoryId(categoryId)
+                    .credentialType(type)
+                    .targetScope(scope)
+                    .required(required)
+                    .requiresExpiry(requiresExpiry)
+                    .displayOrder(input.displayOrder() != null ? input.displayOrder() : idx)
+                    .createdAt(now)
+                    .updatedAt(now)
+                    .build());
+            idx++;
+        }
+        return built;
+    }
+
+    private Map<UUID, List<CategoryRequirementResponse>> loadRequirementsByCategory(
+            List<ServiceCategoryEntity> categories) {
+        if (categories == null || categories.isEmpty()) {
+            return Map.of();
+        }
+        List<UUID> ids = categories.stream().map(ServiceCategoryEntity::getId).toList();
+        return requirementRepository.findByCategoryIdInOrderByDisplayOrderAscCreatedAtAsc(ids).stream()
+                .collect(Collectors.groupingBy(
+                        CategoryRequirementEntity::getCategoryId,
+                        Collectors.mapping(CategoryRequirementResponse::from, Collectors.toList())));
+    }
+
+    private AdminServiceCategoryResponse toAdminResponse(
+            ServiceCategoryEntity e, List<CategoryRequirementResponse> requirements) {
         long offerings = offeringRepository.countByCategoryIgnoreCase(e.getCode());
-        long qualifications = qualificationRepository.countByCategoryIgnoreCase(e.getCode());
-        return AdminServiceCategoryResponse.from(e, offerings, qualifications);
+        return AdminServiceCategoryResponse.from(e, offerings, requirements);
     }
 
     private static String validateCanonicalCode(String rawCode) {
