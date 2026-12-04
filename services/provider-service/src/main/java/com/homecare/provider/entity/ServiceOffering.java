@@ -10,7 +10,9 @@ import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import lombok.AllArgsConstructor;
@@ -67,6 +69,11 @@ public class ServiceOffering {
     @Column(name = "gallery_media", nullable = false, columnDefinition = "jsonb")
     @Builder.Default
     private List<OfferingMediaItem> galleryMedia = new ArrayList<>();
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(nullable = false, columnDefinition = "jsonb")
+    @Builder.Default
+    private Map<String, Object> attributes = new LinkedHashMap<>();
 
     @Column(name = "base_price", nullable = false)
     private long basePrice;
@@ -127,6 +134,9 @@ public class ServiceOffering {
         if (this.galleryMedia == null) {
             this.galleryMedia = new ArrayList<>();
         }
+        if (this.attributes == null) {
+            this.attributes = new LinkedHashMap<>();
+        }
     }
 
     @PreUpdate
@@ -137,6 +147,9 @@ public class ServiceOffering {
         this.active = (this.publicationStatus == PublicationStatus.PUBLISHED);
         if (this.galleryMedia == null) {
             this.galleryMedia = new ArrayList<>();
+        }
+        if (this.attributes == null) {
+            this.attributes = new LinkedHashMap<>();
         }
     }
 }

@@ -5,6 +5,12 @@ import com.homecare.common.web.ApiMessages;
 import com.homecare.common.web.ApiResponse;
 import com.homecare.common.web.PageResponse;
 import com.homecare.common.web.servlet.ServletApiResponseFactory;
+import com.homecare.provider.service.ServiceCategoryFieldService;
+import com.homecare.provider.service.ServiceCategoryFieldService.CreateCategoryFieldRequest;
+import com.homecare.provider.service.ServiceCategoryFieldService.ReorderCategoryFieldsRequest;
+import com.homecare.provider.service.ServiceCategoryFieldService.ServiceCategoryFieldResponse;
+import com.homecare.provider.service.ServiceCategoryFieldService.UpdateCategoryFieldRequest;
+import com.homecare.provider.service.ServiceCategoryFieldService.UpdateCategoryFieldStatusRequest;
 import com.homecare.provider.service.ServiceCategoryService;
 import com.homecare.provider.service.ServiceCategoryService.AdminServiceCategoryResponse;
 import com.homecare.provider.service.ServiceCategoryService.CreateServiceCategoryRequest;
@@ -12,6 +18,7 @@ import com.homecare.provider.service.ServiceCategoryService.UpdateServiceCategor
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -24,6 +31,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -37,6 +45,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdminServiceCategoryController {
 
     private final ServiceCategoryService categoryService;
+    private final ServiceCategoryFieldService fieldService;
     private final ServletApiResponseFactory responseFactory;
 
     public record UpdateCategoryStatusRequest(@NotNull Boolean active, Long version) {}
@@ -85,6 +94,62 @@ public class AdminServiceCategoryController {
         return ResponseEntity.ok(responseFactory.ok(
                 ApiMessages.UPDATED,
                 categoryService.updateCategoryStatus(id, body.active(), body.version()),
+                request));
+    }
+
+    @GetMapping("/{categoryId}/fields")
+    public ResponseEntity<ApiResponse<List<ServiceCategoryFieldResponse>>> listCategoryFields(
+            @PathVariable UUID categoryId,
+            HttpServletRequest request) {
+        return ResponseEntity.ok(responseFactory.ok(
+                ApiMessages.RETRIEVED,
+                fieldService.listAdminFields(categoryId),
+                request));
+    }
+
+    @PostMapping("/{categoryId}/fields")
+    public ResponseEntity<ApiResponse<ServiceCategoryFieldResponse>> createCategoryField(
+            @PathVariable UUID categoryId,
+            @RequestBody CreateCategoryFieldRequest body,
+            HttpServletRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(responseFactory.created(
+                ApiMessages.CREATED,
+                fieldService.createField(categoryId, body),
+                request));
+    }
+
+    @PatchMapping("/{categoryId}/fields/{fieldId}")
+    public ResponseEntity<ApiResponse<ServiceCategoryFieldResponse>> updateCategoryField(
+            @PathVariable UUID categoryId,
+            @PathVariable UUID fieldId,
+            @RequestBody UpdateCategoryFieldRequest body,
+            HttpServletRequest request) {
+        return ResponseEntity.ok(responseFactory.ok(
+                ApiMessages.UPDATED,
+                fieldService.updateField(categoryId, fieldId, body),
+                request));
+    }
+
+    @PatchMapping("/{categoryId}/fields/{fieldId}/status")
+    public ResponseEntity<ApiResponse<ServiceCategoryFieldResponse>> updateCategoryFieldStatus(
+            @PathVariable UUID categoryId,
+            @PathVariable UUID fieldId,
+            @Valid @RequestBody UpdateCategoryFieldStatusRequest body,
+            HttpServletRequest request) {
+        return ResponseEntity.ok(responseFactory.ok(
+                ApiMessages.UPDATED,
+                fieldService.updateFieldStatus(categoryId, fieldId, body),
+                request));
+    }
+
+    @PutMapping("/{categoryId}/fields/reorder")
+    public ResponseEntity<ApiResponse<List<ServiceCategoryFieldResponse>>> reorderCategoryFields(
+            @PathVariable UUID categoryId,
+            @Valid @RequestBody ReorderCategoryFieldsRequest body,
+            HttpServletRequest request) {
+        return ResponseEntity.ok(responseFactory.ok(
+                ApiMessages.UPDATED,
+                fieldService.reorderFields(categoryId, body),
                 request));
     }
 }

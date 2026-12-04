@@ -15,6 +15,7 @@ import com.homecare.provider.config.ProviderScheduleProperties;
 import com.homecare.provider.security.ProviderAccessPolicy;
 import com.homecare.provider.dto.ProviderDtos.CoverageAreaItem;
 import com.homecare.provider.dto.ProviderDtos.CreateScheduleWindowRequest;
+import com.homecare.provider.dto.ProviderDtos.OfferingAttributeDetailDto;
 import com.homecare.provider.dto.ProviderDtos.OfferingInput;
 import com.homecare.provider.dto.ProviderDtos.OfferingMediaItemDto;
 import com.homecare.provider.dto.ProviderDtos.OfferingPublishReadinessResponse;
@@ -39,6 +40,7 @@ import com.homecare.provider.entity.ScheduleExceptionType;
 import com.homecare.provider.entity.ScheduleWindow;
 import com.homecare.provider.entity.ScheduleWindowStatus;
 import com.homecare.provider.entity.ServiceCategoryEntity;
+import com.homecare.provider.entity.ServiceCategoryFieldEntity;
 import com.homecare.provider.entity.ServiceCoverageAreaEntity;
 import com.homecare.provider.entity.ServiceOffering;
 import com.homecare.provider.entity.ServicePriceType;
@@ -60,6 +62,7 @@ import com.homecare.provider.repository.ProviderAllocationOperationRepository;
 import com.homecare.provider.repository.ProviderRepository;
 import com.homecare.provider.repository.ScheduleExceptionRepository;
 import com.homecare.provider.repository.ScheduleWindowRepository;
+import com.homecare.provider.repository.ServiceCategoryFieldRepository;
 import com.homecare.provider.repository.ServiceCategoryRepository;
 import com.homecare.provider.repository.ServiceCoverageAreaRepository;
 import com.homecare.provider.repository.ServiceOfferingRepository;
@@ -116,9 +119,7 @@ public class ProviderDomainService {
         Set<UUID> providerIds = result.getContent().stream().map(ServiceOffering::getProviderId).collect(Collectors.toSet());
         Map<UUID, String> providerNames = providerIds.isEmpty() ? Map.of() : providerRepository.findAllById(providerIds).stream()
                 .collect(Collectors.toMap(ProviderEntity::getId, ProviderEntity::getName));
-        var items = result.getContent().stream()
-                .map(o -> toOfferingResponse(o, providerNames.getOrDefault(o.getProviderId(), "HomeCare Partner")))
-                .toList();
+        List<ServiceOfferingResponse> items = toOfferingResponses(result.getContent(), providerNames);
         return PageResponse.of(items, page, size, result.getTotalElements());
     }
 
@@ -419,6 +420,14 @@ public class ProviderDomainService {
                     actor.userId(), providerEntity.getOrganizationId(), item, input.galleryMediaIds(), now));
         }
 
+        if (id == null || input.attributes() != null || categoryChanged) {
+            item.setAttributes(attributeValidator.normalizeAndValidateForSave(
+                    category.getId(),
+                    item.getAttributes(),
+                    input.attributes(),
+                    categoryChanged));
+        }
+
         item.transitionTo(targetStatus);
         if (item.getPublicationStatus() == PublicationStatus.PUBLISHED) {
             assertOfferingPublishable(item, providerEntity, category);
@@ -556,6 +565,9 @@ public class ProviderDomainService {
         if ((item.getShortDescription() == null || item.getShortDescription().isBlank())
                 && (item.getDescription() == null || item.getDescription().isBlank())) {
             reasons.add("Cần mô tả ngắn hoặc mô tả chi tiết cho dịch vụ.");
+        }
+        if (category != null) {
+            reasons.addAll(attributeValidator.evaluateRequiredForPublish(category.getId(), item.getAttributes()));
         }
         return reasons;
     }
@@ -761,14 +773,16 @@ public class ProviderDomainService {
                 .stream()
                 .collect(Collectors.groupingBy(ServiceCoverageAreaEntity::getServiceOfferingId));
 
-        return eligibleOfferings.stream()
+        List<ServiceOffering> filtered = eligibleOfferings.stream()
                 .filter(o -> matchesCoverage(coverageByOffering.getOrDefault(o.getId(), List.of()), normProvince, normWard))
                 .sorted(Comparator
                         .comparingInt((ServiceOffering o) -> coverageRank(coverageByOffering.getOrDefault(o.getId(), List.of()), normProvince, normWard))
                         .thenComparing(Comparator.comparingDouble((ServiceOffering o) -> activeProviders.get(o.getProviderId()).getRatingAvg()).reversed())
                         .thenComparing(ServiceOffering::getId))
-                .map(o -> toOfferingResponse(o, activeProviders.get(o.getProviderId()).getName()))
                 .toList();
+        Map<UUID, String> names = activeProviders.entrySet().stream()
+                .collect(Collectors.toMap(Map.Entry::getKey, e -> e.getValue().getName()));
+        return toOfferingResponses(filtered, names);
     }
 
     @Transactional(readOnly = true)
@@ -1043,6 +1057,8 @@ public class ProviderDomainService {
     private final ProviderMediaAdapter mediaAdapter;
     private final ServiceCategoryService categoryService;
     private final ServiceCategoryRepository categoryRepository;
+    private final ServiceCategoryFieldRepository categoryFieldRepository;
+    private final DynamicOfferingAttributeValidator attributeValidator;
     private final ProviderScheduleProperties scheduleProperties;
     private final Clock clock;
 
@@ -2157,14 +2173,51 @@ public class ProviderDomainService {
             String failureReason) {
     }
 
+    public List<ServiceOfferingResponse> toOfferingResponses(
+            List<ServiceOffering> offerings, Map<UUID, String> providerNames) {
+        if (offerings == null || offerings.isEmpty()) {
+            return List.of();
+        }
+        Set<String> categoryCodes = offerings.stream()
+                .map(ServiceOffering::getCategory)
+                .filter(Objects::nonNull)
+                .map(ServiceCategoryEntity::normalizeCode)
+                .collect(Collectors.toSet());
+        Map<String, UUID> categoryIdsByCode = categoryRepository.findAll().stream()
+                .filter(c -> categoryCodes.contains(ServiceCategoryEntity.normalizeCode(c.getCode())))
+                .collect(Collectors.toMap(
+                        c -> ServiceCategoryEntity.normalizeCode(c.getCode()),
+                        ServiceCategoryEntity::getId,
+                        (a, b) -> a));
+        Map<UUID, List<ServiceCategoryFieldEntity>> fieldsByCategoryId = categoryIdsByCode.isEmpty()
+                ? Map.of()
+                : categoryFieldRepository.findByCategoryIdInOrderByDisplayOrderAscCodeAsc(categoryIdsByCode.values())
+                        .stream()
+                        .collect(Collectors.groupingBy(ServiceCategoryFieldEntity::getCategoryId));
+        return offerings.stream()
+                .map(o -> {
+                    UUID catId = categoryIdsByCode.get(ServiceCategoryEntity.normalizeCode(o.getCategory()));
+                    List<ServiceCategoryFieldEntity> fields = catId != null
+                            ? fieldsByCategoryId.getOrDefault(catId, List.of())
+                            : List.of();
+                    return toOfferingResponse(o, providerNames.getOrDefault(o.getProviderId(), "HomeCare Partner"), fields);
+                })
+                .toList();
+    }
+
     private ServiceOfferingResponse toOfferingResponse(ServiceOffering o) {
         String providerName = providerRepository.findById(o.getProviderId())
                 .map(ProviderEntity::getName)
                 .orElse("HomeCare Partner");
-        return toOfferingResponse(o, providerName);
+        List<ServiceCategoryFieldEntity> fields = categoryRepository
+                .findByCodeIgnoreCase(ServiceCategoryEntity.normalizeCode(o.getCategory()))
+                .map(cat -> categoryFieldRepository.findByCategoryIdOrderByDisplayOrderAscCodeAsc(cat.getId()))
+                .orElse(List.of());
+        return toOfferingResponse(o, providerName, fields);
     }
 
-    private ServiceOfferingResponse toOfferingResponse(ServiceOffering o, String providerName) {
+    private ServiceOfferingResponse toOfferingResponse(
+            ServiceOffering o, String providerName, List<ServiceCategoryFieldEntity> fields) {
         List<CoverageAreaItem> areas = o.getId() != null ? getOfferingCoverage(o.getId()) : List.of();
         long threshold = governanceService.getInspectionFeeSoftWarningVnd();
         String warning = o.isInspectionFeeAuditFlag()
@@ -2177,6 +2230,8 @@ public class ProviderDomainService {
         PublicationStatus pubStatus = o.getPublicationStatus() != null
                 ? o.getPublicationStatus()
                 : (o.isActive() ? PublicationStatus.PUBLISHED : PublicationStatus.INACTIVE);
+        Map<String, Object> rawAttrs = o.getAttributes() != null ? Map.copyOf(o.getAttributes()) : Map.of();
+        List<OfferingAttributeDetailDto> attrDetails = attributeValidator.buildAttributeDetails(fields, rawAttrs);
         return new ServiceOfferingResponse(
                 o.getId(),
                 o.getProviderId(),
@@ -2202,7 +2257,9 @@ public class ProviderDomainService {
                 o.getPreparationNotes(),
                 o.getThumbnailMediaId(),
                 o.getThumbnailUrl(),
-                galleryDtos);
+                galleryDtos,
+                rawAttrs,
+                attrDetails);
     }
 
     private ProviderManageProfileResponse toManageProfileResponse(ProviderEntity p) {

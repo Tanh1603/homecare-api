@@ -2,6 +2,7 @@ package com.homecare.provider.dto;
 
 import com.homecare.provider.entity.InspectionFeePolicy;
 import com.homecare.provider.entity.PublicationStatus;
+import com.homecare.provider.entity.ServiceCategoryFieldType;
 import com.homecare.provider.entity.ServicePriceType;
 import jakarta.validation.constraints.NotNull;
 
@@ -12,9 +13,18 @@ import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 public final class ProviderDtos {
+
+    public record OfferingAttributeDetailDto(
+            String code,
+            String label,
+            ServiceCategoryFieldType fieldType,
+            Object value,
+            String displayValue,
+            String unit) {}
 
     public record OfferingMediaItemDto(UUID mediaId, String url, int displayOrder) {}
 
@@ -42,7 +52,33 @@ public final class ProviderDtos {
             @Size(max = 2000) String preparationNotes,
             UUID thumbnailMediaId,
             Boolean clearThumbnail,
-            List<UUID> galleryMediaIds) {
+            List<UUID> galleryMediaIds,
+            Map<String, Object> attributes) {
+        public OfferingInput(UUID providerId,
+                String name,
+                String category,
+                String description,
+                Long basePrice,
+                Integer estimatedDurationMinutes,
+                Boolean active,
+                ServicePriceType priceType,
+                Long inspectionFee,
+                InspectionFeePolicy inspectionFeePolicy,
+                Integer workmanshipDurationDays,
+                PublicationStatus publicationStatus,
+                String shortDescription,
+                String includedWork,
+                String excludedWork,
+                String preparationNotes,
+                UUID thumbnailMediaId,
+                Boolean clearThumbnail,
+                List<UUID> galleryMediaIds) {
+            this(providerId, name, category, description, basePrice, estimatedDurationMinutes, active,
+                    priceType, inspectionFee, inspectionFeePolicy, workmanshipDurationDays,
+                    publicationStatus, shortDescription, includedWork, excludedWork, preparationNotes,
+                    thumbnailMediaId, clearThumbnail, galleryMediaIds, null);
+        }
+
         public OfferingInput(UUID providerId,
                 String name,
                 String category,
@@ -56,7 +92,7 @@ public final class ProviderDtos {
                 Integer workmanshipDurationDays) {
             this(providerId, name, category, description, basePrice, estimatedDurationMinutes, active,
                     priceType, inspectionFee, inspectionFeePolicy, workmanshipDurationDays,
-                    null, null, null, null, null, null, null, null);
+                    null, null, null, null, null, null, null, null, null);
         }
 
         public OfferingInput(UUID providerId,
@@ -69,7 +105,7 @@ public final class ProviderDtos {
                 ServicePriceType priceType,
                 Long inspectionFee) {
             this(providerId, name, category, description, basePrice, estimatedDurationMinutes, active,
-                    priceType, inspectionFee, null, null, null, null, null, null, null, null, null, null);
+                    priceType, inspectionFee, null, null, null, null, null, null, null, null, null, null, null);
         }
 
         public OfferingInput(UUID providerId,
@@ -80,7 +116,7 @@ public final class ProviderDtos {
                 Integer estimatedDurationMinutes,
                 Boolean active) {
             this(providerId, name, category, description, basePrice, estimatedDurationMinutes, active,
-                    null, null, null, null, null, null, null, null, null, null, null, null);
+                    null, null, null, null, null, null, null, null, null, null, null, null, null);
         }
     }
 
@@ -150,7 +186,42 @@ public final class ProviderDtos {
             String preparationNotes,
             UUID thumbnailMediaId,
             String thumbnailUrl,
-            List<OfferingMediaItemDto> galleryMedia) {
+            List<OfferingMediaItemDto> galleryMedia,
+            Map<String, Object> attributes,
+            List<OfferingAttributeDetailDto> attributeDetails) {
+        public ServiceOfferingResponse(
+                UUID id,
+                UUID providerId,
+                String providerName,
+                String name,
+                String category,
+                String description,
+                long basePrice,
+                int estimatedDurationMinutes,
+                boolean active,
+                ServicePriceType priceType,
+                Long inspectionFee,
+                InspectionFeePolicy inspectionFeePolicy,
+                boolean inspectionFeeAuditFlag,
+                String inspectionFeeWarning,
+                int workmanshipDurationDays,
+                int priceVersion,
+                List<CoverageAreaItem> coverageAreas,
+                PublicationStatus publicationStatus,
+                String shortDescription,
+                String includedWork,
+                String excludedWork,
+                String preparationNotes,
+                UUID thumbnailMediaId,
+                String thumbnailUrl,
+                List<OfferingMediaItemDto> galleryMedia) {
+            this(id, providerId, providerName, name, category, description, basePrice, estimatedDurationMinutes, active,
+                    priceType, inspectionFee, inspectionFeePolicy, inspectionFeeAuditFlag, inspectionFeeWarning,
+                    workmanshipDurationDays, priceVersion, coverageAreas, publicationStatus,
+                    shortDescription, includedWork, excludedWork, preparationNotes,
+                    thumbnailMediaId, thumbnailUrl, galleryMedia, Map.of(), List.of());
+        }
+
         public ServiceOfferingResponse(
                 UUID id,
                 UUID providerId,
