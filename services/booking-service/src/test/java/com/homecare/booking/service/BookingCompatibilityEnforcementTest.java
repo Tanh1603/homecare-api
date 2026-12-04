@@ -6,7 +6,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -29,12 +31,15 @@ import com.homecare.booking.client.ProviderGrpcClientAdapter;
 import com.homecare.booking.client.ProviderGrpcClientAdapter.CompatibilityCheckResult;
 import com.homecare.booking.dto.BookingDtos.BookingResponse;
 import com.homecare.booking.dto.BookingDtos.CreateBookingRequest;
+import com.homecare.booking.exception.BookingErrorCode;
 import com.homecare.booking.service.ServiceRequestService.CreateServiceRequestInput;
 import com.homecare.booking.service.ServiceRequestService.ServiceRequestResponse;
+import com.homecare.common.error.CommonErrorCode;
 import com.homecare.common.error.DomainException;
 import com.homecare.provider.v1.AllocateTechnicianResponse;
 import com.homecare.provider.v1.GetServiceCategoryResponse;
 import com.homecare.provider.v1.VerifyOfferingResponse;
+import io.grpc.Status;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -59,8 +64,6 @@ class BookingCompatibilityEnforcementTest {
         UUID techId = UUID.fromString("44444444-4444-4444-4444-444444444401");
         UUID deviceId = UUID.randomUUID();
 
-        when(householdVerificationClient.verifyDeviceOrFallback(eq(deviceId), anyString(), any()))
-                .thenReturn("AIR_CONDITIONER");
         when(householdVerificationClient.verifyDeviceDetails(eq(deviceId), anyString()))
                 .thenReturn(new VerifiedDeviceDetails(
                         deviceId, "AIR_CONDITIONER", "Daikin", "FTC35", "{\"cooling_capacity_btu\":12000}"));
@@ -173,8 +176,6 @@ class BookingCompatibilityEnforcementTest {
                         .setCategory("AC_CLEANING_MAINTENANCE")
                         .setCompatibilityMode("RESTRICTED")
                         .build());
-        when(householdVerificationClient.verifyDeviceOrFallback(eq(deviceId), anyString(), any()))
-                .thenReturn("WASHING_MACHINE");
         when(householdVerificationClient.verifyDeviceDetails(eq(deviceId), anyString()))
                 .thenReturn(new VerifiedDeviceDetails(
                         deviceId, "WASHING_MACHINE", "LG", "FV1409", "{}"));
@@ -206,6 +207,7 @@ class BookingCompatibilityEnforcementTest {
                 .satisfies(ex -> assertThat(((DomainException) ex).errorCode()).isEqualTo("DEVICE_INCOMPATIBLE"));
 
         // QUOTE_REQUIRED ServiceRequest with UNKNOWN compatibility is allowed for on-site survey / quotation
+        clearInvocations(householdVerificationClient);
         when(providerGrpcClient.checkDeviceCompatibility(
                 eq(serviceOfferingId), eq("WASHING_MACHINE"), eq("LG"), eq("FV1409"), anyString()))
                 .thenReturn(new CompatibilityCheckResult(
@@ -231,6 +233,38 @@ class BookingCompatibilityEnforcementTest {
                         null,
                         "NO_FEE"));
         assertThat(unknownQuoteReq.id()).isNotNull();
+        // Single authoritative Household verification RPC (no duplicate verifyDeviceOrFallback call)
+        verify(householdVerificationClient, times(1)).verifyDeviceDetails(eq(deviceId), eq("cust-req-1"));
+        verify(householdVerificationClient, never()).verifyDeviceOrFallback(any(), anyString(), any());
+
+        // Provider gRPC system failure / validation error must NOT be treated as allowed UNKNOWN even for QUOTE_REQUIRED
+        when(providerGrpcClient.checkDeviceCompatibility(
+                eq(serviceOfferingId), eq("WASHING_MACHINE"), eq("LG"), eq("FV1409"), anyString()))
+                .thenThrow(Status.INTERNAL.withDescription("DB error").asRuntimeException());
+        assertThatThrownBy(() -> serviceRequestService.createRequest(
+                "cust-req-err", "Khách hàng",
+                new CreateServiceRequestInput(
+                        "PAID_REPAIR", "AC_CLEANING_MAINTENANCE", serviceOfferingId,
+                        "QUOTE_REQUIRED", false, 0L, deviceId, null, null, providerId, null,
+                        "123 Lê Lợi", "Khảo sát điều hòa",
+                        Instant.now().plus(2, ChronoUnit.HOURS), null, "NO_FEE")))
+                .isInstanceOf(DomainException.class)
+                .satisfies(ex -> assertThat(((DomainException) ex).errorCode())
+                        .isEqualTo(BookingErrorCode.SERVICE_NOT_AVAILABLE.name()));
+
+        when(providerGrpcClient.checkDeviceCompatibility(
+                eq(serviceOfferingId), eq("WASHING_MACHINE"), eq("LG"), eq("FV1409"), anyString()))
+                .thenThrow(Status.INVALID_ARGUMENT.withDescription("Malformed device specs JSON.").asRuntimeException());
+        assertThatThrownBy(() -> serviceRequestService.createRequest(
+                "cust-req-bad-json", "Khách hàng",
+                new CreateServiceRequestInput(
+                        "PAID_REPAIR", "AC_CLEANING_MAINTENANCE", serviceOfferingId,
+                        "QUOTE_REQUIRED", false, 0L, deviceId, null, null, providerId, null,
+                        "123 Lê Lợi", "Khảo sát điều hòa",
+                        Instant.now().plus(2, ChronoUnit.HOURS), null, "NO_FEE")))
+                .isInstanceOf(DomainException.class)
+                .satisfies(ex -> assertThat(((DomainException) ex).errorCode())
+                        .isEqualTo(CommonErrorCode.VALIDATION_FAILED.name()));
 
         // Category-only diagnostic ServiceRequest without serviceOfferingId remains allowed
         ServiceRequestResponse categoryOnlyReq = serviceRequestService.createRequest(

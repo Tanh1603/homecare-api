@@ -42,6 +42,12 @@ public class DeviceCompatibilityEvaluator {
     private static final Set<String> VALID_COMPARATORS = Set.of(
             "LTE_LINKED", "GTE_LINKED", "RANGE_LINKED", "IN_LINKED", "EQUALS_LINKED",
             "BOOLEAN_SUPPORTED_BY_LINKED", "RANGE", "EXACT");
+    private static final Map<String, Set<String>> CANONICAL_SPEC_UNITS = Map.of(
+            "cooling_capacity_btu", Set.of("BTU"),
+            "load_capacity_kg", Set.of("KG"),
+            "capacity_liters", Set.of("L", "LITER", "LITERS"),
+            "tank_volume_l", Set.of("L", "LITER", "LITERS"),
+            "power_w", Set.of("W", "WATT", "KW"));
 
     private final ServiceCategoryFieldRepository fieldRepository;
 
@@ -61,10 +67,6 @@ public class DeviceCompatibilityEvaluator {
                 ? normalizeRules(categoryId, rawSpec.attributeRules())
                 : List.of();
         return new DeviceCompatibilitySpec(types, brands, rules);
-    }
-
-    public List<String> evaluatePublishReadiness(ServiceOffering item) {
-        return evaluatePublishReadiness(null, item);
     }
 
     public List<String> evaluatePublishReadiness(List<ServiceCategoryFieldEntity> activeFields, ServiceOffering item) {
@@ -90,9 +92,29 @@ public class DeviceCompatibilityEvaluator {
         Map<String, Object> attrs = item.getAttributes() != null ? item.getAttributes() : Map.of();
         List<String> issues = new ArrayList<>();
         for (DeviceAttributeRule rule : spec.attributeRules()) {
-            checkLinkedFieldReady(rule.linkedFieldCode(), activeByCode, attrs, false, issues);
-            checkLinkedFieldReady(rule.minLinkedFieldCode(), activeByCode, attrs, true, issues);
-            checkLinkedFieldReady(rule.maxLinkedFieldCode(), activeByCode, attrs, true, issues);
+            ServiceCategoryFieldEntity linkedField = checkLinkedFieldReady(
+                    rule.specKey(), rule.linkedFieldCode(), activeByCode, attrs, false, issues);
+            ServiceCategoryFieldEntity minField = checkLinkedFieldReady(
+                    rule.specKey(), rule.minLinkedFieldCode(), activeByCode, attrs, true, issues);
+            ServiceCategoryFieldEntity maxField = checkLinkedFieldReady(
+                    rule.specKey(), rule.maxLinkedFieldCode(), activeByCode, attrs, true, issues);
+            if (linkedField != null && linkedField.getFieldType() == ServiceCategoryFieldType.NUMBER) {
+                checkCanonicalUnitIssue(rule.specKey(), linkedField, issues);
+            }
+            if (minField != null) {
+                checkCanonicalUnitIssue(rule.specKey(), minField, issues);
+            }
+            if (maxField != null) {
+                checkCanonicalUnitIssue(rule.specKey(), maxField, issues);
+            }
+            if (minField != null && maxField != null) {
+                String minUnit = normalizeUnit(minField.getUnit());
+                String maxUnit = normalizeUnit(maxField.getUnit());
+                if (minUnit == null || maxUnit == null || !minUnit.equals(maxUnit)) {
+                    issues.add("Hai thông số min/max (" + rule.minLinkedFieldCode() + ", "
+                            + rule.maxLinkedFieldCode() + ") phải có cùng đơn vị đo hợp lệ.");
+                }
+            }
             if (rule.minLinkedFieldCode() != null && rule.maxLinkedFieldCode() != null) {
                 BigDecimal minBound = toBigDecimal(attrs.get(rule.minLinkedFieldCode()));
                 BigDecimal maxBound = toBigDecimal(attrs.get(rule.maxLinkedFieldCode()));
@@ -105,28 +127,44 @@ public class DeviceCompatibilityEvaluator {
         return issues;
     }
 
-    private void checkLinkedFieldReady(
+    private ServiceCategoryFieldEntity checkLinkedFieldReady(
+            String specKey,
             String linkedCode,
             Map<String, ServiceCategoryFieldEntity> activeByCode,
             Map<String, Object> attrs,
             boolean numericOnly,
             List<String> issues) {
         if (linkedCode == null || linkedCode.isBlank()) {
-            return;
+            return null;
         }
         String norm = ServiceCategoryFieldEntity.normalizeCode(linkedCode);
+        ServiceCategoryFieldEntity field = null;
         if (activeByCode != null) {
-            ServiceCategoryFieldEntity field = activeByCode.get(norm);
+            field = activeByCode.get(norm);
             if (field == null) {
                 issues.add("Thông số liên kết '" + linkedCode + "' không còn tồn tại hoặc đã bị vô hiệu hóa.");
-                return;
+                return null;
             }
             if (numericOnly && field.getFieldType() != ServiceCategoryFieldType.NUMBER) {
                 issues.add("Thông số liên kết '" + linkedCode + "' phải có kiểu NUMBER.");
-                return;
+                return null;
             }
         }
         checkLinkedValuePresent(linkedCode, attrs, issues);
+        return field;
+    }
+
+    private static void checkCanonicalUnitIssue(
+            String specKey, ServiceCategoryFieldEntity field, List<String> issues) {
+        Set<String> expectedUnits = specKey == null ? null : CANONICAL_SPEC_UNITS.get(specKey.trim().toLowerCase(Locale.ROOT));
+        if (expectedUnits == null) {
+            return;
+        }
+        String unit = normalizeUnit(field.getUnit());
+        if (unit == null || !expectedUnits.contains(unit)) {
+            issues.add("Đơn vị đo của thông số '" + field.getCode() + "' không khớp với tiêu chuẩn của '"
+                    + specKey + "' (yêu cầu: " + String.join("/", expectedUnits) + ").");
+        }
     }
 
     public DeviceCompatibilityCheckResponse evaluate(ServiceOffering offering, DeviceCompatibilityCheckRequest device) {
@@ -427,11 +465,30 @@ public class DeviceCompatibilityEvaluator {
             }
 
             if (minLinked != null || maxLinked != null) {
-                if (minLinked != null) {
-                    requireActiveLinkedFieldType(fieldsByCode, minLinked, ServiceCategoryFieldType.NUMBER);
+                ServiceCategoryFieldEntity minField = minLinked != null
+                        ? requireActiveLinkedFieldType(fieldsByCode, minLinked, ServiceCategoryFieldType.NUMBER)
+                        : null;
+                ServiceCategoryFieldEntity maxField = maxLinked != null
+                        ? requireActiveLinkedFieldType(fieldsByCode, maxLinked, ServiceCategoryFieldType.NUMBER)
+                        : null;
+                if (minField != null) {
+                    requireCanonicalUnit(specKey, minField);
                 }
-                if (maxLinked != null) {
-                    requireActiveLinkedFieldType(fieldsByCode, maxLinked, ServiceCategoryFieldType.NUMBER);
+                if (maxField != null) {
+                    requireCanonicalUnit(specKey, maxField);
+                }
+                if (minField != null && maxField != null) {
+                    String minUnit = normalizeUnit(minField.getUnit());
+                    String maxUnit = normalizeUnit(maxField.getUnit());
+                    if (minUnit == null || maxUnit == null) {
+                        throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                                "Paired bound fields require an explicit unit for both min and max fields.");
+                    }
+                    if (!minUnit.equals(maxUnit)) {
+                        throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                                "Paired bound fields '" + minLinked + "' (" + minUnit + ") and '" + maxLinked
+                                        + "' (" + maxUnit + ") must share the same unit.");
+                    }
                 }
                 if (comparator != null && !"RANGE_LINKED".equals(comparator)) {
                     throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
@@ -444,6 +501,9 @@ public class DeviceCompatibilityEvaluator {
                 if (field == null) {
                     throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
                             "linkedFieldCode is not an active field in this category: " + linked);
+                }
+                if (field.getFieldType() == ServiceCategoryFieldType.NUMBER) {
+                    requireCanonicalUnit(specKey, field);
                 }
                 String resolvedComparator = resolveAndValidateLinkedComparator(field, comparator);
                 normalized.add(new DeviceAttributeRule(specKey, linked, null, null, resolvedComparator,
@@ -465,7 +525,7 @@ public class DeviceCompatibilityEvaluator {
         return List.copyOf(normalized);
     }
 
-    private static void requireActiveLinkedFieldType(
+    private static ServiceCategoryFieldEntity requireActiveLinkedFieldType(
             Map<String, ServiceCategoryFieldEntity> fieldsByCode,
             String code,
             ServiceCategoryFieldType expectedType) {
@@ -478,6 +538,25 @@ public class DeviceCompatibilityEvaluator {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
                     "Linked bound field '" + code + "' must have type " + expectedType + ".");
         }
+        return field;
+    }
+
+    private static void requireCanonicalUnit(String specKey, ServiceCategoryFieldEntity field) {
+        Set<String> expectedUnits = CANONICAL_SPEC_UNITS.get(specKey);
+        if (expectedUnits == null) {
+            return;
+        }
+        String unit = normalizeUnit(field.getUnit());
+        if (unit == null || !expectedUnits.contains(unit)) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "Linked field '" + field.getCode() + "' unit (" + (unit != null ? unit : "none")
+                            + ") is incompatible with specKey '" + specKey + "' (expected: "
+                            + String.join("/", expectedUnits) + ").");
+        }
+    }
+
+    private static String normalizeUnit(String unit) {
+        return unit == null || unit.isBlank() ? null : unit.trim().toUpperCase(Locale.ROOT);
     }
 
     private static String resolveAndValidateLinkedComparator(ServiceCategoryFieldEntity field, String comparator) {

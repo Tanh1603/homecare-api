@@ -20,6 +20,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -230,7 +231,15 @@ public class ServiceCategoryFieldService {
             entity.setHelpText(normalizeOptional(req.helpText(), "helpText", MAX_HELP_TEXT_LENGTH));
         }
         if (req.unit() != null) {
-            entity.setUnit(normalizeOptional(req.unit(), "unit", MAX_UNIT_LENGTH));
+            String nextUnit = normalizeOptional(req.unit(), "unit", MAX_UNIT_LENGTH);
+            String prevUnit = normalizeOptional(entity.getUnit(), "unit", MAX_UNIT_LENGTH);
+            boolean unitChanged = !Objects.equals(
+                    prevUnit != null ? prevUnit.toUpperCase(Locale.ROOT) : null,
+                    nextUnit != null ? nextUnit.toUpperCase(Locale.ROOT) : null);
+            if (unitChanged) {
+                assertNotReferencedByPublishedCompatibility(category.getCode(), entity.getCode());
+            }
+            entity.setUnit(nextUnit);
         }
         if (req.required() != null) {
             if (!entity.isRequired() && req.required()) {

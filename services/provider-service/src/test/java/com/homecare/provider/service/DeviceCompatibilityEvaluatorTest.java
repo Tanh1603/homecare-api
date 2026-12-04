@@ -24,6 +24,8 @@ import com.homecare.provider.entity.ServicePriceType;
 import com.homecare.provider.media.ProviderMediaAdapter;
 import com.homecare.provider.organization.service.SupabaseRoleClient;
 import com.homecare.provider.service.ServiceCategoryFieldService.CreateCategoryFieldRequest;
+import com.homecare.provider.service.ServiceCategoryFieldService.UpdateCategoryFieldRequest;
+import com.homecare.provider.service.ServiceCategoryFieldService.UpdateCategoryFieldStatusRequest;
 import com.homecare.provider.service.ServiceCategoryService.CreateServiceCategoryRequest;
 import java.math.BigDecimal;
 import java.util.List;
@@ -171,7 +173,7 @@ class DeviceCompatibilityEvaluatorTest {
         var cat = categoryService.createCategory(new CreateServiceCategoryRequest(
                 catCode, "Bảo dưỡng điều hòa paired", "Test paired bounds",
                 null, null, "wind", 10, true, false, 0, 30, 14, null, List.of()), "admin-1");
-        fieldService.createField(cat.id(), new CreateCategoryFieldRequest(
+        var minBtuField = fieldService.createField(cat.id(), new CreateCategoryFieldRequest(
                 "min_btu", "Công suất tối thiểu", null,
                 ServiceCategoryFieldType.NUMBER, false, true, true, 1, "BTU",
                 new BigDecimal("9000"), new BigDecimal("120000"), null, List.of()));
@@ -179,10 +181,31 @@ class DeviceCompatibilityEvaluatorTest {
                 "max_btu", "Công suất tối đa", null,
                 ServiceCategoryFieldType.NUMBER, false, true, true, 2, "BTU",
                 new BigDecimal("9000"), new BigDecimal("120000"), null, List.of()));
+        var weightKgField = fieldService.createField(cat.id(), new CreateCategoryFieldRequest(
+                "load_capacity_kg", "Khối lượng tải", null,
+                ServiceCategoryFieldType.NUMBER, false, true, true, 3, "kg",
+                new BigDecimal("1"), new BigDecimal("50"), null, List.of()));
         fieldService.createField(cat.id(), new CreateCategoryFieldRequest(
                 "inverter_supported", "Hỗ trợ Inverter", null,
-                ServiceCategoryFieldType.BOOLEAN, false, true, true, 3, null,
+                ServiceCategoryFieldType.BOOLEAN, false, true, true, 4, null,
                 null, null, null, List.of()));
+
+        // Incompatible unit/semantic linked fields (kg vs BTU for cooling_capacity_btu) must fail validation at save
+        assertThatThrownBy(() -> providerDomainService.saveOffering(null, new OfferingInput(
+                ProviderDataInitializer.PROVIDER_1_ID, "Mismatched unit bounds", catCode,
+                "Chi tiết", 280_000L, 60, false, ServicePriceType.FIXED, null,
+                InspectionFeePolicy.NO_FEE, 14, PublicationStatus.DRAFT,
+                "Mô tả", null, null, null, null, false, List.of(),
+                Map.of("load_capacity_kg", 10, "max_btu", 18000),
+                CompatibilityMode.RESTRICTED,
+                new DeviceCompatibilitySpec(
+                        List.of("AIR_CONDITIONER"),
+                        List.of(),
+                        List.of(new DeviceAttributeRule(
+                                "cooling_capacity_btu", null, "load_capacity_kg", "max_btu", "RANGE_LINKED",
+                                null, null, null, null)))), orgActor))
+                .isInstanceOf(DomainException.class)
+                .satisfies(ex -> assertThat(((DomainException) ex).errorCode()).isEqualTo(CommonErrorCode.VALIDATION_FAILED.name()));
 
         // Unsupported comparator combination (LTE_LINKED on BOOLEAN field) must fail validation
         assertThatThrownBy(() -> providerDomainService.saveOffering(null, new OfferingInput(
@@ -247,5 +270,37 @@ class DeviceCompatibilityEvaluatorTest {
                 new DeviceCompatibilityCheckRequest(
                         "AIR_CONDITIONER", "Daikin", null, Map.of("cooling_capacity_btu", 24000)), null).status())
                 .isEqualTo(CompatibilityEvaluationStatus.INCOMPATIBLE);
+
+        // Changing unit of a field referenced by a published compatibility rule must be rejected
+        assertThatThrownBy(() -> fieldService.updateField(cat.id(), minBtuField.id(), new UpdateCategoryFieldRequest(
+                null, null, null, null, null, null, null, "kg", null, null, null, null, minBtuField.version())))
+                .isInstanceOf(DomainException.class)
+                .satisfies(ex -> assertThat(((DomainException) ex).errorCode()).isEqualTo(CommonErrorCode.CONFLICT.name()));
+
+        // DRAFT offering referencing a field that Admin later deactivates must fail publish readiness and publish
+        ServiceOfferingResponse draftWithWeight = providerDomainService.saveOffering(null, new OfferingInput(
+                ProviderDataInitializer.PROVIDER_1_ID, "Draft with soon-inactive field", catCode,
+                "Chi tiết", 250_000L, 60, false, ServicePriceType.FIXED, null,
+                InspectionFeePolicy.NO_FEE, 14, PublicationStatus.DRAFT,
+                "Mô tả", null, null, null, null, false, List.of(),
+                Map.of("load_capacity_kg", 10),
+                CompatibilityMode.RESTRICTED,
+                new DeviceCompatibilitySpec(
+                        List.of("WASHING_MACHINE"),
+                        List.of(),
+                        List.of(new DeviceAttributeRule(
+                                "load_capacity_kg", "load_capacity_kg", "LTE_LINKED",
+                                null, null, null, null)))), orgActor);
+        providerDomainService.replaceOfferingCoverage(
+                draftWithWeight.id(),
+                new UpsertServiceCoverageRequest(List.of(new CoverageAreaItem("79", "PROVINCE", true))),
+                orgActor);
+        fieldService.updateFieldStatus(cat.id(), weightKgField.id(),
+                new UpdateCategoryFieldStatusRequest(false, weightKgField.version()));
+        var staleReadiness = providerDomainService.getOfferingPublishReadiness(draftWithWeight.id(), orgActor);
+        assertThat(staleReadiness.readyToPublish()).isFalse();
+        assertThat(staleReadiness.blockingReasons()).anyMatch(r -> r.contains("load_capacity_kg"));
+        assertThatThrownBy(() -> providerDomainService.publishOffering(draftWithWeight.id(), orgActor))
+                .isInstanceOf(DomainException.class);
     }
 }

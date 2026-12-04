@@ -9,7 +9,10 @@ import com.homecare.booking.client.HouseholdVerificationClient.VerifiedDeviceDet
 import com.homecare.booking.client.ProviderGrpcClientAdapter;
 import com.homecare.booking.client.ProviderGrpcClientAdapter.CompatibilityCheckResult;
 import com.homecare.booking.exception.BookingErrorCode;
+import com.homecare.common.error.CommonErrorCode;
 import com.homecare.common.error.DomainException;
+import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
 
 /**
  * Authoritative device compatibility guard shared by Booking and ServiceRequest creation flows.
@@ -55,6 +58,15 @@ final class DeviceCompatibilityEnforcer {
                     serviceOfferingId, deviceType, brand, model, specsJson);
         } catch (DomainException ex) {
             throw ex;
+        } catch (StatusRuntimeException ex) {
+            if (ex.getStatus().getCode() == Status.Code.INVALID_ARGUMENT) {
+                throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                        ex.getStatus().getDescription() != null
+                                ? ex.getStatus().getDescription()
+                                : "Invalid device compatibility request.");
+            }
+            throw new DomainException(BookingErrorCode.SERVICE_NOT_AVAILABLE,
+                    "Unable to verify device compatibility.");
         } catch (Exception ex) {
             throw new DomainException(BookingErrorCode.SERVICE_NOT_AVAILABLE,
                     "Unable to verify device compatibility.");
