@@ -28,7 +28,8 @@ final class DeviceCompatibilityEnforcer {
             UUID deviceId,
             String requesterProfileId,
             String fallbackDeviceType,
-            boolean isWarrantyClaim) {
+            boolean isWarrantyClaim,
+            boolean allowUnknownForQuoteOrDiagnostic) {
         if (isWarrantyClaim || serviceOfferingId == null || providerGrpcClient == null) {
             return;
         }
@@ -71,6 +72,9 @@ final class DeviceCompatibilityEnforcer {
         }
 
         if (result == null || result.status() == null) {
+            if (allowUnknownForQuoteOrDiagnostic) {
+                return;
+            }
             throw new DomainException(HttpStatus.CONFLICT, "DEVICE_COMPATIBILITY_UNKNOWN",
                     "Device compatibility could not be verified.");
         }
@@ -86,6 +90,9 @@ final class DeviceCompatibilityEnforcer {
                 throw new DomainException(HttpStatus.CONFLICT, "DEVICE_INCOMPATIBLE", reason);
             }
             default -> {
+                if (allowUnknownForQuoteOrDiagnostic) {
+                    return;
+                }
                 String reason = result.reasons() != null && !result.reasons().isEmpty()
                         ? String.join("; ", result.reasons())
                         : "Device specifications are insufficient to verify compatibility.";

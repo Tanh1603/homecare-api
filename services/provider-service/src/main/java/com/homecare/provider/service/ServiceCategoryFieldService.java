@@ -14,7 +14,6 @@ import com.homecare.provider.repository.ServiceOfferingRepository;
 import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
 import java.time.Clock;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -378,19 +377,8 @@ public class ServiceCategoryFieldService {
             return;
         }
         offeringRepository.saveAll(toDeactivate);
-        Instant now = clock.instant();
-        Map<UUID, List<String>> recipientsByProvider = new HashMap<>();
-        for (ServiceOffering offering : toDeactivate) {
-            List<String> recipients = recipientsByProvider.computeIfAbsent(
-                    offering.getProviderId(),
-                    outboxPublisher::resolveServiceManagerRecipients);
-            outboxPublisher.enqueueOfferingDeactivatedEvent(
-                    offering,
-                    "DYNAMIC_FIELD_POLICY_CHANGED",
-                    nextPolicyVersion,
-                    recipients,
-                    now);
-        }
+        outboxPublisher.enqueueOfferingDeactivatedEvents(
+                toDeactivate, "DYNAMIC_FIELD_POLICY_CHANGED", nextPolicyVersion, clock.instant());
     }
 
     @Transactional

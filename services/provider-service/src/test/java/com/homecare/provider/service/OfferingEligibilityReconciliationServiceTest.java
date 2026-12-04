@@ -1,7 +1,6 @@
 package com.homecare.provider.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
@@ -125,8 +124,6 @@ class OfferingEligibilityReconciliationServiceTest {
         when(credentialRepository.findByOwnerTypeAndOwnerIdInOrderByUpdatedAtDescCreatedAtDesc(
                 eq(CredentialTargetScope.ORGANIZATION), anyCollection()))
                 .thenReturn(List.of());
-        when(outboxPublisher.resolveServiceManagerRecipients(providerId))
-                .thenReturn(List.of("owner-1", "admin-1"));
 
         int deactivated = reconciliationService.reconcileProviderOfferings(
                 providerId, "CREDENTIAL_EXPIRED", FIXED_NOW);
@@ -142,12 +139,7 @@ class OfferingEligibilityReconciliationServiceTest {
                 .findByOwnerTypeAndOwnerIdInOrderByUpdatedAtDescCreatedAtDesc(
                         eq(CredentialTargetScope.ORGANIZATION), anyCollection());
         verify(offeringRepository, times(1)).saveAll(tenOfferings);
-        verify(outboxPublisher, times(1)).resolveServiceManagerRecipients(providerId);
-        verify(outboxPublisher, times(10)).enqueueOfferingDeactivatedEvent(
-                any(ServiceOffering.class),
-                eq("CREDENTIAL_EXPIRED"),
-                eq(null),
-                eq(List.of("owner-1", "admin-1")),
-                eq(FIXED_NOW));
+        verify(outboxPublisher, times(1))
+                .enqueueOfferingDeactivatedEvents(tenOfferings, "CREDENTIAL_EXPIRED", null, FIXED_NOW);
     }
 }

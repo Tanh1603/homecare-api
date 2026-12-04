@@ -205,13 +205,13 @@ class BookingCompatibilityEnforcementTest {
                 .isInstanceOf(DomainException.class)
                 .satisfies(ex -> assertThat(((DomainException) ex).errorCode()).isEqualTo("DEVICE_INCOMPATIBLE"));
 
-        // QUOTE_REQUIRED ServiceRequest with UNKNOWN compatibility must also fail-closed (not treated as compatible)
+        // QUOTE_REQUIRED ServiceRequest with UNKNOWN compatibility is allowed for on-site survey / quotation
         when(providerGrpcClient.checkDeviceCompatibility(
                 eq(serviceOfferingId), eq("WASHING_MACHINE"), eq("LG"), eq("FV1409"), anyString()))
                 .thenReturn(new CompatibilityCheckResult(
                         "UNKNOWN", List.of("Thiếu thông số công suất"), List.of("cooling_capacity_btu")));
 
-        assertThatThrownBy(() -> serviceRequestService.createRequest(
+        ServiceRequestResponse unknownQuoteReq = serviceRequestService.createRequest(
                 "cust-req-1", "Khách hàng",
                 new CreateServiceRequestInput(
                         "PAID_REPAIR",
@@ -229,9 +229,8 @@ class BookingCompatibilityEnforcementTest {
                         "Khảo sát điều hòa",
                         Instant.now().plus(2, ChronoUnit.HOURS),
                         null,
-                        "NO_FEE")))
-                .isInstanceOf(DomainException.class)
-                .satisfies(ex -> assertThat(((DomainException) ex).errorCode()).isEqualTo("DEVICE_COMPATIBILITY_UNKNOWN"));
+                        "NO_FEE"));
+        assertThat(unknownQuoteReq.id()).isNotNull();
 
         // Category-only diagnostic ServiceRequest without serviceOfferingId remains allowed
         ServiceRequestResponse categoryOnlyReq = serviceRequestService.createRequest(

@@ -178,7 +178,8 @@ public class BookingLifecycleService {
                 resolvedDeviceId,
                 requesterProfileId,
                 resolvedDeviceType,
-                isWarrantyClaim);
+                isWarrantyClaim,
+                false);
 
         int durationMins = offering.getEstimatedDurationMinutes() > 0
                 ? offering.getEstimatedDurationMinutes()

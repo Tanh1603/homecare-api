@@ -279,6 +279,8 @@ public class ServiceRequestService {
             householdClient.verifyDeviceOrFallback(resolvedDeviceId, requesterProfileId, input.serviceCategory());
         }
         if (input.serviceOfferingId() != null) {
+            boolean allowUnknownForQuoteOrDiagnostic =
+                    "QUOTE_REQUIRED".equalsIgnoreCase(priceType) || onsite;
             DeviceCompatibilityEnforcer.enforce(
                     grpc,
                     householdClient,
@@ -287,7 +289,8 @@ public class ServiceRequestService {
                     resolvedDeviceId,
                     requesterProfileId,
                     input.serviceCategory(),
-                    isWarranty);
+                    isWarranty,
+                    allowUnknownForQuoteOrDiagnostic);
         }
 
         UUID requestId = UUID.randomUUID();
@@ -491,6 +494,10 @@ public class ServiceRequestService {
             fallbackFixedPrice = verified.agreedFixedPrice();
             fee = verified.inspectionFee();
             feePolicy = verified.inspectionFeePolicy();
+            boolean allowUnknownForQuoteOrDiagnostic =
+                    "QUOTE_REQUIRED".equalsIgnoreCase(fallbackPriceType)
+                            || Boolean.TRUE.equals(input.requiresOnsiteSurvey())
+                            || req.isRequiresOnsiteSurvey();
             DeviceCompatibilityEnforcer.enforce(
                     grpc,
                     householdClient,
@@ -499,7 +506,8 @@ public class ServiceRequestService {
                     req.getDeviceId(),
                     requesterProfileId,
                     req.getServiceCategory(),
-                    isWarranty);
+                    isWarranty,
+                    allowUnknownForQuoteOrDiagnostic);
         }
         if ("AWAITING_PAID_REPAIR_CONSENT".equals(req.getStatus())) {
             req.setRequestType("PAID_REPAIR");
