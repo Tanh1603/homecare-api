@@ -23,8 +23,8 @@ import tools.jackson.databind.ObjectMapper;
  * Scheduled credential lifecycle worker (MVP-03.2):
  * 1) Processes newly expired VERIFIED credentials idempotently, appends EXPIRED history,
  *    reconciles affected offerings, and emits credential.expired.v1 notifications.
- * 2) Sends stage-based configurable renewal reminder outbox events using a single
- *    parameterized SKIP LOCKED query, coalescing missed less-urgent thresholds cleanly.
+ * 2) Sends stage-based configurable renewal reminder outbox events using prioritized
+ *    SKIP LOCKED passes per configured threshold, preventing starvation and coalescing missed windows.
  */
 @Component
 @RequiredArgsConstructor
@@ -49,6 +49,7 @@ public class CredentialExpiryWorker {
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
+    @Transactional
     @Scheduled(cron = "${homecare.credential.expiry-cron}", zone = "Asia/Ho_Chi_Minh")
     public void scheduledRun() {
         processCredentialExpirationsAndReminders(clock.instant());
@@ -90,24 +91,24 @@ public class CredentialExpiryWorker {
         int totalReminders = 0;
 
         if (!thresholdsDesc.isEmpty()) {
-            int maxThresholdDays = thresholdsDesc.getFirst();
-            int minThresholdDays = thresholdsDesc.getLast();
-            Instant maxCutoff = now.plus(maxThresholdDays, ChronoUnit.DAYS);
+            int remainingBudget = batchSize;
+            // Query from most urgent threshold (smallest days remaining) upward so only genuinely due
+            // credentials consume batch capacity, naturally coalescing missed earlier windows.
+            for (int i = thresholdsDesc.size() - 1; i >= 0 && remainingBudget > 0; i--) {
+                int thresholdDays = thresholdsDesc.get(i);
+                Instant cutoff = now.plus(thresholdDays, ChronoUnit.DAYS);
+                for (CredentialEntity cred : credentialRepository.lockDueRenewalReminderCandidates(
+                        now, cutoff, thresholdDays, remainingBudget)) {
+                    cred.setRenewalReminderStage(thresholdDays);
+                    cred.setUpdatedAt(now);
+                    credentialRepository.saveAndFlush(cred);
 
-            for (CredentialEntity cred : credentialRepository.lockDueRenewalReminderCandidates(
-                    now, maxCutoff, minThresholdDays, batchSize)) {
-                Integer dueThreshold = resolveMostUrgentDueThreshold(cred, thresholdsDesc, now);
-                if (dueThreshold == null) {
-                    continue;
+                    enqueueCredentialLifecycleEvent(
+                            cred, DomainEventContracts.CREDENTIAL_RENEWAL_REMINDER, thresholdDays + "_DAYS", 0, now);
+                    remindersByThreshold.merge(thresholdDays, 1, Integer::sum);
+                    totalReminders++;
+                    remainingBudget--;
                 }
-                cred.setRenewalReminderStage(dueThreshold);
-                cred.setUpdatedAt(now);
-                credentialRepository.save(cred);
-
-                enqueueCredentialLifecycleEvent(
-                        cred, DomainEventContracts.CREDENTIAL_RENEWAL_REMINDER, dueThreshold + "_DAYS", 0, now);
-                remindersByThreshold.merge(dueThreshold, 1, Integer::sum);
-                totalReminders++;
             }
         }
 
@@ -116,29 +117,6 @@ public class CredentialExpiryWorker {
                 totalReminders,
                 Map.copyOf(remindersByThreshold),
                 offeringsDeactivated);
-    }
-
-    /**
-     * Picks the smallest (most urgent) configured threshold whose window now covers expiresAt
-     * and that has not yet been satisfied by the stored renewalReminderStage.
-     * Because renewalReminderStage stores days remaining (e.g. 30, 14, 7), adding new earlier
-     * thresholds never re-triggers notifications for credentials already past a smaller stage.
-     */
-    private static Integer resolveMostUrgentDueThreshold(
-            CredentialEntity cred, List<Integer> thresholdsDesc, Instant now) {
-        if (cred.getExpiresAt() == null) {
-            return null;
-        }
-        int currentStage = cred.getRenewalReminderStage();
-        for (int i = thresholdsDesc.size() - 1; i >= 0; i--) {
-            int thresholdDays = thresholdsDesc.get(i);
-            Instant cutoff = now.plus(thresholdDays, ChronoUnit.DAYS);
-            if (!cred.getExpiresAt().isAfter(cutoff)
-                    && (currentStage == 0 || thresholdDays < currentStage)) {
-                return thresholdDays;
-            }
-        }
-        return null;
     }
 
     private void enqueueCredentialLifecycleEvent(

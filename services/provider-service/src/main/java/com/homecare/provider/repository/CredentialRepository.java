@@ -45,15 +45,15 @@ public interface CredentialRepository extends JpaRepository<CredentialEntity, UU
               AND status = 'VERIFIED'
               AND expires_at IS NOT NULL
               AND expires_at > :now
-              AND expires_at <= :maxCutoff
-              AND (renewal_reminder_stage = 0 OR renewal_reminder_stage > :minThresholdDays)
+              AND expires_at <= :cutoff
+              AND (renewal_reminder_stage = 0 OR renewal_reminder_stage > :thresholdDays)
             ORDER BY expires_at ASC
             LIMIT :limit
             FOR UPDATE SKIP LOCKED
             """, nativeQuery = true)
     List<CredentialEntity> lockDueRenewalReminderCandidates(
             @Param("now") Instant now,
-            @Param("maxCutoff") Instant maxCutoff,
-            @Param("minThresholdDays") int minThresholdDays,
+            @Param("cutoff") Instant cutoff,
+            @Param("thresholdDays") int thresholdDays,
             @Param("limit") int limit);
 }

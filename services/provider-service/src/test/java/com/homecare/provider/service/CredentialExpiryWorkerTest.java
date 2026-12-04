@@ -453,7 +453,9 @@ class CredentialExpiryWorkerTest {
                 .build();
 
         when(repoMock.lockExpiredVerifiedCredentials(now, 50)).thenReturn(List.of());
-        when(repoMock.lockDueRenewalReminderCandidates(now, now.plus(30, ChronoUnit.DAYS), 7, 50))
+        when(repoMock.lockDueRenewalReminderCandidates(now, now.plus(7, ChronoUnit.DAYS), 7, 50))
+                .thenReturn(List.of());
+        when(repoMock.lockDueRenewalReminderCandidates(now, now.plus(30, ChronoUnit.DAYS), 30, 50))
                 .thenReturn(List.of(dueCred));
         doThrow(new IllegalStateException("Outbox write failed"))
                 .when(failingOutbox)
