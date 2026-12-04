@@ -7,6 +7,7 @@ import com.homecare.provider.organization.entity.ProviderOutboxEventEntity;
 import com.homecare.provider.organization.repository.ProviderOutboxEventRepository;
 import com.homecare.provider.organization.service.OrganizationDomainService;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,6 +29,23 @@ public class ProviderOutboxPublisher {
             return List.of();
         }
         return organizationDomainService.listActiveServiceManagerProfileIds(providerId);
+    }
+
+    public void enqueueOfferingDeactivatedEvents(
+            List<ServiceOffering> offerings,
+            String reason,
+            Integer policyVersion,
+            Instant now) {
+        if (offerings == null || offerings.isEmpty()) {
+            return;
+        }
+        Map<UUID, List<String>> recipientsByProvider = new HashMap<>();
+        for (ServiceOffering offering : offerings) {
+            List<String> recipients = recipientsByProvider.computeIfAbsent(
+                    offering.getProviderId(),
+                    this::resolveServiceManagerRecipients);
+            enqueueOfferingDeactivatedEvent(offering, reason, policyVersion, recipients, now);
+        }
     }
 
     public void enqueueOfferingDeactivatedEvent(

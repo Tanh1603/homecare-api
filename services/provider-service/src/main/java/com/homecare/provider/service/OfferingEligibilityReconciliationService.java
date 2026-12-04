@@ -1,12 +1,12 @@
 package com.homecare.provider.service;
 
+import com.homecare.provider.entity.PublicationStatus;
 import com.homecare.provider.entity.ServiceCategoryEntity;
 import com.homecare.provider.entity.ServiceOffering;
 import com.homecare.provider.repository.ServiceOfferingRepository;
 import com.homecare.provider.service.QualificationEligibilityService.ProviderCategoryKey;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -75,7 +75,7 @@ public class OfferingEligibilityReconciliationService {
                     ServiceCategoryEntity.normalizeCode(offering.getCategory()));
             boolean eligible = eligibilityByPair.getOrDefault(key, false);
             if (!eligible) {
-                offering.setActive(false);
+                offering.transitionTo(PublicationStatus.INACTIVE);
                 toDeactivate.add(offering);
             }
         }
@@ -84,14 +84,7 @@ public class OfferingEligibilityReconciliationService {
         }
 
         offeringRepository.saveAll(toDeactivate);
-        Map<UUID, List<String>> recipientsByProvider = new HashMap<>();
-        for (ServiceOffering offering : toDeactivate) {
-            List<String> recipients = recipientsByProvider.computeIfAbsent(
-                    offering.getProviderId(),
-                    outboxPublisher::resolveServiceManagerRecipients);
-            outboxPublisher.enqueueOfferingDeactivatedEvent(
-                    offering, reason, policyVersion, recipients, now);
-        }
+        outboxPublisher.enqueueOfferingDeactivatedEvents(toDeactivate, reason, policyVersion, now);
         return toDeactivate.size();
     }
 }

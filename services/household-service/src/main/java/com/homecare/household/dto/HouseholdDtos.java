@@ -2,8 +2,9 @@ package com.homecare.household.dto;
 
 import java.time.Instant;
 import java.time.LocalDate;
-import java.util.UUID;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonSetter;
@@ -79,7 +80,18 @@ public final class HouseholdDtos {
             @NotBlank String brand,
             String model,
             String serialNumber,
-            LocalDate purchaseDate) {
+            LocalDate purchaseDate,
+            Map<String, Object> specs) {
+        public CreateDeviceRequest(
+                UUID householdId,
+                String name,
+                String deviceType,
+                String brand,
+                String model,
+                String serialNumber,
+                LocalDate purchaseDate) {
+            this(householdId, name, deviceType, brand, model, serialNumber, purchaseDate, null);
+        }
     }
 
     public record UpdateDeviceRequest(
@@ -89,7 +101,19 @@ public final class HouseholdDtos {
             String model,
             String serialNumber,
             LocalDate purchaseDate,
-            String status) {
+            String status,
+            Map<String, Object> specs,
+            Boolean clearSpecs) {
+        public UpdateDeviceRequest(
+                String name,
+                String deviceType,
+                String brand,
+                String model,
+                String serialNumber,
+                LocalDate purchaseDate,
+                String status) {
+            this(name, deviceType, brand, model, serialNumber, purchaseDate, status, null, null);
+        }
     }
 
     public record RegisterSerialRequest(@NotBlank String serialNumber) {
@@ -111,7 +135,29 @@ public final class HouseholdDtos {
             Instant archivedAt,
             Long version,
             Instant createdAt,
-            Instant updatedAt) {
+            Instant updatedAt,
+            Map<String, Object> specs) {
+        public DeviceResponse(
+                UUID id,
+                UUID householdId,
+                String ownerProfileId,
+                String name,
+                String deviceType,
+                String type,
+                String brand,
+                String model,
+                String serialNumber,
+                LocalDate purchaseDate,
+                String status,
+                String originSource,
+                Instant archivedAt,
+                Long version,
+                Instant createdAt,
+                Instant updatedAt) {
+            this(id, householdId, ownerProfileId, name, deviceType, type, brand, model,
+                    serialNumber, purchaseDate, status, originSource, archivedAt, version, createdAt, updatedAt, null);
+        }
+
         public DeviceResponse(
                 UUID id,
                 UUID householdId,
@@ -128,7 +174,7 @@ public final class HouseholdDtos {
                 Instant createdAt,
                 Instant updatedAt) {
             this(id, householdId, ownerProfileId, name, deviceType, type, brand, model,
-                    serialNumber, purchaseDate, status, "MANUAL", null, version, createdAt, updatedAt);
+                    serialNumber, purchaseDate, status, "MANUAL", null, version, createdAt, updatedAt, null);
         }
     }
 
@@ -379,7 +425,19 @@ public final class HouseholdDtos {
             String deviceName,
             String status,
             String brand,
-            String model) {
+            String model,
+            String specsJson) {
+        public VerifyDeviceReferenceResponse(
+                boolean valid,
+                UUID deviceId,
+                UUID householdId,
+                String deviceType,
+                String deviceName,
+                String status,
+                String brand,
+                String model) {
+            this(valid, deviceId, householdId, deviceType, deviceName, status, brand, model, null);
+        }
     }
 
     public record VerifyWarrantyResponse(

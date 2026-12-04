@@ -64,6 +64,8 @@ public interface ServiceOfferingRepository extends JpaRepository<ServiceOffering
 
     List<ServiceOffering> findByProviderIdAndActiveTrue(UUID providerId);
 
+    List<ServiceOffering> findByProviderIdInAndActiveTrue(Collection<UUID> providerIds);
+
     List<ServiceOffering> findByCategoryIgnoreCaseAndActiveTrue(String category);
 
     long countByCategoryIgnoreCase(String category);

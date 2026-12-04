@@ -2,6 +2,7 @@ package com.homecare.household.entity;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Map;
 import java.util.UUID;
 
 import jakarta.persistence.Column;
@@ -15,6 +16,8 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.annotation.LastModifiedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
@@ -58,6 +61,10 @@ public class Device {
 
     @Column(name = "purchase_date")
     private LocalDate purchaseDate;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "specs", columnDefinition = "jsonb")
+    private Map<String, Object> specs;
 
     @Column(nullable = false)
     private String status;

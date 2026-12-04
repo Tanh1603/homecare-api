@@ -1,6 +1,8 @@
 package com.homecare.provider.service;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.*;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -17,6 +19,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
@@ -26,6 +29,7 @@ import com.homecare.provider.entity.ScheduleWindow;
 import com.homecare.provider.entity.ServiceOffering;
 import com.homecare.provider.entity.Technician;
 import com.homecare.provider.grpc.ProviderAllocationGrpcService;
+import com.homecare.provider.service.ServiceCatalogSearchService.CatalogSearchCriteria;
 import com.homecare.provider.repository.ProviderRepository;
 import com.homecare.provider.repository.ScheduleWindowRepository;
 import com.homecare.provider.repository.ServiceOfferingRepository;
@@ -53,11 +57,19 @@ class ProviderPortalTest {
     ProviderDomainService domainService;
     @Autowired
     ProviderAllocationGrpcService grpcService;
+    @MockitoBean
+    ServiceCatalogSearchService catalogSearchService;
     MockMvc mvc;
 
     @BeforeEach
     void setup() {
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        when(catalogSearchService.searchPublicCatalog(any())).thenAnswer(inv -> {
+            CatalogSearchCriteria c = inv.getArgument(0);
+            int safePage = Math.max(1, c.page());
+            int safeSize = Math.min(Math.max(1, c.size()), 50);
+            return domainService.offeringsPage(c.category(), c.providerId(), c.q(), false, safePage, safeSize);
+        });
     }
 
     @Test

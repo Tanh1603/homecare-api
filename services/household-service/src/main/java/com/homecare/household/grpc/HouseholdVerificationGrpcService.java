@@ -43,6 +43,7 @@ public class HouseholdVerificationGrpcService extends HouseholdVerificationServi
                             .setStatus(res.status() != null ? res.status() : "")
                             .setDeviceBrand(res.brand() != null ? res.brand() : "")
                             .setDeviceModel(res.model() != null ? res.model() : "")
+                            .setSpecsJson(res.specsJson() != null ? res.specsJson() : "")
                             .build();
 
             responseObserver.onNext(response);

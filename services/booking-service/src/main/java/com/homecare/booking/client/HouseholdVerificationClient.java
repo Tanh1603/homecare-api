@@ -47,8 +47,24 @@ public class HouseholdVerificationClient {
     }
 
     public String verifyDeviceOrFallback(UUID deviceId, String requesterProfileId, String fallbackDeviceType) {
+        VerifiedDeviceDetails details = verifyDeviceDetails(deviceId, requesterProfileId);
+        if (details != null && details.deviceType() != null && !details.deviceType().isBlank()) {
+            return details.deviceType();
+        }
+        return fallbackDeviceType;
+    }
+
+    public record VerifiedDeviceDetails(
+            UUID deviceId,
+            String deviceType,
+            String brand,
+            String model,
+            String specsJson) {
+    }
+
+    public VerifiedDeviceDetails verifyDeviceDetails(UUID deviceId, String requesterProfileId) {
         if (deviceId == null) {
-            return fallbackDeviceType;
+            return null;
         }
         try {
             VerifyDeviceReferenceResponse response = withInternalMetadata(householdStub)
@@ -64,9 +80,12 @@ public class HouseholdVerificationClient {
                 }
                 throw new DomainException(BookingErrorCode.DEVICE_REFERENCE_INVALID);
             }
-            if (!response.getDeviceType().isBlank()) {
-                return response.getDeviceType();
-            }
+            return new VerifiedDeviceDetails(
+                    deviceId,
+                    response.getDeviceType(),
+                    response.getDeviceBrand(),
+                    response.getDeviceModel(),
+                    response.getSpecsJson());
         } catch (DomainException e) {
             throw e;
         } catch (StatusRuntimeException e) {
@@ -76,7 +95,6 @@ public class HouseholdVerificationClient {
             log.warn("Household gRPC verification unreachable ({})", e.getMessage());
             throw new DomainException(BookingErrorCode.DEVICE_REFERENCE_INVALID);
         }
-        return fallbackDeviceType;
     }
 
     public WarrantyVerificationResult verifyWarranty(UUID warrantyId, String requesterProfileId) {

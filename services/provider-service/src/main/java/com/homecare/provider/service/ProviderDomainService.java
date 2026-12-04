@@ -6,16 +6,25 @@ import com.homecare.common.domain.EntityStatus;
 import com.homecare.common.error.CommonErrorCode;
 import com.homecare.common.error.DomainException;
 import com.homecare.common.event.DomainEventContracts;
+import com.homecare.common.security.AccessMode;
 import com.homecare.common.security.ActorContext;
+import com.homecare.common.storage.MediaPurpose;
 import com.homecare.common.web.EtagSupport;
 import com.homecare.common.web.PageResponse;
 import com.homecare.provider.config.ProviderScheduleProperties;
 import com.homecare.provider.security.ProviderAccessPolicy;
 import com.homecare.provider.dto.ProviderDtos.CoverageAreaItem;
 import com.homecare.provider.dto.ProviderDtos.CreateScheduleWindowRequest;
+import com.homecare.provider.dto.ProviderDtos.DeviceCompatibilityCheckRequest;
+import com.homecare.provider.dto.ProviderDtos.DeviceCompatibilityCheckResponse;
+import com.homecare.provider.dto.ProviderDtos.OfferingAttributeDetailDto;
 import com.homecare.provider.dto.ProviderDtos.OfferingInput;
+import com.homecare.provider.dto.ProviderDtos.OfferingMediaItemDto;
+import com.homecare.provider.dto.ProviderDtos.OfferingPublishReadinessResponse;
 import com.homecare.provider.dto.ProviderDtos.ProviderInput;
+import com.homecare.provider.dto.ProviderDtos.ProviderManageProfileResponse;
 import com.homecare.provider.dto.ProviderDtos.ProviderResponse;
+import com.homecare.provider.dto.ProviderDtos.VerifiedCategoryBadge;
 import com.homecare.provider.dto.ProviderDtos.ScheduleWindowResponse;
 import com.homecare.provider.dto.ProviderDtos.ServiceOfferingResponse;
 import com.homecare.provider.dto.ProviderDtos.TechnicianInput;
@@ -23,18 +32,24 @@ import com.homecare.provider.dto.ProviderDtos.TechnicianResponse;
 import com.homecare.provider.dto.ProviderDtos.UpdateScheduleWindowRequest;
 import com.homecare.provider.dto.ProviderDtos.UpsertServiceCoverageRequest;
 import com.homecare.provider.dto.RecurringScheduleDtos.ScheduleConflictItem;
+import com.homecare.provider.entity.CompatibilityMode;
+import com.homecare.provider.entity.DeviceCompatibilitySpec;
 import com.homecare.provider.entity.InspectionFeePolicy;
+import com.homecare.provider.entity.OfferingMediaItem;
 import com.homecare.provider.entity.ProviderAllocationOperation;
 import com.homecare.provider.entity.ProviderEntity;
+import com.homecare.provider.entity.PublicationStatus;
 import com.homecare.provider.entity.ScheduleException;
 import com.homecare.provider.entity.ScheduleExceptionType;
 import com.homecare.provider.entity.ScheduleWindow;
 import com.homecare.provider.entity.ScheduleWindowStatus;
 import com.homecare.provider.entity.ServiceCategoryEntity;
+import com.homecare.provider.entity.ServiceCategoryFieldEntity;
 import com.homecare.provider.entity.ServiceCoverageAreaEntity;
 import com.homecare.provider.entity.ServiceOffering;
 import com.homecare.provider.entity.ServicePriceType;
 import com.homecare.provider.media.ProviderMediaAdapter;
+import com.homecare.provider.media.ProviderMediaAdapter.AuthoritativeMediaItem;
 import com.homecare.provider.entity.Technician;
 import com.homecare.provider.entity.TechnicianAllocation;
 import com.homecare.provider.entity.TechnicianScheduleAudit;
@@ -51,6 +66,7 @@ import com.homecare.provider.repository.ProviderAllocationOperationRepository;
 import com.homecare.provider.repository.ProviderRepository;
 import com.homecare.provider.repository.ScheduleExceptionRepository;
 import com.homecare.provider.repository.ScheduleWindowRepository;
+import com.homecare.provider.repository.ServiceCategoryFieldRepository;
 import com.homecare.provider.repository.ServiceCategoryRepository;
 import com.homecare.provider.repository.ServiceCoverageAreaRepository;
 import com.homecare.provider.repository.ServiceOfferingRepository;
@@ -69,6 +85,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -106,16 +123,14 @@ public class ProviderDomainService {
         Set<UUID> providerIds = result.getContent().stream().map(ServiceOffering::getProviderId).collect(Collectors.toSet());
         Map<UUID, String> providerNames = providerIds.isEmpty() ? Map.of() : providerRepository.findAllById(providerIds).stream()
                 .collect(Collectors.toMap(ProviderEntity::getId, ProviderEntity::getName));
-        var items = result.getContent().stream()
-                .map(o -> toOfferingResponse(o, providerNames.getOrDefault(o.getProviderId(), "HomeCare Partner")))
-                .toList();
+        List<ServiceOfferingResponse> items = toOfferingResponses(result.getContent(), providerNames);
         return PageResponse.of(items, page, size, result.getTotalElements());
     }
 
     @Transactional(readOnly = true)
     public PageResponse<ProviderResponse> providersPage(String city, String q, int page, int size) {
         var result = providerRepository.search(blankToNull(city), blankToNull(q), pageRequest(page, size));
-        return PageResponse.of(result.map(this::toProviderResponse).getContent(), page, size, result.getTotalElements());
+        return PageResponse.of(toPublicProviderResponses(result.getContent()), page, size, result.getTotalElements());
     }
 
     @Transactional(readOnly = true)
@@ -146,14 +161,149 @@ public class ProviderDomainService {
 
     @Transactional
     public ProviderResponse updateProvider(UUID id, ProviderInput input, ActorContext actor) {
-        requireProviderManager(id, actor);
-        var p = providerRepository.findById(id).orElseThrow();
-        if (input.name() != null) p.setName(input.name());
-        if (input.description() != null) p.setDescription(input.description());
-        if (input.city() != null) p.setCity(input.city());
-        if (input.phone() != null) p.setPhone(input.phone());
-        return toProviderResponse(providerRepository.save(p));
+        return updateProvider(id, input, actor, null);
     }
+
+    @Transactional
+    public ProviderResponse updateProvider(UUID id, ProviderInput input, ActorContext actor, String ifMatch) {
+        requireProviderManager(id, actor);
+        if (input == null) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Request body is required.");
+        }
+        ProviderEntity p = providerRepository.findById(id)
+                .orElseThrow(() -> new DomainException(ProviderErrorCode.PROVIDER_NOT_FOUND));
+        if (ifMatch != null && !ifMatch.isBlank()) {
+            EtagSupport.verifyIfMatch(ifMatch, p.getVersion());
+        }
+        // Legal name, city and internal contact stay owned by OrganizationEntity; only global admin or explicit marketplace fields update here.
+        if (actor.isGlobalAdmin() && actor.mode() == AccessMode.PERSONAL) {
+            if (input.name() != null) p.setName(input.name().trim());
+            if (input.city() != null) p.setCity(input.city().trim());
+            if (input.phone() != null) p.setPhone(input.phone().trim());
+        }
+        if (input.description() != null) {
+            p.setDescription(blankToNull(input.description()));
+        }
+        if (input.shortIntro() != null) {
+            String intro = blankToNull(input.shortIntro());
+            if (intro != null && intro.length() > 300) {
+                throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "shortIntro must be <= 300 characters.");
+            }
+            p.setShortIntro(intro);
+        }
+        if (input.detailedDescription() != null) {
+            String detail = blankToNull(input.detailedDescription());
+            if (detail != null && detail.length() > 4000) {
+                throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "detailedDescription must be <= 4000 characters.");
+            }
+            p.setDetailedDescription(detail);
+        }
+        if (input.publicPhone() != null) {
+            String pubPhone = normalizeOptionalPublicPhone(input.publicPhone());
+            p.setPublicPhone(pubPhone);
+        }
+        if (input.publicEmail() != null) {
+            String pubEmail = normalizeOptionalPublicEmail(input.publicEmail());
+            p.setPublicEmail(pubEmail);
+        }
+
+        Instant now = clock.instant();
+        MediaSlotResult logoResult = updateProviderMedia(
+                actor.userId(), p.getOrganizationId(), p.getId(), MediaPurpose.PUBLIC_AVATAR,
+                "PROVIDER_LOGO", p.getLogoMediaId(), p.getLogoUrl(), input.logoMediaId(),
+                Boolean.TRUE.equals(input.clearLogo()), now);
+        p.setLogoMediaId(logoResult.mediaId());
+        p.setLogoUrl(logoResult.url());
+
+        MediaSlotResult coverResult = updateProviderMedia(
+                actor.userId(), p.getOrganizationId(), p.getId(), MediaPurpose.PUBLIC_IMAGE,
+                "PROVIDER_COVER", p.getCoverMediaId(), p.getCoverUrl(), input.coverMediaId(),
+                Boolean.TRUE.equals(input.clearCover()), now);
+        p.setCoverMediaId(coverResult.mediaId());
+        p.setCoverUrl(coverResult.url());
+
+        ProviderEntity saved = providerRepository.saveAndFlush(p);
+        return toPublicProviderResponses(List.of(saved)).getFirst();
+    }
+
+    @Transactional(readOnly = true)
+    public ProviderManageProfileResponse getCurrentProviderManageProfile(ActorContext actor) {
+        if (actor == null || actor.organizationId() == null) {
+            throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN, "Organization context is required.");
+        }
+        ProviderEntity p = providerRepository.findByOrganizationId(actor.organizationId())
+                .or(() -> providerRepository.findById(actor.organizationId()))
+                .orElseThrow(() -> new DomainException(ProviderErrorCode.PROVIDER_NOT_FOUND));
+        accessPolicy.assertCanManageProvider(actor, p);
+        return toManageProfileResponse(p);
+    }
+
+    @Transactional(readOnly = true)
+    public ProviderManageProfileResponse getProviderManageProfile(UUID providerId, ActorContext actor) {
+        requireProviderManager(providerId, actor);
+        ProviderEntity p = providerRepository.findById(providerId)
+                .orElseThrow(() -> new DomainException(ProviderErrorCode.PROVIDER_NOT_FOUND));
+        return toManageProfileResponse(p);
+    }
+
+    private record MediaSlotResult(UUID mediaId, String url) {}
+
+    private MediaSlotResult updateProviderMedia(
+            String actorUserId,
+            UUID orgId,
+            UUID providerId,
+            MediaPurpose purpose,
+            String ownerEntityType,
+            UUID currentMediaId,
+            String currentUrl,
+            UUID nextMediaId,
+            boolean clear,
+            Instant now) {
+        if (clear) {
+            if (currentMediaId != null) {
+                mediaAdapter.enqueueDetached(ownerEntityType, providerId, List.of(currentMediaId), now);
+            }
+            return new MediaSlotResult(null, null);
+        }
+        if (nextMediaId == null) {
+            return new MediaSlotResult(currentMediaId, currentUrl);
+        }
+        if (nextMediaId.equals(currentMediaId) && currentUrl != null && !currentUrl.isBlank()) {
+            return new MediaSlotResult(currentMediaId, currentUrl);
+        }
+        List<UUID> replaced = (currentMediaId != null && !currentMediaId.equals(nextMediaId))
+                ? List.of(currentMediaId)
+                : List.of();
+        List<AuthoritativeMediaItem> reserved = mediaAdapter.reserveMediaIdsWithMetadata(
+                actorUserId, orgId, purpose, ownerEntityType, providerId, List.of(nextMediaId), replaced, now);
+        String resolvedUrl = reserved.isEmpty() ? currentUrl : reserved.getFirst().publicUrl();
+        return new MediaSlotResult(nextMediaId, resolvedUrl);
+    }
+
+    private String normalizeOptionalPublicPhone(String raw) {
+        String trimmed = blankToNull(raw);
+        if (trimmed == null) {
+            return null;
+        }
+        String digitsOnly = trimmed.replaceAll("[\\s.-]", "");
+        if (!digitsOnly.matches("^(\\+?84|0)\\d{8,10}$")) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "publicPhone is not a valid Vietnam phone number.");
+        }
+        return trimmed;
+    }
+
+    private String normalizeOptionalPublicEmail(String raw) {
+        String trimmed = blankToNull(raw);
+        if (trimmed == null) {
+            return null;
+        }
+        if (trimmed.length() > 255 || !trimmed.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "publicEmail must be a valid email address.");
+        }
+        return trimmed;
+    }
+
+    private static final int MAX_OFFERING_GALLERY_ITEMS = 6;
 
     @Transactional
     public ServiceOfferingResponse saveOffering(UUID id, OfferingInput input, ActorContext actor) {
@@ -161,38 +311,70 @@ public class ProviderDomainService {
         UUID provider = id == null ? input.providerId() : item.getProviderId();
         if (provider == null) throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
         requireProviderManager(provider, actor);
+        ProviderEntity providerEntity = providerRepository.findById(provider)
+                .orElseThrow(() -> new DomainException(ProviderErrorCode.PROVIDER_NOT_FOUND));
         if (input.providerId() != null && !provider.equals(input.providerId())) throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
         if (input.inspectionFee() != null && input.inspectionFee() < 0) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "inspectionFee must be >= 0.");
         }
         boolean wasActive = id != null && item.isActive();
         boolean priceChanged = false;
+        Instant now = clock.instant();
         if (id == null) {
             if (input.name() == null || input.category() == null || input.basePrice() == null || input.estimatedDurationMinutes() == null) {
                 throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
             }
             item.setId(UUID.randomUUID());
             item.setProviderId(provider);
-            item.setActive(input.active() != null ? input.active() : false);
-            item.setCreatedAt(Instant.now());
+            item.setCreatedAt(now);
             item.setPriceType(ServicePriceType.FIXED);
             item.setInspectionFeePolicy(InspectionFeePolicy.NO_FEE);
             item.setPriceVersion(1);
+            item.transitionTo(PublicationStatus.DRAFT);
         }
-        if (input.name() != null) item.setName(input.name());
+        if (input.name() != null) item.setName(input.name().trim());
         String effectiveCategoryCode = ServiceCategoryEntity.normalizeCode(
                 input.category() != null ? input.category() : item.getCategory());
         boolean categoryChanged = id != null
                 && input.category() != null
                 && !effectiveCategoryCode.equalsIgnoreCase(item.getCategory());
-        boolean nextActive = input.active() != null ? input.active() : item.isActive();
-        boolean activating = id == null ? nextActive : (!wasActive && nextActive);
+        PublicationStatus targetStatus = resolveTargetPublicationStatus(id == null, item, input);
+        boolean activating = targetStatus == PublicationStatus.PUBLISHED && !wasActive;
         ServiceCategoryEntity category = (id == null || categoryChanged || activating)
                 ? categoryService.requireActiveCategory(effectiveCategoryCode)
                 : categoryService.requireCategory(effectiveCategoryCode);
         item.setCategory(category.getCode());
 
-        if (input.description() != null) item.setDescription(input.description());
+        if (input.description() != null) item.setDescription(blankToNull(input.description()));
+        if (input.shortDescription() != null) {
+            String shortDesc = blankToNull(input.shortDescription());
+            if (shortDesc != null && shortDesc.length() > 300) {
+                throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "shortDescription must be <= 300 characters.");
+            }
+            item.setShortDescription(shortDesc);
+        }
+        if (input.includedWork() != null) {
+            String inc = blankToNull(input.includedWork());
+            if (inc != null && inc.length() > 4000) {
+                throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "includedWork must be <= 4000 characters.");
+            }
+            item.setIncludedWork(inc);
+        }
+        if (input.excludedWork() != null) {
+            String exc = blankToNull(input.excludedWork());
+            if (exc != null && exc.length() > 4000) {
+                throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "excludedWork must be <= 4000 characters.");
+            }
+            item.setExcludedWork(exc);
+        }
+        if (input.preparationNotes() != null) {
+            String prep = blankToNull(input.preparationNotes());
+            if (prep != null && prep.length() > 2000) {
+                throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "preparationNotes must be <= 2000 characters.");
+            }
+            item.setPreparationNotes(prep);
+        }
+
         if (input.basePrice() != null) {
             if (id != null && input.basePrice() != item.getBasePrice()) priceChanged = true;
             item.setBasePrice(input.basePrice());
@@ -228,14 +410,43 @@ public class ProviderDomainService {
             item.setPriceVersion(Math.max(1, item.getPriceVersion()) + 1);
         }
         if (input.estimatedDurationMinutes() != null) item.setEstimatedDurationMinutes(input.estimatedDurationMinutes());
-        if (input.active() != null) item.setActive(input.active());
 
-        if (item.isActive()) {
-            qualificationEligibilityService.assertEligible(provider, category.getCode());
-            if (coverageAreaRepository.countByServiceOfferingIdAndActiveTrue(item.getId()) == 0) {
-                throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
-                        "At least 1 active ServiceCoverageArea is required before activating a ServiceOffering.");
-            }
+        MediaSlotResult thumb = updateProviderMedia(
+                actor.userId(), providerEntity.getOrganizationId(), item.getId(),
+                MediaPurpose.PUBLIC_IMAGE, "SERVICE_OFFERING_THUMBNAIL",
+                item.getThumbnailMediaId(), item.getThumbnailUrl(),
+                input.thumbnailMediaId(), Boolean.TRUE.equals(input.clearThumbnail()), now);
+        item.setThumbnailMediaId(thumb.mediaId());
+        item.setThumbnailUrl(thumb.url());
+
+        if (input.galleryMediaIds() != null) {
+            item.setGalleryMedia(syncOfferingGallery(
+                    actor.userId(), providerEntity.getOrganizationId(), item, input.galleryMediaIds(), now));
+        }
+
+        if (id == null || input.attributes() != null || categoryChanged) {
+            item.setAttributes(attributeValidator.normalizeAndValidateForSave(
+                    category.getId(),
+                    item.getAttributes(),
+                    input.attributes(),
+                    categoryChanged));
+        }
+
+        if (id == null || input.compatibilityMode() != null || input.deviceCompatibility() != null || categoryChanged) {
+            CompatibilityMode nextMode = input.compatibilityMode() != null
+                    ? input.compatibilityMode()
+                    : (categoryChanged ? CompatibilityMode.NOT_APPLICABLE : item.getCompatibilityMode());
+            DeviceCompatibilitySpec rawSpec = input.deviceCompatibility() != null
+                    ? input.deviceCompatibility()
+                    : (categoryChanged ? DeviceCompatibilitySpec.empty() : item.getDeviceCompatibility());
+            item.setCompatibilityMode(nextMode != null ? nextMode : CompatibilityMode.NOT_APPLICABLE);
+            item.setDeviceCompatibility(compatibilityEvaluator.validateAndNormalize(
+                    category.getId(), item.getCompatibilityMode(), rawSpec));
+        }
+
+        item.transitionTo(targetStatus);
+        if (item.getPublicationStatus() == PublicationStatus.PUBLISHED) {
+            assertOfferingPublishable(item, providerEntity, category);
         }
 
         ServiceOffering saved = offeringRepository.save(item);
@@ -243,6 +454,197 @@ public class ProviderDomainService {
             enqueueOfferingDeactivatedEvent(saved, "PROVIDER_DEACTIVATED");
         }
         return toOfferingResponse(saved);
+    }
+
+    @Transactional
+    public ServiceOfferingResponse publishOffering(UUID id, ActorContext actor) {
+        ServiceOffering item = offeringRepository.findById(id)
+                .orElseThrow(() -> new DomainException(ProviderErrorCode.SERVICE_NOT_FOUND));
+        requireProviderManager(item.getProviderId(), actor);
+        ProviderEntity providerEntity = providerRepository.findById(item.getProviderId())
+                .orElseThrow(() -> new DomainException(ProviderErrorCode.PROVIDER_NOT_FOUND));
+        ServiceCategoryEntity category = categoryService.requireActiveCategory(item.getCategory());
+        assertOfferingPublishable(item, providerEntity, category);
+        item.transitionTo(PublicationStatus.PUBLISHED);
+        return toOfferingResponse(offeringRepository.saveAndFlush(item));
+    }
+
+    @Transactional
+    public ServiceOfferingResponse deactivateOffering(UUID id, ActorContext actor) {
+        ServiceOffering item = offeringRepository.findById(id)
+                .orElseThrow(() -> new DomainException(ProviderErrorCode.SERVICE_NOT_FOUND));
+        requireProviderManager(item.getProviderId(), actor);
+        boolean wasActive = item.isActive();
+        item.transitionTo(PublicationStatus.INACTIVE);
+        ServiceOffering saved = offeringRepository.saveAndFlush(item);
+        if (wasActive) {
+            enqueueOfferingDeactivatedEvent(saved, "PROVIDER_DEACTIVATED");
+        }
+        return toOfferingResponse(saved);
+    }
+
+    @Transactional(readOnly = true)
+    public OfferingPublishReadinessResponse getOfferingPublishReadiness(UUID id, ActorContext actor) {
+        ServiceOffering item = offeringRepository.findById(id)
+                .orElseThrow(() -> new DomainException(ProviderErrorCode.SERVICE_NOT_FOUND));
+        requireProviderManager(item.getProviderId(), actor);
+        ProviderEntity providerEntity = providerRepository.findById(item.getProviderId())
+                .orElseThrow(() -> new DomainException(ProviderErrorCode.PROVIDER_NOT_FOUND));
+        ServiceCategoryEntity category = categoryService.findByCode(item.getCategory()).orElse(null);
+        List<String> reasons = evaluatePublishReadiness(item, providerEntity, category);
+        return new OfferingPublishReadinessResponse(
+                item.getId(),
+                item.getPublicationStatus() != null ? item.getPublicationStatus()
+                        : (item.isActive() ? PublicationStatus.PUBLISHED : PublicationStatus.DRAFT),
+                reasons.isEmpty(),
+                reasons);
+    }
+
+    private PublicationStatus resolveTargetPublicationStatus(
+            boolean creating, ServiceOffering item, OfferingInput input) {
+        if (input.publicationStatus() != null) {
+            return input.publicationStatus();
+        }
+        if (input.active() != null) {
+            if (Boolean.TRUE.equals(input.active())) {
+                return PublicationStatus.PUBLISHED;
+            }
+            if (creating) {
+                return PublicationStatus.DRAFT;
+            }
+            return item.getPublicationStatus() == PublicationStatus.DRAFT
+                    ? PublicationStatus.DRAFT
+                    : PublicationStatus.INACTIVE;
+        }
+        if (creating) {
+            return PublicationStatus.DRAFT;
+        }
+        return item.getPublicationStatus() != null
+                ? item.getPublicationStatus()
+                : (item.isActive() ? PublicationStatus.PUBLISHED : PublicationStatus.DRAFT);
+    }
+
+    private void assertOfferingPublishable(
+            ServiceOffering item, ProviderEntity providerEntity, ServiceCategoryEntity category) {
+        if (!"ACTIVE".equalsIgnoreCase(providerEntity.getStatus())) {
+            throw new DomainException(ProviderErrorCode.ORGANIZATION_NOT_APPROVED,
+                    "Tổ chức/Nhà cung cấp chưa ở trạng thái hoạt động để mở bán dịch vụ.");
+        }
+        qualificationEligibilityService.assertEligible(providerEntity.getId(), category.getCode());
+        if (coverageAreaRepository.countByServiceOfferingIdAndActiveTrue(item.getId()) == 0) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "At least 1 active ServiceCoverageArea is required before activating a ServiceOffering.");
+        }
+        List<String> readinessIssues = evaluateOfferingPayloadReadiness(item, category);
+        if (!readinessIssues.isEmpty()) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED, String.join(" ", readinessIssues));
+        }
+    }
+
+    private List<String> evaluatePublishReadiness(
+            ServiceOffering item, ProviderEntity providerEntity, ServiceCategoryEntity category) {
+        List<String> reasons = new java.util.ArrayList<>();
+        if (!"ACTIVE".equalsIgnoreCase(providerEntity.getStatus())) {
+            reasons.add("Đơn vị cung cấp hiện không ở trạng thái ACTIVE.");
+        }
+        if (category == null || !category.isActive()) {
+            reasons.add("Danh mục dịch vụ không tồn tại hoặc đang ngừng hoạt động.");
+        } else {
+            var eligibility = qualificationEligibilityService.evaluateCategory(providerEntity.getId(), category);
+            if (!eligibility.eligible()) {
+                reasons.add(eligibility.blockingReason() != null
+                        ? eligibility.blockingReason()
+                        : "Chưa đáp ứng đầy đủ chứng chỉ bắt buộc của danh mục " + category.getName() + ".");
+            }
+            reasons.addAll(evaluateOfferingPayloadReadiness(item, category));
+        }
+        if (coverageAreaRepository.countByServiceOfferingIdAndActiveTrue(item.getId()) == 0) {
+            reasons.add("Cần cấu hình ít nhất 1 khu vực phục vụ trước khi mở bán.");
+        }
+        return List.copyOf(reasons);
+    }
+
+    private List<String> evaluateOfferingPayloadReadiness(ServiceOffering item, ServiceCategoryEntity category) {
+        List<String> reasons = new java.util.ArrayList<>();
+        if (item.getName() == null || item.getName().isBlank()) {
+            reasons.add("Thiếu tên dịch vụ.");
+        }
+        if (item.getEstimatedDurationMinutes() <= 0) {
+            reasons.add("Thời lượng ước tính phải lớn hơn 0 phút.");
+        }
+        if (category != null && !category.isValidWorkmanshipDays(item.getWorkmanshipDurationDays())) {
+            reasons.add("Thời hạn bảo hành tay nghề nằm ngoài giới hạn danh mục.");
+        }
+        if (item.getPriceType() == ServicePriceType.FIXED && item.getBasePrice() <= 0) {
+            reasons.add("Dịch vụ giá cố định cần giá cơ bản lớn hơn 0.");
+        }
+        if ((item.getShortDescription() == null || item.getShortDescription().isBlank())
+                && (item.getDescription() == null || item.getDescription().isBlank())) {
+            reasons.add("Cần mô tả ngắn hoặc mô tả chi tiết cho dịch vụ.");
+        }
+        List<ServiceCategoryFieldEntity> activeFields = category != null
+                ? categoryFieldRepository.findByCategoryIdAndActiveTrueOrderByDisplayOrderAscCodeAsc(category.getId())
+                : null;
+        if (activeFields != null) {
+            reasons.addAll(attributeValidator.evaluateRequiredForPublish(activeFields, item.getAttributes()));
+        }
+        reasons.addAll(compatibilityEvaluator.evaluatePublishReadiness(activeFields, item));
+        return reasons;
+    }
+
+    private List<OfferingMediaItem> syncOfferingGallery(
+            String actorUserId, UUID orgId, ServiceOffering item, List<UUID> nextIds, Instant now) {
+        if (nextIds.size() > MAX_OFFERING_GALLERY_ITEMS) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "Thư viện ảnh dịch vụ tối đa " + MAX_OFFERING_GALLERY_ITEMS + " ảnh.");
+        }
+        Set<UUID> seen = new LinkedHashSet<>();
+        for (UUID mediaId : nextIds) {
+            if (mediaId == null) {
+                throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "galleryMediaIds cannot contain null.");
+            }
+            if (!seen.add(mediaId)) {
+                throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                        "Duplicate mediaId in galleryMediaIds: " + mediaId);
+            }
+        }
+
+        List<OfferingMediaItem> existing = item.getGalleryMedia() != null ? item.getGalleryMedia() : List.of();
+        Map<UUID, String> existingUrls = existing.stream()
+                .filter(g -> g.mediaId() != null)
+                .collect(Collectors.toMap(OfferingMediaItem::mediaId, g -> g.url() != null ? g.url() : "", (a, b) -> a));
+
+        List<UUID> removed = existing.stream()
+                .map(OfferingMediaItem::mediaId)
+                .filter(Objects::nonNull)
+                .filter(id -> !seen.contains(id))
+                .toList();
+        if (!removed.isEmpty()) {
+            mediaAdapter.enqueueDetached("SERVICE_OFFERING_GALLERY", item.getId(), removed, now);
+        }
+
+        List<UUID> added = nextIds.stream()
+                .filter(id -> !existingUrls.containsKey(id))
+                .toList();
+        Map<UUID, String> addedUrls = new LinkedHashMap<>();
+        if (!added.isEmpty()) {
+            List<AuthoritativeMediaItem> reserved = mediaAdapter.reserveMediaIdsWithMetadata(
+                    actorUserId, orgId, MediaPurpose.PUBLIC_IMAGE,
+                    "SERVICE_OFFERING_GALLERY", item.getId(), added, List.of(), now);
+            for (AuthoritativeMediaItem m : reserved) {
+                if (m.mediaId() != null && m.publicUrl() != null) {
+                    addedUrls.put(m.mediaId(), m.publicUrl());
+                }
+            }
+        }
+
+        List<OfferingMediaItem> ordered = new java.util.ArrayList<>(nextIds.size());
+        for (int i = 0; i < nextIds.size(); i++) {
+            UUID mid = nextIds.get(i);
+            String url = addedUrls.containsKey(mid) ? addedUrls.get(mid) : existingUrls.get(mid);
+            ordered.add(new OfferingMediaItem(mid, url, i));
+        }
+        return ordered;
     }
 
     @Transactional
@@ -391,14 +793,16 @@ public class ProviderDomainService {
                 .stream()
                 .collect(Collectors.groupingBy(ServiceCoverageAreaEntity::getServiceOfferingId));
 
-        return eligibleOfferings.stream()
+        List<ServiceOffering> filtered = eligibleOfferings.stream()
                 .filter(o -> matchesCoverage(coverageByOffering.getOrDefault(o.getId(), List.of()), normProvince, normWard))
                 .sorted(Comparator
                         .comparingInt((ServiceOffering o) -> coverageRank(coverageByOffering.getOrDefault(o.getId(), List.of()), normProvince, normWard))
                         .thenComparing(Comparator.comparingDouble((ServiceOffering o) -> activeProviders.get(o.getProviderId()).getRatingAvg()).reversed())
                         .thenComparing(ServiceOffering::getId))
-                .map(o -> toOfferingResponse(o, activeProviders.get(o.getProviderId()).getName()))
                 .toList();
+        Map<UUID, String> names = activeProviders.entrySet().stream()
+                .collect(Collectors.toMap(Map.Entry::getKey, e -> e.getValue().getName()));
+        return toOfferingResponses(filtered, names);
     }
 
     @Transactional(readOnly = true)
@@ -456,7 +860,12 @@ public class ProviderDomainService {
     public void deleteOffering(UUID id, ActorContext actor) {
         var item = offeringRepository.findById(id).orElseThrow(() -> new DomainException(ProviderErrorCode.SERVICE_NOT_FOUND));
         requireProviderManager(item.getProviderId(), actor);
-        item.setActive(false); offeringRepository.save(item);
+        boolean wasActive = item.isActive();
+        item.transitionTo(PublicationStatus.INACTIVE);
+        ServiceOffering saved = offeringRepository.save(item);
+        if (wasActive) {
+            enqueueOfferingDeactivatedEvent(saved, "PROVIDER_DEACTIVATED");
+        }
     }
 
     @Transactional
@@ -668,6 +1077,9 @@ public class ProviderDomainService {
     private final ProviderMediaAdapter mediaAdapter;
     private final ServiceCategoryService categoryService;
     private final ServiceCategoryRepository categoryRepository;
+    private final ServiceCategoryFieldRepository categoryFieldRepository;
+    private final DynamicOfferingAttributeValidator attributeValidator;
+    private final DeviceCompatibilityEvaluator compatibilityEvaluator;
     private final ProviderScheduleProperties scheduleProperties;
     private final Clock clock;
 
@@ -690,10 +1102,68 @@ public class ProviderDomainService {
     }
 
     @Transactional(readOnly = true)
+    public ServiceOfferingResponse getPublicOrOwnedOffering(UUID serviceId, ActorContext optionalActor) {
+        return toOfferingResponse(resolvePublicOrOwnedOfferingEntity(serviceId, optionalActor));
+    }
+
+    @Transactional(readOnly = true)
+    public DeviceCompatibilityCheckResponse checkOfferingCompatibility(
+            UUID serviceId, DeviceCompatibilityCheckRequest request, ActorContext optionalActor) {
+        ServiceOffering offering = resolvePublicOrOwnedOfferingEntity(serviceId, optionalActor);
+        return compatibilityEvaluator.evaluate(offering, request);
+    }
+
+    @Transactional(readOnly = true)
+    public DeviceCompatibilityCheckResponse checkOfferingCompatibilityInternal(
+            UUID serviceId, String deviceType, String brand, String model, String specsJson) {
+        ServiceOffering offering = offeringRepository.findById(serviceId)
+                .orElseThrow(() -> new DomainException(ProviderErrorCode.SERVICE_NOT_FOUND));
+        Map<String, Object> specsMap = Map.of();
+        if (specsJson != null && !specsJson.isBlank()) {
+            try {
+                specsMap = objectMapper.readValue(specsJson, new tools.jackson.core.type.TypeReference<Map<String, Object>>() {});
+            } catch (Exception e) {
+                throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Malformed device specs JSON.");
+            }
+        }
+        return compatibilityEvaluator.evaluate(offering, new DeviceCompatibilityCheckRequest(deviceType, brand, model, specsMap));
+    }
+
+    private ServiceOffering resolvePublicOrOwnedOfferingEntity(UUID serviceId, ActorContext optionalActor) {
+        ServiceOffering offering = offeringRepository.findById(serviceId)
+                .orElseThrow(() -> new DomainException(ProviderErrorCode.SERVICE_NOT_FOUND));
+        if (isPubliclyDiscoverable(offering)) {
+            return offering;
+        }
+        if (optionalActor != null) {
+            try {
+                requireProviderManager(offering.getProviderId(), optionalActor);
+                return offering;
+            } catch (DomainException ignored) {
+                // Hide unpublished/ineligible offering details from non-owners
+            }
+        }
+        throw new DomainException(ProviderErrorCode.SERVICE_NOT_FOUND);
+    }
+
+    private boolean isPubliclyDiscoverable(ServiceOffering offering) {
+        if (!offering.isActive() || offering.getPublicationStatus() != PublicationStatus.PUBLISHED) {
+            return false;
+        }
+        if (!isProviderActive(offering.getProviderId())) {
+            return false;
+        }
+        boolean categoryActive = categoryService.findByCode(offering.getCategory())
+                .map(ServiceCategoryEntity::isActive)
+                .orElse(false);
+        return categoryActive && qualificationEligibilityService.isEligible(offering.getProviderId(), offering.getCategory());
+    }
+
+    @Transactional(readOnly = true)
     public ProviderResponse getProvider(UUID providerId) {
         ProviderEntity p = providerRepository.findById(providerId)
                 .orElseThrow(() -> new DomainException(ProviderErrorCode.PROVIDER_NOT_FOUND));
-        return toProviderResponse(p);
+        return toPublicProviderResponses(List.of(p)).getFirst();
     }
 
     @Transactional(readOnly = true)
@@ -1751,19 +2221,65 @@ public class ProviderDomainService {
             String failureReason) {
     }
 
+    public List<ServiceOfferingResponse> toOfferingResponses(
+            List<ServiceOffering> offerings, Map<UUID, String> providerNames) {
+        if (offerings == null || offerings.isEmpty()) {
+            return List.of();
+        }
+        Set<String> categoryCodes = offerings.stream()
+                .map(ServiceOffering::getCategory)
+                .filter(Objects::nonNull)
+                .map(ServiceCategoryEntity::normalizeCode)
+                .collect(Collectors.toSet());
+        Map<String, UUID> categoryIdsByCode = categoryRepository.findAll().stream()
+                .filter(c -> categoryCodes.contains(ServiceCategoryEntity.normalizeCode(c.getCode())))
+                .collect(Collectors.toMap(
+                        c -> ServiceCategoryEntity.normalizeCode(c.getCode()),
+                        ServiceCategoryEntity::getId,
+                        (a, b) -> a));
+        Map<UUID, List<ServiceCategoryFieldEntity>> fieldsByCategoryId = categoryIdsByCode.isEmpty()
+                ? Map.of()
+                : categoryFieldRepository.findByCategoryIdInOrderByDisplayOrderAscCodeAsc(categoryIdsByCode.values())
+                        .stream()
+                        .collect(Collectors.groupingBy(ServiceCategoryFieldEntity::getCategoryId));
+        return offerings.stream()
+                .map(o -> {
+                    UUID catId = categoryIdsByCode.get(ServiceCategoryEntity.normalizeCode(o.getCategory()));
+                    List<ServiceCategoryFieldEntity> fields = catId != null
+                            ? fieldsByCategoryId.getOrDefault(catId, List.of())
+                            : List.of();
+                    return toOfferingResponse(o, providerNames.getOrDefault(o.getProviderId(), "HomeCare Partner"), fields);
+                })
+                .toList();
+    }
+
     private ServiceOfferingResponse toOfferingResponse(ServiceOffering o) {
         String providerName = providerRepository.findById(o.getProviderId())
                 .map(ProviderEntity::getName)
                 .orElse("HomeCare Partner");
-        return toOfferingResponse(o, providerName);
+        List<ServiceCategoryFieldEntity> fields = categoryRepository
+                .findByCodeIgnoreCase(ServiceCategoryEntity.normalizeCode(o.getCategory()))
+                .map(cat -> categoryFieldRepository.findByCategoryIdOrderByDisplayOrderAscCodeAsc(cat.getId()))
+                .orElse(List.of());
+        return toOfferingResponse(o, providerName, fields);
     }
 
-    private ServiceOfferingResponse toOfferingResponse(ServiceOffering o, String providerName) {
+    private ServiceOfferingResponse toOfferingResponse(
+            ServiceOffering o, String providerName, List<ServiceCategoryFieldEntity> fields) {
         List<CoverageAreaItem> areas = o.getId() != null ? getOfferingCoverage(o.getId()) : List.of();
         long threshold = governanceService.getInspectionFeeSoftWarningVnd();
         String warning = o.isInspectionFeeAuditFlag()
                 ? "Inspection fee exceeds platform soft-warning threshold (" + threshold + " VND) and is flagged for Admin post-audit."
                 : null;
+        List<OfferingMediaItemDto> galleryDtos = o.getGalleryMedia() == null ? List.of()
+                : o.getGalleryMedia().stream()
+                        .map(g -> new OfferingMediaItemDto(g.mediaId(), g.url(), g.displayOrder()))
+                        .toList();
+        PublicationStatus pubStatus = o.getPublicationStatus() != null
+                ? o.getPublicationStatus()
+                : (o.isActive() ? PublicationStatus.PUBLISHED : PublicationStatus.INACTIVE);
+        Map<String, Object> rawAttrs = o.getAttributes() != null ? Map.copyOf(o.getAttributes()) : Map.of();
+        List<OfferingAttributeDetailDto> attrDetails = attributeValidator.buildAttributeDetails(fields, rawAttrs);
         return new ServiceOfferingResponse(
                 o.getId(),
                 o.getProviderId(),
@@ -1781,19 +2297,129 @@ public class ProviderDomainService {
                 warning,
                 o.getWorkmanshipDurationDays(),
                 o.getPriceVersion() > 0 ? o.getPriceVersion() : 1,
-                areas);
+                areas,
+                pubStatus,
+                o.getShortDescription(),
+                o.getIncludedWork(),
+                o.getExcludedWork(),
+                o.getPreparationNotes(),
+                o.getThumbnailMediaId(),
+                o.getThumbnailUrl(),
+                galleryDtos,
+                rawAttrs,
+                attrDetails,
+                o.getCompatibilityMode() != null ? o.getCompatibilityMode() : CompatibilityMode.NOT_APPLICABLE,
+                o.getDeviceCompatibility() != null ? o.getDeviceCompatibility() : DeviceCompatibilitySpec.empty());
+    }
+
+    private ProviderManageProfileResponse toManageProfileResponse(ProviderEntity p) {
+        ProviderResponse pub = toPublicProviderResponses(List.of(p)).getFirst();
+        List<ServiceCoverageAreaEntity> coverage = coverageAreaRepository.findByProviderIdInAndActiveTrue(List.of(p.getId()));
+        long publishedCount = offeringRepository.findByProviderIdInAndActiveTrue(List.of(p.getId())).size();
+        List<String> missing = new java.util.ArrayList<>();
+        if (p.getLogoUrl() == null || p.getLogoUrl().isBlank()) missing.add("logo");
+        if (p.getCoverUrl() == null || p.getCoverUrl().isBlank()) missing.add("cover");
+        if (p.getShortIntro() == null || p.getShortIntro().isBlank()) missing.add("shortIntro");
+        if ((p.getDetailedDescription() == null || p.getDetailedDescription().isBlank())
+                && (p.getDescription() == null || p.getDescription().isBlank())) {
+            missing.add("detailedDescription");
+        }
+        int completeness = (4 - missing.size()) * 25;
+        return new ProviderManageProfileResponse(
+                p.getId(),
+                p.getOrganizationId(),
+                p.getName(),
+                p.getCity(),
+                p.getDescription(),
+                p.getLogoMediaId(),
+                p.getLogoUrl(),
+                p.getCoverMediaId(),
+                p.getCoverUrl(),
+                p.getShortIntro(),
+                p.getDetailedDescription(),
+                p.getPublicPhone(),
+                p.getPublicEmail(),
+                pub.identityVerified(),
+                pub.verifiedCategories(),
+                (int) coverage.stream().map(c -> c.getLevel() + ":" + c.getLocationCode()).distinct().count(),
+                (int) publishedCount,
+                p.getRatingAvg(),
+                p.getReviewCount(),
+                p.getStatus(),
+                completeness,
+                List.copyOf(missing),
+                p.getVersion());
+    }
+
+    private List<ProviderResponse> toPublicProviderResponses(List<ProviderEntity> providers) {
+        if (providers == null || providers.isEmpty()) {
+            return List.of();
+        }
+        Set<UUID> providerIds = providers.stream().map(ProviderEntity::getId).collect(Collectors.toSet());
+        Set<UUID> orgIds = providers.stream().map(ProviderEntity::getOrganizationId).filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<UUID, Boolean> identityByOrgId = orgIds.isEmpty() ? Map.of() : organizationRepository.findAllById(orgIds).stream()
+                .collect(Collectors.toMap(
+                        OrganizationEntity::getId,
+                        o -> o.isIdentityVerified() && o.getStatus() == OrganizationStatus.APPROVED));
+
+        List<ServiceOffering> activeOfferings = offeringRepository.findByProviderIdInAndActiveTrue(providerIds);
+        Set<UUID> activeOfferingIds = activeOfferings.stream().map(ServiceOffering::getId).collect(Collectors.toSet());
+        Map<UUID, List<CoverageAreaItem>> coverageByProvider = new LinkedHashMap<>();
+        if (!activeOfferingIds.isEmpty()) {
+            Map<UUID, LinkedHashMap<String, CoverageAreaItem>> deduped = new LinkedHashMap<>();
+            for (ServiceCoverageAreaEntity area : coverageAreaRepository.findByServiceOfferingIdInAndActiveTrue(activeOfferingIds)) {
+                deduped.computeIfAbsent(area.getProviderId(), ignored -> new LinkedHashMap<>())
+                        .putIfAbsent(area.getLevel() + ":" + area.getLocationCode(),
+                                new CoverageAreaItem(area.getLocationCode(), area.getLevel(), true));
+            }
+            deduped.forEach((pid, map) -> coverageByProvider.put(pid, List.copyOf(map.values())));
+        }
+
+        List<ServiceCategoryService.ServiceCategoryResponse> qualCategories = categoryService.listActiveCategories().stream()
+                .filter(ServiceCategoryService.ServiceCategoryResponse::requiresQualification)
+                .toList();
+        Map<UUID, List<VerifiedCategoryBadge>> verifiedByProvider = new LinkedHashMap<>();
+        if (!qualCategories.isEmpty()) {
+            Set<ProviderCategoryKey> pairs = new LinkedHashSet<>();
+            for (UUID pid : providerIds) {
+                for (var cat : qualCategories) {
+                    pairs.add(new ProviderCategoryKey(pid, cat.code()));
+                }
+            }
+            Map<ProviderCategoryKey, Boolean> eligibility = qualificationEligibilityService.batchEvaluateEligibility(pairs, clock.instant());
+            for (UUID pid : providerIds) {
+                List<VerifiedCategoryBadge> badges = qualCategories.stream()
+                        .filter(cat -> eligibility.getOrDefault(new ProviderCategoryKey(pid, cat.code()), false))
+                        .map(cat -> new VerifiedCategoryBadge(cat.code(), cat.name()))
+                        .toList();
+                verifiedByProvider.put(pid, badges);
+            }
+        }
+
+        return providers.stream()
+                .map(p -> new ProviderResponse(
+                        p.getId(),
+                        p.getName(),
+                        p.getDescription(),
+                        p.getCity(),
+                        null, // Never expose private legal phone in public marketplace DTOs
+                        p.getRatingAvg(),
+                        p.getReviewCount(),
+                        p.getStatus(),
+                        p.getLogoUrl(),
+                        p.getCoverUrl(),
+                        p.getShortIntro(),
+                        p.getDetailedDescription(),
+                        p.getPublicPhone(),
+                        p.getPublicEmail(),
+                        identityByOrgId.getOrDefault(p.getOrganizationId(), false),
+                        verifiedByProvider.getOrDefault(p.getId(), List.of()),
+                        coverageByProvider.getOrDefault(p.getId(), List.of())))
+                .toList();
     }
 
     private ProviderResponse toProviderResponse(ProviderEntity p) {
-        return new ProviderResponse(
-                p.getId(),
-                p.getName(),
-                p.getDescription(),
-                p.getCity(),
-                p.getPhone(),
-                p.getRatingAvg(),
-                p.getReviewCount(),
-                p.getStatus());
+        return toPublicProviderResponses(List.of(p)).getFirst();
     }
 
     private TechnicianResponse toTechnicianResponse(Technician t) {

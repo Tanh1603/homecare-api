@@ -1,5 +1,6 @@
 package com.homecare.provider.grpc;
 
+import com.homecare.common.error.DomainException;
 import com.homecare.provider.dto.ProviderDtos.ServiceOfferingResponse;
 import com.homecare.provider.entity.ServiceCategoryEntity;
 import com.homecare.provider.organization.service.OrganizationDomainService;
@@ -11,6 +12,8 @@ import com.homecare.provider.v1.AllocateTechnicianRequest;
 import com.homecare.provider.v1.BookingTechnicianAvailabilityRequest;
 import com.homecare.provider.v1.BookingTechnicianAvailabilityResponse;
 import com.homecare.provider.v1.AllocateTechnicianResponse;
+import com.homecare.provider.v1.CheckDeviceCompatibilityRequest;
+import com.homecare.provider.v1.CheckDeviceCompatibilityResponse;
 import com.homecare.provider.v1.GetBookingAllocationRequest;
 import com.homecare.provider.v1.GetBookingAllocationResponse;
 import com.homecare.provider.v1.GetServiceCategoryRequest;
@@ -27,6 +30,7 @@ import com.homecare.provider.v1.VerifyOfferingRequest;
 import com.homecare.provider.v1.VerifyOfferingResponse;
 import com.homecare.provider.v1.VerifyOrganizationMembershipRequest;
 import com.homecare.provider.v1.VerifyOrganizationMembershipResponse;
+import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -120,7 +124,10 @@ public class ProviderAllocationGrpcService extends ProviderAllocationServiceGrpc
                     .setPriceType(offering.priceType().name())
                     .setInspectionFee(offering.inspectionFee() != null ? offering.inspectionFee() : 0L)
                     .setCategoryInactive(!categoryActive)
-                    .setWarrantyEligible(warrantyEligible);
+                    .setWarrantyEligible(warrantyEligible)
+                    .setCompatibilityMode(offering.compatibilityMode() != null
+                            ? offering.compatibilityMode().name()
+                            : "NOT_APPLICABLE");
             if (cat != null) {
                 builder.setHasCategoryBounds(true)
                         .setMinWorkmanshipDays(cat.getMinWorkmanshipDays())
@@ -136,6 +143,45 @@ public class ProviderAllocationGrpcService extends ProviderAllocationServiceGrpc
                     .build();
             responseObserver.onNext(response);
             responseObserver.onCompleted();
+        }
+    }
+
+    @Override
+    public void checkDeviceCompatibility(
+            CheckDeviceCompatibilityRequest request,
+            StreamObserver<CheckDeviceCompatibilityResponse> responseObserver) {
+        try {
+            UUID serviceId = UUID.fromString(request.getServiceId());
+            var result = domainService.checkOfferingCompatibilityInternal(
+                    serviceId,
+                    request.getDeviceType(),
+                    request.getDeviceBrand(),
+                    request.getDeviceModel(),
+                    request.getSpecsJson());
+            CheckDeviceCompatibilityResponse.Builder builder = CheckDeviceCompatibilityResponse.newBuilder()
+                    .setStatus(result.status().name());
+            if (result.reasons() != null) {
+                builder.addAllReasons(result.reasons());
+            }
+            if (result.missingSpecKeys() != null) {
+                builder.addAllMissingSpecKeys(result.missingSpecKeys());
+            }
+            responseObserver.onNext(builder.build());
+            responseObserver.onCompleted();
+        } catch (IllegalArgumentException e) {
+            responseObserver.onError(Status.INVALID_ARGUMENT
+                    .withDescription("Invalid compatibility request: " + e.getMessage())
+                    .asRuntimeException());
+        } catch (DomainException e) {
+            Status status = e.status().value() == 404 ? Status.NOT_FOUND : Status.INVALID_ARGUMENT;
+            responseObserver.onError(status
+                    .withDescription(e.getMessage())
+                    .asRuntimeException());
+        } catch (Exception e) {
+            responseObserver.onError(Status.INTERNAL
+                    .withDescription("Unable to verify device compatibility.")
+                    .withCause(e)
+                    .asRuntimeException());
         }
     }
 

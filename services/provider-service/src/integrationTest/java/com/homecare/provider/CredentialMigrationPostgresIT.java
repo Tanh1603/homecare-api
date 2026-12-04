@@ -110,6 +110,7 @@ class CredentialMigrationPostgresIT {
                     .locations("classpath:db/migration")
                     .baselineOnMigrate(true)
                     .baselineVersion("20261203.01")
+                    .target("20261204.03")
                     .load()
                     .migrate();
 
@@ -249,10 +250,11 @@ class CredentialMigrationPostgresIT {
                 assertThat(rsPlaceholder.getInt(1)).isEqualTo(2);
             }
 
-            // Step 2: Upgrade cleanly to latest (V20261204_02) with Flyway validation active (NO repair)
+            // Step 2: Upgrade cleanly through credential migrations (V20261204_02..03) with Flyway validation active (NO repair)
             Flyway.configure()
                     .dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
                     .locations("classpath:db/migration")
+                    .target("20261204.03")
                     .load()
                     .migrate();
 

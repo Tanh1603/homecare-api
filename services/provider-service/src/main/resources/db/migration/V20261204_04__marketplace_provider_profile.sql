@@ -1,0 +1,9 @@
+ALTER TABLE providers
+    ADD COLUMN IF NOT EXISTS logo_media_id UUID,
+    ADD COLUMN IF NOT EXISTS logo_url VARCHAR(500),
+    ADD COLUMN IF NOT EXISTS cover_media_id UUID,
+    ADD COLUMN IF NOT EXISTS cover_url VARCHAR(500),
+    ADD COLUMN IF NOT EXISTS short_intro VARCHAR(300),
+    ADD COLUMN IF NOT EXISTS detailed_description TEXT,
+    ADD COLUMN IF NOT EXISTS public_phone VARCHAR(50),
+    ADD COLUMN IF NOT EXISTS public_email VARCHAR(255);

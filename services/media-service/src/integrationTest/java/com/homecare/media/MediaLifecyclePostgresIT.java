@@ -1,7 +1,10 @@
 package com.homecare.media;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.homecare.common.error.CommonErrorCode;
+import com.homecare.common.error.DomainException;
 import com.homecare.common.event.DomainEventContracts;
 import com.homecare.media.dto.MediaDtos.InitUploadRequest;
 import com.homecare.media.dto.MediaDtos.InitUploadResponse;
@@ -127,7 +130,11 @@ class MediaLifecyclePostgresIT {
                     .isEqualTo(MediaStatus.ATTACHED);
             assertThat(processedEventRepository.existsById(eventId)).isTrue();
         });
-        var attached = lifecycleService.getMetadata(init.mediaId(), "user-it", false);
+        assertThatThrownBy(() -> lifecycleService.getMetadata(init.mediaId(), "user-it", false))
+                .isInstanceOf(DomainException.class)
+                .satisfies(ex -> assertThat(((DomainException) ex).errorCode())
+                        .isEqualTo(CommonErrorCode.RESOURCE_FORBIDDEN.name()));
+        var attached = lifecycleService.getMetadata(init.mediaId(), "admin-it", true);
         assertThat(attached.createdAt().plusNanos(500).truncatedTo(ChronoUnit.MICROS)).isEqualTo(createdAt);
         assertThat(attached.updatedAt().plusNanos(500).truncatedTo(ChronoUnit.MICROS)).isEqualTo(
                 jdbcTemplate.queryForObject("SELECT updated_at FROM media_assets WHERE id = ?",

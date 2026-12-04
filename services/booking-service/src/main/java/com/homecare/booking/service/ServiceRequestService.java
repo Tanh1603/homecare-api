@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.homecare.booking.client.HouseholdVerificationClient;
 import com.homecare.booking.client.HouseholdVerificationClient.ResolvedServiceAddress;
+import com.homecare.booking.client.HouseholdVerificationClient.VerifiedDeviceDetails;
 import com.homecare.booking.client.HouseholdVerificationClient.WarrantyCheckStatus;
 import com.homecare.booking.client.ProviderGrpcClientAdapter;
 import org.springframework.beans.factory.ObjectProvider;
@@ -241,6 +242,7 @@ public class ServiceRequestService {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
                     "preferredProviderId is required for directed 1-to-1 ServiceRequest (D-22).");
         }
+        String compatibilityMode = null;
         if (assignedProviderId != null) {
             if (grpc != null && grpc.isUserMemberOfProvider(assignedProviderId, requesterProfileId)) {
                 throw new DomainException(CommonErrorCode.OPERATION_FORBIDDEN,
@@ -254,10 +256,12 @@ public class ServiceRequestService {
                 fee = verified.inspectionFee();
                 feePolicy = verified.inspectionFeePolicy();
                 feeWarningFlag = fee > policyProperties.getInspectionFeeWarningVnd();
+                compatibilityMode = verified.compatibilityMode();
             }
         }
         String initialStatus = "AWAITING_PROVIDER";
 
+        VerifiedDeviceDetails verifiedDevice = null;
         if (isWarranty) {
             reqType = "WARRANTY_CLAIM";
             WarrantyCheckStatus check = householdClient.checkWarrantyStatus(input.warrantyId(), requesterProfileId);
@@ -274,7 +278,19 @@ public class ServiceRequestService {
                 initialStatus = "AWAITING_PROVIDER";
             }
         } else if (resolvedDeviceId != null) {
-            householdClient.verifyDeviceOrFallback(resolvedDeviceId, requesterProfileId, input.serviceCategory());
+            verifiedDevice = householdClient.verifyDeviceDetails(resolvedDeviceId, requesterProfileId);
+        }
+        if (input.serviceOfferingId() != null) {
+            boolean allowUnknownForQuoteOrDiagnostic =
+                    "QUOTE_REQUIRED".equalsIgnoreCase(priceType) || onsite;
+            DeviceCompatibilityEnforcer.enforce(
+                    grpc,
+                    compatibilityMode,
+                    input.serviceOfferingId(),
+                    verifiedDevice,
+                    input.serviceCategory(),
+                    isWarranty,
+                    allowUnknownForQuoteOrDiagnostic);
         }
 
         UUID requestId = UUID.randomUUID();
@@ -478,6 +494,22 @@ public class ServiceRequestService {
             fallbackFixedPrice = verified.agreedFixedPrice();
             fee = verified.inspectionFee();
             feePolicy = verified.inspectionFeePolicy();
+            boolean allowUnknownForQuoteOrDiagnostic =
+                    "QUOTE_REQUIRED".equalsIgnoreCase(fallbackPriceType)
+                            || Boolean.TRUE.equals(input.requiresOnsiteSurvey())
+                            || req.isRequiresOnsiteSurvey();
+            VerifiedDeviceDetails verifiedDevice =
+                    !isWarranty && req.getDeviceId() != null
+                            ? householdClient.verifyDeviceDetails(req.getDeviceId(), requesterProfileId)
+                            : null;
+            DeviceCompatibilityEnforcer.enforce(
+                    grpc,
+                    verified.compatibilityMode(),
+                    input.serviceOfferingId(),
+                    verifiedDevice,
+                    req.getServiceCategory(),
+                    isWarranty,
+                    allowUnknownForQuoteOrDiagnostic);
         }
         if ("AWAITING_PAID_REPAIR_CONSENT".equals(req.getStatus())) {
             req.setRequestType("PAID_REPAIR");
@@ -635,7 +667,8 @@ public class ServiceRequestService {
             String priceType,
             Long agreedFixedPrice,
             long inspectionFee,
-            InspectionFeePolicy inspectionFeePolicy) {
+            InspectionFeePolicy inspectionFeePolicy,
+            String compatibilityMode) {
     }
 
     private void requireActiveCategoryIfVerified(ProviderGrpcClientAdapter grpc, String serviceCategory) {
@@ -712,7 +745,8 @@ public class ServiceRequestService {
                 : "FIXED";
         Long resolvedFixedPrice = "FIXED".equals(resolvedPriceType) ? offering.getBasePrice() : null;
         if ("FIXED".equals(resolvedPriceType)) {
-            return new VerifiedOfferingSnapshot(resolvedPriceType, resolvedFixedPrice, 0L, InspectionFeePolicy.NO_FEE);
+            return new VerifiedOfferingSnapshot(
+                    resolvedPriceType, resolvedFixedPrice, 0L, InspectionFeePolicy.NO_FEE, offering.getCompatibilityMode());
         }
         long resolvedFee = offering.getInspectionFee();
         String rawPolicy = offering.getInspectionFeePolicy();
@@ -722,7 +756,8 @@ public class ServiceRequestService {
         if (resolvedPolicy == InspectionFeePolicy.NO_FEE) {
             resolvedFee = 0L;
         }
-        return new VerifiedOfferingSnapshot(resolvedPriceType, null, resolvedFee, resolvedPolicy);
+        return new VerifiedOfferingSnapshot(
+                resolvedPriceType, null, resolvedFee, resolvedPolicy, offering.getCompatibilityMode());
     }
 
     void lockServiceRequest(UUID serviceRequestId) {

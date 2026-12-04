@@ -56,6 +56,7 @@ import com.homecare.household.repository.MaintenanceScheduleRepository;
 import com.homecare.household.repository.MaintenancePolicyRepository;
 import com.homecare.household.repository.UserAddressRepository;
 import com.homecare.household.repository.WarrantyRepository;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -63,10 +64,12 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
@@ -218,6 +221,7 @@ public class HouseholdDomainService {
                 .serialNumber(request.serialNumber() == null || request.serialNumber().isBlank()
                         ? null : request.serialNumber().trim())
                 .purchaseDate(request.purchaseDate())
+                .specs(normalizeDeviceSpecs(request.specs()))
                 .status(EntityStatus.ACTIVE.name())
                 .originSource(ORIGIN_MANUAL)
                 .build());
@@ -283,6 +287,11 @@ public class HouseholdDomainService {
         }
         if (request.purchaseDate() != null) {
             device.setPurchaseDate(request.purchaseDate());
+        }
+        if (Boolean.TRUE.equals(request.clearSpecs())) {
+            device.setSpecs(null);
+        } else if (request.specs() != null) {
+            device.setSpecs(normalizeDeviceSpecs(request.specs()));
         }
         if (request.status() != null && !request.status().isBlank()) {
             String requestedStatus = request.status().trim().toUpperCase();
@@ -1159,7 +1168,8 @@ public class HouseholdDomainService {
                 d.getName(),
                 d.getStatus(),
                 d.getBrand(),
-                d.getModel());
+                d.getModel(),
+                serializeDeviceSpecs(d.getSpecs()));
     }
 
     @Transactional(readOnly = true)
@@ -1375,7 +1385,73 @@ public class HouseholdDomainService {
                 d.getArchivedAt(),
                 d.getVersion(),
                 d.getCreatedAt(),
-                d.getUpdatedAt());
+                d.getUpdatedAt(),
+                d.getSpecs() != null ? Map.copyOf(d.getSpecs()) : null);
+    }
+
+    private static final Pattern DEVICE_SPEC_KEY_PATTERN = Pattern.compile("^[a-z][a-z0-9_]{1,59}$");
+    private static final int MAX_DEVICE_SPECS = 20;
+
+    private Map<String, Object> normalizeDeviceSpecs(Map<String, Object> rawSpecs) {
+        if (rawSpecs == null || rawSpecs.isEmpty()) {
+            return null;
+        }
+        if (rawSpecs.size() > MAX_DEVICE_SPECS) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "Device specs cannot exceed " + MAX_DEVICE_SPECS + " entries.");
+        }
+        Map<String, Object> normalized = new LinkedHashMap<>();
+        for (var entry : rawSpecs.entrySet()) {
+            String key = entry.getKey() == null ? "" : entry.getKey().trim().toLowerCase(Locale.ROOT);
+            if (!DEVICE_SPEC_KEY_PATTERN.matcher(key).matches()) {
+                throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                        "Device spec key must match ^[a-z][a-z0-9_]{1,59}$: " + entry.getKey());
+            }
+            Object val = entry.getValue();
+            if (val == null) {
+                continue;
+            }
+            if (val instanceof String s) {
+                String trimmed = s.trim();
+                if (!trimmed.isEmpty()) {
+                    if (trimmed.length() > 120) {
+                        throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                                "Device spec '" + key + "' exceeds 120 characters.");
+                    }
+                    normalized.put(key, trimmed);
+                }
+            } else if (val instanceof Boolean b) {
+                normalized.put(key, b);
+            } else if (val instanceof Integer || val instanceof Long || val instanceof Short || val instanceof Byte) {
+                normalized.put(key, ((Number) val).longValue());
+            } else if (val instanceof BigDecimal bd) {
+                BigDecimal stripped = bd.stripTrailingZeros();
+                normalized.put(key, stripped.scale() <= 0 ? stripped.longValueExact() : stripped);
+            } else if (val instanceof Number num) {
+                double d = num.doubleValue();
+                if (!Double.isFinite(d)) {
+                    throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                            "Device spec '" + key + "' must be finite.");
+                }
+                BigDecimal bd = BigDecimal.valueOf(d).stripTrailingZeros();
+                normalized.put(key, bd.scale() <= 0 ? bd.longValueExact() : bd);
+            } else {
+                throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                        "Device spec '" + key + "' must be a scalar string, number, or boolean.");
+            }
+        }
+        return normalized.isEmpty() ? null : normalized;
+    }
+
+    private String serializeDeviceSpecs(Map<String, Object> specs) {
+        if (specs == null || specs.isEmpty()) {
+            return null;
+        }
+        try {
+            return objectMapper.writeValueAsString(specs);
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to serialize device specs", e);
+        }
     }
 
     @Transactional
