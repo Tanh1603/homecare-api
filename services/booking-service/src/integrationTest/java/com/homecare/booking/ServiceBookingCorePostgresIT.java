@@ -90,8 +90,8 @@ class ServiceBookingCorePostgresIT {
         assertThat(sr.inspectionFeeWarningFlag()).isTrue();
         Instant createdAt = jdbcTemplate.queryForObject(
                 "SELECT created_at FROM service_requests WHERE id = ?", Timestamp.class, sr.id()).toInstant();
-        assertThat(sr.createdAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(createdAt);
-        assertThat(sr.updatedAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(
+        assertThat(sr.createdAt().plusNanos(500).truncatedTo(ChronoUnit.MICROS)).isEqualTo(createdAt);
+        assertThat(sr.updatedAt().plusNanos(500).truncatedTo(ChronoUnit.MICROS)).isEqualTo(
                 jdbcTemplate.queryForObject("SELECT updated_at FROM service_requests WHERE id = ?",
                         Timestamp.class, sr.id()).toInstant());
 

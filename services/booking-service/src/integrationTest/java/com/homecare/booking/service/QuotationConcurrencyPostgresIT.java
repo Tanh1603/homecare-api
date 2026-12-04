@@ -103,7 +103,7 @@ class QuotationConcurrencyPostgresIT {
                         true));
         Instant quoteCreatedAt = jdbcTemplate.queryForObject(
                 "SELECT created_at FROM quotations WHERE id = ?", Timestamp.class, quote.id()).toInstant();
-        assertThat(quote.createdAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(quoteCreatedAt);
+        assertThat(quote.createdAt().plusNanos(500).truncatedTo(ChronoUnit.MICROS)).isEqualTo(quoteCreatedAt);
 
         CountDownLatch ready = new CountDownLatch(2);
         CountDownLatch start = new CountDownLatch(1);

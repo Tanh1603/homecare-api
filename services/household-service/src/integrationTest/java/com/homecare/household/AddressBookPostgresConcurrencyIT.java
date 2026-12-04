@@ -92,8 +92,8 @@ class AddressBookPostgresConcurrencyIT {
                 new CreateUserAddressRequest("Home", "An", "0901", "10 Hai Ba Trung", wardCode, 10.78, 106.69, true));
         Instant addressCreatedAt = jdbcTemplate.queryForObject(
                 "SELECT created_at FROM user_addresses WHERE id = ?", Timestamp.class, addr1.id()).toInstant();
-        assertThat(addr1.createdAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(addressCreatedAt);
-        assertThat(addr1.updatedAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(
+        assertThat(addr1.createdAt().plusNanos(500).truncatedTo(ChronoUnit.MICROS)).isEqualTo(addressCreatedAt);
+        assertThat(addr1.updatedAt().plusNanos(500).truncatedTo(ChronoUnit.MICROS)).isEqualTo(
                 jdbcTemplate.queryForObject("SELECT updated_at FROM user_addresses WHERE id = ?",
                         Timestamp.class, addr1.id()).toInstant());
 
@@ -165,8 +165,8 @@ class AddressBookPostgresConcurrencyIT {
                 new CreateHouseholdRequest("Nha chinh", null, null, addr1.id()));
         Instant householdCreatedAt = jdbcTemplate.queryForObject(
                 "SELECT created_at FROM households WHERE id = ?", Timestamp.class, h.id()).toInstant();
-        assertThat(h.createdAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(householdCreatedAt);
-        assertThat(h.updatedAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(
+        assertThat(h.createdAt().plusNanos(500).truncatedTo(ChronoUnit.MICROS)).isEqualTo(householdCreatedAt);
+        assertThat(h.updatedAt().plusNanos(500).truncatedTo(ChronoUnit.MICROS)).isEqualTo(
                 jdbcTemplate.queryForObject("SELECT updated_at FROM households WHERE id = ?",
                         Timestamp.class, h.id()).toInstant());
         assertThatThrownBy(() -> householdDomainService.assignHouseholdServiceAddress("other-user", h.id(), addr1.id()))
@@ -176,7 +176,7 @@ class AddressBookPostgresConcurrencyIT {
                 new UpdateUserAddressRequest(null, null, null, "99 Nguyen Trai", null, null, null));
         assertThat(jdbcTemplate.queryForObject("SELECT created_at FROM user_addresses WHERE id = ?",
                 Timestamp.class, addr1.id()).toInstant()).isEqualTo(addressCreatedAt);
-        assertThat(updatedAddress.updatedAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(
+        assertThat(updatedAddress.updatedAt().plusNanos(500).truncatedTo(ChronoUnit.MICROS)).isEqualTo(
                 jdbcTemplate.queryForObject("SELECT updated_at FROM user_addresses WHERE id = ?",
                         Timestamp.class, addr1.id()).toInstant());
         String expectedFormatted = addressBookService.getAddress("conc-user", addr1.id()).formattedAddress();
@@ -184,7 +184,7 @@ class AddressBookPostgresConcurrencyIT {
         assertThat(syncedHousehold.address()).isEqualTo(expectedFormatted);
         assertThat(jdbcTemplate.queryForObject("SELECT created_at FROM households WHERE id = ?",
                 Timestamp.class, h.id()).toInstant()).isEqualTo(householdCreatedAt);
-        assertThat(syncedHousehold.updatedAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(
+        assertThat(syncedHousehold.updatedAt().plusNanos(500).truncatedTo(ChronoUnit.MICROS)).isEqualTo(
                 jdbcTemplate.queryForObject("SELECT updated_at FROM households WHERE id = ?",
                         Timestamp.class, h.id()).toInstant());
 

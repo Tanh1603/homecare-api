@@ -96,8 +96,8 @@ class MediaLifecyclePostgresIT {
         var confirmed = lifecycleService.confirmUpload(init.mediaId(), "user-it");
         Instant createdAt = jdbcTemplate.queryForObject(
                 "SELECT created_at FROM media_assets WHERE id = ?", Timestamp.class, init.mediaId()).toInstant();
-        assertThat(confirmed.createdAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(createdAt);
-        assertThat(confirmed.updatedAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(
+        assertThat(confirmed.createdAt().plusNanos(500).truncatedTo(ChronoUnit.MICROS)).isEqualTo(createdAt);
+        assertThat(confirmed.updatedAt().plusNanos(500).truncatedTo(ChronoUnit.MICROS)).isEqualTo(
                 jdbcTemplate.queryForObject("SELECT updated_at FROM media_assets WHERE id = ?",
                         Timestamp.class, init.mediaId()).toInstant());
 
@@ -128,8 +128,8 @@ class MediaLifecyclePostgresIT {
             assertThat(processedEventRepository.existsById(eventId)).isTrue();
         });
         var attached = lifecycleService.getMetadata(init.mediaId(), "user-it", false);
-        assertThat(attached.createdAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(createdAt);
-        assertThat(attached.updatedAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(
+        assertThat(attached.createdAt().plusNanos(500).truncatedTo(ChronoUnit.MICROS)).isEqualTo(createdAt);
+        assertThat(attached.updatedAt().plusNanos(500).truncatedTo(ChronoUnit.MICROS)).isEqualTo(
                 jdbcTemplate.queryForObject("SELECT updated_at FROM media_assets WHERE id = ?",
                         Timestamp.class, init.mediaId()).toInstant());
     }

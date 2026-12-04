@@ -50,13 +50,13 @@ class CommerceTenantIsolationPostgresIT {
         var order = service.createOrder("pg-buyer-1", new CreateOrderRequest(List.of(new OrderLineRequest(product, 1)), "Addr 1"));
         service.createOrder("pg-buyer-2", new CreateOrderRequest(List.of(new OrderLineRequest(product, 1)), "Addr 2"));
 
-        assertThat(order.createdAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(
+        assertThat(order.createdAt().plusNanos(500).truncatedTo(ChronoUnit.MICROS)).isEqualTo(
                 jdbcTemplate.queryForObject("SELECT created_at FROM orders WHERE id = ?",
                         Timestamp.class, order.id()).toInstant());
         var inventory = inventoryRepository.findByProductId(product).orElseThrow();
         inventory.setAvailableQty(inventory.getAvailableQty() + 1);
         var savedInventory = inventoryRepository.saveAndFlush(inventory);
-        assertThat(savedInventory.getUpdatedAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(
+        assertThat(savedInventory.getUpdatedAt().plusNanos(500).truncatedTo(ChronoUnit.MICROS)).isEqualTo(
                 jdbcTemplate.queryForObject("SELECT updated_at FROM inventories WHERE id = ?",
                         Timestamp.class, inventory.getId()).toInstant());
 

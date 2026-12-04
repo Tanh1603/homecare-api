@@ -121,8 +121,8 @@ class ReviewLifecycleAndSyncPostgresIT {
         var fiveStar = publicList.stream().filter(r -> r.rating() == 5).findFirst().orElseThrow();
         Instant threeStarCreatedAt = jdbcTemplate.queryForObject(
                 "SELECT created_at FROM reviews WHERE id = ?", Timestamp.class, threeStar.id()).toInstant();
-        assertThat(threeStar.createdAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(threeStarCreatedAt);
-        assertThat(threeStar.updatedAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(
+        assertThat(threeStar.createdAt().plusNanos(500).truncatedTo(ChronoUnit.MICROS)).isEqualTo(threeStarCreatedAt);
+        assertThat(threeStar.updatedAt().plusNanos(500).truncatedTo(ChronoUnit.MICROS)).isEqualTo(
                 jdbcTemplate.queryForObject("SELECT updated_at FROM reviews WHERE id = ?",
                         Timestamp.class, threeStar.id()).toInstant());
 
@@ -130,11 +130,11 @@ class ReviewLifecycleAndSyncPostgresIT {
                 "admin-1", threeStar.id(), EtagSupport.format(threeStar.version()), "Vi pham quy dinh noi dung");
         assertThat(hidden3.status()).isEqualTo("HIDDEN");
         assertThat(hidden3.hiddenBy()).isEqualTo("admin-1");
-        assertThat(hidden3.createdAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(threeStarCreatedAt);
-        assertThat(hidden3.updatedAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(
+        assertThat(hidden3.createdAt().plusNanos(500).truncatedTo(ChronoUnit.MICROS)).isEqualTo(threeStarCreatedAt);
+        assertThat(hidden3.updatedAt().plusNanos(500).truncatedTo(ChronoUnit.MICROS)).isEqualTo(
                 jdbcTemplate.queryForObject("SELECT updated_at FROM reviews WHERE id = ?",
                         Timestamp.class, threeStar.id()).toInstant());
-        assertThat(hidden3.hiddenAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(
+        assertThat(hidden3.hiddenAt().plusNanos(500).truncatedTo(ChronoUnit.MICROS)).isEqualTo(
                 jdbcTemplate.queryForObject("SELECT hidden_at FROM reviews WHERE id = ?",
                         Timestamp.class, threeStar.id()).toInstant());
         assertThat(service.providerReviewsPage(providerId, 1, 10).items()).hasSize(1);

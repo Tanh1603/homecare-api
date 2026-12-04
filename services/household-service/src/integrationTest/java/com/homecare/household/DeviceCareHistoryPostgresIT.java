@@ -80,8 +80,8 @@ class DeviceCareHistoryPostgresIT {
                 new CreateDeviceRequest(household.id(), "Điều hòa", "AIR_CONDITIONER", "Daikin", null, null, LocalDate.now()));
         Instant deviceCreatedAt = jdbcTemplate.queryForObject(
                 "SELECT created_at FROM devices WHERE id = ?", Timestamp.class, device.id()).toInstant();
-        assertThat(device.createdAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(deviceCreatedAt);
-        assertThat(device.updatedAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(
+        assertThat(device.createdAt().plusNanos(500).truncatedTo(ChronoUnit.MICROS)).isEqualTo(deviceCreatedAt);
+        assertThat(device.updatedAt().plusNanos(500).truncatedTo(ChronoUnit.MICROS)).isEqualTo(
                 jdbcTemplate.queryForObject("SELECT updated_at FROM devices WHERE id = ?",
                         Timestamp.class, device.id()).toInstant());
         // Auto-created schedule from seeded category default policy
@@ -141,7 +141,7 @@ class DeviceCareHistoryPostgresIT {
         assertThat(archived.archivedAt()).isNotNull();
         assertThat(jdbcTemplate.queryForObject("SELECT created_at FROM devices WHERE id = ?",
                 Timestamp.class, device.id()).toInstant()).isEqualTo(deviceCreatedAt);
-        assertThat(archived.updatedAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(
+        assertThat(archived.updatedAt().plusNanos(500).truncatedTo(ChronoUnit.MICROS)).isEqualTo(
                 jdbcTemplate.queryForObject("SELECT updated_at FROM devices WHERE id = ?",
                         Timestamp.class, device.id()).toInstant());
     }
