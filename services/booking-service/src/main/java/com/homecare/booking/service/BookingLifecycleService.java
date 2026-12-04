@@ -1242,15 +1242,7 @@ public class BookingLifecycleService {
                     });
                 }
             });
-            String detailMessage = switch (failReason) {
-                case "TECHNICIAN_QUALIFICATION_REQUIRED" ->
-                        "Kỹ thuật viên được chọn chưa có đủ chứng chỉ chuyên môn bắt buộc.";
-                case "NO_AVAILABLE_TECHNICIAN_IN_WARRANTY_ORGANIZATION", "NO_AVAILABLE_TECHNICIAN" ->
-                        "Technician has no available schedule window covering the booking time, or does not match the required specialty/provider.";
-                case "SERVICE_NOT_AVAILABLE" ->
-                        "Service offering or provider is no longer active.";
-                default -> null;
-            };
+            String detailMessage = mapAllocationFailureReason(failReason, null);
             throw new DomainException(CommonErrorCode.CONFLICT, detailMessage);
         }
 
@@ -1434,13 +1426,7 @@ public class BookingLifecycleService {
                     });
                 }
             });
-            String detailMessage = switch (failReason) {
-                case "TECHNICIAN_QUALIFICATION_REQUIRED" ->
-                        "Kỹ thuật viên được chọn chưa có đủ chứng chỉ chuyên môn bắt buộc.";
-                case "SPECIALTY_MISMATCH" ->
-                        "Kỹ thuật viên được chọn chưa đúng chuyên môn của dịch vụ.";
-                default -> null;
-            };
+            String detailMessage = mapAllocationFailureReason(failReason, null);
             throw new DomainException(CommonErrorCode.CONFLICT, detailMessage);
         }
 
@@ -1736,5 +1722,22 @@ public class BookingLifecycleService {
             List<WorkUpdateEntity> updateEntities,
             boolean includeSignedEvidenceUrls) {
         return responseMapper.toBookingResponse(b, historyEntities, updateEntities, includeSignedEvidenceUrls);
+    }
+
+    static String mapAllocationFailureReason(String failReason, String fallbackMessage) {
+        if (failReason == null || failReason.isBlank()) {
+            return fallbackMessage;
+        }
+        return switch (failReason) {
+            case "TECHNICIAN_QUALIFICATION_REQUIRED" ->
+                    "Kỹ thuật viên được chọn chưa có đủ chứng chỉ chuyên môn bắt buộc.";
+            case "SPECIALTY_MISMATCH" ->
+                    "Kỹ thuật viên được chọn chưa đúng chuyên môn của dịch vụ.";
+            case "NO_AVAILABLE_TECHNICIAN_IN_WARRANTY_ORGANIZATION", "NO_AVAILABLE_TECHNICIAN" ->
+                    "Technician has no available schedule window covering the booking time, or does not match the required specialty/provider.";
+            case "SERVICE_NOT_AVAILABLE" ->
+                    "Service offering or provider is no longer active.";
+            default -> fallbackMessage != null ? fallbackMessage : failReason;
+        };
     }
 }

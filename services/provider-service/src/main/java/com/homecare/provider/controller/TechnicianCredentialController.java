@@ -119,7 +119,10 @@ public class TechnicianCredentialController {
             @AuthenticationPrincipal Jwt jwt,
             @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
             HttpServletRequest request) {
-        if (mediaId == null && (objectKey == null || !OrganizationDomainService.isSafeEvidenceObjectKey(objectKey))) {
+        if (objectKey != null && !OrganizationDomainService.isSafeEvidenceObjectKey(objectKey)) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Valid mediaId or objectKey is required.");
+        }
+        if (mediaId == null && objectKey == null) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Valid mediaId or objectKey is required.");
         }
         AuthorizedTechnicianMedia authMedia = credentialService.resolveMyTechnicianEvidenceAccess(

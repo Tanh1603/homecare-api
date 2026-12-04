@@ -568,7 +568,8 @@ public class CredentialService {
     public AuthorizedTechnicianMedia resolveMyTechnicianEvidenceAccess(
             ActorContext actor, UUID mediaId, String objectKey) {
         Technician tech = resolveMyTechnician(actor);
-        if (mediaId == null && trimToNull(objectKey) == null) {
+        String targetKey = trimToNull(objectKey);
+        if (mediaId == null && targetKey == null) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "mediaId or objectKey is required.");
         }
         List<CredentialEntity> creds = credentialRepository
@@ -577,8 +578,7 @@ public class CredentialService {
         List<UUID> credIds = creds.stream().map(CredentialEntity::getId).toList();
         if (!credIds.isEmpty()) {
             for (CredentialDocumentEntity doc : documentRepository.findByCredentialIdInOrderByCreatedAtAsc(credIds)) {
-                if ((mediaId != null && mediaId.equals(doc.getMediaId()))
-                        || (objectKey != null && objectKey.trim().equals(doc.getObjectKey()))) {
+                if (matchesAuthorizedMediaRef(mediaId, targetKey, doc.getMediaId(), doc.getObjectKey())) {
                     return new AuthorizedTechnicianMedia(trimToNull(doc.getBucket()));
                 }
             }
@@ -586,13 +586,21 @@ public class CredentialService {
         for (CredentialHistoryEntity h : historyRepository
                 .findByOwnerTypeAndOwnerIdOrderByOccurredAtDesc(CredentialTargetScope.TECHNICIAN, tech.getId())) {
             for (CredentialDocumentSummary sum : CredentialHistorySupport.parseHistoryDocuments(objectMapper, h.getDocumentsJson())) {
-                if ((mediaId != null && mediaId.equals(sum.mediaId()))
-                        || (objectKey != null && objectKey.trim().equals(sum.objectKey()))) {
+                if (matchesAuthorizedMediaRef(mediaId, targetKey, sum.mediaId(), sum.objectKey())) {
                     return new AuthorizedTechnicianMedia(trimToNull(sum.bucket()));
                 }
             }
         }
         throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN, "Tài liệu không thuộc hồ sơ kỹ thuật viên này.");
+    }
+
+    private static boolean matchesAuthorizedMediaRef(
+            UUID targetMediaId, String targetObjectKey, UUID candidateMediaId, String candidateObjectKey) {
+        if (targetMediaId != null) {
+            return targetMediaId.equals(candidateMediaId)
+                    && (targetObjectKey == null || targetObjectKey.equals(trimToNull(candidateObjectKey)));
+        }
+        return targetObjectKey != null && targetObjectKey.equals(trimToNull(candidateObjectKey));
     }
 
     @Transactional

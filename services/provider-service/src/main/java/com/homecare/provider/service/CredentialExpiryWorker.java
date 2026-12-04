@@ -66,6 +66,8 @@ public class CredentialExpiryWorker {
     public ExpirySweepSummary processCredentialExpirationsAndReminders(Instant now) {
         int batchSize = credentialProperties.getBatchSize();
 
+        Map<UUID, List<String>> serviceManagerCache = new java.util.HashMap<>();
+        Set<UUID> reconciledProviders = new java.util.HashSet<>();
         int expiredProcessed = 0;
         int offeringsDeactivated = 0;
         for (CredentialEntity cred : credentialRepository.lockExpiredVerifiedCredentials(now, batchSize)) {
@@ -83,13 +85,14 @@ public class CredentialExpiryWorker {
                     "SYSTEM",
                     docs,
                     now);
-            CredentialOwnerContext ownerCtx = resolveOwnerContext(cred);
+            CredentialOwnerContext ownerCtx = resolveOwnerContext(cred, serviceManagerCache);
             String reason = ownerCtx.technicianScoped()
                     ? "TECHNICIAN_CREDENTIAL_EXPIRED"
                     : "CREDENTIAL_EXPIRED";
-            int deact = ownerCtx.providerId() != null
-                    ? reconciliationService.reconcileProviderOfferings(ownerCtx.providerId(), reason, now)
-                    : 0;
+            int deact = 0;
+            if (ownerCtx.providerId() != null && reconciledProviders.add(ownerCtx.providerId())) {
+                deact = reconciliationService.reconcileProviderOfferings(ownerCtx.providerId(), reason, now);
+            }
             offeringsDeactivated += deact;
 
             enqueueCredentialLifecycleEvent(
@@ -116,7 +119,8 @@ public class CredentialExpiryWorker {
                     credentialRepository.saveAndFlush(cred);
 
                     enqueueCredentialLifecycleEvent(
-                            cred, resolveOwnerContext(cred), DomainEventContracts.CREDENTIAL_RENEWAL_REMINDER,
+                            cred, resolveOwnerContext(cred, serviceManagerCache),
+                            DomainEventContracts.CREDENTIAL_RENEWAL_REMINDER,
                             thresholdDays + "_DAYS", 0, now);
                     remindersByThreshold.merge(thresholdDays, 1, Integer::sum);
                     totalReminders++;
@@ -139,7 +143,8 @@ public class CredentialExpiryWorker {
             String technicianName,
             List<String> recipients) {}
 
-    private CredentialOwnerContext resolveOwnerContext(CredentialEntity cred) {
+    private CredentialOwnerContext resolveOwnerContext(
+            CredentialEntity cred, Map<UUID, List<String>> serviceManagerCache) {
         if (cred.getOwnerType() == CredentialTargetScope.TECHNICIAN) {
             Technician tech = technicianRepository.findById(cred.getOwnerId()).orElse(null);
             if (tech == null) {
@@ -149,16 +154,18 @@ public class CredentialExpiryWorker {
             if (tech.getProfileId() != null && !tech.getProfileId().isBlank()) {
                 recipients.add(tech.getProfileId());
             }
-            recipients.addAll(outboxPublisher.resolveServiceManagerRecipients(tech.getProviderId()));
+            if (tech.getProviderId() != null) {
+                recipients.addAll(serviceManagerCache.computeIfAbsent(
+                        tech.getProviderId(), outboxPublisher::resolveServiceManagerRecipients));
+            }
             return new CredentialOwnerContext(
                     true, tech.getProviderId(), tech.getId(), tech.getFullName(), List.copyOf(recipients));
         }
-        return new CredentialOwnerContext(
-                false,
-                cred.getOwnerId(),
-                null,
-                null,
-                outboxPublisher.resolveServiceManagerRecipients(cred.getOwnerId()));
+        UUID ownerOrgId = cred.getOwnerId();
+        List<String> managers = ownerOrgId == null
+                ? List.of()
+                : serviceManagerCache.computeIfAbsent(ownerOrgId, outboxPublisher::resolveServiceManagerRecipients);
+        return new CredentialOwnerContext(false, ownerOrgId, null, null, managers);
     }
 
     private void enqueueCredentialLifecycleEvent(

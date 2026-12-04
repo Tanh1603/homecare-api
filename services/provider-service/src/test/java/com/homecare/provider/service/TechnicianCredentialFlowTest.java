@@ -366,5 +366,68 @@ class TechnicianCredentialFlowTest {
 
         // Already-ALLOCATED booking1 stays ALLOCATED even after credentials revoked/expired (no surprise mid-job cancellation)
         assertThat(providerDomainService.getBookingAllocation(booking1).found()).isTrue();
+
+        // 9. Evidence IDOR check: Tech 1 cannot mix victim's mediaId with Tech 1's own objectKey
+        UUID tech1OwnMedia = tech1Cred.documents().getFirst().mediaId();
+        String tech1OwnKey = tech1Cred.documents().getFirst().objectKey();
+        UUID victimMediaId = tech3Cred.documents().getFirst().mediaId();
+        ActorContext tech1Personal = new ActorContext(
+                "tech-profile-1-" + catCode, AccessMode.PERSONAL, null,
+                Set.of(RbacConstants.ROLE_TECHNICIAN), Set.of(), Set.of(), Set.of());
+        assertThat(credentialService.resolveMyTechnicianEvidenceAccess(tech1Personal, tech1OwnMedia, null)).isNotNull();
+        assertThatThrownBy(() -> credentialService.resolveMyTechnicianEvidenceAccess(
+                tech1Personal, victimMediaId, tech1OwnKey))
+                .isInstanceOf(DomainException.class)
+                .satisfies(ex -> assertThat(((DomainException) ex).errorCode())
+                        .isEqualTo(CommonErrorCode.RESOURCE_FORBIDDEN.name()));
+
+        // 10. Cross-provider dispatch (strictProviderMatch=false) MUST reject Org B tech when Org B lacks orgType credential
+        var orgB = organizationService.registerOrganization("owner-org-b-" + catCode,
+                new com.homecare.provider.organization.dto.OrganizationDtos.RegisterOrganizationRequest(
+                        "Công ty Thiếu Giấy Phép Org B", OrganizationType.SERVICE, LegalEntityType.COMPANY,
+                        "0319000111", "0905999888", "Đà Nẵng", "456 Hùng Vương", "No org cred",
+                        "[{\"objectKey\":\"organizations/owner-org-b/biz.pdf\",\"mimeType\":\"application/pdf\",\"sizeBytes\":1234}]"));
+        organizationService.approveOrganization(orgB.id(), "admin-1");
+        UUID providerBId = providerRepository.findByOrganizationId(orgB.id()).map(ProviderEntity::getId).orElse(orgB.id());
+        ActorContext orgBManager = new ActorContext(
+                "owner-org-b-" + catCode, AccessMode.ORGANIZATION, orgB.id(),
+                Set.of(RbacConstants.ROLE_ORGANIZATION), Set.of(), Set.of(RbacConstants.ORG_ROLE_OWNER),
+                Set.of(RbacConstants.PERM_SERVICE_MANAGE, RbacConstants.PERM_TECHNICIAN_MANAGE,
+                        RbacConstants.PERM_SCHEDULE_MANAGE));
+        TechnicianResponse techB = providerDomainService.saveTechnician(null,
+                new TechnicianInput(providerBId, "tech-org-b-" + catCode, "KTV Org B Đạt Chứng Chỉ Cá Nhân",
+                        List.of(catCode), 15, "ACTIVE"),
+                orgBManager);
+        providerDomainService.createScheduleWindow(
+                techB.id().toString(), orgBManager,
+                new CreateScheduleWindowRequest(slotStart.minus(1, ChronoUnit.HOURS), slotEnd.plus(1, ChronoUnit.HOURS)));
+        UUID techBMedia = UUID.randomUUID();
+        CredentialResponse techBCred = credentialService.submitOrgTechnicianCredential(
+                techB.id(), techType.id(),
+                new UpsertCredentialRequest(
+                        futureExpiry, "KTV-B-001", "Sở LĐTBXH", null,
+                        List.of(new CredentialDocumentInput(techBMedia, null, null, null, null, null)), null),
+                orgBManager);
+        credentialService.verifyCredential(techBCred.id(), CredentialStatus.VERIFIED, null, "admin-1");
+
+        // Re-activate Org A offering with a second active offering while Org A's tech1 is already verified (submit fresh tech1 cred)
+        Instant refreshedExpiry = Instant.now().plus(90, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
+        CredentialResponse tech1Refreshed = credentialService.submitMyTechnicianCredential(
+                techType.id(),
+                new UpsertCredentialRequest(
+                        refreshedExpiry, "KTV-001-R", "Sở LĐTBXH", null,
+                        List.of(new CredentialDocumentInput(UUID.randomUUID(), null, null, null, null, null)), null),
+                tech1Actor);
+        credentialService.verifyCredential(tech1Refreshed.id(), CredentialStatus.VERIFIED, null, "admin-1");
+        ServiceOfferingResponse activeOffering2 = providerDomainService.saveOffering(
+                draftOffering.id(),
+                new OfferingInput(providerId, "Kiểm tra tủ điện", catCode, "Desc", 500_000L, 60, true), orgManager);
+        assertThat(activeOffering2.active()).isTrue();
+
+        UUID crossBooking = UUID.randomUUID();
+        AllocationOutcome crossOutcome = providerDomainService.allocateTechnicianForBooking(
+                UUID.randomUUID(), "intent-cross-" + crossBooking, crossBooking, activeOffering2.id(),
+                catCode, slotStart, slotEnd, providerId, false, techB.id());
+        assertThat(crossOutcome.allocated()).isFalse();
     }
 }

@@ -1047,14 +1047,49 @@ public class ProviderDomainService {
 
         Instant allocationNow = scheduleReconciliationService.now();
         boolean immediateBooking = isImmediateBooking(preferredStart, allocationNow);
+        Set<UUID> candidateProviderIds = candidates.stream()
+                .map(Technician::getProviderId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Set<UUID> activeProviderIds = candidateProviderIds.isEmpty()
+                ? Set.of()
+                : providerRepository.findAllById(candidateProviderIds).stream()
+                        .filter(p -> EntityStatus.ACTIVE.name().equalsIgnoreCase(p.getStatus()))
+                        .map(ProviderEntity::getId)
+                        .collect(Collectors.toSet());
+
         List<Technician> matchingCandidates = candidates.stream()
                 .filter(t -> technicianId == null || technicianId.equals(t.getId()))
-                .filter(t -> isProviderActive(t.getProviderId()))
+                .filter(t -> t.getProviderId() != null && activeProviderIds.contains(t.getProviderId()))
+                .filter(t -> technicianId != null
+                        || ((!immediateBooking || t.isOnline())
+                                && matchesSpecialty(
+                                        t,
+                                        deviceType == null || deviceType.isBlank() ? offering.getCategory() : deviceType,
+                                        offering.getCategory())))
                 .toList();
-        Map<UUID, Boolean> techQualById = qualificationEligibilityService.evaluateTechniciansQualifiedForCategory(
-                matchingCandidates, offering.getCategory(), clock.instant());
 
-        List<Technician> eligible = matchingCandidates.stream()
+        String normalizedCategory = ServiceCategoryEntity.normalizeCode(offering.getCategory());
+        Set<ProviderCategoryKey> crossOrgKeys = matchingCandidates.stream()
+                .map(Technician::getProviderId)
+                .filter(pid -> pid != null && !pid.equals(offering.getProviderId()))
+                .map(pid -> new ProviderCategoryKey(pid, normalizedCategory))
+                .collect(Collectors.toSet());
+        Instant effectiveNow = clock.instant();
+        Map<ProviderCategoryKey, Boolean> crossOrgEligibility = crossOrgKeys.isEmpty()
+                ? Map.of()
+                : qualificationEligibilityService.batchEvaluateEligibility(crossOrgKeys, effectiveNow);
+
+        List<Technician> orgEligibleCandidates = matchingCandidates.stream()
+                .filter(t -> offering.getProviderId().equals(t.getProviderId())
+                        || crossOrgEligibility.getOrDefault(
+                                new ProviderCategoryKey(t.getProviderId(), normalizedCategory), false))
+                .toList();
+
+        Map<UUID, Boolean> techQualById = qualificationEligibilityService.evaluateTechniciansQualifiedForCategory(
+                orgEligibleCandidates, offering.getCategory(), effectiveNow);
+
+        List<Technician> eligible = orgEligibleCandidates.stream()
                 .filter(t -> initialEligibility(
                         t, offering, deviceType, immediateBooking, preferredStart, preferredEnd,
                         techQualById.getOrDefault(t.getId(), false)).isEmpty())
@@ -1065,12 +1100,12 @@ public class ProviderDomainService {
         if (eligible.isEmpty()) {
             String manualFailure = null;
             if (technicianId != null) {
-                manualFailure = matchingCandidates.stream()
+                manualFailure = orgEligibleCandidates.stream()
                         .findFirst()
                         .map(t -> initialEligibility(
                                 t, offering, deviceType, immediateBooking, preferredStart, preferredEnd,
                                 techQualById.getOrDefault(t.getId(), false)))
-                        .filter(r -> "TECHNICIAN_QUALIFICATION_REQUIRED".equals(r))
+                        .filter(r -> "TECHNICIAN_QUALIFICATION_REQUIRED".equals(r) || "SPECIALTY_MISMATCH".equals(r))
                         .orElse(null);
             }
             String reason = manualFailure != null
