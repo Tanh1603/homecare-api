@@ -95,10 +95,15 @@ public class ProviderPublicAndTechController {
     @GetMapping("/services/{serviceId}")
     public ResponseEntity<ApiResponse<ServiceOfferingResponse>> getService(
             @PathVariable UUID serviceId,
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
             HttpServletRequest httpRequest) {
+        ActorContext optionalActor = jwt != null
+                ? ActorContextResolver.resolve(jwt, ActorContextResolver.parseOrganizationId(rawOrgId), accessPolicy)
+                : null;
         return ResponseEntity.ok(responseFactory.ok(
                 ApiMessages.RETRIEVED,
-                service.getOffering(serviceId),
+                service.getPublicOrOwnedOffering(serviceId, optionalActor),
                 httpRequest));
     }
 

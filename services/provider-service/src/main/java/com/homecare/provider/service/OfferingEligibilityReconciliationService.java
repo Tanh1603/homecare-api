@@ -1,5 +1,6 @@
 package com.homecare.provider.service;
 
+import com.homecare.provider.entity.PublicationStatus;
 import com.homecare.provider.entity.ServiceCategoryEntity;
 import com.homecare.provider.entity.ServiceOffering;
 import com.homecare.provider.repository.ServiceOfferingRepository;
@@ -75,7 +76,7 @@ public class OfferingEligibilityReconciliationService {
                     ServiceCategoryEntity.normalizeCode(offering.getCategory()));
             boolean eligible = eligibilityByPair.getOrDefault(key, false);
             if (!eligible) {
-                offering.setActive(false);
+                offering.transitionTo(PublicationStatus.INACTIVE);
                 toDeactivate.add(offering);
             }
         }

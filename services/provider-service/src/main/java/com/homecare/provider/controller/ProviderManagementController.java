@@ -9,6 +9,7 @@ import com.homecare.common.web.servlet.ServletApiResponseFactory;
 import com.homecare.common.web.EtagSupport;
 import com.homecare.provider.dto.ProviderDtos.CoverageAreaItem;
 import com.homecare.provider.dto.ProviderDtos.OfferingInput;
+import com.homecare.provider.dto.ProviderDtos.OfferingPublishReadinessResponse;
 import com.homecare.provider.dto.ProviderDtos.ProviderInput;
 import com.homecare.provider.dto.ProviderDtos.ProviderManageProfileResponse;
 import com.homecare.provider.dto.ProviderDtos.ProviderResponse;
@@ -111,6 +112,42 @@ public class ProviderManagementController {
         return ResponseEntity.ok(responses.ok(
                 ApiMessages.UPDATED,
                 service.saveOffering(id, input, resolveActor(jwt, rawOrgId)),
+                request));
+    }
+
+    @PostMapping("/services/{id}/publish")
+    public ResponseEntity<ApiResponse<ServiceOfferingResponse>> publishOffering(
+            @PathVariable UUID id,
+            @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
+            @AuthenticationPrincipal Jwt jwt,
+            HttpServletRequest request) {
+        return ResponseEntity.ok(responses.ok(
+                ApiMessages.UPDATED,
+                service.publishOffering(id, resolveActor(jwt, rawOrgId)),
+                request));
+    }
+
+    @PostMapping("/services/{id}/deactivate")
+    public ResponseEntity<ApiResponse<ServiceOfferingResponse>> deactivateOffering(
+            @PathVariable UUID id,
+            @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
+            @AuthenticationPrincipal Jwt jwt,
+            HttpServletRequest request) {
+        return ResponseEntity.ok(responses.ok(
+                ApiMessages.UPDATED,
+                service.deactivateOffering(id, resolveActor(jwt, rawOrgId)),
+                request));
+    }
+
+    @GetMapping("/services/{id}/publish-readiness")
+    public ResponseEntity<ApiResponse<OfferingPublishReadinessResponse>> getPublishReadiness(
+            @PathVariable UUID id,
+            @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
+            @AuthenticationPrincipal Jwt jwt,
+            HttpServletRequest request) {
+        return ResponseEntity.ok(responses.ok(
+                ApiMessages.RETRIEVED,
+                service.getOfferingPublishReadiness(id, resolveActor(jwt, rawOrgId)),
                 request));
     }
 
