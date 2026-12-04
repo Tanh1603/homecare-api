@@ -11,6 +11,18 @@ import io.grpc.StatusRuntimeException;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import com.homecare.provider.entity.CredentialStatus;
+import com.homecare.provider.service.CredentialService;
+import com.homecare.provider.service.CredentialService.CredentialDocumentInput;
+import com.homecare.provider.service.CredentialService.UpsertCredentialRequest;
+import com.homecare.provider.repository.CredentialRepository;
+import com.homecare.provider.repository.ServiceOfferingRepository;
+import com.homecare.provider.entity.CredentialTargetScope;
+import com.homecare.common.security.AccessMode;
+import com.homecare.common.security.ActorContext;
+import com.homecare.common.security.RbacConstants;
+import java.time.temporal.ChronoUnit;
+import java.util.Set;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -39,6 +51,15 @@ class ProviderAllocationGrpcServiceTest {
 
     @Autowired
     private ProviderAllocationGrpcService grpcService;
+
+    @Autowired
+    private CredentialRepository credentialRepository;
+
+    @Autowired
+    private com.homecare.provider.service.ProviderDomainService providerDomainService;
+
+    @Autowired
+    private com.homecare.provider.repository.CredentialTypeRepository credentialTypeRepository;
 
     @Autowired
     private WorkloadAuthServerInterceptor workloadAuthServerInterceptor;
@@ -253,5 +274,52 @@ class ProviderAllocationGrpcServiceTest {
         assertThat(holder[0].getProfileIdsList())
                 .contains("a0000000-0000-0000-0000-000000000002", staffUser)
                 .doesNotContain(techUser, inactiveUser);
+    }
+
+    @Test
+    void verifyOfferingRejectsAndDiscoveryHidesWhenCredentialExpiresAtRuntime() {
+        var refrigType = credentialTypeRepository.findByCodeIgnoreCase("REFRIGERATION_LICENSE").orElseThrow();
+        var cred = credentialRepository.findByOwnerTypeAndOwnerIdAndCredentialTypeId(
+                CredentialTargetScope.ORGANIZATION, ProviderDataInitializer.PROVIDER_1_ID, refrigType.getId())
+                .orElseThrow();
+        Instant originalExpiry = cred.getExpiresAt();
+        try {
+            // Confirm active & eligible before expiry
+            assertThat(providerDomainService.listEligibleOfferings("AC_REPAIR_INSTALL", null, null))
+                    .anyMatch(o -> o.id().equals(ProviderDataInitializer.SERVICE_AC_REPAIR_ID));
+
+            // Simulate runtime expiration without any cron job mutating status
+            cred.setExpiresAt(Instant.now().minus(1, ChronoUnit.HOURS));
+            credentialRepository.saveAndFlush(cred);
+
+            assertThat(providerDomainService.listEligibleOfferings("AC_REPAIR_INSTALL", null, null))
+                    .noneMatch(o -> o.id().equals(ProviderDataInitializer.SERVICE_AC_REPAIR_ID));
+            assertThat(providerDomainService.offeringsPage("AC_REPAIR_INSTALL", null, null, false, 1, 20).items())
+                    .noneMatch(o -> o.id().equals(ProviderDataInitializer.SERVICE_AC_REPAIR_ID));
+
+            final VerifyOfferingResponse[] expiredHolder = new VerifyOfferingResponse[1];
+            grpcService.verifyOffering(
+                    VerifyOfferingRequest.newBuilder()
+                            .setServiceId(ProviderDataInitializer.SERVICE_AC_REPAIR_ID.toString())
+                            .build(),
+                    new StreamObserver<>() {
+                        @Override
+                        public void onNext(VerifyOfferingResponse value) {
+                            expiredHolder[0] = value;
+                        }
+
+                        @Override
+                        public void onError(Throwable t) {}
+
+                        @Override
+                        public void onCompleted() {}
+                    });
+            assertThat(expiredHolder[0]).isNotNull();
+            assertThat(expiredHolder[0].getQualificationVerified()).isFalse();
+            assertThat(expiredHolder[0].getActive()).isFalse();
+        } finally {
+            cred.setExpiresAt(originalExpiry);
+            credentialRepository.saveAndFlush(cred);
+        }
     }
 }

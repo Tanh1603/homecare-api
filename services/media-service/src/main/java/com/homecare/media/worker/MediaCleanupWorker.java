@@ -17,7 +17,7 @@ public class MediaCleanupWorker {
     private final MediaLifecycleService lifecycleService;
     private final MediaProperties properties;
 
-    @Scheduled(fixedDelayString = "${homecare.media.cleanup-poll-ms:900000}")
+    @Scheduled(fixedDelayString = "${homecare.media.cleanup-poll-ms}")
     public void runCleanup() {
         if (!properties.isCleanupEnabled()) {
             return;

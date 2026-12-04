@@ -123,6 +123,8 @@ message ReassignTechnicianRequest {
   string provider_id = 3;
   string operation_id = 4;
   string reason = 5;
+  string service_id = 6;
+  string device_type = 7;
 }
 
 message GetBookingAllocationRequest {

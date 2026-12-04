@@ -105,7 +105,12 @@ class BookingReassignmentAndEvidenceTest {
                 .isInstanceOf(DomainException.class)
                 .satisfies(ex -> assertThat(((DomainException) ex).status()).isEqualTo(HttpStatus.CONFLICT));
 
-        when(providerGrpcClient.reassignTechnician(any(), eq(created.id()), eq(tech2), eq(providerId), any()))
+        when(providerGrpcClient.reassignTechnician(
+                        any(), eq(created.id()), eq(tech2), eq(providerId), any(), eq(serviceId), any()))
+                .thenReturn(AllocateTechnicianResponse.newBuilder()
+                        .setAllocated(false)
+                        .setFailureReason("TECHNICIAN_QUALIFICATION_REQUIRED")
+                        .build())
                 .thenReturn(AllocateTechnicianResponse.newBuilder()
                         .setAllocated(true)
                         .setTechnicianId(tech2.toString())
@@ -114,8 +119,14 @@ class BookingReassignmentAndEvidenceTest {
                         .setProviderId(providerId.toString())
                         .build());
 
+        assertThatThrownBy(() -> service.assignTechnician(
+                dispatcher, "Dispatcher", created.id(), tech2, "Thợ chưa đạt chứng chỉ", EtagSupport.format(created.version())))
+                .isInstanceOf(DomainException.class)
+                .hasMessageContaining("chứng chỉ chuyên môn bắt buộc");
+
+        Long latestVersion = service.getBooking(dispatcher, created.id()).version();
         BookingResponse reassigned = service.assignTechnician(
-                dispatcher, "Dispatcher", created.id(), tech2, "Thợ 1 bận đột xuất", EtagSupport.format(created.version()));
+                dispatcher, "Dispatcher", created.id(), tech2, "Thợ 1 bận đột xuất", EtagSupport.format(latestVersion));
         assertThat(reassigned.assignedTechnicianId()).isEqualTo(tech2);
         assertThat(reassigned.assignedTechnicianName()).isEqualTo("Thợ Hai");
         assertThat(outboxRepository.findAll())

@@ -2,8 +2,11 @@ package com.homecare.provider.entity;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.UUID;
@@ -55,6 +58,19 @@ public class ServiceCategoryEntity {
     @Builder.Default
     private boolean requiresQualification = false;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "risk_level", nullable = false, length = 20, columnDefinition = "varchar(20) default 'LOW'")
+    @Builder.Default
+    private CategoryRiskLevel riskLevel = CategoryRiskLevel.LOW;
+
+    @Column(name = "policy_version", nullable = false, columnDefinition = "integer default 1")
+    @Builder.Default
+    private int policyVersion = 1;
+
+    @Version
+    @Column(nullable = false, columnDefinition = "bigint default 0")
+    private Long version;
+
     @Column(name = "min_workmanship_days", nullable = false)
     @Builder.Default
     private int minWorkmanshipDays = 7;
@@ -67,10 +83,10 @@ public class ServiceCategoryEntity {
     @Builder.Default
     private int defaultWorkmanshipDays = 30;
 
-    @Column(name = "created_at", nullable = false)
+    @Column(name = "created_at", nullable = false, columnDefinition = "timestamp with time zone default current_timestamp")
     private Instant createdAt;
 
-    @Column(name = "updated_at", nullable = false)
+    @Column(name = "updated_at", nullable = false, columnDefinition = "timestamp with time zone default current_timestamp")
     private Instant updatedAt;
 
     @Column(name = "created_by", length = 100)

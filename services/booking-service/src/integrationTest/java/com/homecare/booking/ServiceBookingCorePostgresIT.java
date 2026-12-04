@@ -45,7 +45,9 @@ import com.homecare.common.security.ActorContext;
 @Testcontainers
 @TestPropertySource(properties = {
         "spring.flyway.enabled=false",
-        "spring.jpa.hibernate.ddl-auto=create-drop",
+        "spring.jpa.hibernate.ddl-auto=create",
+        "spring.task.scheduling.enabled=false",
+        "spring.rabbitmq.listener.simple.auto-startup=false",
         "homecare.service-request.ttl-poll-ms=3600000"
 })
 class ServiceBookingCorePostgresIT {

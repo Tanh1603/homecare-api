@@ -234,6 +234,7 @@ public class MediaGrpcService extends MediaInternalServiceGrpc.MediaInternalServ
                 .setOwnerEntityId(nullToEmpty(item.getOwnerEntityId()))
                 .setUploaderUserId(nullToEmpty(item.getUploaderUserId()))
                 .setOrganizationId(item.getOrganizationId() != null ? item.getOrganizationId().toString() : "")
+                .setOriginalFileName(nullToEmpty(item.getOriginalFileName()))
                 .build();
     }
 

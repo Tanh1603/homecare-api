@@ -9,11 +9,23 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.homecare.provider.entity.CredentialDocumentEntity;
+import com.homecare.provider.entity.CredentialEntity;
+import com.homecare.provider.entity.CredentialStatus;
+import com.homecare.provider.entity.CredentialTargetScope;
 import com.homecare.provider.organization.dto.OrganizationDtos.OrganizationResponse;
 import com.homecare.provider.organization.dto.OrganizationDtos.RegisterOrganizationRequest;
 import com.homecare.provider.organization.entity.LegalEntityType;
+import com.homecare.provider.organization.entity.OrgRole;
+import com.homecare.provider.organization.entity.OrganizationMemberEntity;
 import com.homecare.provider.organization.entity.OrganizationType;
+import com.homecare.provider.organization.repository.OrganizationMemberRepository;
 import com.homecare.provider.organization.service.OrganizationDomainService;
+import com.homecare.provider.repository.CredentialDocumentRepository;
+import com.homecare.provider.repository.CredentialRepository;
+import com.homecare.provider.repository.CredentialTypeRepository;
+import com.homecare.provider.repository.ProviderRepository;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -37,6 +49,21 @@ class OrganizationControllerWebTest {
 
     @Autowired
     private OrganizationDomainService organizationService;
+
+    @Autowired
+    private OrganizationMemberRepository memberRepository;
+
+    @Autowired
+    private ProviderRepository providerRepository;
+
+    @Autowired
+    private CredentialRepository credentialRepository;
+
+    @Autowired
+    private CredentialTypeRepository credentialTypeRepository;
+
+    @Autowired
+    private CredentialDocumentRepository credentialDocumentRepository;
 
     private MockMvc mvc;
 
@@ -217,6 +244,7 @@ class OrganizationControllerWebTest {
     @Test
     void getEvidenceSignedUrlAndSubmitQualificationFlow() throws Exception {
         String ownerId = "qual-owner-" + UUID.randomUUID();
+        String legacyIdentityKey = "organizations/" + ownerId + "/dkkd.pdf";
         OrganizationResponse org = organizationService.registerOrganization(
                 ownerId,
                 new RegisterOrganizationRequest(
@@ -228,7 +256,7 @@ class OrganizationControllerWebTest {
                         "Hà Nội",
                         "2 Tràng Tiền",
                         "Service capability",
-                        "[\"dkkd.pdf\"]"));
+                        "[{\"documentType\":\"COMPANY\",\"fileName\":\"dkkd.pdf\",\"objectKey\":\"" + legacyIdentityKey + "\",\"bucket\":\"private-docs\"}]"));
         organizationService.approveOrganization(org.id(), "admin-1");
 
         mvc.perform(get("/api/v1/organizations/{id}/evidence/signed-url", org.id())
@@ -249,20 +277,177 @@ class OrganizationControllerWebTest {
                         .param("objectKey", "organizations/" + ownerId + "/%2e%2e/victim/cccd.pdf"))
                 .andExpect(status().isBadRequest());
 
-        mvc.perform(post("/api/v1/providers/current/qualifications/ELECTRICAL_REPAIR")
+        String credTypeId = "22222222-2222-4222-8222-222222222202";
+        String futureExpiry = java.time.Instant.now().plusSeconds(86400 * 90L).toString();
+        tools.jackson.databind.ObjectMapper jsonMapper = new tools.jackson.databind.ObjectMapper();
+
+        // Unknown objectKey without mediaId must be rejected instead of bypassing Media Service
+        String unverifiedKeyBody = jsonMapper.writeValueAsString(Map.of(
+                "expiresAt", futureExpiry,
+                "evidenceRefs", "[{\"objectKey\":\"organizations/" + ownerId + "/cert.pdf\",\"fileName\":\"cert.pdf\"}]"));
+        mvc.perform(post("/api/v1/providers/current/credentials/{credentialTypeId}", credTypeId)
                         .with(jwt().jwt(j -> j.subject(ownerId)))
                         .header("X-Organization-Id", org.id().toString())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"evidenceRefs\":\"[{\\\"objectKey\\\":\\\"organizations/" + ownerId + "/cert.pdf\\\"}]\"}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.category").value("ELECTRICAL_REPAIR"))
-                .andExpect(jsonPath("$.data.status").value("UNVERIFIED"));
+                        .content(unverifiedKeyBody))
+                .andExpect(status().isBadRequest());
 
-        mvc.perform(get("/api/v1/providers/current/qualifications")
+        // Option A: org-level identityEvidenceRefs key without mediaId cannot be reused in credential submission
+        String orgIdentityReuseBody = jsonMapper.writeValueAsString(Map.of(
+                "expiresAt", futureExpiry,
+                "evidenceRefs", "[{\"objectKey\":\"" + legacyIdentityKey + "\",\"fileName\":\"spoofed.pdf\",\"bucket\":\"wrong-bucket\"}]"));
+        mvc.perform(post("/api/v1/providers/current/credentials/{credentialTypeId}", credTypeId)
+                        .with(jwt().jwt(j -> j.subject(ownerId)))
+                        .header("X-Organization-Id", org.id().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(orgIdentityReuseBody))
+                .andExpect(status().isBadRequest());
+
+        // Legacy objectKey already owned by THIS credential (e.g., migrated qualification row) succeeds and preserves server bucket/filename
+        UUID providerId = providerRepository.findById(org.id())
+                .or(() -> providerRepository.findByOrganizationId(org.id()))
+                .orElseThrow()
+                .getId();
+        UUID parsedCredTypeId = UUID.fromString(credTypeId);
+        String migratedCredKey = "organizations/" + ownerId + "/legacy-cred.pdf";
+        CredentialEntity migratedCred = credentialRepository.saveAndFlush(CredentialEntity.builder()
+                .id(UUID.randomUUID())
+                .ownerType(CredentialTargetScope.ORGANIZATION)
+                .ownerId(providerId)
+                .credentialType(credentialTypeRepository.findById(parsedCredTypeId).orElseThrow())
+                .status(CredentialStatus.PENDING)
+                .createdAt(Instant.now().minusSeconds(60))
+                .updatedAt(Instant.now().minusSeconds(60))
+                .build());
+        credentialDocumentRepository.saveAndFlush(CredentialDocumentEntity.builder()
+                .id(UUID.randomUUID())
+                .credentialId(migratedCred.getId())
+                .objectKey(migratedCredKey)
+                .bucket("private-docs")
+                .fileName("dkkd.pdf")
+                .createdAt(Instant.now().minusSeconds(60))
+                .build());
+
+        String credBody = jsonMapper.writeValueAsString(Map.of(
+                "expiresAt", futureExpiry,
+                "evidenceRefs", "[{\"objectKey\":\"" + migratedCredKey + "\",\"fileName\":\"spoofed.pdf\",\"bucket\":\"wrong-bucket\"}]"));
+        String credResponse = mvc.perform(post("/api/v1/providers/current/credentials/{credentialTypeId}", credTypeId)
+                        .with(jwt().jwt(j -> j.subject(ownerId)))
+                        .header("X-Organization-Id", org.id().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(credBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.credentialTypeCode").value("ELECTRICAL_SAFETY_CERT"))
+                .andExpect(jsonPath("$.data.status").value("PENDING"))
+                .andExpect(jsonPath("$.data.documents[0].bucket").value("private-docs"))
+                .andExpect(jsonPath("$.data.documents[0].fileName").value("dkkd.pdf"))
+                .andReturn().getResponse().getContentAsString();
+        String credId = jsonMapper.readTree(credResponse).path("data").path("id").asString();
+
+        // Credential history authorization: owner allowed, unrelated org/user forbidden, admin allowed, non-admin admin endpoint forbidden
+        mvc.perform(get("/api/v1/providers/current/credentials/{credentialId}/history", credId)
                         .with(jwt().jwt(j -> j.subject(ownerId)))
                         .header("X-Organization-Id", org.id().toString()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data[0].category").value("ELECTRICAL_REPAIR"));
+                .andExpect(jsonPath("$.data.length()").value(1));
+
+        mvc.perform(get("/api/v1/providers/current/credentials/{credentialId}/history", credId)
+                        .with(jwt().jwt(j -> j.subject("other-org-user")))
+                        .header("X-Organization-Id", UUID.randomUUID().toString()))
+                .andExpect(status().isForbidden());
+
+        mvc.perform(get("/api/v1/admin/credentials/{credentialId}/history", credId)
+                        .with(jwt().jwt(j -> j.subject(ownerId))))
+                .andExpect(status().isForbidden());
+
+        mvc.perform(get("/api/v1/admin/credentials/{credentialId}/history", credId)
+                        .with(jwt().jwt(j -> j.subject("admin-1")
+                                        .claim("app_metadata", Map.of("roles", List.of("ADMIN"))))
+                                .authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1));
+
+        mvc.perform(get("/api/v1/providers/current/credentials")
+                        .with(jwt().jwt(j -> j.subject(ownerId)))
+                        .header("X-Organization-Id", org.id().toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].credentialTypeCode").value("ELECTRICAL_SAFETY_CERT"));
+
+        mvc.perform(get("/api/v1/providers/current/eligibility")
+                        .with(jwt().jwt(j -> j.subject(ownerId)))
+                        .header("X-Organization-Id", org.id().toString())
+                        .param("category", "ELECTRICAL_REPAIR"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].eligible").value(false))
+                .andExpect(jsonPath("$.data[0].requirements[0].effectiveStatus").value("PENDING"));
+
+        // Broken Access Control guards: ORG_STAFF and ORG_TECHNICIAN lack service:manage and cannot read credentials,
+        // eligibility proof metadata, history, or delete org evidence; ORG_TECHNICIAN cannot access org detail/signed-url.
+        String staffUserId = "web-staff-" + UUID.randomUUID();
+        String techUserId = "web-tech-" + UUID.randomUUID();
+        memberRepository.saveAll(List.of(
+                OrganizationMemberEntity.builder()
+                        .id(UUID.randomUUID())
+                        .organizationId(org.id())
+                        .userId(staffUserId)
+                        .role(OrgRole.ORG_STAFF)
+                        .status("ACTIVE")
+                        .joinedAt(java.time.Instant.now())
+                        .createdAt(java.time.Instant.now())
+                        .build(),
+                OrganizationMemberEntity.builder()
+                        .id(UUID.randomUUID())
+                        .organizationId(org.id())
+                        .userId(techUserId)
+                        .role(OrgRole.ORG_TECHNICIAN)
+                        .status("ACTIVE")
+                        .joinedAt(java.time.Instant.now())
+                        .createdAt(java.time.Instant.now())
+                        .build()));
+
+        for (String unauthorizedUser : List.of(staffUserId, techUserId)) {
+            mvc.perform(get("/api/v1/providers/current/credentials")
+                            .with(jwt().jwt(j -> j.subject(unauthorizedUser)))
+                            .header("X-Organization-Id", org.id().toString()))
+                    .andExpect(status().isForbidden());
+
+            mvc.perform(get("/api/v1/providers/current/eligibility")
+                            .with(jwt().jwt(j -> j.subject(unauthorizedUser)))
+                            .header("X-Organization-Id", org.id().toString()))
+                    .andExpect(status().isForbidden());
+
+            mvc.perform(get("/api/v1/providers/current/credentials/{credentialId}/history", credId)
+                            .with(jwt().jwt(j -> j.subject(unauthorizedUser)))
+                            .header("X-Organization-Id", org.id().toString()))
+                    .andExpect(status().isForbidden());
+
+            mvc.perform(delete("/api/v1/organizations/{id}/evidence", org.id())
+                            .with(jwt().jwt(j -> j.subject(unauthorizedUser)))
+                            .param("objectKey", "organizations/" + ownerId + "/cert.pdf"))
+                    .andExpect(status().isForbidden());
+        }
+
+        mvc.perform(get("/api/v1/organizations/{id}", org.id())
+                        .with(jwt().jwt(j -> j.subject(techUserId))))
+                .andExpect(status().isForbidden());
+
+        mvc.perform(get("/api/v1/organizations/{id}/evidence/signed-url", org.id())
+                        .with(jwt().jwt(j -> j.subject(techUserId)))
+                        .param("objectKey", legacyIdentityKey))
+                .andExpect(status().isForbidden());
+
+        // Global JWT ROLE_TECHNICIAN without org membership / org context is blocked from org credential routes
+        mvc.perform(get("/api/v1/providers/current/credentials")
+                        .with(jwt().jwt(j -> j.subject("pure-tech-no-org")
+                                        .claim("app_metadata", Map.of("roles", List.of("TECHNICIAN"))))
+                                .authorities(new SimpleGrantedAuthority("ROLE_TECHNICIAN"))))
+                .andExpect(status().isForbidden());
+
+        mvc.perform(get("/api/v1/providers/current/credentials")
+                        .with(jwt().jwt(j -> j.subject(techUserId))
+                                .authorities(new SimpleGrantedAuthority("ROLE_TECHNICIAN")))
+                        .header("X-Organization-Id", org.id().toString()))
+                .andExpect(status().isForbidden());
 
         // Delete evidence object rejects cross-tenant key with 403 and deletes own key with 204
         mvc.perform(delete("/api/v1/organizations/{id}/evidence", org.id())
@@ -275,13 +460,13 @@ class OrganizationControllerWebTest {
                         .param("objectKey", "organizations/" + ownerId + "/cert.pdf"))
                 .andExpect(status().isNoContent());
 
-        // Delete qualification removes record and returns empty list
-        mvc.perform(delete("/api/v1/providers/current/qualifications/ELECTRICAL_REPAIR")
+        // Delete credential removes record and returns empty list
+        mvc.perform(delete("/api/v1/providers/current/credentials/{credentialId}", credId)
                         .with(jwt().jwt(j -> j.subject(ownerId)))
                         .header("X-Organization-Id", org.id().toString()))
                 .andExpect(status().isNoContent());
 
-        mvc.perform(get("/api/v1/providers/current/qualifications")
+        mvc.perform(get("/api/v1/providers/current/credentials")
                         .with(jwt().jwt(j -> j.subject(ownerId)))
                         .header("X-Organization-Id", org.id().toString()))
                 .andExpect(status().isOk())

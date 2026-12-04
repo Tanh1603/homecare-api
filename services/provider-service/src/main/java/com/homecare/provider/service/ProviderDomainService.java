@@ -6,11 +6,10 @@ import com.homecare.common.domain.EntityStatus;
 import com.homecare.common.error.CommonErrorCode;
 import com.homecare.common.error.DomainException;
 import com.homecare.common.event.DomainEventContracts;
-import com.homecare.common.security.AccessMode;
 import com.homecare.common.security.ActorContext;
-import com.homecare.common.security.RbacConstants;
 import com.homecare.common.web.EtagSupport;
 import com.homecare.common.web.PageResponse;
+import com.homecare.provider.config.ProviderScheduleProperties;
 import com.homecare.provider.security.ProviderAccessPolicy;
 import com.homecare.provider.dto.ProviderDtos.CoverageAreaItem;
 import com.homecare.provider.dto.ProviderDtos.CreateScheduleWindowRequest;
@@ -24,8 +23,6 @@ import com.homecare.provider.dto.ProviderDtos.TechnicianResponse;
 import com.homecare.provider.dto.ProviderDtos.UpdateScheduleWindowRequest;
 import com.homecare.provider.dto.ProviderDtos.UpsertServiceCoverageRequest;
 import com.homecare.provider.dto.RecurringScheduleDtos.ScheduleConflictItem;
-import com.homecare.provider.entity.CategoryQualificationEntity;
-import com.homecare.provider.entity.CategoryQualificationStatus;
 import com.homecare.provider.entity.InspectionFeePolicy;
 import com.homecare.provider.entity.ProviderAllocationOperation;
 import com.homecare.provider.entity.ProviderEntity;
@@ -37,12 +34,12 @@ import com.homecare.provider.entity.ServiceCategoryEntity;
 import com.homecare.provider.entity.ServiceCoverageAreaEntity;
 import com.homecare.provider.entity.ServiceOffering;
 import com.homecare.provider.entity.ServicePriceType;
-import com.homecare.common.storage.MediaPurpose;
 import com.homecare.provider.media.ProviderMediaAdapter;
 import com.homecare.provider.entity.Technician;
 import com.homecare.provider.entity.TechnicianAllocation;
 import com.homecare.provider.entity.TechnicianScheduleAudit;
 import com.homecare.provider.exception.ProviderErrorCode;
+import com.homecare.provider.organization.entity.OrganizationEntity;
 import com.homecare.provider.organization.entity.OrganizationMemberEntity;
 import com.homecare.provider.organization.entity.OrganizationStatus;
 import com.homecare.provider.organization.entity.OrgRole;
@@ -50,7 +47,6 @@ import com.homecare.provider.organization.entity.ProviderOutboxEventEntity;
 import com.homecare.provider.organization.repository.OrganizationMemberRepository;
 import com.homecare.provider.organization.repository.OrganizationRepository;
 import com.homecare.provider.organization.repository.ProviderOutboxEventRepository;
-import com.homecare.provider.repository.CategoryQualificationRepository;
 import com.homecare.provider.repository.ProviderAllocationOperationRepository;
 import com.homecare.provider.repository.ProviderRepository;
 import com.homecare.provider.repository.ScheduleExceptionRepository;
@@ -62,7 +58,8 @@ import com.homecare.provider.repository.TechnicianAllocationRepository;
 import com.homecare.provider.repository.TechnicianRepository;
 import com.homecare.provider.repository.TechnicianScheduleAuditRepository;
 import com.homecare.provider.repository.WeeklyScheduleRuleRepository;
-import java.text.Normalizer;
+import com.homecare.provider.service.QualificationEligibilityService.ProviderCategoryKey;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -73,14 +70,13 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import tools.jackson.databind.ObjectMapper;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.data.domain.Pageable;
@@ -106,7 +102,7 @@ public class ProviderDomainService {
             String category, UUID providerId, String q, boolean includeInactive, int page, int size) {
         var result = includeInactive
                 ? offeringRepository.searchIncludingInactive(blankToNull(category), providerId, blankToNull(q), pageRequest(page, size))
-                : offeringRepository.search(blankToNull(category), providerId, blankToNull(q), pageRequest(page, size));
+                : offeringRepository.search(blankToNull(category), providerId, blankToNull(q), Instant.now(), pageRequest(page, size));
         Set<UUID> providerIds = result.getContent().stream().map(ServiceOffering::getProviderId).collect(Collectors.toSet());
         Map<UUID, String> providerNames = providerIds.isEmpty() ? Map.of() : providerRepository.findAllById(providerIds).stream()
                 .collect(Collectors.toMap(ProviderEntity::getId, ProviderEntity::getName));
@@ -235,16 +231,7 @@ public class ProviderDomainService {
         if (input.active() != null) item.setActive(input.active());
 
         if (item.isActive()) {
-            if (category.isRequiresQualification()) {
-                boolean qualified = categoryQualificationRepository
-                        .findByProviderIdAndCategoryIgnoreCase(provider, category.getCode())
-                        .map(q -> q.getStatus() == CategoryQualificationStatus.VERIFIED)
-                        .orElse(false);
-                if (!qualified) {
-                    throw new DomainException(ProviderErrorCode.ORGANIZATION_NOT_APPROVED,
-                            "Admin Qualification Verification is required before activating " + category.getCode() + " offerings.");
-                }
-            }
+            qualificationEligibilityService.assertEligible(provider, category.getCode());
             if (coverageAreaRepository.countByServiceOfferingIdAndActiveTrue(item.getId()) == 0) {
                 throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
                         "At least 1 active ServiceCoverageArea is required before activating a ServiceOffering.");
@@ -295,120 +282,6 @@ public class ProviderDomainService {
                     .build());
         }
         return getOfferingCoverage(offeringId);
-    }
-
-    @Transactional(readOnly = true)
-    public List<CategoryQualificationEntity> listCategoryQualifications(UUID providerOrOrgId) {
-        return providerRepository.findById(providerOrOrgId)
-                .or(() -> providerRepository.findByOrganizationId(providerOrOrgId))
-                .map(p -> categoryQualificationRepository.findByProviderId(p.getId()))
-                .orElse(List.of());
-    }
-
-    @Transactional
-    public CategoryQualificationEntity submitCategoryQualification(
-            String rawCategory, String evidenceRefs, ActorContext actor) {
-        if (actor == null || actor.mode() != AccessMode.ORGANIZATION || actor.organizationId() == null) {
-            throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN, "Organization context is required.");
-        }
-        if (!actor.hasOrgPermission(RbacConstants.PERM_SERVICE_MANAGE)) {
-            throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN, "Missing service manage permission.");
-        }
-        ServiceCategoryEntity category = categoryService.requireActiveCategory(rawCategory);
-        if (!category.isRequiresQualification()) {
-            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
-                    "Category " + category.getCode() + " does not require qualification verification.");
-        }
-        if (evidenceRefs == null || evidenceRefs.isBlank()) {
-            throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Qualification evidenceRefs is required.");
-        }
-        ProviderEntity provider = providerRepository.findByOrganizationId(actor.organizationId())
-                .orElseThrow(() -> new DomainException(ProviderErrorCode.PROVIDER_NOT_FOUND));
-        Instant now = Instant.now();
-        CategoryQualificationEntity qual = categoryQualificationRepository
-                .findByProviderIdAndCategoryIgnoreCase(provider.getId(), category.getCode())
-                .orElse(CategoryQualificationEntity.builder()
-                        .id(UUID.randomUUID())
-                        .providerId(provider.getId())
-                        .category(category.getCode())
-                        .createdAt(now)
-                        .build());
-        qual.setEvidenceRefs(evidenceRefs.trim());
-        qual.setStatus(CategoryQualificationStatus.UNVERIFIED);
-        qual.setReason(null);
-        qual.setVerifiedBy(null);
-        qual.setVerifiedAt(null);
-        qual.setUpdatedAt(now);
-        CategoryQualificationEntity saved = categoryQualificationRepository.save(qual);
-        mediaAdapter.reserveAndEnqueueAttached(
-                actor.userId(), actor.organizationId(), MediaPurpose.PRIVATE_DOCUMENT,
-                "CATEGORY_QUALIFICATION", saved.getId(), evidenceRefs, now);
-        return saved;
-    }
-
-    @Transactional
-    public void deleteCategoryQualification(String rawCategory, ActorContext actor) {
-        if (actor == null || actor.mode() != AccessMode.ORGANIZATION || actor.organizationId() == null) {
-            throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN, "Organization context is required.");
-        }
-        if (!actor.hasOrgPermission(RbacConstants.PERM_SERVICE_MANAGE)) {
-            throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN, "Missing service manage permission.");
-        }
-        ServiceCategoryEntity category = categoryService.requireCategory(rawCategory);
-        ProviderEntity provider = providerRepository.findByOrganizationId(actor.organizationId())
-                .orElseThrow(() -> new DomainException(ProviderErrorCode.PROVIDER_NOT_FOUND));
-        if (category.isRequiresQualification()) {
-            List<ServiceOffering> activeInCat = offeringRepository.findByProviderIdAndActiveTrue(provider.getId()).stream()
-                    .filter(o -> category.getCode().equalsIgnoreCase(o.getCategory()))
-                    .toList();
-            for (ServiceOffering o : activeInCat) {
-                o.setActive(false);
-                offeringRepository.save(o);
-                enqueueOfferingDeactivatedEvent(o, "QUALIFICATION_REMOVED");
-            }
-        }
-        categoryQualificationRepository.findByProviderIdAndCategoryIgnoreCase(provider.getId(), category.getCode())
-                .ifPresent(categoryQualificationRepository::delete);
-    }
-
-    @Transactional
-    public CategoryQualificationEntity verifyCategoryQualification(
-            UUID providerOrOrgId, String rawCategory, CategoryQualificationStatus decision, String reason, String adminUserId) {
-        ServiceCategoryEntity category = categoryService.requireCategory(rawCategory);
-        ProviderEntity provider = providerRepository.findById(providerOrOrgId)
-                .or(() -> providerRepository.findByOrganizationId(providerOrOrgId))
-                .orElseThrow(() -> new DomainException(ProviderErrorCode.PROVIDER_NOT_FOUND));
-        UUID providerId = provider.getId();
-        if (decision == null || decision == CategoryQualificationStatus.UNVERIFIED) {
-            throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Decision must be VERIFIED, REJECTED, or REVOKED.");
-        }
-        Instant now = Instant.now();
-        CategoryQualificationEntity qual = categoryQualificationRepository
-                .findByProviderIdAndCategoryIgnoreCase(providerId, category.getCode())
-                .orElse(CategoryQualificationEntity.builder()
-                        .id(UUID.randomUUID())
-                        .providerId(providerId)
-                        .category(category.getCode())
-                        .createdAt(now)
-                        .build());
-        qual.setStatus(decision);
-        qual.setReason(reason != null ? reason.trim() : null);
-        qual.setVerifiedBy(adminUserId);
-        qual.setVerifiedAt(now);
-        qual.setUpdatedAt(now);
-        CategoryQualificationEntity saved = categoryQualificationRepository.save(qual);
-
-        if (decision == CategoryQualificationStatus.REVOKED || decision == CategoryQualificationStatus.REJECTED) {
-            List<ServiceOffering> activeInCat = offeringRepository.findByProviderIdAndActiveTrue(providerId).stream()
-                    .filter(o -> category.getCode().equalsIgnoreCase(o.getCategory()))
-                    .toList();
-            for (ServiceOffering offering : activeInCat) {
-                offering.setActive(false);
-                offeringRepository.save(offering);
-                enqueueOfferingDeactivatedEvent(offering, "QUALIFICATION_" + decision.name());
-            }
-        }
-        return saved;
     }
 
     private void enqueueOfferingDeactivatedEvent(ServiceOffering offering, String reason) {
@@ -463,29 +336,62 @@ public class ProviderDomainService {
             return List.of();
         }
         Set<UUID> providerIds = activeOfferings.stream().map(ServiceOffering::getProviderId).collect(Collectors.toSet());
-        Map<UUID, ProviderEntity> activeProviders = providerRepository.findAllById(providerIds).stream()
+        List<ProviderEntity> rawProviders = providerRepository.findAllById(providerIds).stream()
                 .filter(p -> "ACTIVE".equalsIgnoreCase(p.getStatus()))
-                .filter(p -> organizationRepository.findById(p.getOrganizationId())
-                        .map(o -> o.getStatus() == OrganizationStatus.APPROVED)
-                        .orElse(true))
+                .toList();
+        Set<UUID> orgIds = rawProviders.stream()
+                .map(ProviderEntity::getOrganizationId)
+                .filter(java.util.Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<UUID, OrganizationStatus> orgStatusById = orgIds.isEmpty()
+                ? Map.of()
+                : organizationRepository.findAllById(orgIds).stream()
+                        .collect(Collectors.toMap(OrganizationEntity::getId, OrganizationEntity::getStatus, (a, b) -> a));
+        Map<UUID, ProviderEntity> activeProviders = rawProviders.stream()
+                .filter(p -> p.getOrganizationId() == null
+                        || !orgStatusById.containsKey(p.getOrganizationId())
+                        || orgStatusById.get(p.getOrganizationId()) == OrganizationStatus.APPROVED)
                 .collect(Collectors.toMap(ProviderEntity::getId, p -> p));
-
-        Map<UUID, List<ServiceCoverageAreaEntity>> coverageByOffering = coverageAreaRepository
-                .findByServiceOfferingIdInAndActiveTrue(
-                        activeOfferings.stream().map(ServiceOffering::getId).collect(Collectors.toSet()))
-                .stream()
-                .collect(Collectors.groupingBy(ServiceCoverageAreaEntity::getServiceOfferingId));
 
         Map<String, ServiceCategoryEntity> categoriesByCode = categoryRepository.findAll().stream()
                 .collect(Collectors.toMap(c -> ServiceCategoryEntity.normalizeCode(c.getCode()), c -> c, (a, b) -> a));
 
-        return activeOfferings.stream()
+        List<ServiceOffering> candidateOfferings = activeOfferings.stream()
                 .filter(o -> activeProviders.containsKey(o.getProviderId()))
                 .filter(o -> {
                     ServiceCategoryEntity cat = categoriesByCode.get(ServiceCategoryEntity.normalizeCode(o.getCategory()));
-                    return cat != null && cat.isActive()
-                            && (!cat.isRequiresQualification() || isCategoryQualificationVerified(o.getProviderId(), cat.getCode()));
+                    return cat != null && cat.isActive();
                 })
+                .toList();
+        if (candidateOfferings.isEmpty()) {
+            return List.of();
+        }
+
+        Set<ProviderCategoryKey> distinctPairs = candidateOfferings.stream()
+                .map(o -> new ProviderCategoryKey(
+                        o.getProviderId(),
+                        categoriesByCode.get(ServiceCategoryEntity.normalizeCode(o.getCategory())).getCode()))
+                .collect(Collectors.toSet());
+        Map<ProviderCategoryKey, Boolean> eligibilityByPair = qualificationEligibilityService
+                .batchEvaluateEligibility(distinctPairs, clock.instant());
+
+        List<ServiceOffering> eligibleOfferings = candidateOfferings.stream()
+                .filter(o -> {
+                    String catCode = categoriesByCode.get(ServiceCategoryEntity.normalizeCode(o.getCategory())).getCode();
+                    return eligibilityByPair.getOrDefault(new ProviderCategoryKey(o.getProviderId(), catCode), false);
+                })
+                .toList();
+        if (eligibleOfferings.isEmpty()) {
+            return List.of();
+        }
+
+        Map<UUID, List<ServiceCoverageAreaEntity>> coverageByOffering = coverageAreaRepository
+                .findByServiceOfferingIdInAndActiveTrue(
+                        eligibleOfferings.stream().map(ServiceOffering::getId).collect(Collectors.toSet()))
+                .stream()
+                .collect(Collectors.groupingBy(ServiceCoverageAreaEntity::getServiceOfferingId));
+
+        return eligibleOfferings.stream()
                 .filter(o -> matchesCoverage(coverageByOffering.getOrDefault(o.getId(), List.of()), normProvince, normWard))
                 .sorted(Comparator
                         .comparingInt((ServiceOffering o) -> coverageRank(coverageByOffering.getOrDefault(o.getId(), List.of()), normProvince, normWard))
@@ -497,16 +403,12 @@ public class ProviderDomainService {
 
     @Transactional(readOnly = true)
     public boolean isOfferingQualificationSatisfied(ServiceOffering o) {
-        return categoryService.findByCode(o.getCategory())
-                .map(cat -> !cat.isRequiresQualification() || isCategoryQualificationVerified(o.getProviderId(), cat.getCode()))
-                .orElse(true);
+        return qualificationEligibilityService.isEligible(o.getProviderId(), o.getCategory());
     }
 
     @Transactional(readOnly = true)
     public boolean isCategoryQualificationVerified(UUID providerId, String categoryCode) {
-        return categoryQualificationRepository.findByProviderIdAndCategoryIgnoreCase(providerId, categoryCode)
-                .map(q -> q.getStatus() == CategoryQualificationStatus.VERIFIED)
-                .orElse(false);
+        return qualificationEligibilityService.isEligible(providerId, categoryCode);
     }
 
     @Transactional(readOnly = true)
@@ -564,9 +466,12 @@ public class ProviderDomainService {
         if (provider == null) throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
         requireProviderManager(provider, actor);
         if (input.providerId() != null && !provider.equals(input.providerId())) throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
+        String prevStatus = item.getStatus();
+        String prevSpecialties = item.getSpecialties();
+        var itemToSave = item;
         if (id == null) {
             if (input.profileId() == null || input.fullName() == null || input.specialties() == null) throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
-            item.setId(UUID.randomUUID()); item.setProviderId(provider); item.setStatus("ACTIVE"); item.setCreatedAt(Instant.now());
+            itemToSave.setId(UUID.randomUUID()); itemToSave.setProviderId(provider); itemToSave.setStatus("ACTIVE"); itemToSave.setCreatedAt(Instant.now());
         }
         if (input.profileId() != null && id != null && !input.profileId().equals(item.getProfileId())) throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
         if (input.profileId() != null) item.setProfileId(input.profileId());
@@ -601,6 +506,11 @@ public class ProviderDomainService {
         }
         Technician saved = technicianRepository.save(item);
         enqueueTechnicianRoleSyncEvent(saved.getProviderId(), saved.getProfileId());
+        if (id != null && (!Objects.equals(prevStatus, saved.getStatus())
+                || !Objects.equals(prevSpecialties, saved.getSpecialties()))) {
+            reconciliationService.reconcileProviderOfferings(
+                    saved.getProviderId(), "TECHNICIAN_UPDATED", clock.instant());
+        }
         return toTechnicianResponse(saved);
     }
 
@@ -612,6 +522,8 @@ public class ProviderDomainService {
         item.setStatus("INACTIVE");
         Technician saved = technicianRepository.save(item);
         enqueueTechnicianRoleSyncEvent(saved.getProviderId(), saved.getProfileId());
+        reconciliationService.reconcileProviderOfferings(
+                saved.getProviderId(), "TECHNICIAN_DEACTIVATED", clock.instant());
     }
 
     private void enqueueTechnicianRoleSyncEvent(UUID providerId, String profileId) {
@@ -744,7 +656,8 @@ public class ProviderDomainService {
     private final OrganizationMemberRepository organizationMemberRepository;
     private final ProviderAccessPolicy accessPolicy;
     private final PlatformTransactionManager transactionManager;
-    private final CategoryQualificationRepository categoryQualificationRepository;
+    private final QualificationEligibilityService qualificationEligibilityService;
+    private final OfferingEligibilityReconciliationService reconciliationService;
     private final PlatformGovernanceService governanceService;
     private final ProviderOutboxEventRepository outboxRepository;
     private final ObjectMapper objectMapper;
@@ -755,19 +668,18 @@ public class ProviderDomainService {
     private final ProviderMediaAdapter mediaAdapter;
     private final ServiceCategoryService categoryService;
     private final ServiceCategoryRepository categoryRepository;
-
-    @Value("${homecare.schedule.immediate-booking-threshold-minutes:120}")
-    private int immediateBookingThresholdMinutes = 120;
+    private final ProviderScheduleProperties scheduleProperties;
+    private final Clock clock;
 
     public int getImmediateBookingThresholdMinutes() {
-        return immediateBookingThresholdMinutes;
+        return scheduleProperties.getImmediateBookingThresholdMinutes();
     }
 
     public boolean isImmediateBooking(Instant preferredStart, Instant referenceNow) {
         if (preferredStart == null || referenceNow == null) {
             return false;
         }
-        return !preferredStart.isAfter(referenceNow.plus(immediateBookingThresholdMinutes, ChronoUnit.MINUTES));
+        return !preferredStart.isAfter(referenceNow.plus(getImmediateBookingThresholdMinutes(), ChronoUnit.MINUTES));
     }
 
     @Transactional(readOnly = true)
@@ -1135,19 +1047,80 @@ public class ProviderDomainService {
 
         Instant allocationNow = scheduleReconciliationService.now();
         boolean immediateBooking = isImmediateBooking(preferredStart, allocationNow);
+        Set<UUID> candidateProviderIds = candidates.stream()
+                .map(Technician::getProviderId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Set<UUID> activeProviderIds = candidateProviderIds.isEmpty()
+                ? Set.of()
+                : providerRepository.findAllById(candidateProviderIds).stream()
+                        .filter(p -> EntityStatus.ACTIVE.name().equalsIgnoreCase(p.getStatus()))
+                        .map(ProviderEntity::getId)
+                        .collect(Collectors.toSet());
 
-        List<Technician> eligible = candidates.stream()
+        List<Technician> matchingCandidates = candidates.stream()
                 .filter(t -> technicianId == null || technicianId.equals(t.getId()))
-                .filter(t -> isProviderActive(t.getProviderId()))
-                .filter(t -> initialEligibility(t, offering, deviceType, immediateBooking, preferredStart, preferredEnd).isEmpty())
+                .filter(t -> t.getProviderId() != null && activeProviderIds.contains(t.getProviderId()))
+                .filter(t -> technicianId != null
+                        || ((!immediateBooking || t.isOnline())
+                                && matchesSpecialty(
+                                        t,
+                                        deviceType == null || deviceType.isBlank() ? offering.getCategory() : deviceType,
+                                        offering.getCategory())))
+                .toList();
+
+        String normalizedCategory = ServiceCategoryEntity.normalizeCode(offering.getCategory());
+        Set<ProviderCategoryKey> orgKeys = new java.util.HashSet<>();
+        orgKeys.add(new ProviderCategoryKey(offering.getProviderId(), normalizedCategory));
+        matchingCandidates.stream()
+                .map(Technician::getProviderId)
+                .filter(Objects::nonNull)
+                .map(pid -> new ProviderCategoryKey(pid, normalizedCategory))
+                .forEach(orgKeys::add);
+        Instant effectiveNow = clock.instant();
+        Map<ProviderCategoryKey, Boolean> orgEligibility =
+                qualificationEligibilityService.batchEvaluateEligibility(orgKeys, effectiveNow);
+        if (!orgEligibility.getOrDefault(
+                new ProviderCategoryKey(offering.getProviderId(), normalizedCategory), false)) {
+            return finishOperationFailure(operationId, null, "SERVICE_NOT_AVAILABLE");
+        }
+
+        List<Technician> orgEligibleCandidates = matchingCandidates.stream()
+                .filter(t -> orgEligibility.getOrDefault(
+                        new ProviderCategoryKey(t.getProviderId(), normalizedCategory), false))
+                .toList();
+
+        Map<UUID, Boolean> techQualById = qualificationEligibilityService.evaluateTechniciansQualifiedForCategory(
+                orgEligibleCandidates, offering.getCategory(), effectiveNow);
+
+        List<Technician> eligible = orgEligibleCandidates.stream()
+                .filter(t -> initialEligibility(
+                        t, offering, deviceType, immediateBooking, preferredStart, preferredEnd,
+                        techQualById.getOrDefault(t.getId(), false)).isEmpty())
                 .sorted(Comparator.comparingDouble((Technician t) -> aiRankScoreWithStoreAffinity(t, targetProviderId))
                         .reversed())
                 .toList();
 
         if (eligible.isEmpty()) {
-            String reason = strictProviderMatch
-                    ? "NO_AVAILABLE_TECHNICIAN_IN_WARRANTY_ORGANIZATION"
-                    : "NO_AVAILABLE_TECHNICIAN";
+            String manualFailure = null;
+            if (technicianId != null) {
+                if (orgEligibleCandidates.isEmpty() && !matchingCandidates.isEmpty()) {
+                    manualFailure = "SERVICE_NOT_AVAILABLE";
+                } else {
+                    manualFailure = orgEligibleCandidates.stream()
+                            .findFirst()
+                            .map(t -> initialEligibility(
+                                    t, offering, deviceType, immediateBooking, preferredStart, preferredEnd,
+                                    techQualById.getOrDefault(t.getId(), false)))
+                            .filter(r -> "TECHNICIAN_QUALIFICATION_REQUIRED".equals(r) || "SPECIALTY_MISMATCH".equals(r))
+                            .orElse(null);
+                }
+            }
+            String reason = manualFailure != null
+                    ? manualFailure
+                    : (strictProviderMatch
+                            ? "NO_AVAILABLE_TECHNICIAN_IN_WARRANTY_ORGANIZATION"
+                            : "NO_AVAILABLE_TECHNICIAN");
             return finishOperationFailure(operationId, targetProviderId, reason);
         }
 
@@ -1157,7 +1130,8 @@ public class ProviderDomainService {
         for (Technician candidate : eligible) {
             try {
                 AllocationOutcome claimed = tx.execute(status ->
-                        claimCandidateSlot(operationId, intentId, bookingId, candidate.getId(), preferredStart, preferredEnd));
+                        claimCandidateSlot(operationId, intentId, bookingId, candidate.getId(),
+                                offering.getId(), preferredStart, preferredEnd));
                 if (claimed != null) {
                     return claimed;
                 }
@@ -1167,7 +1141,12 @@ public class ProviderDomainService {
                 return finishOperationFailure(operationId, targetProviderId, "ALLOCATION_CONFLICT");
             }
         }
-        return finishOperationFailure(operationId, targetProviderId, "NO_AVAILABLE_TECHNICIAN");
+        return finishOperationFailure(
+                operationId,
+                targetProviderId,
+                strictProviderMatch
+                        ? "NO_AVAILABLE_TECHNICIAN_IN_WARRANTY_ORGANIZATION"
+                        : "NO_AVAILABLE_TECHNICIAN");
     }
 
     private AllocationOutcome prepareAllocationOperation(UUID operationId, UUID bookingId) {
@@ -1251,6 +1230,7 @@ public class ProviderDomainService {
             String intentId,
             UUID bookingId,
             UUID candidateId,
+            UUID serviceId,
             Instant preferredStart,
             Instant preferredEnd) {
         ProviderAllocationOperation op = null;
@@ -1276,7 +1256,24 @@ public class ProviderDomainService {
             return new AllocationOutcome(false, null, "", "", null, null, "ALLOCATION_CONFLICT");
         }
         Technician chosen = technicianRepository.lockByIdNoWait(candidateId).orElse(null);
-        if (chosen == null || !EntityStatus.ACTIVE.name().equalsIgnoreCase(chosen.getStatus())) {
+        if (chosen == null || !EntityStatus.ACTIVE.name().equalsIgnoreCase(chosen.getStatus())
+                || chosen.getProviderId() == null || !isProviderActive(chosen.getProviderId())) {
+            return null;
+        }
+        ServiceOffering currentOffering = serviceId == null ? null : offeringRepository.findById(serviceId).orElse(null);
+        if (currentOffering == null || !currentOffering.isActive()
+                || !isProviderActive(currentOffering.getProviderId())) {
+            return null;
+        }
+        Instant claimNow = clock.instant();
+        if (!qualificationEligibilityService.isEligibleAt(
+                        currentOffering.getProviderId(), currentOffering.getCategory(), claimNow)
+                || (!chosen.getProviderId().equals(currentOffering.getProviderId())
+                        && !qualificationEligibilityService.isEligibleAt(
+                                chosen.getProviderId(), currentOffering.getCategory(), claimNow))
+                || !qualificationEligibilityService
+                        .evaluateTechnicianForCategory(chosen, currentOffering.getCategory(), claimNow)
+                        .qualified()) {
             return null;
         }
         if (isImmediateBooking(preferredStart, scheduleReconciliationService.now()) && !chosen.isOnline()) {
@@ -1487,6 +1484,17 @@ public class ProviderDomainService {
             UUID newTechnicianId,
             UUID providerId,
             String reason) {
+        return reassignTechnicianForBooking(operationId, bookingId, newTechnicianId, providerId, reason, null, null);
+    }
+
+    public AllocationOutcome reassignTechnicianForBooking(
+            UUID operationId,
+            UUID bookingId,
+            UUID newTechnicianId,
+            UUID providerId,
+            String reason,
+            UUID serviceId,
+            String deviceType) {
         if (operationId != null) {
             AllocationOutcome precheck = prepareAllocationOperation(operationId, bookingId);
             if (precheck != null) {
@@ -1497,7 +1505,7 @@ public class ProviderDomainService {
         tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         try {
             AllocationOutcome outcome = tx.execute(status ->
-                    reassignInternal(operationId, bookingId, newTechnicianId, providerId, reason));
+                    reassignInternal(operationId, bookingId, newTechnicianId, providerId, reason, serviceId, deviceType));
             if (outcome != null && !outcome.allocated()) {
                 return finishOperationFailure(operationId, providerId, outcome.failureReason());
             }
@@ -1512,7 +1520,9 @@ public class ProviderDomainService {
             UUID bookingId,
             UUID newTechnicianId,
             UUID providerId,
-            String reason) {
+            String reason,
+            UUID serviceId,
+            String deviceType) {
         var oldAllocOpt = allocationRepository.lockByBookingId(bookingId);
         if (oldAllocOpt.isEmpty()) {
             return new AllocationOutcome(false, null, "", "", providerId, null, "NO_ACTIVE_ALLOCATION");
@@ -1541,6 +1551,21 @@ public class ProviderDomainService {
         }
         if (!isProviderActive(newTech.getProviderId())) {
             return new AllocationOutcome(false, null, "", "", newTech.getProviderId(), null, "PROVIDER_NOT_ACTIVE");
+        }
+        if (serviceId != null) {
+            var offering = offeringRepository.findById(serviceId).orElse(null);
+            if (offering != null) {
+                String required = deviceType == null || deviceType.isBlank() ? offering.getCategory() : deviceType;
+                if (!matchesSpecialty(newTech, required, offering.getCategory())) {
+                    return new AllocationOutcome(false, null, "", "", newTech.getProviderId(), null, "SPECIALTY_MISMATCH");
+                }
+                if (!qualificationEligibilityService
+                        .evaluateTechnicianForCategory(newTech, offering.getCategory(), clock.instant())
+                        .qualified()) {
+                    return new AllocationOutcome(
+                            false, null, "", "", newTech.getProviderId(), null, "TECHNICIAN_QUALIFICATION_REQUIRED");
+                }
+            }
         }
         Instant startsAt = oldAlloc.getStartsAt();
         Instant endsAt = oldAlloc.getEndsAt();
@@ -1648,31 +1673,57 @@ public class ProviderDomainService {
         Instant end = previous == null ? endsAt : previous.getEndsAt();
         boolean validInterval = start != null && end != null && end.isAfter(start);
         boolean providerActive = isProviderActive(providerId);
-        boolean serviceActive = offering != null && offering.isActive() && isProviderActive(offering.getProviderId());
+        Instant now = clock.instant();
+        boolean serviceActive = offering != null && offering.isActive()
+                && isProviderActive(offering.getProviderId())
+                && (reassign
+                        || (qualificationEligibilityService.isEligibleAt(
+                                offering.getProviderId(), offering.getCategory(), now)
+                                && (offering.getProviderId().equals(providerId)
+                                        || qualificationEligibilityService.isEligibleAt(
+                                                providerId, offering.getCategory(), now))));
         boolean immediate = validInterval && isImmediateBooking(start, scheduleReconciliationService.now());
 
-        return technicianRepository.findByProviderIdAndStatus(providerId, EntityStatus.ACTIVE.name()).stream()
+        List<Technician> providerTechs = technicianRepository.findByProviderIdAndStatus(
+                providerId, EntityStatus.ACTIVE.name());
+        Map<UUID, Boolean> techQualById = offering != null
+                ? qualificationEligibilityService.evaluateTechniciansQualifiedForCategory(
+                        providerTechs, offering.getCategory(), clock.instant())
+                : Map.of();
+
+        return providerTechs.stream()
                 .map(tech -> {
                     String reason;
+                    boolean qualified = offering == null || techQualById.getOrDefault(tech.getId(), false);
                     if (!providerActive) reason = "PROVIDER_NOT_ACTIVE";
                     else if (reassign && previous == null) reason = "NO_ACTIVE_ALLOCATION";
                     else if (previous != null && tech.getId().equals(previous.getTechnicianId())) reason = "SAME_TECHNICIAN";
                     else if (!validInterval) reason = "INVALID_APPOINTMENT";
                     else if (!reassign && !serviceActive) reason = "SERVICE_NOT_AVAILABLE";
-                    else if (!reassign) reason = initialEligibility(tech, offering, deviceType, immediate, start, end);
-                    else reason = scheduleEligibility(tech.getId(), start, end);
+                    else if (!reassign) reason = initialEligibility(tech, offering, deviceType, immediate, start, end, qualified);
+                    else reason = reassignEligibility(tech, offering, deviceType, qualified, start, end);
                     return new TechnicianAvailability(tech.getId(), tech.getFullName(),
-                            Arrays.stream(tech.getSpecialties().split(",")).map(String::trim)
-                                    .filter(value -> !value.isBlank()).toList(), reason);
+                            SpecialtyMatcher.parseSpecialties(tech.getSpecialties()), reason);
                 })
                 .toList();
     }
 
+    private String reassignEligibility(Technician technician, ServiceOffering offering, String deviceType,
+            boolean technicianQualified, Instant start, Instant end) {
+        if (offering != null) {
+            String required = deviceType == null || deviceType.isBlank() ? offering.getCategory() : deviceType;
+            if (!matchesSpecialty(technician, required, offering.getCategory())) return "SPECIALTY_MISMATCH";
+            if (!technicianQualified) return "TECHNICIAN_QUALIFICATION_REQUIRED";
+        }
+        return scheduleEligibility(technician.getId(), start, end);
+    }
+
     private String initialEligibility(Technician technician, ServiceOffering offering, String deviceType,
-            boolean immediate, Instant start, Instant end) {
+            boolean immediate, Instant start, Instant end, boolean technicianQualified) {
         if (immediate && !technician.isOnline()) return "TECHNICIAN_OFFLINE";
         String required = deviceType == null || deviceType.isBlank() ? offering.getCategory() : deviceType;
         if (!matchesSpecialty(technician, required, offering.getCategory())) return "SPECIALTY_MISMATCH";
+        if (!technicianQualified) return "TECHNICIAN_QUALIFICATION_REQUIRED";
         return scheduleEligibility(technician.getId(), start, end);
     }
 
@@ -1687,26 +1738,7 @@ public class ProviderDomainService {
     }
 
     private boolean matchesSpecialty(Technician t, String requiredSpecialty, String offeringCategory) {
-        String required = specialtyKey(requiredSpecialty);
-        String normOffering = ServiceCategoryEntity.normalizeCode(offeringCategory);
-        String legacyRequired = switch (required) {
-            case "AC_CLEANING_MAINTENANCE", "AC_REPAIR_INSTALL" -> "AIR_CONDITIONER";
-            default -> required;
-        };
-        return Arrays.stream(t.getSpecialties().split(","))
-                .map(ProviderDomainService::specialtyKey)
-                .anyMatch(specialty -> specialty.equals("ALL")
-                        || specialty.equals(normOffering)
-                        || specialty.equals(legacyRequired));
-    }
-
-    private static String specialtyKey(String value) {
-        String key = Normalizer.normalize(value.strip().toUpperCase(Locale.ROOT), Normalizer.Form.NFC);
-        return switch (key) {
-            // Portal label, seed data and device taxonomy use different values for air conditioning.
-            case "ĐIỆN LẠNH", "AC" -> "AIR_CONDITIONER";
-            default -> key;
-        };
+        return SpecialtyMatcher.matches(t.getSpecialties(), requiredSpecialty, offeringCategory);
     }
 
     public record AllocationOutcome(

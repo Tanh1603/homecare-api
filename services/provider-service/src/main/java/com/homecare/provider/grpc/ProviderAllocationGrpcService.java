@@ -5,6 +5,7 @@ import com.homecare.provider.entity.ServiceCategoryEntity;
 import com.homecare.provider.organization.service.OrganizationDomainService;
 import com.homecare.provider.service.ProviderDomainService;
 import com.homecare.provider.service.ProviderDomainService.AllocationOutcome;
+import com.homecare.provider.service.QualificationEligibilityService;
 import com.homecare.provider.service.ServiceCategoryService;
 import com.homecare.provider.v1.AllocateTechnicianRequest;
 import com.homecare.provider.v1.BookingTechnicianAvailabilityRequest;
@@ -41,6 +42,7 @@ public class ProviderAllocationGrpcService extends ProviderAllocationServiceGrpc
     private final ProviderDomainService domainService;
     private final OrganizationDomainService organizationService;
     private final ServiceCategoryService categoryService;
+    private final QualificationEligibilityService qualificationEligibilityService;
 
     @Override
     public void getServiceCategory(
@@ -94,9 +96,11 @@ public class ProviderAllocationGrpcService extends ProviderAllocationServiceGrpc
             boolean providerActive = domainService.isProviderActive(offering.providerId());
             ServiceCategoryEntity cat = categoryService.findByCode(offering.category()).orElse(null);
             boolean categoryActive = cat != null && cat.isActive();
-            boolean requiresQual = cat != null && cat.isRequiresQualification();
-            boolean qualVerified = !requiresQual
-                    || domainService.isCategoryQualificationVerified(offering.providerId(), offering.category());
+            var eligibility = cat != null
+                    ? qualificationEligibilityService.evaluateCategory(offering.providerId(), cat)
+                    : null;
+            boolean requiresQual = eligibility != null && eligibility.requiresQualification();
+            boolean qualVerified = eligibility != null && eligibility.eligible();
             boolean identityVerified = domainService.isProviderIdentityVerified(offering.providerId());
             boolean warrantyEligible = offering.active() && providerActive && qualVerified;
             VerifyOfferingResponse.Builder builder = VerifyOfferingResponse.newBuilder()
@@ -189,7 +193,9 @@ public class ProviderAllocationGrpcService extends ProviderAllocationServiceGrpc
                 UUID.fromString(request.getBookingId()),
                 UUID.fromString(request.getNewTechnicianId()),
                 parseUuidOrNull(request.getProviderId()),
-                request.getReason());
+                request.getReason(),
+                parseUuidOrNull(request.getServiceId()),
+                request.getDeviceType());
 
         AllocateTechnicianResponse.Builder builder = AllocateTechnicianResponse.newBuilder()
                 .setIntentId("")

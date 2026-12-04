@@ -45,6 +45,7 @@ message MediaItemSummary {
   string owner_entity_id = 13;
   string uploader_user_id = 14;
   string organization_id = 15;
+  string original_file_name = 16;
 }
 
 message ReserveMediaResponse {

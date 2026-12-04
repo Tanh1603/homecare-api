@@ -18,7 +18,6 @@ import org.springframework.amqp.core.DirectExchange;
 import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.core.QueueBuilder;
 import org.springframework.amqp.core.TopicExchange;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableScheduling;
@@ -60,10 +59,8 @@ public class MediaSecurityAndRabbitConfig {
     }
 
     @Bean
-    public SupabaseStorageClient supabaseStorageClient(
-            @Value("${supabase.url:https://placeholder.supabase.co}") String supabaseUrl,
-            @Value("${supabase.secret-key:placeholder-secret-key}") String secretKey) {
-        return new SupabaseStorageClient(supabaseUrl, secretKey);
+    public SupabaseStorageClient supabaseStorageClient(MediaSupabaseProperties supabaseProperties) {
+        return new SupabaseStorageClient(supabaseProperties.getUrl(), supabaseProperties.getSecretKey());
     }
 
     @Bean

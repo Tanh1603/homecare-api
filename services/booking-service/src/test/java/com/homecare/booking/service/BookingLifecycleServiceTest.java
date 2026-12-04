@@ -579,7 +579,11 @@ class BookingLifecycleServiceTest {
     void outboxEventTransitionsToDeadAfterMaxRetries() {
         var rabbit = org.mockito.Mockito.mock(org.springframework.amqp.rabbit.core.RabbitTemplate.class);
         doThrow(new RuntimeException("broker down")).when(rabbit).convertAndSend(anyString(), anyString(), anyString());
-        var worker = new BookingOutboxRelayWorker(outboxEventRepository, rabbit);
+        var worker = new BookingOutboxRelayWorker(
+                outboxEventRepository,
+                rabbit,
+                org.mockito.Mockito.mock(com.homecare.booking.client.ProviderGrpcClientAdapter.class),
+                new tools.jackson.databind.ObjectMapper());
         var event = outboxEventRepository.saveAndFlush(com.homecare.booking.entity.BookingOutboxEventEntity.builder()
                 .id(UUID.randomUUID())
                 .aggregateType("Booking")

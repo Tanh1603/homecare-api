@@ -8,6 +8,7 @@ import com.homecare.common.event.DomainEventContracts;
 import com.homecare.common.storage.MediaEventPayloads;
 import com.homecare.common.storage.MediaPurpose;
 import com.homecare.grpc.client.MediaInternalClient;
+import com.homecare.media.v1.GetMediaBatchResponse;
 import com.homecare.media.v1.ListStaleReservationsResponse;
 import com.homecare.media.v1.MediaInternalServiceGrpc.MediaInternalServiceBlockingStub;
 import com.homecare.media.v1.MediaItemSummary;
@@ -23,7 +24,6 @@ import java.util.UUID;
 import net.devh.boot.grpc.client.inject.GrpcClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -45,7 +45,6 @@ public class ProviderMediaAdapter {
 
     private MediaInternalClient overrideClient;
 
-    @Autowired
     public ProviderMediaAdapter(
             ProviderOutboxEventRepository outboxRepository,
             ObjectMapper objectMapper,
@@ -55,12 +54,7 @@ public class ProviderMediaAdapter {
         this.securityProperties = securityProperties;
     }
 
-    ProviderMediaAdapter(
-            MediaInternalClient mediaClient,
-            ProviderOutboxEventRepository outboxRepository,
-            ObjectMapper objectMapper,
-            HomecareSecurityProperties securityProperties) {
-        this(outboxRepository, objectMapper, securityProperties);
+    public void overrideClientForTest(MediaInternalClient mediaClient) {
         this.overrideClient = mediaClient;
     }
 
@@ -93,7 +87,40 @@ public class ProviderMediaAdapter {
                 uploaderUserId, organizationId, purpose, entityType, entityId, mediaIds, List.of(), now);
     }
 
+    public record AuthoritativeMediaItem(
+            UUID mediaId,
+            String bucket,
+            String objectKey,
+            String fileName,
+            String contentType,
+            Long fileSize,
+            String publicUrl,
+            String purpose,
+            String status,
+            String ownerService,
+            String ownerEntityType,
+            String ownerEntityId,
+            String uploaderUserId,
+            UUID organizationId) {}
+
     public List<String> reserveMediaIdsAndEnqueueAttached(
+            String uploaderUserId,
+            UUID organizationId,
+            MediaPurpose purpose,
+            String entityType,
+            UUID entityId,
+            List<UUID> mediaIds,
+            List<UUID> replacedMediaIds,
+            Instant now) {
+        return reserveMediaIdsWithMetadata(
+                uploaderUserId, organizationId, purpose, entityType, entityId, mediaIds, replacedMediaIds, now)
+                .stream()
+                .map(AuthoritativeMediaItem::publicUrl)
+                .filter(url -> url != null && !url.isBlank())
+                .toList();
+    }
+
+    public List<AuthoritativeMediaItem> reserveMediaIdsWithMetadata(
             String uploaderUserId,
             UUID organizationId,
             MediaPurpose purpose,
@@ -144,10 +171,47 @@ public class ProviderMediaAdapter {
                 replaced,
                 now);
         saveOutboxEvent(reservationId, entityType, entityId, DomainEventContracts.MEDIA_ATTACHED, envelope, now);
-        return response == null ? List.of() : response.getItemsList().stream()
-                .map(MediaItemSummary::getPublicUrl)
-                .filter(url -> url != null && !url.isBlank())
-                .toList();
+        return response == null
+                ? List.of()
+                : response.getItemsList().stream().map(ProviderMediaAdapter::toAuthoritativeItem).toList();
+    }
+
+    public List<AuthoritativeMediaItem> getMediaBatch(List<UUID> mediaIds) {
+        if (mediaIds == null || mediaIds.isEmpty()) {
+            return List.of();
+        }
+        try {
+            GetMediaBatchResponse response = requireClient().getMediaBatch(mediaIds);
+            return response == null
+                    ? List.of()
+                    : response.getItemsList().stream().map(ProviderMediaAdapter::toAuthoritativeItem).toList();
+        } catch (StatusRuntimeException ex) {
+            throw translateGrpcError(ex);
+        }
+    }
+
+    private static AuthoritativeMediaItem toAuthoritativeItem(MediaItemSummary item) {
+        UUID mediaId = UUID.fromString(item.getMediaId());
+        UUID orgId = item.getOrganizationId().isBlank() ? null : UUID.fromString(item.getOrganizationId());
+        return new AuthoritativeMediaItem(
+                mediaId,
+                blankToNull(item.getBucket()),
+                blankToNull(item.getObjectKey()),
+                blankToNull(item.getOriginalFileName()),
+                blankToNull(item.getContentType()),
+                item.getSizeBytes() > 0 ? item.getSizeBytes() : null,
+                blankToNull(item.getPublicUrl()),
+                blankToNull(item.getPurpose()),
+                blankToNull(item.getStatus()),
+                blankToNull(item.getOwnerService()),
+                blankToNull(item.getOwnerEntityType()),
+                blankToNull(item.getOwnerEntityId()),
+                blankToNull(item.getUploaderUserId()),
+                orgId);
+    }
+
+    private static String blankToNull(String value) {
+        return (value == null || value.isBlank()) ? null : value.trim();
     }
 
     public void enqueueDetached(
@@ -204,7 +268,7 @@ public class ProviderMediaAdapter {
         }
     }
 
-    @Scheduled(fixedDelayString = "${homecare.media.reconcile-poll-ms:300000}")
+    @Scheduled(fixedDelayString = "${homecare.media.reconcile-poll-ms}")
     public void reconcileStaleReservations() {
         MediaInternalClient client = currentClientOrNull();
         if (client == null) {

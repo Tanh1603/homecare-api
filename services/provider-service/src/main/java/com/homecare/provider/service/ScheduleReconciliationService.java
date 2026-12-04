@@ -1,6 +1,7 @@
 package com.homecare.provider.service;
 
 import com.homecare.common.domain.EntityStatus;
+import com.homecare.provider.config.ProviderScheduleProperties;
 import com.homecare.provider.dto.RecurringScheduleDtos.ScheduleConflictItem;
 import com.homecare.provider.entity.ScheduleException;
 import com.homecare.provider.entity.ScheduleExceptionType;
@@ -28,7 +29,6 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -50,26 +50,27 @@ public class ScheduleReconciliationService {
     private final WeeklyScheduleRuleRepository weeklyRuleRepository;
     private final ScheduleExceptionRepository exceptionRepository;
     private final ScheduleWindowRepository scheduleWindowRepository;
+    private final ProviderScheduleProperties scheduleProperties;
+    private final Clock clock;
 
-    @Value("${homecare.schedule.horizon-days:30}")
-    private int horizonDays = 30;
-
-    private Clock clock = Clock.systemUTC();
+    private Integer horizonDaysOverride;
+    private Clock clockOverride;
 
     public int getHorizonDays() {
-        return Math.max(1, horizonDays);
+        int value = horizonDaysOverride != null ? horizonDaysOverride : scheduleProperties.getHorizonDays();
+        return Math.max(1, value);
     }
 
     public void setHorizonDaysForTest(int horizonDays) {
-        this.horizonDays = horizonDays;
+        this.horizonDaysOverride = horizonDays;
     }
 
     public void setClockForTest(Clock clock) {
-        this.clock = clock == null ? Clock.systemUTC() : clock;
+        this.clockOverride = clock;
     }
 
     public Instant now() {
-        return Instant.now(clock);
+        return Instant.now(clockOverride != null ? clockOverride : clock);
     }
 
     public ZoneId resolveZone(List<WeeklyScheduleRule> rules) {

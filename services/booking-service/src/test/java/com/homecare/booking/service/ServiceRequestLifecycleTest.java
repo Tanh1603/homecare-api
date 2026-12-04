@@ -950,6 +950,194 @@ class ServiceRequestLifecycleTest {
                 .isEqualTo("CONFLICT");
     }
 
+    @Test
+    void rejectsOfferingCategoryMismatchOnIntakeAndFallbackSelection() {
+        String customer = "cat-mismatch-cust-" + UUID.randomUUID();
+        UUID providerId = UUID.randomUUID();
+        UUID fallbackProviderId = UUID.randomUUID();
+        UUID acOffering = UUID.randomUUID();
+
+        when(providerGrpcClient.getServiceCategory("PLUMBING")).thenReturn(
+                GetServiceCategoryResponse.newBuilder()
+                        .setFound(true)
+                        .setCode("PLUMBING")
+                        .setActive(true)
+                        .setMinWorkmanshipDays(7)
+                        .setMaxWorkmanshipDays(90)
+                        .setDefaultWorkmanshipDays(30)
+                        .build());
+        when(providerGrpcClient.verifyOffering(acOffering)).thenReturn(
+                VerifyOfferingResponse.newBuilder()
+                        .setActive(true)
+                        .setProviderId(providerId.toString())
+                        .setCategory("AC_REPAIR_INSTALL")
+                        .setPriceType("QUOTE_REQUIRED")
+                        .setInspectionFee(50_000L)
+                        .setInspectionFeePolicy("CREDIT_FULL")
+                        .build());
+
+        assertThatThrownBy(() -> serviceRequestService.createRequest(
+                customer,
+                "Customer Mismatch",
+                new CreateServiceRequestInput(
+                        "PAID_REPAIR", "PLUMBING", acOffering, "QUOTE_REQUIRED", false, 0L,
+                        null, null, null, providerId, null, "123 Đường A", "Rò nước",
+                        Instant.now().plus(2, ChronoUnit.HOURS), Instant.now().plus(3, ChronoUnit.HOURS))))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("VALIDATION_FAILED");
+
+        ServiceRequestResponse openReq = serviceRequestService.createRequest(
+                customer,
+                "Customer Mismatch",
+                new CreateServiceRequestInput(
+                        "PAID_REPAIR", "PLUMBING", null, "QUOTE_REQUIRED", false, 0L,
+                        null, null, null, providerId, null, "123 Đường A", "Rò nước",
+                        Instant.now().plus(2, ChronoUnit.HOURS), Instant.now().plus(3, ChronoUnit.HOURS)));
+        serviceRequestService.providerReject(orgActor("org-p1", providerId), openReq.id(), "Bận");
+
+        when(providerGrpcClient.verifyOffering(acOffering)).thenReturn(
+                VerifyOfferingResponse.newBuilder()
+                        .setActive(true)
+                        .setProviderId(fallbackProviderId.toString())
+                        .setCategory("AC_REPAIR_INSTALL")
+                        .setPriceType("QUOTE_REQUIRED")
+                        .setInspectionFee(50_000L)
+                        .setInspectionFeePolicy("CREDIT_FULL")
+                        .build());
+
+        assertThatThrownBy(() -> serviceRequestService.customerSelectFallbackProvider(
+                customer,
+                openReq.id(),
+                new SelectFallbackProviderInput(fallbackProviderId, acOffering, "QUOTE_REQUIRED", false, 0L)))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("VALIDATION_FAILED");
+    }
+
+    @Test
+    void revisedQuotationResolvesAuthoritativeCategoryInsteadOfDeviceType() {
+        String customer = "cat-revise-cust-" + UUID.randomUUID();
+        UUID providerId = UUID.randomUUID();
+        UUID deviceId = UUID.randomUUID();
+
+        when(householdClient.verifyDeviceOrFallback(deviceId, customer, "AC_CLEANING_MAINTENANCE"))
+                .thenReturn("AC");
+        when(providerGrpcClient.getServiceCategory("AC_CLEANING_MAINTENANCE")).thenReturn(
+                GetServiceCategoryResponse.newBuilder()
+                        .setFound(true)
+                        .setCode("AC_CLEANING_MAINTENANCE")
+                        .setActive(true)
+                        .setMinWorkmanshipDays(0)
+                        .setMaxWorkmanshipDays(30)
+                        .setDefaultWorkmanshipDays(14)
+                        .build());
+        when(providerGrpcClient.getServiceCategory("AC")).thenReturn(
+                GetServiceCategoryResponse.newBuilder()
+                        .setFound(false)
+                        .build());
+
+        ServiceRequestResponse req = serviceRequestService.createRequest(
+                customer,
+                "Customer Revise",
+                new CreateServiceRequestInput(
+                        "PAID_REPAIR", "AC_CLEANING_MAINTENANCE", null, "QUOTE_REQUIRED", false, 0L,
+                        null, deviceId, null, providerId, null, "123 Đường B", "Vệ sinh máy lạnh",
+                        Instant.now().plus(2, ChronoUnit.HOURS), Instant.now().plus(3, ChronoUnit.HOURS)));
+        serviceRequestService.providerAccept(orgActor("org-p1", providerId), req.id(), 0L);
+
+        QuotationResponse initialQuote = quotationService.issueQuotation(
+                orgActor("org-p1", providerId),
+                req.id(),
+                new CreateQuotationInput(
+                        List.of(new QuotationItemInput("LABOR", "Vệ sinh", 1, 200_000L)),
+                        null, null, null, 14, "Báo giá ban đầu"));
+
+        Instant repairStart = Instant.now().plus(1, ChronoUnit.DAYS);
+        Instant repairEnd = repairStart.plus(1, ChronoUnit.HOURS);
+        QuotationResponse acceptedInitial = quotationService.acceptQuotation(
+                customer, req.id(), initialQuote.id(), new AcceptQuotationInput(1, repairStart, repairEnd));
+
+        BookingEntity repairBooking = bookingRepository.findById(acceptedInitial.repairBookingId()).orElseThrow();
+        repairBooking.setDeviceType("AC");
+        repairBooking.setStatus("IN_PROGRESS");
+        bookingRepository.saveAndFlush(repairBooking);
+
+        ActorContext providerActor = orgActor("org-p1", providerId);
+        // 45 days is valid under fallback [7, 90] for "AC", but MUST fail under authoritative AC_CLEANING_MAINTENANCE [0, 30]
+        assertThatThrownBy(() -> quotationService.issueRevisedQuotation(
+                providerActor,
+                repairBooking.getId(),
+                new QuotationService.CreateRevisedQuotationInput(
+                        List.of(new QuotationItemInput("MATERIAL", "Nạp gas bổ sung", 1, 150_000L)),
+                        "Bổ sung nạp gas",
+                        null,
+                        45)))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("VALIDATION_FAILED");
+
+        QuotationResponse validRevised = quotationService.issueRevisedQuotation(
+                providerActor,
+                repairBooking.getId(),
+                new QuotationService.CreateRevisedQuotationInput(
+                        List.of(new QuotationItemInput("MATERIAL", "Nạp gas bổ sung", 1, 150_000L)),
+                        "Bổ sung nạp gas",
+                        null,
+                        14));
+        QuotationResponse acceptedRevised = quotationService.acceptRevisedQuotation(
+                customer, repairBooking.getId(), validRevised.id(), new AcceptQuotationInput(1));
+        assertThat(acceptedRevised.status()).isEqualTo("ACCEPTED");
+
+        // Verify gRPC unavailability fails closed rather than bypassing category bounds or dropping to deviceType fallback
+        when(providerGrpcClient.getServiceCategory("AC_CLEANING_MAINTENANCE"))
+                .thenThrow(new RuntimeException("provider-service unreachable"));
+        assertThatThrownBy(() -> quotationService.issueRevisedQuotation(
+                providerActor,
+                repairBooking.getId(),
+                new QuotationService.CreateRevisedQuotationInput(
+                        List.of(new QuotationItemInput("MATERIAL", "Kiểm tra lại", 1, 50_000L)),
+                        "Kiểm tra bổ sung",
+                        null,
+                        14)))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("SERVICE_NOT_AVAILABLE");
+
+        // Offering-backed fixed booking without serviceRequestId must also fail closed when verifyOffering fails
+        BookingEntity fixedBooking = bookingRepository.saveAndFlush(BookingEntity.builder()
+                .id(UUID.randomUUID())
+                .requesterProfileId(customer)
+                .serviceId(UUID.randomUUID())
+                .serviceName("Vệ sinh điều hòa")
+                .providerId(providerId)
+                .bookingType("STANDARD")
+                .purpose("REPAIR")
+                .deviceType("AC")
+                .address("123 Đường B")
+                .preferredStart(repairStart)
+                .preferredEnd(repairEnd)
+                .status("IN_PROGRESS")
+                .allocationStatus("ALLOCATED")
+                .quotedPrice(200_000L)
+                .createdAt(Instant.now())
+                .updatedAt(Instant.now())
+                .build());
+        when(providerGrpcClient.verifyOffering(fixedBooking.getServiceId()))
+                .thenThrow(new RuntimeException("provider-service unreachable"));
+        assertThatThrownBy(() -> quotationService.issueRevisedQuotation(
+                providerActor,
+                fixedBooking.getId(),
+                new QuotationService.CreateRevisedQuotationInput(
+                        List.of(new QuotationItemInput("MATERIAL", "Vật tư", 1, 80_000L)),
+                        "Bổ sung vật tư",
+                        null,
+                        45)))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("SERVICE_NOT_AVAILABLE");
+    }
+
     private static ActorContext orgActor(String userId, UUID orgId) {
         return new ActorContext(userId, AccessMode.ORGANIZATION, orgId,
                 Set.of(), Set.of("ORG_ADMIN"), Set.of(), Set.of());

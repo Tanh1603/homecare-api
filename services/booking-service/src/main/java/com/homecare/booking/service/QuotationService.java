@@ -26,6 +26,7 @@ import com.homecare.booking.entity.BookingPurpose;
 import com.homecare.booking.entity.QuotationEntity;
 import com.homecare.booking.entity.QuotationItemEntity;
 import com.homecare.booking.entity.ServiceRequestEntity;
+import com.homecare.booking.exception.BookingErrorCode;
 import com.homecare.booking.repository.BookingOutboxEventRepository;
 import com.homecare.booking.repository.BookingRepository;
 import com.homecare.booking.repository.QuotationItemRepository;
@@ -240,7 +241,7 @@ public class QuotationService {
                 ? Math.min(inspectionFeePaid, itemsTotal) : 0;
 
         if (input.workmanshipDurationDays() != null) {
-            validateWorkmanshipWithCategory(req.getServiceCategory(), input.workmanshipDurationDays());
+            validateWorkmanshipWithCategory(req.getServiceCategory(), input.workmanshipDurationDays(), true);
         }
 
         UUID quoteId = UUID.randomUUID();
@@ -364,12 +365,15 @@ public class QuotationService {
                 ? warrantySnapshotServiceProvider.getIfAvailable()
                 : null;
         if (snapshotService != null) {
+            Integer categoryDefault = quote.getWorkmanshipDurationDays() == null
+                    ? resolveCategoryDefaultWorkmanshipDays(req.getServiceCategory(), true)
+                    : null;
             snapshotService.recordQuotationCommitment(
                     repairBooking.getId(),
                     quote,
                     req.getServiceCategory(),
                     requesterProfileId,
-                    resolveCategoryDefaultWorkmanshipDays(req.getServiceCategory()));
+                    categoryDefault);
         }
 
         publishQuotationEvent("quotation.accepted.v1", quote, requesterProfileId, now);
@@ -483,8 +487,12 @@ public class QuotationService {
             throw new DomainException(CommonErrorCode.CONFLICT,
                     "Chỉ gửi báo giá phát sinh cho lịch đã phân công, đang thực hiện hoặc đang chờ linh kiện.");
         }
+        ResolvedCategory resolvedCategory = workmanshipDurationDays != null
+                ? resolveAuthoritativeServiceCategory(booking)
+                : null;
         if (workmanshipDurationDays != null) {
-            validateWorkmanshipWithCategory(booking.getDeviceType(), workmanshipDurationDays);
+            validateWorkmanshipWithCategory(
+                    resolvedCategory.code(), workmanshipDurationDays, resolvedCategory.authoritative());
         }
         if (quotationRepository.existsByBookingIdAndQuoteKindAndStatus(booking.getId(), QUOTE_KIND_REVISED, "SENT")) {
             throw new DomainException(CommonErrorCode.CONFLICT,
@@ -568,15 +576,16 @@ public class QuotationService {
                 ? warrantySnapshotServiceProvider.getIfAvailable()
                 : null;
         if (snapshotService != null) {
-            String category = (booking.getDeviceType() != null && !booking.getDeviceType().isBlank())
-                    ? booking.getDeviceType()
-                    : booking.getPurpose();
+            ResolvedCategory resolvedCategory = resolveAuthoritativeServiceCategory(booking);
+            Integer categoryDefault = quote.getWorkmanshipDurationDays() == null
+                    ? resolveCategoryDefaultWorkmanshipDays(resolvedCategory.code(), resolvedCategory.authoritative())
+                    : null;
             snapshotService.recordQuotationCommitment(
                     booking.getId(),
                     quote,
-                    category,
+                    resolvedCategory.code(),
                     requesterProfileId,
-                    resolveCategoryDefaultWorkmanshipDays(category));
+                    categoryDefault);
         }
 
         syncLinkedWorkUpdateStatus(bookingId, quoteId, true, requesterProfileId, now);
@@ -844,38 +853,106 @@ public class QuotationService {
         }
     }
 
-    private void validateWorkmanshipWithCategory(String serviceCategory, int durationDays) {
+    private record ResolvedCategory(String code, boolean authoritative) {
+    }
+
+    private ResolvedCategory resolveAuthoritativeServiceCategory(BookingEntity booking) {
+        if (booking.getServiceRequestId() != null) {
+            String reqCategory = requestRepository.findById(booking.getServiceRequestId())
+                    .map(ServiceRequestEntity::getServiceCategory)
+                    .orElse(null);
+            if (reqCategory != null && !reqCategory.isBlank()) {
+                return new ResolvedCategory(reqCategory.trim(), true);
+            }
+        }
         ProviderGrpcClientAdapter grpc = providerGrpcClientProvider != null
                 ? providerGrpcClientProvider.getIfAvailable()
                 : null;
-        if (grpc != null && serviceCategory != null && !serviceCategory.isBlank()) {
-            com.homecare.provider.v1.GetServiceCategoryResponse cat = null;
+        if (grpc != null && booking.getServiceId() != null) {
+            com.homecare.provider.v1.VerifyOfferingResponse offering;
+            try {
+                offering = grpc.verifyOffering(booking.getServiceId());
+            } catch (DomainException ex) {
+                throw ex;
+            } catch (Exception ex) {
+                throw new DomainException(
+                        BookingErrorCode.SERVICE_NOT_AVAILABLE,
+                        "Không thể xác minh danh mục dịch vụ của gói dịch vụ; vui lòng thử lại.");
+            }
+            if (offering != null && !offering.getCategory().isBlank()) {
+                return new ResolvedCategory(offering.getCategory().trim(), true);
+            }
+        }
+        if (booking.getDeviceType() != null && !booking.getDeviceType().isBlank()) {
+            String deviceType = booking.getDeviceType().trim();
+            if (grpc != null) {
+                com.homecare.provider.v1.GetServiceCategoryResponse cat;
+                try {
+                    cat = grpc.getServiceCategory(deviceType);
+                } catch (DomainException ex) {
+                    throw ex;
+                } catch (Exception ex) {
+                    throw new DomainException(
+                            BookingErrorCode.SERVICE_NOT_AVAILABLE,
+                            "Không thể xác minh danh mục dịch vụ; vui lòng thử lại.");
+                }
+                if (cat != null && cat.getFound()) {
+                    return new ResolvedCategory(cat.getCode(), true);
+                }
+            }
+            return new ResolvedCategory(deviceType, false);
+        }
+        return new ResolvedCategory(booking.getPurpose(), false);
+    }
+
+    private void validateWorkmanshipWithCategory(String serviceCategory, int durationDays, boolean authoritative) {
+        ProviderGrpcClientAdapter grpc = providerGrpcClientProvider != null
+                ? providerGrpcClientProvider.getIfAvailable()
+                : null;
+        if (authoritative && grpc != null && serviceCategory != null && !serviceCategory.isBlank()) {
+            com.homecare.provider.v1.GetServiceCategoryResponse cat;
             try {
                 cat = grpc.getServiceCategory(serviceCategory);
+            } catch (DomainException ex) {
+                throw ex;
             } catch (Exception ex) {
-                log.debug("gRPC getServiceCategory fallback for {}: {}", serviceCategory, ex.getMessage());
+                throw new DomainException(
+                        BookingErrorCode.SERVICE_NOT_AVAILABLE,
+                        "Không thể kiểm tra chính sách bảo hành danh mục dịch vụ; vui lòng thử lại.");
             }
-            if (cat != null && cat.getFound()) {
+            if (cat != null) {
+                if (!cat.getFound()) {
+                    throw new DomainException(
+                            CommonErrorCode.VALIDATION_FAILED,
+                            "Unknown ServiceCategory: " + serviceCategory);
+                }
                 WarrantySnapshotService.validateWorkmanshipDuration(
-                        serviceCategory, durationDays, cat.getMinWorkmanshipDays(), cat.getMaxWorkmanshipDays());
+                        cat.getCode().isBlank() ? serviceCategory : cat.getCode(),
+                        durationDays,
+                        cat.getMinWorkmanshipDays(),
+                        cat.getMaxWorkmanshipDays());
                 return;
             }
         }
         WarrantySnapshotService.validateWorkmanshipDuration(serviceCategory, durationDays);
     }
 
-    private Integer resolveCategoryDefaultWorkmanshipDays(String serviceCategory) {
+    private Integer resolveCategoryDefaultWorkmanshipDays(String serviceCategory, boolean authoritative) {
         ProviderGrpcClientAdapter grpc = providerGrpcClientProvider != null
                 ? providerGrpcClientProvider.getIfAvailable()
                 : null;
-        if (grpc != null && serviceCategory != null && !serviceCategory.isBlank()) {
+        if (authoritative && grpc != null && serviceCategory != null && !serviceCategory.isBlank()) {
             try {
                 var cat = grpc.getServiceCategory(serviceCategory);
                 if (cat != null && cat.getFound()) {
                     return cat.getDefaultWorkmanshipDays();
                 }
-            } catch (Exception ignored) {
-                // Fallback to WarrantySnapshotService default.
+            } catch (DomainException ex) {
+                throw ex;
+            } catch (Exception ex) {
+                throw new DomainException(
+                        BookingErrorCode.SERVICE_NOT_AVAILABLE,
+                        "Không thể tải thời hạn bảo hành mặc định của danh mục dịch vụ; vui lòng thử lại.");
             }
         }
         return null;

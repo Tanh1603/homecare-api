@@ -28,7 +28,7 @@ import com.homecare.provider.service.ProviderDomainService;
 
 import tools.jackson.databind.ObjectMapper;
 
-@SpringBootTest
+@SpringBootTest(properties = "spring.task.scheduling.enabled=false")
 @Testcontainers
 class ProviderRatingSyncIT {
 

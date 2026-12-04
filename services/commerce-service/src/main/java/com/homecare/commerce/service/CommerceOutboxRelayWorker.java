@@ -28,7 +28,7 @@ public class CommerceOutboxRelayWorker {
     private final CommerceOutboxEventRepository repository;
     private final RabbitTemplate rabbitTemplate;
 
-    @Scheduled(fixedDelayString = "${homecare.outbox.relay-interval-ms:10000}")
+    @Scheduled(fixedDelayString = "${homecare.outbox.relay-interval-ms}")
     @Transactional
     public void relayPendingEvents() {
         List<CommerceOutboxEventEntity> pending = repository.findPendingDueEvents(Instant.now());

@@ -186,6 +186,62 @@ class LifecycleNotificationConsumerTest {
         assertThat(techInbox).allSatisfy(n -> assertThat(n.title()).contains("thay đổi thời gian"));
     }
 
+    @Test
+    void handlesCredentialRenewalReminderExpiredAndOfferingDeactivatedEventsIdempotently() {
+        String manager1 = "cred-mgr1-" + UUID.randomUUID();
+        String manager2 = "cred-mgr2-" + UUID.randomUUID();
+        String credId = UUID.randomUUID().toString();
+        String offeringId = UUID.randomUUID().toString();
+
+        String reminderEvt = event("evt-cred-rem", DomainEventContracts.CREDENTIAL_RENEWAL_REMINDER, """
+                "credentialId":"%s","credentialTypeName":"Chứng chỉ an toàn điện","expiresAt":"2027-01-15T23:59:59Z","recipientProfileIds":["%s","%s"]
+                """.formatted(credId, manager1, manager2));
+        String expiredEvt = event("evt-cred-exp", DomainEventContracts.CREDENTIAL_EXPIRED, """
+                "credentialId":"%s","credentialTypeName":"Chứng chỉ an toàn điện","recipientProfileIds":["%s"]
+                """.formatted(credId, manager1));
+        String offeringDeactEvt = event("evt-off-deact", DomainEventContracts.OFFERING_DEACTIVATED, """
+                "serviceOfferingId":"%s","serviceName":"Sửa điện tại nhà","reason":"CREDENTIAL_EXPIRED","recipientProfileIds":["%s"]
+                """.formatted(offeringId, manager1));
+
+        consumer.onDomainEvent(reminderEvt);
+        consumer.onDomainEvent(reminderEvt); // idempotent duplicate
+        consumer.onDomainEvent(expiredEvt);
+        consumer.onDomainEvent(offeringDeactEvt);
+
+        var mgr1Inbox = inboxService.inboxPage(manager1, 1, 20).items();
+        assertThat(mgr1Inbox).hasSize(3);
+        assertThat(mgr1Inbox).anySatisfy(n -> {
+            assertThat(n.eventType()).isEqualTo(DomainEventContracts.CREDENTIAL_RENEWAL_REMINDER);
+            assertThat(n.title()).contains("sắp hết hạn");
+            assertThat(n.deeplink()).isEqualTo("/org/services?tab=qualifications#qualifications");
+        });
+        assertThat(mgr1Inbox).anySatisfy(n -> {
+            assertThat(n.eventType()).isEqualTo(DomainEventContracts.CREDENTIAL_EXPIRED);
+            assertThat(n.title()).contains("đã hết hạn");
+        });
+        assertThat(mgr1Inbox).anySatisfy(n -> {
+            assertThat(n.eventType()).isEqualTo(DomainEventContracts.OFFERING_DEACTIVATED);
+            assertThat(n.deeplink()).isEqualTo("/org/services");
+        });
+
+        var mgr2Inbox = inboxService.inboxPage(manager2, 1, 20).items();
+        assertThat(mgr2Inbox).hasSize(1);
+
+        // Technician-scoped credential events notify both technician & org manager with tech workforce deeplink
+        String techProfile = "cred-tech-" + UUID.randomUUID();
+        String mgrTech = "cred-mgrtech-" + UUID.randomUUID();
+        String techId = UUID.randomUUID().toString();
+        consumer.onDomainEvent(event("evt-tech-cred-rem", DomainEventContracts.CREDENTIAL_RENEWAL_REMINDER, """
+                "ownerType":"TECHNICIAN","technicianId":"%s","technicianName":"Nguyễn Văn Đạt","credentialId":"%s","credentialTypeName":"Thẻ an toàn điện","expiresAt":"2027-01-15T23:59:59Z","recipientProfileIds":["%s","%s"]
+                """.formatted(techId, credId, techProfile, mgrTech)));
+
+        var techCredInbox = inboxService.inboxPage(techProfile, 1, 20).items();
+        assertThat(techCredInbox).hasSize(1);
+        assertThat(techCredInbox.getFirst().body()).contains("Nguyễn Văn Đạt");
+        assertThat(techCredInbox.getFirst().deeplink()).isEqualTo("/org/workforce?techId=" + techId);
+        assertThat(inboxService.inboxPage(mgrTech, 1, 20).items()).hasSize(1);
+    }
+
     private String event(String id, String type, String data) {
         return """
                 {"eventId":"%s","eventType":"%s","data":{%s}}

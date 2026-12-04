@@ -1,6 +1,7 @@
 package com.homecare.provider.repository;
 
 import com.homecare.provider.entity.ServiceCategoryEntity;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -12,6 +13,8 @@ import org.springframework.data.jpa.repository.Query;
 public interface ServiceCategoryRepository extends JpaRepository<ServiceCategoryEntity, UUID> {
 
     Optional<ServiceCategoryEntity> findByCodeIgnoreCase(String code);
+
+    List<ServiceCategoryEntity> findByCodeIn(Collection<String> codes);
 
     boolean existsByCodeIgnoreCase(String code);
 

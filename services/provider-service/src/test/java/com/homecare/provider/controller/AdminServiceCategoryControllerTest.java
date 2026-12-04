@@ -70,7 +70,14 @@ class AdminServiceCategoryControllerTest {
                   "iconName": "lock",
                   "displayOrder": 10,
                   "active": true,
-                  "requiresQualification": true,
+                  "requirements": [
+                    {
+                      "credentialTypeId": "22222222-2222-4222-8222-222222222202",
+                      "targetScope": "ORGANIZATION",
+                      "required": true,
+                      "requiresExpiry": true
+                    }
+                  ],
                   "minWorkmanshipDays": 7,
                   "maxWorkmanshipDays": 60,
                   "defaultWorkmanshipDays": 30
@@ -105,7 +112,7 @@ class AdminServiceCategoryControllerTest {
                 .andExpect(status().isNotFound());
 
         // Reactivate restores original ID and code
-        mvc.perform(patch("/api/v1/admin/service-categories/{id}/status", createdId)
+        String reactivateBody = mvc.perform(patch("/api/v1/admin/service-categories/{id}/status", createdId)
                         .with(jwt().jwt(j -> j.subject("admin-1")
                                 .claim("app_metadata", Map.of("roles", List.of("ADMIN"))))
                                 .authorities(new SimpleGrantedAuthority("ROLE_" + RbacConstants.ROLE_ADMIN)))
@@ -113,6 +120,50 @@ class AdminServiceCategoryControllerTest {
                         .content("{\"active\":true}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.id").value(createdId))
-                .andExpect(jsonPath("$.data.active").value(true));
+                .andExpect(jsonPath("$.data.active").value(true))
+                .andReturn().getResponse().getContentAsString();
+
+        var mapper = tools.jackson.databind.json.JsonMapper.builder().build();
+        long currentVersion = mapper.readTree(reactivateBody).path("data").path("version").asLong();
+
+        // Sequential update using matching technical version succeeds and advances version
+        String updatedBody = mvc.perform(patch("/api/v1/admin/service-categories/{id}", createdId)
+                        .with(jwt().jwt(j -> j.subject("admin-1")
+                                .claim("app_metadata", Map.of("roles", List.of("ADMIN"))))
+                                .authorities(new SimpleGrantedAuthority("ROLE_" + RbacConstants.ROLE_ADMIN)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Sửa khóa thông minh Pro\",\"version\":" + currentVersion + "}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.name").value("Sửa khóa thông minh Pro"))
+                .andExpect(jsonPath("$.data.policyVersion").value(1))
+                .andReturn().getResponse().getContentAsString();
+        long nextVersion = mapper.readTree(updatedBody).path("data").path("version").asLong();
+
+        // Sequential stale update with earlier version returns 409 CONFLICT without overwriting
+        mvc.perform(patch("/api/v1/admin/service-categories/{id}", createdId)
+                        .with(jwt().jwt(j -> j.subject("admin-2")
+                                .claim("app_metadata", Map.of("roles", List.of("ADMIN"))))
+                                .authorities(new SimpleGrantedAuthority("ROLE_" + RbacConstants.ROLE_ADMIN)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Stale overwrite\",\"version\":" + currentVersion + "}"))
+                .andExpect(status().isConflict());
+
+        // Stale status toggle returns 409 CONFLICT, while matching version succeeds
+        mvc.perform(patch("/api/v1/admin/service-categories/{id}/status", createdId)
+                        .with(jwt().jwt(j -> j.subject("admin-2")
+                                .claim("app_metadata", Map.of("roles", List.of("ADMIN"))))
+                                .authorities(new SimpleGrantedAuthority("ROLE_" + RbacConstants.ROLE_ADMIN)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"active\":false,\"version\":" + currentVersion + "}"))
+                .andExpect(status().isConflict());
+
+        mvc.perform(patch("/api/v1/admin/service-categories/{id}/status", createdId)
+                        .with(jwt().jwt(j -> j.subject("admin-1")
+                                .claim("app_metadata", Map.of("roles", List.of("ADMIN"))))
+                                .authorities(new SimpleGrantedAuthority("ROLE_" + RbacConstants.ROLE_ADMIN)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"active\":false,\"version\":" + nextVersion + "}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.active").value(false));
     }
 }

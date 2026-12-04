@@ -41,7 +41,7 @@ public class ServiceRequestTtlWorker {
     public record TtlRunSummary(int providerTimeouts, int expiredQuotations, int expiryWarnings, int expiredRequests) {
     }
 
-    @Scheduled(fixedDelayString = "${homecare.service-request.ttl-poll-ms:60000}")
+    @Scheduled(fixedDelayString = "${homecare.service-request.ttl-poll-ms}")
     public void scheduledRun() {
         processTimeouts(Instant.now());
     }

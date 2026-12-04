@@ -19,7 +19,7 @@ public class WarrantyClaimSlaWorker {
 
     private final WarrantyClaimService warrantyClaimService;
 
-    @Scheduled(fixedDelayString = "${homecare.booking.warranty-claim-sla-poll-ms:60000}")
+    @Scheduled(fixedDelayString = "${homecare.booking.warranty-claim-sla-poll-ms}")
     public void scheduledRun() {
         processOverdueClaims(Instant.now().truncatedTo(ChronoUnit.MILLIS));
     }

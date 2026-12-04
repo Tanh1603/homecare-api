@@ -292,13 +292,16 @@ public class BookingExecutionService {
                         booking.getId(),
                         targetTechnicianId,
                         booking.getProviderId(),
-                        reason);
+                        reason,
+                        booking.getServiceId(),
+                        booking.getDeviceType());
             }
             if (resp != null && !resp.getAllocated()) {
-                throw new DomainException(CommonErrorCode.CONFLICT,
-                        resp.getFailureReason().isBlank()
-                                ? "Technician does not belong to this organization or is unavailable."
-                                : resp.getFailureReason());
+                throw new DomainException(
+                        CommonErrorCode.CONFLICT,
+                        BookingLifecycleService.mapAllocationFailureReason(
+                                resp.getFailureReason(),
+                                "Technician does not belong to this organization or is unavailable."));
             }
             if (resp != null && !resp.getTechnicianId().isBlank()) {
                 booking.setAssignedTechnicianId(UUID.fromString(resp.getTechnicianId()));

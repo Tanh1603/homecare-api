@@ -102,8 +102,9 @@ public class OrganizationController {
             if (!OrganizationDomainService.isSafeEvidenceObjectKey(objectKey)) {
                 return ResponseEntity.badRequest().build();
             }
-            organizationService.assertEvidenceObjectKeyAuthorized(id, jwt.getSubject(), isAdmin, objectKey);
-            signedUrl = evidenceStorageService.createSignedReadUrl(objectKey);
+            String resolvedBucket = organizationService.resolveAuthorizedEvidenceBucket(
+                    id, jwt.getSubject(), isAdmin, objectKey);
+            signedUrl = evidenceStorageService.createSignedReadUrl(resolvedBucket, objectKey);
         }
         return ResponseEntity.ok(responseFactory.ok(
                 ApiMessages.RETRIEVED,
