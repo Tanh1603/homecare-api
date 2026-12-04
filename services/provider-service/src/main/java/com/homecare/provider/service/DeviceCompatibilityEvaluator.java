@@ -44,10 +44,7 @@ public class DeviceCompatibilityEvaluator {
             "BOOLEAN_SUPPORTED_BY_LINKED", "RANGE", "EXACT");
     private static final Map<String, Set<String>> CANONICAL_SPEC_UNITS = Map.of(
             "cooling_capacity_btu", Set.of("BTU"),
-            "load_capacity_kg", Set.of("KG"),
-            "capacity_liters", Set.of("L", "LITER", "LITERS"),
-            "tank_volume_l", Set.of("L", "LITER", "LITERS"),
-            "power_w", Set.of("W", "WATT", "KW"));
+            "load_capacity_kg", Set.of("KG"));
 
     private final ServiceCategoryFieldRepository fieldRepository;
 

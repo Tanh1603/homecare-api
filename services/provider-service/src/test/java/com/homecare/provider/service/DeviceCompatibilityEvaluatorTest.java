@@ -207,6 +207,23 @@ class DeviceCompatibilityEvaluatorTest {
                 .isInstanceOf(DomainException.class)
                 .satisfies(ex -> assertThat(((DomainException) ex).errorCode()).isEqualTo(CommonErrorCode.VALIDATION_FAILED.name()));
 
+        // Single linked field with incompatible unit (kg linked to cooling_capacity_btu) must also fail validation
+        assertThatThrownBy(() -> providerDomainService.saveOffering(null, new OfferingInput(
+                ProviderDataInitializer.PROVIDER_1_ID, "Mismatched single unit", catCode,
+                "Chi tiết", 280_000L, 60, false, ServicePriceType.FIXED, null,
+                InspectionFeePolicy.NO_FEE, 14, PublicationStatus.DRAFT,
+                "Mô tả", null, null, null, null, false, List.of(),
+                Map.of("load_capacity_kg", 10),
+                CompatibilityMode.RESTRICTED,
+                new DeviceCompatibilitySpec(
+                        List.of("AIR_CONDITIONER"),
+                        List.of(),
+                        List.of(new DeviceAttributeRule(
+                                "cooling_capacity_btu", "load_capacity_kg", "LTE_LINKED",
+                                null, null, null, null)))), orgActor))
+                .isInstanceOf(DomainException.class)
+                .satisfies(ex -> assertThat(((DomainException) ex).errorCode()).isEqualTo(CommonErrorCode.VALIDATION_FAILED.name()));
+
         // Unsupported comparator combination (LTE_LINKED on BOOLEAN field) must fail validation
         assertThatThrownBy(() -> providerDomainService.saveOffering(null, new OfferingInput(
                 ProviderDataInitializer.PROVIDER_1_ID, "Invalid comparator", catCode,
