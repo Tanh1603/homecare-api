@@ -97,7 +97,6 @@ public class ServiceCatalogSearchService {
         List<ValidatedAttributeFilter> attrFilters = validateAttributeFilters(normCategory, criteria.attributeFilters());
 
         if (!isPostgreSql()) {
-            // H2 in-memory test profile reuses existing JPA catalog search instead of duplicating search logic.
             return providerDomainService.offeringsPage(normCategory, criteria.providerId(), criteria.q(), false, safePage, safeSize);
         }
 
@@ -119,7 +118,7 @@ public class ServiceCatalogSearchService {
                                 AND NOT EXISTS (
                                     SELECT 1 FROM credentials cred
                                     WHERE cred.owner_type = 'ORGANIZATION'
-                                      AND cred.owner_id = COALESCE(p.organization_id, o.provider_id)
+                                      AND cred.owner_id = o.provider_id
                                       AND cred.credential_type_id = req.credential_type_id
                                       AND cred.status = 'VERIFIED'
                                       AND (cred.expires_at IS NULL OR cred.expires_at > :now)
@@ -140,7 +139,7 @@ public class ServiceCatalogSearchService {
                                     AND UPPER(t.status) = 'ACTIVE'
                                     AND t.specialties IS NOT NULL
                                     AND EXISTS (
-                                        SELECT 1 FROM unnest(regexp_split_to_array(UPPER(TRIM(t.specialties)), '\\s*,\\s*')) AS sp(token)
+                                        SELECT 1 FROM unnest(regexp_split_to_array(normalize(UPPER(TRIM(t.specialties)), NFC), '\\s*,\\s*')) AS sp(token)
                                         WHERE sp.token = 'ALL'
                                            OR sp.token = UPPER(c.code)
                                            OR (UPPER(c.code) IN ('AC_CLEANING_MAINTENANCE', 'AC_REPAIR_INSTALL')

@@ -13,6 +13,8 @@ import com.homecare.provider.repository.ServiceCategoryRepository;
 import com.homecare.provider.repository.ServiceOfferingRepository;
 import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -48,6 +50,8 @@ public class ServiceCategoryFieldService {
     private final ServiceOfferingRepository offeringRepository;
     private final DynamicOfferingAttributeValidator attributeValidator;
     private final DeviceCompatibilityEvaluator compatibilityEvaluator;
+    private final ProviderOutboxPublisher outboxPublisher;
+    private final Clock clock;
 
     public record ServiceCategoryFieldResponse(
             UUID id,
@@ -147,7 +151,7 @@ public class ServiceCategoryFieldService {
 
     @Transactional
     public ServiceCategoryFieldResponse createField(UUID categoryId, CreateCategoryFieldRequest req) {
-        requireCategory(categoryId);
+        ServiceCategoryEntity category = requireCategory(categoryId);
         if (req == null) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Request body is required.");
         }
@@ -192,7 +196,11 @@ public class ServiceCategoryFieldService {
                 .maxLength(req.fieldType() == ServiceCategoryFieldType.TEXT ? req.maxLength() : null)
                 .options(normalizedOptions)
                 .build();
-        return ServiceCategoryFieldResponse.from(fieldRepository.saveAndFlush(entity));
+        ServiceCategoryFieldEntity saved = fieldRepository.saveAndFlush(entity);
+        if (saved.isActive() && saved.isRequired()) {
+            reconcilePublishedOfferingsAfterFieldPolicyChange(category);
+        }
+        return ServiceCategoryFieldResponse.from(saved);
     }
 
     @Transactional
@@ -210,7 +218,8 @@ public class ServiceCategoryFieldService {
             throw new DomainException(CommonErrorCode.CONFLICT,
                     "fieldType is immutable once created to protect existing offering attributes.");
         }
-        if (Boolean.FALSE.equals(req.active()) && entity.isActive()) {
+        boolean wasActive = entity.isActive();
+        if (Boolean.FALSE.equals(req.active()) && wasActive) {
             assertNotReferencedByPublishedCompatibility(category.getCode(), entity.getCode());
         }
 
@@ -269,7 +278,7 @@ public class ServiceCategoryFieldService {
         entity.setOptions(nextOptions);
 
         ServiceCategoryFieldEntity saved = fieldRepository.saveAndFlush(entity);
-        if (policyTightened) {
+        if (policyTightened || (!wasActive && saved.isActive() && saved.isRequired())) {
             reconcilePublishedOfferingsAfterFieldPolicyChange(category);
         }
         return ServiceCategoryFieldResponse.from(saved);
@@ -286,11 +295,16 @@ public class ServiceCategoryFieldService {
                 .orElseThrow(() -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND,
                         "Category field not found."));
         verifyExpectedVersion(entity, req.version());
-        if (Boolean.FALSE.equals(req.active()) && entity.isActive()) {
+        boolean wasActive = entity.isActive();
+        if (Boolean.FALSE.equals(req.active()) && wasActive) {
             assertNotReferencedByPublishedCompatibility(category.getCode(), entity.getCode());
         }
         entity.setActive(req.active());
-        return ServiceCategoryFieldResponse.from(fieldRepository.saveAndFlush(entity));
+        ServiceCategoryFieldEntity saved = fieldRepository.saveAndFlush(entity);
+        if (!wasActive && saved.isActive() && saved.isRequired()) {
+            reconcilePublishedOfferingsAfterFieldPolicyChange(category);
+        }
+        return ServiceCategoryFieldResponse.from(saved);
     }
 
     private void assertNotReferencedByPublishedCompatibility(String categoryCode, String fieldCode) {
@@ -347,16 +361,35 @@ public class ServiceCategoryFieldService {
     }
 
     private void reconcilePublishedOfferingsAfterFieldPolicyChange(ServiceCategoryEntity category) {
-        category.setPolicyVersion(Math.max(1, category.getPolicyVersion()) + 1);
+        int nextPolicyVersion = Math.max(1, category.getPolicyVersion()) + 1;
+        category.setPolicyVersion(nextPolicyVersion);
         categoryRepository.save(category);
         List<ServiceOffering> activeOfferings = offeringRepository.findByCategoryIgnoreCaseAndActiveTrue(category.getCode());
+        List<ServiceOffering> toDeactivate = new ArrayList<>();
         for (ServiceOffering offering : activeOfferings) {
             List<String> attrIssues = attributeValidator.evaluateRequiredForPublish(category.getId(), offering.getAttributes());
             List<String> compatIssues = compatibilityEvaluator.evaluatePublishReadiness(offering);
             if (!attrIssues.isEmpty() || !compatIssues.isEmpty()) {
                 offering.transitionTo(PublicationStatus.INACTIVE);
-                offeringRepository.save(offering);
+                toDeactivate.add(offering);
             }
+        }
+        if (toDeactivate.isEmpty()) {
+            return;
+        }
+        offeringRepository.saveAll(toDeactivate);
+        Instant now = clock.instant();
+        Map<UUID, List<String>> recipientsByProvider = new HashMap<>();
+        for (ServiceOffering offering : toDeactivate) {
+            List<String> recipients = recipientsByProvider.computeIfAbsent(
+                    offering.getProviderId(),
+                    outboxPublisher::resolveServiceManagerRecipients);
+            outboxPublisher.enqueueOfferingDeactivatedEvent(
+                    offering,
+                    "DYNAMIC_FIELD_POLICY_CHANGED",
+                    nextPolicyVersion,
+                    recipients,
+                    now);
         }
     }
 

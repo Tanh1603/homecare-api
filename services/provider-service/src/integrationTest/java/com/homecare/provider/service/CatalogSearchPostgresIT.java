@@ -15,12 +15,21 @@ import com.homecare.provider.dto.ProviderDtos.UpsertServiceCoverageRequest;
 import com.homecare.provider.entity.CompatibilityMode;
 import com.homecare.provider.entity.DeviceCompatibilitySpec;
 import com.homecare.provider.entity.InspectionFeePolicy;
+import com.homecare.provider.entity.ProviderEntity;
 import com.homecare.provider.entity.PublicationStatus;
 import com.homecare.provider.entity.ServiceOffering;
 import com.homecare.provider.entity.ServicePriceType;
+import com.homecare.provider.entity.Technician;
 import com.homecare.provider.media.ProviderMediaAdapter;
+import com.homecare.provider.organization.entity.LegalEntityType;
+import com.homecare.provider.organization.entity.OrganizationEntity;
+import com.homecare.provider.organization.entity.OrganizationStatus;
+import com.homecare.provider.organization.entity.OrganizationType;
+import com.homecare.provider.organization.repository.OrganizationRepository;
 import com.homecare.provider.organization.service.SupabaseRoleClient;
+import com.homecare.provider.repository.ProviderRepository;
 import com.homecare.provider.repository.ServiceOfferingRepository;
+import com.homecare.provider.repository.TechnicianRepository;
 import com.homecare.provider.service.ServiceCatalogSearchService.CatalogSearchCriteria;
 import java.util.List;
 import java.util.Map;
@@ -61,6 +70,15 @@ class CatalogSearchPostgresIT {
 
     @Autowired
     private ServiceOfferingRepository offeringRepository;
+
+    @Autowired
+    private ProviderRepository providerRepository;
+
+    @Autowired
+    private OrganizationRepository organizationRepository;
+
+    @Autowired
+    private TechnicianRepository technicianRepository;
 
     @MockitoBean
     private ProviderMediaAdapter mediaAdapter;
@@ -239,5 +257,86 @@ class CatalogSearchPostgresIT {
         assertThat(page.items()).extracting(ServiceOfferingResponse::id)
                 .containsExactly(qualOfferingId)
                 .doesNotContain(unqualOfferingId);
+
+        // Regression: providerId != organizationId uses canonical ownerId=o.provider_id and Vietnamese specialty matching
+        java.util.UUID distinctOrgId = java.util.UUID.randomUUID();
+        java.util.UUID distinctProviderId = java.util.UUID.randomUUID();
+        java.util.UUID distinctTechId = java.util.UUID.randomUUID();
+        java.util.UUID distinctOfferingId = java.util.UUID.randomUUID();
+
+        java.time.Instant now = java.time.Instant.now();
+        organizationRepository.saveAndFlush(OrganizationEntity.builder()
+                .id(distinctOrgId)
+                .name("Org Tách Biệt ID")
+                .ownerUserId("owner-distinct")
+                .type(OrganizationType.SERVICE)
+                .legalEntityType(LegalEntityType.COMPANY)
+                .status(OrganizationStatus.APPROVED)
+                .phone("0901112233")
+                .city("TP. Hồ Chí Minh")
+                .address("789 Hai Bà Trưng, Q1")
+                .createdAt(now)
+                .updatedAt(now)
+                .build());
+        providerRepository.saveAndFlush(ProviderEntity.builder()
+                .id(distinctProviderId)
+                .organizationId(distinctOrgId)
+                .ownerProfileId("owner-distinct")
+                .name("Provider Khác Org ID")
+                .city("TP. Hồ Chí Minh")
+                .phone("0901112233")
+                .ratingAvg(4.9)
+                .status("ACTIVE")
+                .createdAt(now)
+                .build());
+        technicianRepository.saveAndFlush(Technician.builder()
+                .id(distinctTechId)
+                .providerId(distinctProviderId)
+                .profileId("tech-distinct-1")
+                .fullName("Thợ Điện Lạnh")
+                .specialties("Điện lạnh")
+                .status("ACTIVE")
+                .createdAt(now)
+                .build());
+
+        java.util.UUID orgCredTypeId = jdbcTemplate.queryForObject(
+                "SELECT r.credential_type_id FROM category_requirements r JOIN service_categories c ON c.id = r.category_id "
+                        + "WHERE c.code = 'AC_REPAIR_INSTALL' AND r.target_scope = 'ORGANIZATION' AND r.required = TRUE LIMIT 1",
+                java.util.UUID.class);
+        if (orgCredTypeId != null) {
+            java.util.UUID orgCredId = java.util.UUID.randomUUID();
+            jdbcTemplate.update("""
+                    INSERT INTO credentials (id, owner_type, owner_id, credential_type_id, status, expires_at, created_at, updated_at)
+                    VALUES (?, 'ORGANIZATION', ?, ?, 'VERIFIED', NOW() + INTERVAL '365 days', NOW(), NOW())
+                    """, orgCredId, distinctProviderId, orgCredTypeId);
+            jdbcTemplate.update("""
+                    INSERT INTO credential_documents (id, credential_id, object_key, file_name, created_at)
+                    VALUES (?, ?, 'credentials/org-cert.pdf', 'org-cert.pdf', NOW())
+                    """, java.util.UUID.randomUUID(), orgCredId);
+        }
+
+        offeringRepository.saveAndFlush(ServiceOffering.builder()
+                .id(distinctOfferingId)
+                .providerId(distinctProviderId)
+                .name("Sửa điều hòa Org ID tách biệt")
+                .category("AC_REPAIR_INSTALL")
+                .basePrice(450_000L)
+                .estimatedDurationMinutes(60)
+                .active(true)
+                .priceType(ServicePriceType.FIXED)
+                .inspectionFee(0L)
+                .inspectionFeePolicy(InspectionFeePolicy.NO_FEE)
+                .workmanshipDurationDays(30)
+                .publicationStatus(PublicationStatus.PUBLISHED)
+                .shortDescription("Hợp lệ với providerId != organizationId")
+                .compatibilityMode(CompatibilityMode.NOT_APPLICABLE)
+                .createdAt(java.time.Instant.now())
+                .build());
+
+        var distinctPage = searchService.searchPublicCatalog(new CatalogSearchCriteria(
+                null, "AC_REPAIR_INSTALL", distinctProviderId, null, null, null,
+                null, null, null, Map.of(), "rating", 1, 20));
+        assertThat(distinctPage.items()).extracting(ServiceOfferingResponse::id)
+                .containsExactly(distinctOfferingId);
     }
 }

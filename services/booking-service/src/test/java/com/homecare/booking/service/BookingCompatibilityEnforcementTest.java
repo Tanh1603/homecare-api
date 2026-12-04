@@ -205,6 +205,56 @@ class BookingCompatibilityEnforcementTest {
                 .isInstanceOf(DomainException.class)
                 .satisfies(ex -> assertThat(((DomainException) ex).errorCode()).isEqualTo("DEVICE_INCOMPATIBLE"));
 
+        // QUOTE_REQUIRED ServiceRequest with UNKNOWN compatibility must also fail-closed (not treated as compatible)
+        when(providerGrpcClient.checkDeviceCompatibility(
+                eq(serviceOfferingId), eq("WASHING_MACHINE"), eq("LG"), eq("FV1409"), anyString()))
+                .thenReturn(new CompatibilityCheckResult(
+                        "UNKNOWN", List.of("Thiếu thông số công suất"), List.of("cooling_capacity_btu")));
+
+        assertThatThrownBy(() -> serviceRequestService.createRequest(
+                "cust-req-1", "Khách hàng",
+                new CreateServiceRequestInput(
+                        "PAID_REPAIR",
+                        "AC_CLEANING_MAINTENANCE",
+                        serviceOfferingId,
+                        "QUOTE_REQUIRED",
+                        false,
+                        0L,
+                        deviceId,
+                        null,
+                        null,
+                        providerId,
+                        null,
+                        "123 Lê Lợi",
+                        "Khảo sát điều hòa",
+                        Instant.now().plus(2, ChronoUnit.HOURS),
+                        null,
+                        "NO_FEE")))
+                .isInstanceOf(DomainException.class)
+                .satisfies(ex -> assertThat(((DomainException) ex).errorCode()).isEqualTo("DEVICE_COMPATIBILITY_UNKNOWN"));
+
+        // Category-only diagnostic ServiceRequest without serviceOfferingId remains allowed
+        ServiceRequestResponse categoryOnlyReq = serviceRequestService.createRequest(
+                "cust-req-cat-only", "Khách hàng khảo sát",
+                new CreateServiceRequestInput(
+                        "PAID_REPAIR",
+                        "AC_CLEANING_MAINTENANCE",
+                        null,
+                        "QUOTE_REQUIRED",
+                        true,
+                        0L,
+                        deviceId,
+                        null,
+                        null,
+                        providerId,
+                        null,
+                        "123 Lê Lợi",
+                        "Khảo sát tổng quát chưa chọn gói",
+                        Instant.now().plus(2, ChronoUnit.HOURS),
+                        null,
+                        "NO_FEE"));
+        assertThat(categoryOnlyReq.id()).isNotNull();
+
         // Warranty claim request still succeeds without blocking compatibility check
         UUID warrantyId = UUID.randomUUID();
         when(householdVerificationClient.checkWarrantyStatus(eq(warrantyId), eq("cust-req-2")))

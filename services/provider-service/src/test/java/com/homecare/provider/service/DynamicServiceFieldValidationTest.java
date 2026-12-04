@@ -24,6 +24,7 @@ import com.homecare.provider.entity.ServiceCategoryFieldOption;
 import com.homecare.provider.entity.ServiceCategoryFieldType;
 import com.homecare.provider.entity.ServicePriceType;
 import com.homecare.provider.media.ProviderMediaAdapter;
+import com.homecare.provider.organization.repository.ProviderOutboxEventRepository;
 import com.homecare.provider.organization.service.SupabaseRoleClient;
 import com.homecare.provider.service.ServiceCategoryFieldService.CreateCategoryFieldRequest;
 import com.homecare.provider.service.ServiceCategoryFieldService.ReorderCategoryFieldsRequest;
@@ -64,6 +65,9 @@ class DynamicServiceFieldValidationTest {
 
     @Autowired
     private com.homecare.provider.repository.ServiceCategoryRepository categoryRepository;
+
+    @Autowired
+    private ProviderOutboxEventRepository outboxEventRepository;
 
     @Autowired
     private WebApplicationContext webApplicationContext;
@@ -293,5 +297,42 @@ class DynamicServiceFieldValidationTest {
         var reloadedNonCompliant = allOfferings.stream().filter(o -> o.id().equals(willBecomeNonCompliant.id())).findFirst().orElseThrow();
         assertThat(reloadedCompliant.publicationStatus()).isEqualTo(PublicationStatus.PUBLISHED);
         assertThat(reloadedNonCompliant.publicationStatus()).isEqualTo(PublicationStatus.INACTIVE);
+        assertThat(outboxEventRepository.findAll()).anySatisfy(ev -> {
+            assertThat(ev.getAggregateId()).isEqualTo(willBecomeNonCompliant.id());
+            assertThat(ev.getEventType()).isEqualTo(com.homecare.common.event.DomainEventContracts.OFFERING_DEACTIVATED);
+            assertThat(ev.getPayloadJson()).contains("DYNAMIC_FIELD_POLICY_CHANGED");
+        });
+
+        // 4. Creating a new required=true, active=true field reconciles & deactivates newly non-compliant PUBLISHED offering
+        fieldService.createField(cat.id(), new CreateCategoryFieldRequest(
+                "newly_required_spec", "Thông số mới bắt buộc", null,
+                ServiceCategoryFieldType.TEXT, true, true, true, 4, null,
+                null, null, 50, List.of()));
+        var afterCreate = providerDomainService.offeringsPage(catCode, ProviderDataInitializer.PROVIDER_1_ID, null, true, 1, 20)
+                .items().stream().filter(o -> o.id().equals(compliant.id())).findFirst().orElseThrow();
+        assertThat(afterCreate.publicationStatus()).isEqualTo(PublicationStatus.INACTIVE);
+
+        // 5. Reactivating an inactive required field reconciles & deactivates newly non-compliant PUBLISHED offering
+        var reactivatedTarget = providerDomainService.saveOffering(null, new OfferingInput(
+                ProviderDataInitializer.PROVIDER_1_ID, "Dịch vụ kiểm tra kích hoạt lại", catCode,
+                "Mô tả", 310_000L, 60, false, ServicePriceType.FIXED, null,
+                InspectionFeePolicy.NO_FEE, 30, PublicationStatus.DRAFT,
+                "Tóm tắt", null, null, null, null, false, List.of(),
+                Map.of("heat_mode", "HEAT_PUMP", "max_kg", 10, "extra_note", "OK", "newly_required_spec", "V1")), orgActor);
+        providerDomainService.replaceOfferingCoverage(
+                reactivatedTarget.id(),
+                new UpsertServiceCoverageRequest(List.of(new CoverageAreaItem("79", "PROVINCE", true))),
+                orgActor);
+        providerDomainService.publishOffering(reactivatedTarget.id(), orgActor);
+
+        var inactiveReqField = fieldService.createField(cat.id(), new CreateCategoryFieldRequest(
+                "reactivated_req", "Trường kích hoạt lại", null,
+                ServiceCategoryFieldType.BOOLEAN, true, false, false, 5, null,
+                null, null, null, List.of()));
+        fieldService.updateFieldStatus(cat.id(), inactiveReqField.id(),
+                new UpdateCategoryFieldStatusRequest(true, inactiveReqField.version()));
+        var afterReactivate = providerDomainService.offeringsPage(catCode, ProviderDataInitializer.PROVIDER_1_ID, null, true, 1, 20)
+                .items().stream().filter(o -> o.id().equals(reactivatedTarget.id())).findFirst().orElseThrow();
+        assertThat(afterReactivate.publicationStatus()).isEqualTo(PublicationStatus.INACTIVE);
     }
 }
