@@ -193,7 +193,10 @@ public class ProviderSecurityAndGrpcConfig {
                                 "/api/v1/technicians/*/weekly-schedules",
                                 "/api/v1/technicians/*/weekly-schedules/**",
                                 "/api/v1/technicians/*/schedule-exceptions",
-                                "/api/v1/technicians/*/schedule-exceptions/**")
+                                "/api/v1/technicians/*/schedule-exceptions/**",
+                                "/api/v1/providers/current/**",
+                                "/api/v1/providers/*/manage-profile",
+                                "/api/v1/services/*/publish-readiness")
                         .authenticated()
                         .requestMatchers(HttpMethod.GET,
                                 "/api/v1/service-categories", "/api/v1/service-categories/**",

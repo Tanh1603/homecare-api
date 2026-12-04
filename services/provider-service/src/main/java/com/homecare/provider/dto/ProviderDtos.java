@@ -75,7 +75,19 @@ public final class ProviderDtos {
             @Pattern(regexp = ".*\\S.*") @Size(max = 255) String name,
             @Size(max = 1000) String description,
             @Pattern(regexp = ".*\\S.*") @Size(max = 255) String city,
-            @Pattern(regexp = ".*\\S.*") @Size(max = 255) String phone) {}
+            @Pattern(regexp = ".*\\S.*") @Size(max = 255) String phone,
+            UUID logoMediaId,
+            Boolean clearLogo,
+            UUID coverMediaId,
+            Boolean clearCover,
+            @Size(max = 300) String shortIntro,
+            @Size(max = 4000) String detailedDescription,
+            @Size(max = 50) String publicPhone,
+            @Size(max = 255) String publicEmail) {
+        public ProviderInput(String name, String description, String city, String phone) {
+            this(name, description, city, phone, null, null, null, null, null, null, null, null);
+        }
+    }
 
     private ProviderDtos() {
     }
@@ -131,6 +143,33 @@ public final class ProviderDtos {
         }
     }
 
+    public record VerifiedCategoryBadge(String code, String name) {}
+
+    public record ProviderManageProfileResponse(
+            UUID id,
+            UUID organizationId,
+            String name,
+            String city,
+            String description,
+            UUID logoMediaId,
+            String logoUrl,
+            UUID coverMediaId,
+            String coverUrl,
+            String shortIntro,
+            String detailedDescription,
+            String publicPhone,
+            String publicEmail,
+            boolean identityVerified,
+            List<VerifiedCategoryBadge> verifiedCategories,
+            int coverageAreasCount,
+            int publishedOfferingsCount,
+            double ratingAvg,
+            int reviewCount,
+            String status,
+            int completenessPercent,
+            List<String> missingProfileFields,
+            Long version) {}
+
     public record ProviderResponse(
             UUID id,
             String name,
@@ -139,7 +178,29 @@ public final class ProviderDtos {
             String phone,
             double ratingAvg,
             int reviewCount,
-            String status) {
+            String status,
+            String logoUrl,
+            String coverUrl,
+            String shortIntro,
+            String detailedDescription,
+            String publicPhone,
+            String publicEmail,
+            boolean identityVerified,
+            List<VerifiedCategoryBadge> verifiedCategories,
+            List<CoverageAreaItem> coverageAreas) {
+        public ProviderResponse(
+                UUID id,
+                String name,
+                String description,
+                String city,
+                String phone,
+                double ratingAvg,
+                int reviewCount,
+                String status) {
+            this(id, name, description, city, phone, ratingAvg, reviewCount, status,
+                    null, null, null, null, null, null, false, List.of(), List.of());
+        }
+
         public ProviderResponse(
                 UUID id,
                 String name,

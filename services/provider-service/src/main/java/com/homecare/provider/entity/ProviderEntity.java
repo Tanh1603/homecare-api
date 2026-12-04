@@ -45,6 +45,30 @@ public class ProviderEntity {
     @Column(nullable = false)
     private String phone;
 
+    @Column(name = "logo_media_id")
+    private UUID logoMediaId;
+
+    @Column(name = "logo_url", length = 500)
+    private String logoUrl;
+
+    @Column(name = "cover_media_id")
+    private UUID coverMediaId;
+
+    @Column(name = "cover_url", length = 500)
+    private String coverUrl;
+
+    @Column(name = "short_intro", length = 300)
+    private String shortIntro;
+
+    @Column(name = "detailed_description", columnDefinition = "text")
+    private String detailedDescription;
+
+    @Column(name = "public_phone", length = 50)
+    private String publicPhone;
+
+    @Column(name = "public_email", length = 255)
+    private String publicEmail;
+
     @Column(name = "rating_avg", nullable = false)
     private double ratingAvg;
 

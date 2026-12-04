@@ -6,9 +6,11 @@ import com.homecare.common.security.RbacConstants;
 import com.homecare.common.web.ApiMessages;
 import com.homecare.common.web.ApiResponse;
 import com.homecare.common.web.servlet.ServletApiResponseFactory;
+import com.homecare.common.web.EtagSupport;
 import com.homecare.provider.dto.ProviderDtos.CoverageAreaItem;
 import com.homecare.provider.dto.ProviderDtos.OfferingInput;
 import com.homecare.provider.dto.ProviderDtos.ProviderInput;
+import com.homecare.provider.dto.ProviderDtos.ProviderManageProfileResponse;
 import com.homecare.provider.dto.ProviderDtos.ProviderResponse;
 import com.homecare.provider.dto.ProviderDtos.ServiceOfferingResponse;
 import com.homecare.provider.dto.ProviderDtos.TechnicianInput;
@@ -50,16 +52,40 @@ public class ProviderManagementController {
         return ActorContextResolver.resolve(jwt, ActorContextResolver.parseOrganizationId(rawOrgId), accessPolicy);
     }
 
+    @GetMapping("/providers/current/public-profile")
+    public ResponseEntity<ApiResponse<ProviderManageProfileResponse>> getCurrentProviderManageProfile(
+            @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
+            @AuthenticationPrincipal Jwt jwt,
+            HttpServletRequest request) {
+        ProviderManageProfileResponse profile = service.getCurrentProviderManageProfile(resolveActor(jwt, rawOrgId));
+        return ResponseEntity.ok()
+                .header(HttpHeaders.ETAG, EtagSupport.format(profile.version()))
+                .body(responses.ok(ApiMessages.RETRIEVED, profile, request));
+    }
+
+    @GetMapping("/providers/{id}/manage-profile")
+    public ResponseEntity<ApiResponse<ProviderManageProfileResponse>> getProviderManageProfile(
+            @PathVariable UUID id,
+            @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
+            @AuthenticationPrincipal Jwt jwt,
+            HttpServletRequest request) {
+        ProviderManageProfileResponse profile = service.getProviderManageProfile(id, resolveActor(jwt, rawOrgId));
+        return ResponseEntity.ok()
+                .header(HttpHeaders.ETAG, EtagSupport.format(profile.version()))
+                .body(responses.ok(ApiMessages.RETRIEVED, profile, request));
+    }
+
     @PatchMapping("/providers/{id}")
     public ResponseEntity<ApiResponse<ProviderResponse>> updateProvider(
             @PathVariable UUID id,
+            @RequestHeader(value = HttpHeaders.IF_MATCH, required = false) String ifMatch,
             @Valid @RequestBody ProviderInput input,
             @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
             @AuthenticationPrincipal Jwt jwt,
             HttpServletRequest request) {
         return ResponseEntity.ok(responses.ok(
                 ApiMessages.UPDATED,
-                service.updateProvider(id, input, resolveActor(jwt, rawOrgId)),
+                service.updateProvider(id, input, resolveActor(jwt, rawOrgId), ifMatch),
                 request));
     }
 

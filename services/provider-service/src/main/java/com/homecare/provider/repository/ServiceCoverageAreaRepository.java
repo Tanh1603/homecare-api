@@ -14,6 +14,8 @@ public interface ServiceCoverageAreaRepository extends JpaRepository<ServiceCove
 
     List<ServiceCoverageAreaEntity> findByServiceOfferingIdInAndActiveTrue(Collection<UUID> serviceOfferingIds);
 
+    List<ServiceCoverageAreaEntity> findByProviderIdInAndActiveTrue(Collection<UUID> providerIds);
+
     long countByServiceOfferingIdAndActiveTrue(UUID serviceOfferingId);
 
     void deleteByServiceOfferingId(UUID serviceOfferingId);
