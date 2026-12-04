@@ -43,6 +43,7 @@ class ServiceCategoryServiceTest {
     private CategoryRequirementRepository requirementRepository;
     private CredentialTypeRepository credentialTypeRepository;
     private ProviderMediaAdapter mediaAdapter;
+    private CredentialService credentialService;
     private ServiceCategoryService service;
 
     @BeforeEach
@@ -52,8 +53,10 @@ class ServiceCategoryServiceTest {
         requirementRepository = mock(CategoryRequirementRepository.class);
         credentialTypeRepository = mock(CredentialTypeRepository.class);
         mediaAdapter = mock(ProviderMediaAdapter.class);
+        credentialService = mock(CredentialService.class);
         service = new ServiceCategoryService(
-                categoryRepository, offeringRepository, requirementRepository, credentialTypeRepository, mediaAdapter);
+                categoryRepository, offeringRepository, requirementRepository,
+                credentialTypeRepository, mediaAdapter, credentialService);
     }
 
     @Test
@@ -332,5 +335,58 @@ class ServiceCategoryServiceTest {
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo(CommonErrorCode.VALIDATION_FAILED.name());
+    }
+
+    @Test
+    void updateCategoryIncrementsPolicyVersionAndDeactivatesIneligibleOfferingsWhenRequirementsChange() {
+        UUID catId = UUID.randomUUID();
+        UUID certTypeId = UUID.randomUUID();
+        CredentialTypeEntity certType = CredentialTypeEntity.builder()
+                .id(certTypeId)
+                .code("ELEC_CERT")
+                .name("Chứng chỉ điện")
+                .defaultTargetScope(CredentialTargetScope.ORGANIZATION)
+                .defaultRequiresExpiry(true)
+                .active(true)
+                .build();
+        ServiceCategoryEntity existing = ServiceCategoryEntity.builder()
+                .id(catId)
+                .code("ELECTRICAL_REPAIR")
+                .name("Sửa điện")
+                .active(true)
+                .requiresQualification(false)
+                .riskLevel(CategoryRiskLevel.LOW)
+                .policyVersion(1)
+                .minWorkmanshipDays(7)
+                .maxWorkmanshipDays(90)
+                .defaultWorkmanshipDays(30)
+                .build();
+        when(categoryRepository.findById(catId)).thenReturn(Optional.of(existing));
+        when(categoryRepository.save(any(ServiceCategoryEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(credentialTypeRepository.findAllById(any())).thenReturn(List.of(certType));
+        when(requirementRepository.findByCategoryIdOrderByDisplayOrderAscCreatedAtAsc(catId)).thenReturn(List.of());
+        when(requirementRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        // Metadata-only change keeps policyVersion = 1 without deactivating offerings
+        AdminServiceCategoryResponse metaOnly = service.updateCategory(
+                catId,
+                new UpdateServiceCategoryRequest(
+                        null, "Sửa điện dân dụng", null, null, null, null, null, null, null, null, null, null, null, null),
+                "admin-1");
+        assertThat(metaOnly.policyVersion()).isEqualTo(1);
+        verifyNoInteractions(credentialService);
+
+        // Adding required qualification increments policyVersion -> 2 and re-evaluates active offerings
+        AdminServiceCategoryResponse stricter = service.updateCategory(
+                catId,
+                new UpdateServiceCategoryRequest(
+                        null, null, null, null, null, null, null, null, null, null, null, null,
+                        CategoryRiskLevel.HIGH,
+                        List.of(new CategoryRequirementInput(certTypeId, CredentialTargetScope.ORGANIZATION, true, true, 1))),
+                "admin-1");
+        assertThat(stricter.policyVersion()).isEqualTo(2);
+        assertThat(stricter.requiresQualification()).isTrue();
+        verify(credentialService).deactivateIneligibleOfferingsForCategory(
+                eq("ELECTRICAL_REPAIR"), eq("CATEGORY_POLICY_UPDATED"), eq(2), any(Instant.class));
     }
 }

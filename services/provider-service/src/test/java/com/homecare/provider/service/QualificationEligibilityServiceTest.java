@@ -290,7 +290,9 @@ class QualificationEligibilityServiceTest {
 
         when(requirementRepository.findByCategoryIdOrderByDisplayOrderAscCreatedAtAsc(electricalCategory.getId()))
                 .thenReturn(List.of());
+        electricalCategory.setPolicyVersion(3);
         CategoryEligibilityResponse emptyPolicyBlocked = service.evaluateCategory(providerId, electricalCategory);
         assertThat(emptyPolicyBlocked.eligible()).isFalse();
+        assertThat(emptyPolicyBlocked.policyVersion()).isEqualTo(3);
     }
 }

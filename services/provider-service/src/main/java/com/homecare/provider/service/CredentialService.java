@@ -23,6 +23,7 @@ import com.homecare.provider.media.ProviderMediaAdapter;
 import com.homecare.provider.media.ProviderMediaAdapter.AuthoritativeMediaItem;
 import com.homecare.provider.organization.entity.ProviderOutboxEventEntity;
 import com.homecare.provider.organization.repository.ProviderOutboxEventRepository;
+import com.homecare.provider.organization.service.OrganizationDomainService;
 import com.homecare.provider.repository.CategoryRequirementRepository;
 import com.homecare.provider.repository.CredentialDocumentRepository;
 import com.homecare.provider.repository.CredentialHistoryRepository;
@@ -143,6 +144,7 @@ public class CredentialService {
     private final ProviderOutboxEventRepository outboxRepository;
     private final ProviderMediaAdapter mediaAdapter;
     private final QualificationEligibilityService eligibilityService;
+    private final OrganizationDomainService organizationDomainService;
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
@@ -159,10 +161,11 @@ public class CredentialService {
             ProviderOutboxEventRepository outboxRepository,
             ProviderMediaAdapter mediaAdapter,
             QualificationEligibilityService eligibilityService,
+            OrganizationDomainService organizationDomainService,
             ObjectMapper objectMapper) {
         this(credentialTypeRepository, requirementRepository, credentialRepository, documentRepository,
                 historyRepository, categoryRepository, offeringRepository, providerRepository, outboxRepository,
-                mediaAdapter, eligibilityService, objectMapper, Clock.systemUTC());
+                mediaAdapter, eligibilityService, organizationDomainService, objectMapper, Clock.systemUTC());
     }
 
     CredentialService(
@@ -179,6 +182,26 @@ public class CredentialService {
             QualificationEligibilityService eligibilityService,
             ObjectMapper objectMapper,
             Clock clock) {
+        this(credentialTypeRepository, requirementRepository, credentialRepository, documentRepository,
+                historyRepository, categoryRepository, offeringRepository, providerRepository, outboxRepository,
+                mediaAdapter, eligibilityService, null, objectMapper, clock);
+    }
+
+    CredentialService(
+            CredentialTypeRepository credentialTypeRepository,
+            CategoryRequirementRepository requirementRepository,
+            CredentialRepository credentialRepository,
+            CredentialDocumentRepository documentRepository,
+            CredentialHistoryRepository historyRepository,
+            ServiceCategoryRepository categoryRepository,
+            ServiceOfferingRepository offeringRepository,
+            ProviderRepository providerRepository,
+            ProviderOutboxEventRepository outboxRepository,
+            ProviderMediaAdapter mediaAdapter,
+            QualificationEligibilityService eligibilityService,
+            OrganizationDomainService organizationDomainService,
+            ObjectMapper objectMapper,
+            Clock clock) {
         this.credentialTypeRepository = credentialTypeRepository;
         this.requirementRepository = requirementRepository;
         this.credentialRepository = credentialRepository;
@@ -190,6 +213,7 @@ public class CredentialService {
         this.outboxRepository = outboxRepository;
         this.mediaAdapter = mediaAdapter;
         this.eligibilityService = eligibilityService;
+        this.organizationDomainService = organizationDomainService;
         this.objectMapper = objectMapper;
         this.clock = clock;
     }
@@ -380,6 +404,9 @@ public class CredentialService {
         entity.setRejectionReason(null);
         entity.setVerifiedBy(null);
         entity.setVerifiedAt(null);
+        entity.setRenewalReminder30dSentAt(null);
+        entity.setRenewalReminder7dSentAt(null);
+        entity.setExpiredNotifiedAt(null);
         entity.setUpdatedAt(now);
         entity.setUpdatedBy(actor.userId());
 
@@ -506,6 +533,9 @@ public class CredentialService {
         cred.setRejectionReason(decision == CredentialStatus.VERIFIED ? null : trimToNull(reason));
         cred.setVerifiedBy(adminUserId);
         cred.setVerifiedAt(now);
+        cred.setRenewalReminder30dSentAt(null);
+        cred.setRenewalReminder7dSentAt(null);
+        cred.setExpiredNotifiedAt(null);
         cred.setUpdatedAt(now);
         cred.setUpdatedBy(adminUserId);
         CredentialEntity saved = credentialRepository.save(cred);
@@ -604,36 +634,90 @@ public class CredentialService {
                 .toList();
     }
 
-    private void deactivateIneligibleActiveOfferings(UUID providerId, String reason, Instant now) {
-        List<ServiceOffering> activeOfferings = offeringRepository.findByProviderIdAndActiveTrue(providerId);
-        for (ServiceOffering offering : activeOfferings) {
-            if (!eligibilityService.isEligible(providerId, offering.getCategory())) {
-                offering.setActive(false);
-                offeringRepository.save(offering);
-                enqueueOfferingDeactivatedEvent(offering, reason, now);
-            }
-        }
+    private int deactivateIneligibleActiveOfferings(UUID providerId, String reason, Instant now) {
+        return deactivateOfferingsIfIneligible(
+                offeringRepository.findByProviderIdAndActiveTrue(providerId),
+                reason,
+                null,
+                now);
     }
 
-    private void enqueueOfferingDeactivatedEvent(ServiceOffering offering, String reason, Instant now) {
+    int deactivateIneligibleOfferingsForExpiry(UUID providerId, String reason, Instant now) {
+        return deactivateIneligibleActiveOfferings(providerId, reason, now);
+    }
+
+    @Transactional
+    public int deactivateIneligibleOfferingsForCategory(
+            String categoryCode, String reason, int policyVersion, Instant now) {
+        if (categoryCode == null || categoryCode.isBlank()) {
+            return 0;
+        }
+        return deactivateOfferingsIfIneligible(
+                offeringRepository.findByCategoryIgnoreCaseAndActiveTrue(categoryCode),
+                reason,
+                policyVersion,
+                now);
+    }
+
+    void recordSystemExpiryHistory(CredentialEntity cred, Instant now) {
+        List<CredentialDocumentEntity> docs = documentRepository.findByCredentialIdOrderByCreatedAtAsc(cred.getId());
+        recordHistory(cred, "EXPIRED", "Chứng chỉ đã hết hạn hiệu lực.", "SYSTEM", docs, now);
+    }
+
+    private int deactivateOfferingsIfIneligible(
+            List<ServiceOffering> candidates, String reason, Integer policyVersion, Instant now) {
+        int deactivated = 0;
+        for (ServiceOffering offering : candidates) {
+            if (!eligibilityService.isEligibleAt(offering.getProviderId(), offering.getCategory(), now)) {
+                offering.setActive(false);
+                offeringRepository.save(offering);
+                enqueueOfferingDeactivatedEvent(offering, reason, policyVersion, now);
+                deactivated++;
+            }
+        }
+        return deactivated;
+    }
+
+    private void enqueueOfferingDeactivatedEvent(
+            ServiceOffering offering, String reason, Integer policyVersion, Instant now) {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("providerId", offering.getProviderId().toString());
         data.put("serviceOfferingId", offering.getId().toString());
+        data.put("serviceName", offering.getName());
         data.put("category", offering.getCategory());
         data.put("reason", reason);
+        if (policyVersion != null) {
+            data.put("policyVersion", policyVersion);
+        }
+        List<String> recipients = resolveServiceManagerRecipients(offering.getProviderId());
+        if (!recipients.isEmpty()) {
+            data.put("recipientProfileIds", recipients);
+        }
+        enqueueProviderEvent("ServiceOffering", offering.getId(), DomainEventContracts.OFFERING_DEACTIVATED, data, now);
+    }
+
+    List<String> resolveServiceManagerRecipients(UUID providerId) {
+        if (organizationDomainService == null || providerId == null) {
+            return List.of();
+        }
+        return organizationDomainService.listActiveServiceManagerProfileIds(providerId);
+    }
+
+    void enqueueProviderEvent(
+            String aggregateType, UUID aggregateId, String eventType, Map<String, Object> data, Instant now) {
         Map<String, Object> envelope = new LinkedHashMap<>();
         envelope.put(DomainEventContracts.FIELD_EVENT_ID, UUID.randomUUID().toString());
-        envelope.put(DomainEventContracts.FIELD_EVENT_TYPE, DomainEventContracts.OFFERING_DEACTIVATED);
+        envelope.put(DomainEventContracts.FIELD_EVENT_TYPE, eventType);
         envelope.put(DomainEventContracts.FIELD_OCCURRED_AT, now.toString());
         envelope.put(DomainEventContracts.FIELD_PRODUCER, "provider-service");
         envelope.put(DomainEventContracts.FIELD_DATA, data);
         try {
             outboxRepository.save(ProviderOutboxEventEntity.builder()
                     .id(UUID.randomUUID())
-                    .aggregateType("ServiceOffering")
-                    .aggregateId(offering.getId())
-                    .eventType(DomainEventContracts.OFFERING_DEACTIVATED)
-                    .routingKey(DomainEventContracts.OFFERING_DEACTIVATED)
+                    .aggregateType(aggregateType)
+                    .aggregateId(aggregateId)
+                    .eventType(eventType)
+                    .routingKey(eventType)
                     .payloadJson(objectMapper.writeValueAsString(envelope))
                     .status(EntityStatus.PENDING.name())
                     .retryCount(0)
@@ -641,7 +725,7 @@ public class CredentialService {
                     .createdAt(now)
                     .build());
         } catch (Exception ex) {
-            throw new IllegalStateException("Failed to serialize offering deactivated event.", ex);
+            throw new IllegalStateException("Failed to serialize provider domain event " + eventType + ".", ex);
         }
     }
 

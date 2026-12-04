@@ -6,6 +6,8 @@ import com.homecare.common.event.DomainEventContracts;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -570,6 +572,60 @@ public class DomainEventConsumer {
                             "Đơn vị chưa phản hồi trong 48 giờ; hệ thống đã đánh dấu quá hạn để hỗ trợ xử lý.",
                             meta);
                 }
+                case DomainEventContracts.CREDENTIAL_RENEWAL_REMINDER -> {
+                    String credTypeName = firstNonBlank(stringField(data, "credentialTypeName"), "Chứng chỉ chuyên môn");
+                    String formattedExpiry = formatVietnamDate(stringField(data, "expiresAt"));
+                    String expiryClause = formattedExpiry.isBlank() ? "" : " vào ngày " + formattedExpiry;
+                    Map<String, String> meta = lifecycleData("credentialId", stringField(data, "credentialId"),
+                            "/org/services?tab=qualifications#qualifications");
+                    recordForRecipients(
+                            eventId,
+                            eventType,
+                            data,
+                            "recipientProfileIds",
+                            null,
+                            "Chứng chỉ sắp hết hạn",
+                            "Chứng chỉ " + credTypeName + " sẽ hết hạn" + expiryClause
+                                    + ". Vui lòng nộp bản gia hạn để không gián đoạn dịch vụ.",
+                            meta);
+                }
+                case DomainEventContracts.CREDENTIAL_EXPIRED -> {
+                    String credTypeName = firstNonBlank(stringField(data, "credentialTypeName"), "Chứng chỉ chuyên môn");
+                    Map<String, String> meta = lifecycleData("credentialId", stringField(data, "credentialId"),
+                            "/org/services?tab=qualifications#qualifications");
+                    recordForRecipients(
+                            eventId,
+                            eventType,
+                            data,
+                            "recipientProfileIds",
+                            null,
+                            "Chứng chỉ đã hết hạn hiệu lực",
+                            "Chứng chỉ " + credTypeName
+                                    + " đã hết hạn. Các dịch vụ liên quan đã tạm ngưng hiển thị cho tới khi được gia hạn và duyệt lại.",
+                            meta);
+                }
+                case DomainEventContracts.OFFERING_DEACTIVATED -> {
+                    String serviceName = firstNonBlank(stringField(data, "serviceName"), stringField(data, "category"), "Dịch vụ");
+                    String reasonCode = stringField(data, "reason");
+                    String reasonText = switch (reasonCode) {
+                        case "CREDENTIAL_EXPIRED" -> "do chứng chỉ chuyên môn đã hết hạn.";
+                        case "CATEGORY_POLICY_UPDATED" -> "do chính sách chứng chỉ của danh mục vừa được cập nhật.";
+                        case "CREDENTIAL_REVOKED" -> "do chứng chỉ liên quan đã bị thu hồi.";
+                        case "CREDENTIAL_REJECTED" -> "do chứng chỉ liên quan bị từ chối.";
+                        default -> "do không còn đáp ứng điều kiện chứng chỉ hiện hành.";
+                    };
+                    Map<String, String> meta = lifecycleData("serviceOfferingId", stringField(data, "serviceOfferingId"),
+                            "/org/services");
+                    recordForRecipients(
+                            eventId,
+                            eventType,
+                            data,
+                            "recipientProfileIds",
+                            null,
+                            "Dịch vụ đã tạm ngưng hiển thị",
+                            "Dịch vụ " + serviceName + " đã tạm ngưng hoạt động " + reasonText,
+                            meta);
+                }
                 default -> log.debug("Ignored domain event type {}", eventType);
             }
         } catch (Exception e) {
@@ -640,6 +696,20 @@ public class DomainEventConsumer {
         }
         if (!sent && fallbackRecipientId != null && !fallbackRecipientId.isBlank()) {
             inboxService.recordIfAbsent(eventId, fallbackRecipientId, eventType, title, body, extraData);
+        }
+    }
+
+    private static final DateTimeFormatter VN_DATE_FORMAT =
+            DateTimeFormatter.ofPattern("dd/MM/yyyy").withZone(ZoneId.of("Asia/Ho_Chi_Minh"));
+
+    private static String formatVietnamDate(String rawIso) {
+        if (rawIso == null || rawIso.isBlank()) {
+            return "";
+        }
+        try {
+            return VN_DATE_FORMAT.format(Instant.parse(rawIso.trim()));
+        } catch (Exception ignored) {
+            return "";
         }
     }
 

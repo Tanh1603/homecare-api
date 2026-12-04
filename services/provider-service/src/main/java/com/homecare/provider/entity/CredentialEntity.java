@@ -72,6 +72,15 @@ public class CredentialEntity {
     @Column(name = "verified_at")
     private Instant verifiedAt;
 
+    @Column(name = "renewal_reminder_30d_sent_at")
+    private Instant renewalReminder30dSentAt;
+
+    @Column(name = "renewal_reminder_7d_sent_at")
+    private Instant renewalReminder7dSentAt;
+
+    @Column(name = "expired_notified_at")
+    private Instant expiredNotifiedAt;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 

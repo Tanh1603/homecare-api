@@ -71,6 +71,7 @@ public class QualificationEligibilityService {
             boolean requiresQualification,
             boolean eligible,
             String blockingReason,
+            int policyVersion,
             List<RequirementEligibilityItem> requirements) {}
 
     private final ServiceCategoryRepository categoryRepository;
@@ -107,12 +108,18 @@ public class QualificationEligibilityService {
 
     @Transactional(readOnly = true)
     public boolean isEligible(UUID providerOrOrgId, String categoryCode) {
+        return isEligibleAt(providerOrOrgId, categoryCode, clock.instant());
+    }
+
+    @Transactional(readOnly = true)
+    public boolean isEligibleAt(UUID providerOrOrgId, String categoryCode, Instant now) {
         if (providerOrOrgId == null || categoryCode == null || categoryCode.isBlank()) {
             return false;
         }
         String code = ServiceCategoryEntity.normalizeCode(categoryCode);
         Optional<ServiceCategoryEntity> categoryOpt = categoryRepository.findByCodeIgnoreCase(code);
-        return categoryOpt.map(cat -> evaluateCategory(providerOrOrgId, cat).eligible()).orElse(false);
+        Instant effectiveNow = now != null ? now : clock.instant();
+        return categoryOpt.map(cat -> evaluateCategory(providerOrOrgId, cat, effectiveNow).eligible()).orElse(false);
     }
 
     @Transactional(readOnly = true)
@@ -134,6 +141,11 @@ public class QualificationEligibilityService {
 
     @Transactional(readOnly = true)
     public CategoryEligibilityResponse evaluateCategory(UUID providerOrOrgId, ServiceCategoryEntity category) {
+        return evaluateCategory(providerOrOrgId, category, clock.instant());
+    }
+
+    private CategoryEligibilityResponse evaluateCategory(
+            UUID providerOrOrgId, ServiceCategoryEntity category, Instant now) {
         UUID ownerId = resolveCanonicalOwnerId(providerOrOrgId);
         List<CategoryRequirementEntity> reqs = requirementRepository
                 .findByCategoryIdOrderByDisplayOrderAscCreatedAtAsc(category.getId());
@@ -151,11 +163,12 @@ public class QualificationEligibilityService {
                     category.isRequiresQualification(),
                     eligible,
                     reason,
+                    Math.max(1, category.getPolicyVersion()),
                     List.of());
         }
         Map<UUID, CredentialEntity> credsByType = loadOrgCredentialsByType(ownerId);
         Map<UUID, List<CredentialDocumentSummary>> docsByCred = loadDocsByCredential(credsByType.values());
-        return evaluateCategoryWithPreloaded(category, reqs, credsByType, docsByCred, clock.instant());
+        return evaluateCategoryWithPreloaded(category, reqs, credsByType, docsByCred, now);
     }
 
     @Transactional(readOnly = true)
@@ -244,6 +257,7 @@ public class QualificationEligibilityService {
                     category.isRequiresQualification(),
                     eligible,
                     reason,
+                    Math.max(1, category.getPolicyVersion()),
                     List.of());
         }
 
@@ -264,6 +278,7 @@ public class QualificationEligibilityService {
                 items.stream().anyMatch(RequirementEligibilityItem::required),
                 allRequiredSatisfied,
                 allRequiredSatisfied ? null : blockingReason,
+                Math.max(1, category.getPolicyVersion()),
                 items);
     }
 

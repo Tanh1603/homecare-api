@@ -1288,6 +1288,18 @@ public class OrganizationDomainService {
 
     @Transactional(readOnly = true)
     public List<String> listActiveStaffProfileIdsForProvider(UUID providerId) {
+        return listActiveProviderMemberIds(providerId, role -> role != OrgRole.ORG_TECHNICIAN);
+    }
+
+    @Transactional(readOnly = true)
+    public List<String> listActiveServiceManagerProfileIds(UUID providerId) {
+        return listActiveProviderMemberIds(providerId, role -> role != null
+                && OrgRolePermissionMapper.permissionsFor(role.name()).contains(RbacConstants.PERM_SERVICE_MANAGE));
+    }
+
+    private List<String> listActiveProviderMemberIds(
+            UUID providerId,
+            java.util.function.Predicate<OrgRole> rolePredicate) {
         if (providerId == null) {
             return List.of();
         }
@@ -1296,7 +1308,7 @@ public class OrganizationDomainService {
                 .orElse(providerId);
         return memberRepository.findByOrganizationIdOrderByJoinedAtAsc(orgId).stream()
                 .filter(m -> EntityStatus.ACTIVE.name().equalsIgnoreCase(m.getStatus()))
-                .filter(m -> m.getRole() != OrgRole.ORG_TECHNICIAN)
+                .filter(m -> rolePredicate.test(m.getRole()))
                 .map(OrganizationMemberEntity::getUserId)
                 .filter(id -> id != null && !id.isBlank())
                 .distinct()

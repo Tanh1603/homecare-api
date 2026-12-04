@@ -62,6 +62,10 @@ public class ServiceCategoryEntity {
     @Builder.Default
     private CategoryRiskLevel riskLevel = CategoryRiskLevel.LOW;
 
+    @Column(name = "policy_version", nullable = false, columnDefinition = "integer default 1")
+    @Builder.Default
+    private int policyVersion = 1;
+
     @Column(name = "min_workmanship_days", nullable = false)
     @Builder.Default
     private int minWorkmanshipDays = 7;

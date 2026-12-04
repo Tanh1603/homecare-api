@@ -26,14 +26,13 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-@RequiredArgsConstructor
 public class ServiceCategoryService {
 
     private static final Pattern CODE_PATTERN = Pattern.compile("^[A-Z0-9_]{2,50}$");
@@ -49,6 +48,32 @@ public class ServiceCategoryService {
     private final CategoryRequirementRepository requirementRepository;
     private final CredentialTypeRepository credentialTypeRepository;
     private final ProviderMediaAdapter mediaAdapter;
+    private final CredentialService credentialService;
+
+    @Autowired
+    public ServiceCategoryService(
+            ServiceCategoryRepository categoryRepository,
+            ServiceOfferingRepository offeringRepository,
+            CategoryRequirementRepository requirementRepository,
+            CredentialTypeRepository credentialTypeRepository,
+            ProviderMediaAdapter mediaAdapter,
+            CredentialService credentialService) {
+        this.categoryRepository = categoryRepository;
+        this.offeringRepository = offeringRepository;
+        this.requirementRepository = requirementRepository;
+        this.credentialTypeRepository = credentialTypeRepository;
+        this.mediaAdapter = mediaAdapter;
+        this.credentialService = credentialService;
+    }
+
+    ServiceCategoryService(
+            ServiceCategoryRepository categoryRepository,
+            ServiceOfferingRepository offeringRepository,
+            CategoryRequirementRepository requirementRepository,
+            CredentialTypeRepository credentialTypeRepository,
+            ProviderMediaAdapter mediaAdapter) {
+        this(categoryRepository, offeringRepository, requirementRepository, credentialTypeRepository, mediaAdapter, null);
+    }
 
     public record CategoryRequirementInput(
             UUID credentialTypeId,
@@ -95,6 +120,7 @@ public class ServiceCategoryService {
             int minWorkmanshipDays,
             int maxWorkmanshipDays,
             int defaultWorkmanshipDays,
+            int policyVersion,
             List<CategoryRequirementResponse> requirements) {
 
         public static ServiceCategoryResponse from(
@@ -116,6 +142,7 @@ public class ServiceCategoryService {
                     e.getMinWorkmanshipDays(),
                     e.getMaxWorkmanshipDays(),
                     e.getDefaultWorkmanshipDays(),
+                    Math.max(1, e.getPolicyVersion()),
                     safeReqs);
         }
     }
@@ -138,6 +165,7 @@ public class ServiceCategoryService {
             long offeringCount,
             long qualificationCount,
             boolean referenced,
+            int policyVersion,
             List<CategoryRequirementResponse> requirements,
             Instant createdAt,
             Instant updatedAt) {
@@ -167,6 +195,7 @@ public class ServiceCategoryService {
                     offeringCount,
                     reqCount,
                     offeringCount + reqCount > 0,
+                    Math.max(1, e.getPolicyVersion()),
                     safeReqs,
                     e.getCreatedAt(),
                     e.getUpdatedAt());
@@ -361,6 +390,9 @@ public class ServiceCategoryService {
         }
 
         Instant now = Instant.now();
+        List<CategoryRequirementEntity> previousReqs = requirementRepository
+                .findByCategoryIdOrderByDisplayOrderAscCreatedAtAsc(existing.getId());
+        boolean previousRequiresQual = existing.isRequiresQualification();
         List<CategoryRequirementEntity> finalReqs;
         if (req.requirements() != null) {
             List<CategoryRequirementEntity> nextReqs = buildAndValidateRequirements(
@@ -369,7 +401,7 @@ public class ServiceCategoryService {
             requirementRepository.flush();
             finalReqs = nextReqs.isEmpty() ? List.of() : requirementRepository.saveAll(nextReqs);
         } else {
-            finalReqs = requirementRepository.findByCategoryIdOrderByDisplayOrderAscCreatedAtAsc(existing.getId());
+            finalReqs = previousReqs;
         }
         boolean derivedRequiresQual = finalReqs.stream().anyMatch(CategoryRequirementEntity::isRequired);
         if (req.requiresQualification() != null && req.requiresQualification() != derivedRequiresQual) {
@@ -378,6 +410,11 @@ public class ServiceCategoryService {
                     "requiresQualification được suy diễn tự động từ category_requirements và không thể cập nhật độc lập.");
         }
         existing.setRequiresQualification(derivedRequiresQual);
+        boolean policyChanged = previousRequiresQual != derivedRequiresQual
+                || !toPolicySignature(previousReqs).equals(toPolicySignature(finalReqs));
+        if (policyChanged) {
+            existing.setPolicyVersion(Math.max(1, existing.getPolicyVersion()) + 1);
+        }
 
         int minDays = req.minWorkmanshipDays() != null ? req.minWorkmanshipDays() : existing.getMinWorkmanshipDays();
         int maxDays = req.maxWorkmanshipDays() != null ? req.maxWorkmanshipDays() : existing.getMaxWorkmanshipDays();
@@ -425,6 +462,10 @@ public class ServiceCategoryService {
                 saved = categoryRepository.save(saved);
             }
         }
+        if (policyChanged && saved.isActive() && credentialService != null) {
+            credentialService.deactivateIneligibleOfferingsForCategory(
+                    saved.getCode(), "CATEGORY_POLICY_UPDATED", saved.getPolicyVersion(), now);
+        }
         return toAdminResponse(saved, finalReqs.stream().map(CategoryRequirementResponse::from).toList());
     }
 
@@ -436,14 +477,19 @@ public class ServiceCategoryService {
                 existing.getId(), CredentialTargetScope.TECHNICIAN)) {
             throw new DomainException(CommonErrorCode.CONFLICT, TECH_SCOPE_PUBLISH_ERROR);
         }
+        Instant now = Instant.now();
         existing.setActive(active);
-        existing.setUpdatedAt(Instant.now());
+        existing.setUpdatedAt(now);
         existing.setUpdatedBy(adminUserId);
         ServiceCategoryEntity saved = categoryRepository.save(existing);
         List<CategoryRequirementResponse> reqs = requirementRepository
                 .findByCategoryIdOrderByDisplayOrderAscCreatedAtAsc(saved.getId()).stream()
                 .map(CategoryRequirementResponse::from)
                 .toList();
+        if (saved.isActive() && saved.isRequiresQualification() && credentialService != null) {
+            credentialService.deactivateIneligibleOfferingsForCategory(
+                    saved.getCode(), "CATEGORY_POLICY_UPDATED", saved.getPolicyVersion(), now);
+        }
         return toAdminResponse(saved, reqs);
     }
 
@@ -544,6 +590,18 @@ public class ServiceCategoryService {
                 .collect(Collectors.groupingBy(
                         CategoryRequirementEntity::getCategoryId,
                         Collectors.mapping(CategoryRequirementResponse::from, Collectors.toList())));
+    }
+
+    private static Set<String> toPolicySignature(List<CategoryRequirementEntity> reqs) {
+        if (reqs == null || reqs.isEmpty()) {
+            return Set.of();
+        }
+        return reqs.stream()
+                .map(r -> r.getCredentialType().getId()
+                        + ":" + r.getTargetScope().name()
+                        + ":" + r.isRequired()
+                        + ":" + r.isRequiresExpiry())
+                .collect(Collectors.toSet());
     }
 
     private AdminServiceCategoryResponse toAdminResponse(
