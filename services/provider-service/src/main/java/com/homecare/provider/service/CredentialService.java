@@ -642,11 +642,15 @@ public class CredentialService {
             }
         }
 
+        CredentialStatus previousStatus = cred.getStatus();
         cred.setStatus(decision);
         cred.setRejectionReason(decision == CredentialStatus.VERIFIED ? null : trimToNull(reason));
         cred.setVerifiedBy(adminUserId);
         cred.setVerifiedAt(now);
-        if (decision == CredentialStatus.VERIFIED) {
+        // Only reset reminder tracking when transitioning back from REJECTED/REVOKED;
+        // metadata-only edits preserve stage in submitCredentialInternal and direct re-verifies stay idempotent.
+        if (decision == CredentialStatus.VERIFIED
+                && (previousStatus == CredentialStatus.REJECTED || previousStatus == CredentialStatus.REVOKED)) {
             cred.setRenewalReminderStage(0);
             cred.setExpiredNotifiedAt(null);
         }

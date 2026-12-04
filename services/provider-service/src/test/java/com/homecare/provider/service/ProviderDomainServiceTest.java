@@ -111,7 +111,7 @@ class ProviderDomainServiceTest {
         AllocationOutcome strictOrg2 = service.allocateTechnicianForBooking(
                 "intent-warranty-" + warrantyBookingId,
                 warrantyBookingId,
-                ProviderDataInitializer.SERVICE_AC_REPAIR_ID,
+                ProviderDataInitializer.SERVICE_AC_CLEAN_ID,
                 "AC",
                 start,
                 end,
@@ -125,7 +125,7 @@ class ProviderDomainServiceTest {
         AllocationOutcome strictBusy = service.allocateTechnicianForBooking(
                 "intent-warranty-" + secondWarrantyBookingId,
                 secondWarrantyBookingId,
-                ProviderDataInitializer.SERVICE_AC_REPAIR_ID,
+                ProviderDataInitializer.SERVICE_AC_CLEAN_ID,
                 "AC",
                 start,
                 end,
@@ -140,7 +140,7 @@ class ProviderDomainServiceTest {
         AllocationOutcome fallbackPaid = service.allocateTechnicianForBooking(
                 "intent-paid-" + paidBookingId,
                 paidBookingId,
-                ProviderDataInitializer.SERVICE_AC_REPAIR_ID,
+                ProviderDataInitializer.SERVICE_AC_CLEAN_ID,
                 "AC",
                 start,
                 end,

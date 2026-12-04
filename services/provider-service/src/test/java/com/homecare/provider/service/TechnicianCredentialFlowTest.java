@@ -40,7 +40,9 @@ import com.homecare.provider.organization.repository.OrganizationMemberRepositor
 import com.homecare.provider.organization.repository.ProviderOutboxEventRepository;
 import com.homecare.provider.organization.service.OrganizationDomainService;
 import com.homecare.provider.organization.service.SupabaseRoleClient;
+import com.homecare.provider.repository.CredentialRepository;
 import com.homecare.provider.repository.ProviderRepository;
+import com.homecare.provider.repository.ServiceCategoryRepository;
 import com.homecare.provider.repository.ServiceOfferingRepository;
 import com.homecare.provider.repository.TechnicianRepository;
 import com.homecare.provider.service.CredentialService.CredentialDocumentInput;
@@ -97,6 +99,12 @@ class TechnicianCredentialFlowTest {
 
     @Autowired
     private OrganizationMemberRepository memberRepository;
+
+    @Autowired
+    private CredentialRepository credentialRepository;
+
+    @Autowired
+    private ServiceCategoryRepository categoryRepository;
 
     @Autowired
     private ProviderOutboxEventRepository outboxRepository;
@@ -429,5 +437,45 @@ class TechnicianCredentialFlowTest {
                 UUID.randomUUID(), "intent-cross-" + crossBooking, crossBooking, activeOffering2.id(),
                 catCode, slotStart, slotEnd, providerId, false, techB.id());
         assertThat(crossOutcome.allocated()).isFalse();
+
+        // 11. P1 regression: warranty on inactive category succeeds while org/tech are qualified,
+        //     and manual/auto allocation MUST fail once Org A's orgCred expires even before expiryWorker runs
+        Instant warrantyStart = slotStart.plus(2, ChronoUnit.DAYS);
+        Instant warrantyEnd = warrantyStart.plus(2, ChronoUnit.HOURS);
+        providerDomainService.createScheduleWindow(
+                tech1.id().toString(), orgManager,
+                new CreateScheduleWindowRequest(warrantyStart.minus(1, ChronoUnit.HOURS), warrantyEnd.plus(2, ChronoUnit.DAYS)));
+
+        var catEntity = categoryRepository.findByCodeIgnoreCase(catCode).orElseThrow();
+        catEntity.setActive(false);
+        categoryRepository.saveAndFlush(catEntity);
+
+        UUID warrantyBooking = UUID.randomUUID();
+        AllocationOutcome warrantyOk = providerDomainService.allocateTechnicianForBooking(
+                UUID.randomUUID(), "intent-warranty-" + warrantyBooking, warrantyBooking, activeOffering2.id(),
+                catCode, warrantyStart, warrantyEnd, providerId, true, tech1.id());
+        assertThat(warrantyOk.allocated()).isTrue();
+        assertThat(warrantyOk.technicianId()).isEqualTo(tech1.id());
+
+        var expiredOrgCred = credentialRepository.findById(orgCred.id()).orElseThrow();
+        expiredOrgCred.setExpiresAt(Instant.now().minus(1, ChronoUnit.HOURS));
+        credentialRepository.saveAndFlush(expiredOrgCred);
+        assertThat(offeringRepository.findById(activeOffering2.id()).orElseThrow().isActive()).isTrue();
+
+        UUID manualAfterOrgExpiry = UUID.randomUUID();
+        AllocationOutcome blockedManual = providerDomainService.allocateTechnicianForBooking(
+                UUID.randomUUID(), "intent-org-exp-manual-" + manualAfterOrgExpiry, manualAfterOrgExpiry,
+                activeOffering2.id(), catCode, warrantyStart.plus(1, ChronoUnit.DAYS),
+                warrantyEnd.plus(1, ChronoUnit.DAYS), providerId, true, tech1.id());
+        assertThat(blockedManual.allocated()).isFalse();
+        assertThat(blockedManual.failureReason()).isEqualTo("SERVICE_NOT_AVAILABLE");
+
+        UUID autoAfterOrgExpiry = UUID.randomUUID();
+        AllocationOutcome blockedAuto = providerDomainService.allocateTechnicianForBooking(
+                UUID.randomUUID(), "intent-org-exp-auto-" + autoAfterOrgExpiry, autoAfterOrgExpiry,
+                activeOffering2.id(), catCode, warrantyStart.plus(1, ChronoUnit.DAYS),
+                warrantyEnd.plus(1, ChronoUnit.DAYS), providerId, true, null);
+        assertThat(blockedAuto.allocated()).isFalse();
+        assertThat(blockedAuto.failureReason()).isEqualTo("SERVICE_NOT_AVAILABLE");
     }
 }

@@ -1070,20 +1070,24 @@ public class ProviderDomainService {
                 .toList();
 
         String normalizedCategory = ServiceCategoryEntity.normalizeCode(offering.getCategory());
-        Set<ProviderCategoryKey> crossOrgKeys = matchingCandidates.stream()
+        Set<ProviderCategoryKey> orgKeys = new java.util.HashSet<>();
+        orgKeys.add(new ProviderCategoryKey(offering.getProviderId(), normalizedCategory));
+        matchingCandidates.stream()
                 .map(Technician::getProviderId)
-                .filter(pid -> pid != null && !pid.equals(offering.getProviderId()))
+                .filter(Objects::nonNull)
                 .map(pid -> new ProviderCategoryKey(pid, normalizedCategory))
-                .collect(Collectors.toSet());
+                .forEach(orgKeys::add);
         Instant effectiveNow = clock.instant();
-        Map<ProviderCategoryKey, Boolean> crossOrgEligibility = crossOrgKeys.isEmpty()
-                ? Map.of()
-                : qualificationEligibilityService.batchEvaluateEligibility(crossOrgKeys, effectiveNow);
+        Map<ProviderCategoryKey, Boolean> orgEligibility =
+                qualificationEligibilityService.batchEvaluateEligibility(orgKeys, effectiveNow);
+        if (!orgEligibility.getOrDefault(
+                new ProviderCategoryKey(offering.getProviderId(), normalizedCategory), false)) {
+            return finishOperationFailure(operationId, null, "SERVICE_NOT_AVAILABLE");
+        }
 
         List<Technician> orgEligibleCandidates = matchingCandidates.stream()
-                .filter(t -> offering.getProviderId().equals(t.getProviderId())
-                        || crossOrgEligibility.getOrDefault(
-                                new ProviderCategoryKey(t.getProviderId(), normalizedCategory), false))
+                .filter(t -> orgEligibility.getOrDefault(
+                        new ProviderCategoryKey(t.getProviderId(), normalizedCategory), false))
                 .toList();
 
         Map<UUID, Boolean> techQualById = qualificationEligibilityService.evaluateTechniciansQualifiedForCategory(
@@ -1100,13 +1104,17 @@ public class ProviderDomainService {
         if (eligible.isEmpty()) {
             String manualFailure = null;
             if (technicianId != null) {
-                manualFailure = orgEligibleCandidates.stream()
-                        .findFirst()
-                        .map(t -> initialEligibility(
-                                t, offering, deviceType, immediateBooking, preferredStart, preferredEnd,
-                                techQualById.getOrDefault(t.getId(), false)))
-                        .filter(r -> "TECHNICIAN_QUALIFICATION_REQUIRED".equals(r) || "SPECIALTY_MISMATCH".equals(r))
-                        .orElse(null);
+                if (orgEligibleCandidates.isEmpty() && !matchingCandidates.isEmpty()) {
+                    manualFailure = "SERVICE_NOT_AVAILABLE";
+                } else {
+                    manualFailure = orgEligibleCandidates.stream()
+                            .findFirst()
+                            .map(t -> initialEligibility(
+                                    t, offering, deviceType, immediateBooking, preferredStart, preferredEnd,
+                                    techQualById.getOrDefault(t.getId(), false)))
+                            .filter(r -> "TECHNICIAN_QUALIFICATION_REQUIRED".equals(r) || "SPECIALTY_MISMATCH".equals(r))
+                            .orElse(null);
+                }
             }
             String reason = manualFailure != null
                     ? manualFailure
@@ -1123,7 +1131,7 @@ public class ProviderDomainService {
             try {
                 AllocationOutcome claimed = tx.execute(status ->
                         claimCandidateSlot(operationId, intentId, bookingId, candidate.getId(),
-                                offering.getCategory(), preferredStart, preferredEnd));
+                                offering.getId(), preferredStart, preferredEnd));
                 if (claimed != null) {
                     return claimed;
                 }
@@ -1133,7 +1141,12 @@ public class ProviderDomainService {
                 return finishOperationFailure(operationId, targetProviderId, "ALLOCATION_CONFLICT");
             }
         }
-        return finishOperationFailure(operationId, targetProviderId, "NO_AVAILABLE_TECHNICIAN");
+        return finishOperationFailure(
+                operationId,
+                targetProviderId,
+                strictProviderMatch
+                        ? "NO_AVAILABLE_TECHNICIAN_IN_WARRANTY_ORGANIZATION"
+                        : "NO_AVAILABLE_TECHNICIAN");
     }
 
     private AllocationOutcome prepareAllocationOperation(UUID operationId, UUID bookingId) {
@@ -1217,7 +1230,7 @@ public class ProviderDomainService {
             String intentId,
             UUID bookingId,
             UUID candidateId,
-            String categoryCode,
+            UUID serviceId,
             Instant preferredStart,
             Instant preferredEnd) {
         ProviderAllocationOperation op = null;
@@ -1243,12 +1256,23 @@ public class ProviderDomainService {
             return new AllocationOutcome(false, null, "", "", null, null, "ALLOCATION_CONFLICT");
         }
         Technician chosen = technicianRepository.lockByIdNoWait(candidateId).orElse(null);
-        if (chosen == null || !EntityStatus.ACTIVE.name().equalsIgnoreCase(chosen.getStatus())) {
+        if (chosen == null || !EntityStatus.ACTIVE.name().equalsIgnoreCase(chosen.getStatus())
+                || chosen.getProviderId() == null || !isProviderActive(chosen.getProviderId())) {
             return null;
         }
-        if (categoryCode != null
-                && !qualificationEligibilityService
-                        .evaluateTechnicianForCategory(chosen, categoryCode, clock.instant())
+        ServiceOffering currentOffering = serviceId == null ? null : offeringRepository.findById(serviceId).orElse(null);
+        if (currentOffering == null || !currentOffering.isActive()
+                || !isProviderActive(currentOffering.getProviderId())) {
+            return null;
+        }
+        Instant claimNow = clock.instant();
+        if (!qualificationEligibilityService.isEligibleAt(
+                        currentOffering.getProviderId(), currentOffering.getCategory(), claimNow)
+                || (!chosen.getProviderId().equals(currentOffering.getProviderId())
+                        && !qualificationEligibilityService.isEligibleAt(
+                                chosen.getProviderId(), currentOffering.getCategory(), claimNow))
+                || !qualificationEligibilityService
+                        .evaluateTechnicianForCategory(chosen, currentOffering.getCategory(), claimNow)
                         .qualified()) {
             return null;
         }
@@ -1649,7 +1673,15 @@ public class ProviderDomainService {
         Instant end = previous == null ? endsAt : previous.getEndsAt();
         boolean validInterval = start != null && end != null && end.isAfter(start);
         boolean providerActive = isProviderActive(providerId);
-        boolean serviceActive = offering != null && offering.isActive() && isProviderActive(offering.getProviderId());
+        Instant now = clock.instant();
+        boolean serviceActive = offering != null && offering.isActive()
+                && isProviderActive(offering.getProviderId())
+                && (reassign
+                        || (qualificationEligibilityService.isEligibleAt(
+                                offering.getProviderId(), offering.getCategory(), now)
+                                && (offering.getProviderId().equals(providerId)
+                                        || qualificationEligibilityService.isEligibleAt(
+                                                providerId, offering.getCategory(), now))));
         boolean immediate = validInterval && isImmediateBooking(start, scheduleReconciliationService.now());
 
         List<Technician> providerTechs = technicianRepository.findByProviderIdAndStatus(

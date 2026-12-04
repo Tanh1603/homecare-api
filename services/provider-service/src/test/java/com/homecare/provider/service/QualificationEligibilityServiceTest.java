@@ -391,5 +391,31 @@ class QualificationEligibilityServiceTest {
         CategoryEligibilityResponse emptyPolicyBlocked = service.evaluateCategory(providerId, electricalCategory);
         assertThat(emptyPolicyBlocked.eligible()).isFalse();
         assertThat(emptyPolicyBlocked.policyVersion()).isEqualTo(3);
+
+        // Unknown / blank category fails closed, while valid category without mandatory tech requirements qualifies
+        when(categoryRepository.findByCodeIgnoreCase("UNKNOWN_CAT")).thenReturn(Optional.empty());
+        assertThat(service.evaluateTechnicianForCategory(tech1, "", FIXED_NOW).qualified()).isFalse();
+        assertThat(service.evaluateTechnicianForCategory(tech1, "UNKNOWN_CAT", FIXED_NOW).qualified()).isFalse();
+        assertThat(service.evaluateTechniciansQualifiedForCategory(List.of(tech1), "", FIXED_NOW).get(tech1Id))
+                .isFalse();
+        assertThat(service.evaluateTechniciansQualifiedForCategory(List.of(tech1), "UNKNOWN_CAT", FIXED_NOW).get(tech1Id))
+                .isFalse();
+
+        ServiceCategoryEntity plumbing = ServiceCategoryEntity.builder()
+                .id(UUID.randomUUID())
+                .code("PLUMBING")
+                .name("Ống nước")
+                .riskLevel(CategoryRiskLevel.LOW)
+                .requiresQualification(false)
+                .active(true)
+                .createdAt(FIXED_NOW)
+                .updatedAt(FIXED_NOW)
+                .build();
+        when(categoryRepository.findByCodeIgnoreCase("PLUMBING")).thenReturn(Optional.of(plumbing));
+        when(requirementRepository.findByCategoryIdOrderByDisplayOrderAscCreatedAtAsc(plumbing.getId()))
+                .thenReturn(List.of());
+        assertThat(service.evaluateTechnicianForCategory(tech2, "PLUMBING", FIXED_NOW).qualified()).isTrue();
+        assertThat(service.evaluateTechniciansQualifiedForCategory(List.of(tech2), "PLUMBING", FIXED_NOW).get(tech2Id))
+                .isTrue();
     }
 }

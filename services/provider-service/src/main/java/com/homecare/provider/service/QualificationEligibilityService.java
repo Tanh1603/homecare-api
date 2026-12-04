@@ -309,20 +309,21 @@ public class QualificationEligibilityService {
             return new TechnicianCategoryQualification(false, "Kỹ thuật viên không tồn tại.", List.of());
         }
         if (categoryCode == null || categoryCode.isBlank()) {
-            return new TechnicianCategoryQualification(true, null, List.of());
+            return new TechnicianCategoryQualification(false, "Thiếu mã danh mục dịch vụ.", List.of());
         }
         Instant effectiveNow = now != null ? now : clock.instant();
         Optional<ServiceCategoryEntity> catOpt = categoryRepository.findByCodeIgnoreCase(
                 ServiceCategoryEntity.normalizeCode(categoryCode));
         if (catOpt.isEmpty()) {
-            return new TechnicianCategoryQualification(true, null, List.of());
+            return new TechnicianCategoryQualification(
+                    false, "Danh mục dịch vụ không tồn tại: " + categoryCode.trim(), List.of());
         }
         List<CategoryRequirementEntity> techReqs = requirementRepository
                 .findByCategoryIdOrderByDisplayOrderAscCreatedAtAsc(catOpt.get().getId())
                 .stream()
                 .filter(r -> r.getTargetScope() == CredentialTargetScope.TECHNICIAN)
                 .toList();
-        if (techReqs.isEmpty()) {
+        if (techReqs.stream().noneMatch(CategoryRequirementEntity::isRequired)) {
             return new TechnicianCategoryQualification(true, null, List.of());
         }
         Map<UUID, CredentialEntity> techCreds = loadCredentialsByType(
@@ -349,13 +350,13 @@ public class QualificationEligibilityService {
         }
         Map<UUID, Boolean> results = new HashMap<>(technicians.size());
         if (categoryCode == null || categoryCode.isBlank()) {
-            technicians.forEach(t -> results.put(t.getId(), true));
+            technicians.forEach(t -> results.put(t.getId(), false));
             return results;
         }
         Optional<ServiceCategoryEntity> catOpt = categoryRepository.findByCodeIgnoreCase(
                 ServiceCategoryEntity.normalizeCode(categoryCode));
         if (catOpt.isEmpty()) {
-            technicians.forEach(t -> results.put(t.getId(), true));
+            technicians.forEach(t -> results.put(t.getId(), false));
             return results;
         }
         List<CategoryRequirementEntity> techReqs = requirementRepository

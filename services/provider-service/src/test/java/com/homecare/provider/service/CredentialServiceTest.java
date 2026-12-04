@@ -890,10 +890,15 @@ class CredentialServiceTest {
         when(credentialRepository.findByOwnerTypeAndOwnerIdAndCredentialTypeId(
                 CredentialTargetScope.ORGANIZATION, providerId, credTypeId))
                 .thenReturn(Optional.of(verifiedCred));
+        when(credentialRepository.findById(credId)).thenReturn(Optional.of(verifiedCred));
         when(documentRepository.findByCredentialIdOrderByCreatedAtAsc(credId)).thenReturn(List.of(existingDoc));
         when(historyRepository.findByCredentialIdOrderByOccurredAtDesc(credId)).thenReturn(List.of());
         when(credentialRepository.save(any(CredentialEntity.class))).thenAnswer(inv -> inv.getArgument(0));
         when(documentRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        // Direct re-verification on an already-VERIFIED credential must keep reminder stage intact
+        service.verifyCredential(credId, CredentialStatus.VERIFIED, null, "admin-1");
+        assertThat(verifiedCred.getRenewalReminderStage()).isEqualTo(30);
 
         service.submitOrgCredential(
                 credTypeId,
@@ -906,6 +911,10 @@ class CredentialServiceTest {
         assertThat(verifiedCred.getRenewalReminderStage()).isEqualTo(30);
         verify(reconciliationService).reconcileProviderOfferings(
                 eq(providerId), eq("CREDENTIAL_RESUBMITTED"), eq(FIXED_NOW));
+
+        // Approving a metadata-only resubmission (PENDING with same expiresAt/docs) must ALSO preserve reminder stage
+        service.verifyCredential(credId, CredentialStatus.VERIFIED, null, "admin-1");
+        assertThat(verifiedCred.getRenewalReminderStage()).isEqualTo(30);
     }
 
     @Test
