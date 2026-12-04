@@ -11,6 +11,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import jakarta.persistence.Version;
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -27,7 +28,12 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 @Entity
-@Table(name = "service_category_fields")
+@Table(
+    name = "service_category_fields",
+    uniqueConstraints = {
+        @UniqueConstraint(name = "uk_service_category_fields_cat_code", columnNames = {"category_id", "code"})
+    }
+)
 @AttributeOverrides({
     @AttributeOverride(name = "createdAt", column = @Column(name = "created_at", nullable = false, updatable = false, columnDefinition = "timestamp with time zone default current_timestamp")),
     @AttributeOverride(name = "updatedAt", column = @Column(name = "updated_at", nullable = false, columnDefinition = "timestamp with time zone default current_timestamp")),

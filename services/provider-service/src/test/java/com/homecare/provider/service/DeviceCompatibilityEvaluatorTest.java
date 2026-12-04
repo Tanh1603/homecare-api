@@ -19,13 +19,17 @@ import com.homecare.provider.entity.DeviceCompatibilitySpec;
 import com.homecare.provider.entity.DeviceCompatibilitySpec.DeviceAttributeRule;
 import com.homecare.provider.entity.InspectionFeePolicy;
 import com.homecare.provider.entity.PublicationStatus;
+import com.homecare.provider.entity.ServiceCategoryFieldType;
 import com.homecare.provider.entity.ServicePriceType;
 import com.homecare.provider.media.ProviderMediaAdapter;
 import com.homecare.provider.organization.service.SupabaseRoleClient;
+import com.homecare.provider.service.ServiceCategoryFieldService.CreateCategoryFieldRequest;
+import com.homecare.provider.service.ServiceCategoryService.CreateServiceCategoryRequest;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -40,6 +44,12 @@ class DeviceCompatibilityEvaluatorTest {
 
     @Autowired
     private ProviderDomainService providerDomainService;
+
+    @Autowired
+    private ServiceCategoryService categoryService;
+
+    @Autowired
+    private ServiceCategoryFieldService fieldService;
 
     @MockitoBean
     private ProviderMediaAdapter mediaAdapter;
@@ -59,9 +69,22 @@ class DeviceCompatibilityEvaluatorTest {
                 Set.of(RbacConstants.ROLE_ORGANIZATION), Set.of(),
                 Set.of(RbacConstants.ORG_ROLE_OWNER), Set.of(RbacConstants.PERM_SERVICE_MANAGE));
 
+        String catCode = "AC_COMPAT_" + UUID.randomUUID().toString().substring(0, 5).toUpperCase();
+        var cat = categoryService.createCategory(new CreateServiceCategoryRequest(
+                catCode, "Bảo dưỡng điều hòa compat", "Test compat",
+                null, null, "wind", 10, true, false, 0, 30, 14, null, List.of()), "admin-1");
+        fieldService.createField(cat.id(), new CreateCategoryFieldRequest(
+                "capacity_btu", "Công suất tối đa", null,
+                ServiceCategoryFieldType.NUMBER, false, true, true, 1, "BTU",
+                new BigDecimal("9000"), new BigDecimal("120000"), null, List.of()));
+        fieldService.createField(cat.id(), new CreateCategoryFieldRequest(
+                "inverter_supported", "Hỗ trợ Inverter", null,
+                ServiceCategoryFieldType.BOOLEAN, false, true, true, 2, null,
+                null, null, null, List.of()));
+
         // Linked field code that does not exist in category must be rejected
         assertThatThrownBy(() -> providerDomainService.saveOffering(null, new OfferingInput(
-                ProviderDataInitializer.PROVIDER_1_ID, "Vệ sinh AC chuyên sâu", "AC_CLEANING_MAINTENANCE",
+                ProviderDataInitializer.PROVIDER_1_ID, "Vệ sinh AC chuyên sâu", catCode,
                 "Chi tiết", 280_000L, 60, false, ServicePriceType.FIXED, null,
                 InspectionFeePolicy.NO_FEE, 14, PublicationStatus.DRAFT,
                 "Vệ sinh AC công suất lớn", null, null, null, null, false, List.of(),
@@ -78,7 +101,7 @@ class DeviceCompatibilityEvaluatorTest {
 
         // Valid restricted configuration linking dynamic field 'capacity_btu' and 'inverter_supported'
         ServiceOfferingResponse draft = providerDomainService.saveOffering(null, new OfferingInput(
-                ProviderDataInitializer.PROVIDER_1_ID, "Vệ sinh AC Inverter ≤ 18000 BTU", "AC_CLEANING_MAINTENANCE",
+                ProviderDataInitializer.PROVIDER_1_ID, "Vệ sinh AC Inverter ≤ 18000 BTU", catCode,
                 "Chi tiết vệ sinh dàn lạnh/dàn nóng", 280_000L, 60, false, ServicePriceType.FIXED, null,
                 InspectionFeePolicy.NO_FEE, 14, PublicationStatus.DRAFT,
                 "Vệ sinh AC Inverter chuyên dụng", null, null, null, null, false, List.of(),
@@ -125,7 +148,7 @@ class DeviceCompatibilityEvaluatorTest {
 
         // 5. Offering with ALL_OF_SUPPORTED_TYPES matches deviceType without extra specs
         ServiceOfferingResponse broad = providerDomainService.saveOffering(null, new OfferingInput(
-                ProviderDataInitializer.PROVIDER_1_ID, "Vệ sinh mọi máy lạnh", "AC_CLEANING_MAINTENANCE",
+                ProviderDataInitializer.PROVIDER_1_ID, "Vệ sinh mọi máy lạnh", catCode,
                 "Chi tiết", 220_000L, 45, false, ServicePriceType.FIXED, null,
                 InspectionFeePolicy.NO_FEE, 14, PublicationStatus.DRAFT,
                 "Áp dụng mọi hãng điều hòa", null, null, null, null, false, List.of(),

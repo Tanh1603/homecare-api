@@ -26,6 +26,7 @@ import com.homecare.provider.repository.ProviderAllocationOperationRepository;
 import com.homecare.provider.repository.ProviderRepository;
 import com.homecare.provider.repository.ScheduleExceptionRepository;
 import com.homecare.provider.repository.ScheduleWindowRepository;
+import com.homecare.provider.repository.ServiceCategoryFieldRepository;
 import com.homecare.provider.repository.ServiceCategoryRepository;
 import com.homecare.provider.repository.ServiceCoverageAreaRepository;
 import com.homecare.provider.repository.ServiceOfferingRepository;
@@ -83,6 +84,9 @@ class ProviderDomainServiceListOfferingsTest {
                 mock(ProviderMediaAdapter.class),
                 mock(ServiceCategoryService.class),
                 categoryRepository,
+                mock(ServiceCategoryFieldRepository.class),
+                mock(DynamicOfferingAttributeValidator.class),
+                mock(DeviceCompatibilityEvaluator.class),
                 new ProviderScheduleProperties(),
                 Clock.fixed(fixedNow, ZoneOffset.UTC));
 

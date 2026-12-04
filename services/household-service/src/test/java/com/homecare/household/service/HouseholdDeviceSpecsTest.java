@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.homecare.common.error.CommonErrorCode;
 import com.homecare.common.error.DomainException;
+import com.homecare.common.web.EtagSupport;
 import com.homecare.household.dto.HouseholdDtos.CreateDeviceRequest;
 import com.homecare.household.dto.HouseholdDtos.DeviceResponse;
 import com.homecare.household.dto.HouseholdDtos.UpdateDeviceRequest;
@@ -60,7 +61,7 @@ class HouseholdDeviceSpecsTest {
         assertThat(verifiedWithSpecs.specsJson()).contains("\"cooling_capacity_btu\":12000");
 
         // Clear specs cleanly
-        DeviceResponse cleared = domainService.updateDevice(ownerId, withSpecs.id(), "\"" + withSpecs.version() + "\"",
+        DeviceResponse cleared = domainService.updateDevice(ownerId, withSpecs.id(), EtagSupport.format(withSpecs.version()),
                 new UpdateDeviceRequest(null, null, null, null, null, null, null, null, true));
         assertThat(cleared.specs()).isNull();
     }

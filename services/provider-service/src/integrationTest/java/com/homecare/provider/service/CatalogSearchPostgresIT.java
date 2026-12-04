@@ -23,7 +23,9 @@ import com.homecare.provider.service.ServiceCatalogSearchService.CatalogSearchCr
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
+import javax.sql.DataSource;
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -60,6 +62,17 @@ class CatalogSearchPostgresIT {
 
     @MockitoBean
     private SupabaseRoleClient supabaseRoleClient;
+
+    @BeforeAll
+    static void migrate(@Autowired DataSource dataSource) {
+        Flyway.configure()
+                .dataSource(dataSource)
+                .locations("classpath:db/migration")
+                .baselineOnMigrate(true)
+                .baselineVersion("0")
+                .load()
+                .migrate();
+    }
 
     @Test
     void postgresUnaccentPriceRangeDynamicAttributeFiltersAndCheckConstraintsWorkEndToEnd() {

@@ -340,7 +340,7 @@ public class ProviderDomainService {
                 && !effectiveCategoryCode.equalsIgnoreCase(item.getCategory());
         PublicationStatus targetStatus = resolveTargetPublicationStatus(id == null, item, input);
         boolean activating = targetStatus == PublicationStatus.PUBLISHED && !wasActive;
-        ServiceCategoryEntity category = (id == null || categoryChanged || activating || targetStatus == PublicationStatus.PUBLISHED)
+        ServiceCategoryEntity category = (id == null || categoryChanged || activating)
                 ? categoryService.requireActiveCategory(effectiveCategoryCode)
                 : categoryService.requireCategory(effectiveCategoryCode);
         item.setCategory(category.getCode());

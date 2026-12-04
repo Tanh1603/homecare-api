@@ -9,7 +9,6 @@ import com.homecare.provider.entity.CompatibilityMode;
 import com.homecare.provider.entity.DeviceCompatibilitySpec;
 import com.homecare.provider.entity.DeviceCompatibilitySpec.DeviceAttributeRule;
 import com.homecare.provider.entity.ServiceCategoryFieldEntity;
-import com.homecare.provider.entity.ServiceCategoryFieldType;
 import com.homecare.provider.entity.ServiceOffering;
 import com.homecare.provider.repository.ServiceCategoryFieldRepository;
 import java.math.BigDecimal;
@@ -98,7 +97,13 @@ public class DeviceCompatibilityEvaluator {
 
         String normDeviceType = device.deviceType().trim().toUpperCase(Locale.ROOT);
         List<String> supportedTypes = spec.supportedDeviceTypes() != null ? spec.supportedDeviceTypes() : List.of();
-        if (!supportedTypes.isEmpty() && !supportedTypes.contains(normDeviceType)) {
+        if (supportedTypes.isEmpty()) {
+            return new DeviceCompatibilityCheckResponse(
+                    CompatibilityEvaluationStatus.UNKNOWN,
+                    List.of("Gói dịch vụ chưa cấu hình danh sách loại thiết bị hỗ trợ."),
+                    List.of());
+        }
+        if (!supportedTypes.contains(normDeviceType)) {
             return new DeviceCompatibilityCheckResponse(
                     CompatibilityEvaluationStatus.INCOMPATIBLE,
                     List.of("Gói dịch vụ chỉ hỗ trợ loại thiết bị: " + String.join(", ", supportedTypes) + "."),

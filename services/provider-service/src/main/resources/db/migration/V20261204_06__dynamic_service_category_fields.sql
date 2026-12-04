@@ -24,6 +24,19 @@ CREATE TABLE IF NOT EXISTS service_category_fields (
         CHECK (field_type IN ('TEXT', 'NUMBER', 'BOOLEAN', 'SELECT', 'MULTI_SELECT'))
 );
 
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'uk_service_category_fields_cat_code') THEN
+        ALTER TABLE service_category_fields
+            ADD CONSTRAINT uk_service_category_fields_cat_code UNIQUE (category_id, code);
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_service_category_fields_type') THEN
+        ALTER TABLE service_category_fields
+            ADD CONSTRAINT chk_service_category_fields_type
+            CHECK (field_type IN ('TEXT', 'NUMBER', 'BOOLEAN', 'SELECT', 'MULTI_SELECT'));
+    END IF;
+END $$;
+
 CREATE INDEX IF NOT EXISTS idx_service_category_fields_cat_active_order
     ON service_category_fields (category_id, active, display_order, code);
 
