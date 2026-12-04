@@ -3,6 +3,7 @@ package com.homecare.provider.repository;
 import com.homecare.provider.entity.CredentialEntity;
 import com.homecare.provider.entity.CredentialTargetScope;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -14,6 +15,9 @@ public interface CredentialRepository extends JpaRepository<CredentialEntity, UU
 
     List<CredentialEntity> findByOwnerTypeAndOwnerIdOrderByUpdatedAtDescCreatedAtDesc(
             CredentialTargetScope ownerType, UUID ownerId);
+
+    List<CredentialEntity> findByOwnerTypeAndOwnerIdInOrderByUpdatedAtDescCreatedAtDesc(
+            CredentialTargetScope ownerType, Collection<UUID> ownerIds);
 
     Optional<CredentialEntity> findByOwnerTypeAndOwnerIdAndCredentialTypeId(
             CredentialTargetScope ownerType, UUID ownerId, UUID credentialTypeId);
@@ -41,31 +45,15 @@ public interface CredentialRepository extends JpaRepository<CredentialEntity, UU
               AND status = 'VERIFIED'
               AND expires_at IS NOT NULL
               AND expires_at > :now
-              AND expires_at <= :cutoff7d
-              AND renewal_reminder_7d_sent_at IS NULL
+              AND expires_at <= :maxCutoff
+              AND (renewal_reminder_stage = 0 OR renewal_reminder_stage > :minThresholdDays)
             ORDER BY expires_at ASC
             LIMIT :limit
             FOR UPDATE SKIP LOCKED
             """, nativeQuery = true)
-    List<CredentialEntity> lockDue7DayRenewalReminders(
+    List<CredentialEntity> lockDueRenewalReminderCandidates(
             @Param("now") Instant now,
-            @Param("cutoff7d") Instant cutoff7d,
-            @Param("limit") int limit);
-
-    @Query(value = """
-            SELECT * FROM credentials
-            WHERE owner_type = 'ORGANIZATION'
-              AND status = 'VERIFIED'
-              AND expires_at IS NOT NULL
-              AND expires_at > :cutoff7d
-              AND expires_at <= :cutoff30d
-              AND renewal_reminder_30d_sent_at IS NULL
-            ORDER BY expires_at ASC
-            LIMIT :limit
-            FOR UPDATE SKIP LOCKED
-            """, nativeQuery = true)
-    List<CredentialEntity> lockDue30DayRenewalReminders(
-            @Param("cutoff7d") Instant cutoff7d,
-            @Param("cutoff30d") Instant cutoff30d,
+            @Param("maxCutoff") Instant maxCutoff,
+            @Param("minThresholdDays") int minThresholdDays,
             @Param("limit") int limit);
 }

@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.homecare.common.error.DomainException;
+import com.homecare.provider.config.ProviderOrganizationProperties;
+import com.homecare.provider.config.SupabaseProperties;
 import com.homecare.provider.organization.dto.OrganizationDtos.PresignedEvidenceUploadResponse;
 import com.sun.net.httpserver.HttpServer;
 import java.io.OutputStream;
@@ -14,9 +16,19 @@ import org.junit.jupiter.api.Test;
 
 class OrganizationEvidenceStorageServiceTest {
 
+    private static OrganizationEvidenceStorageService newService(
+            String supabaseUrl, String secretKey, String bucket) {
+        SupabaseProperties supabase = new SupabaseProperties();
+        supabase.setUrl(supabaseUrl);
+        supabase.setSecretKey(secretKey);
+        ProviderOrganizationProperties orgProps = new ProviderOrganizationProperties();
+        orgProps.setEvidenceBucket(bucket);
+        return new OrganizationEvidenceStorageService(supabase, orgProps);
+    }
+
     @Test
     void createPresignedUploadReturnsLocalFallbackWhenSupabaseNotConfigured() {
-        OrganizationEvidenceStorageService service = new OrganizationEvidenceStorageService(
+        OrganizationEvidenceStorageService service = newService(
                 "https://placeholder.supabase.co",
                 "placeholder-secret-key",
                 "organization-evidence");
@@ -33,7 +45,7 @@ class OrganizationEvidenceStorageServiceTest {
 
     @Test
     void createPresignedUploadRejectsUnsupportedContentType() {
-        OrganizationEvidenceStorageService service = new OrganizationEvidenceStorageService(
+        OrganizationEvidenceStorageService service = newService(
                 "https://placeholder.supabase.co",
                 "placeholder-secret-key",
                 "organization-evidence");
@@ -62,7 +74,7 @@ class OrganizationEvidenceStorageServiceTest {
         server.start();
         try {
             String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
-            OrganizationEvidenceStorageService service = new OrganizationEvidenceStorageService(
+            OrganizationEvidenceStorageService service = newService(
                     baseUrl, "real-service-role-key", "organization-evidence");
 
             String signedCustom = service.createSignedReadUrl("private-docs", "orgs/u1/doc.pdf");

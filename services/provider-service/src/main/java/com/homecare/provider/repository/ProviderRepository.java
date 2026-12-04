@@ -3,6 +3,8 @@ package com.homecare.provider.repository;
 import com.homecare.provider.entity.ProviderEntity;
 
 import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
@@ -21,6 +23,8 @@ public interface ProviderRepository extends JpaRepository<ProviderEntity, UUID> 
     Page<ProviderEntity> search(String city, String q, Pageable pageable);
 
     Optional<ProviderEntity> findByOrganizationId(UUID organizationId);
+
+    List<ProviderEntity> findByOrganizationIdIn(Collection<UUID> organizationIds);
 
     boolean existsByOrganizationId(UUID organizationId);
 

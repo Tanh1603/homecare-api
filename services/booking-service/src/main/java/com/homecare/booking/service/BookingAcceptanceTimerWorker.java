@@ -49,7 +49,7 @@ public class BookingAcceptanceTimerWorker {
         }
     }
 
-    @Scheduled(fixedDelayString = "${homecare.booking.acceptance-timer-poll-ms:60000}")
+    @Scheduled(fixedDelayString = "${homecare.booking.acceptance-timer-poll-ms}")
     public void scheduledRun() {
         processTimers(Instant.now());
     }

@@ -60,6 +60,13 @@ homecare:
         internal-gateway-secret: ${INTERNAL_GATEWAY_SECRET:homecare-internal-secret-2026}
     organization:
         outbox-poll-ms: ${ORGANIZATION_OUTBOX_POLL_MS:5000}
+        evidence-bucket: ${ORGANIZATION_EVIDENCE_BUCKET:organization-evidence}
+    credential:
+        expiry-cron: ${CREDENTIAL_EXPIRY_CRON:0 0 * * * *}
+        reminder-thresholds-days: ${CREDENTIAL_REMINDER_THRESHOLDS_DAYS:30,7}
+        batch-size: ${CREDENTIAL_BATCH_SIZE:50}
+    media:
+        reconcile-poll-ms: ${MEDIA_RECONCILE_POLL_MS:300000}
     schedule:
         horizon-days: ${SCHEDULE_HORIZON_DAYS:30}
         immediate-booking-threshold-minutes: ${SCHEDULE_IMMEDIATE_BOOKING_THRESHOLD_MINUTES:120}

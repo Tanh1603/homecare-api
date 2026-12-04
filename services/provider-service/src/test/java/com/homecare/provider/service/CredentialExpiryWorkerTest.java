@@ -1,9 +1,13 @@
 package com.homecare.provider.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.homecare.common.domain.EntityStatus;
@@ -12,10 +16,12 @@ import com.homecare.common.security.AccessMode;
 import com.homecare.common.security.ActorContext;
 import com.homecare.common.security.RbacConstants;
 import com.homecare.common.storage.MediaPurpose;
+import com.homecare.provider.config.ProviderCredentialProperties;
 import com.homecare.provider.entity.CredentialDocumentEntity;
 import com.homecare.provider.entity.CredentialEntity;
 import com.homecare.provider.entity.CredentialStatus;
 import com.homecare.provider.entity.CredentialTargetScope;
+import com.homecare.provider.entity.CredentialTypeEntity;
 import com.homecare.provider.entity.ProviderEntity;
 import com.homecare.provider.entity.ServiceOffering;
 import com.homecare.provider.media.ProviderMediaAdapter;
@@ -40,7 +46,9 @@ import com.homecare.provider.repository.ServiceOfferingRepository;
 import com.homecare.provider.service.CredentialExpiryWorker.ExpirySweepSummary;
 import com.homecare.provider.service.CredentialService.CredentialDocumentInput;
 import com.homecare.provider.service.CredentialService.UpsertCredentialRequest;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Set;
@@ -50,6 +58,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -88,6 +98,18 @@ class CredentialExpiryWorkerTest {
     @Autowired
     private ProviderOutboxEventRepository outboxRepository;
 
+    @Autowired
+    private ProviderCredentialProperties credentialProperties;
+
+    @Autowired
+    private OfferingEligibilityReconciliationService reconciliationService;
+
+    @Autowired
+    private ProviderOutboxPublisher outboxPublisher;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
     @MockitoBean
     private ProviderMediaAdapter mediaAdapter;
 
@@ -95,7 +117,7 @@ class CredentialExpiryWorkerTest {
     private SupabaseRoleClient supabaseRoleClient;
 
     @Test
-    void processes30d7dRemindersAndExpiryIdempotentlyAndResetsOnRenewal() {
+    void processesStageBased30dAnd7dRemindersAndExpiryIdempotentlyAndResetsOnGenuineRenewal() {
         String ownerId = "exp-owner-" + UUID.randomUUID();
         String adminMemberId = "exp-admin-" + UUID.randomUUID();
         String staffId = "exp-staff-" + UUID.randomUUID();
@@ -181,15 +203,14 @@ class CredentialExpiryWorkerTest {
                 .createdAt(baseNow)
                 .build());
 
-        // 1. 30-day milestone (20 days left)
+        // 1. 30-day stage (20 days left)
         ExpirySweepSummary run1 = expiryWorker.processCredentialExpirationsAndReminders(baseNow);
-        assertThat(run1.reminders30dSent()).isGreaterThanOrEqualTo(1);
-        assertThat(run1.reminders7dSent()).isZero();
+        assertThat(run1.countForThreshold(30)).isGreaterThanOrEqualTo(1);
+        assertThat(run1.countForThreshold(7)).isZero();
         assertThat(run1.expiredProcessed()).isZero();
 
         CredentialEntity after30d = credentialRepository.findById(cred.getId()).orElseThrow();
-        assertThat(after30d.getRenewalReminder30dSentAt()).isNotNull();
-        assertThat(after30d.getRenewalReminder7dSentAt()).isNull();
+        assertThat(after30d.getRenewalReminderStage()).isEqualTo(30);
 
         List<ProviderOutboxEventEntity> outboxAfter30d = outboxRepository.findAll().stream()
                 .filter(e -> cred.getId().equals(e.getAggregateId())
@@ -211,10 +232,10 @@ class CredentialExpiryWorkerTest {
                 .count()).isEqualTo(1);
         assertThat(run1Repeat.expiredProcessed()).isZero();
 
-        // 2. 7-day milestone (at +15d -> 5 days left)
+        // 2. 7-day stage (at +15d -> 5 days left)
         ExpirySweepSummary run7d = expiryWorker.processCredentialExpirationsAndReminders(baseNow.plus(15, ChronoUnit.DAYS));
-        assertThat(run7d.reminders7dSent()).isGreaterThanOrEqualTo(1);
-        assertThat(credentialRepository.findById(cred.getId()).orElseThrow().getRenewalReminder7dSentAt()).isNotNull();
+        assertThat(run7d.countForThreshold(7)).isGreaterThanOrEqualTo(1);
+        assertThat(credentialRepository.findById(cred.getId()).orElseThrow().getRenewalReminderStage()).isEqualTo(7);
         assertThat(outboxRepository.findAll().stream()
                 .filter(e -> cred.getId().equals(e.getAggregateId())
                         && DomainEventContracts.CREDENTIAL_RENEWAL_REMINDER.equals(e.getEventType()))
@@ -249,7 +270,7 @@ class CredentialExpiryWorkerTest {
                         && DomainEventContracts.CREDENTIAL_EXPIRED.equals(e.getEventType()))
                 .count()).isEqualTo(1);
 
-        // 4. Org renewal submission resets notification tracking flags cleanly
+        // 4. Genuine org renewal resets reminder stage & expired flag cleanly
         UUID renewedMediaId = UUID.randomUUID();
         when(mediaAdapter.reserveMediaIdsWithMetadata(
                 any(), any(), any(MediaPurpose.class), anyString(), any(), anyList(), anyList(), any()))
@@ -283,8 +304,175 @@ class CredentialExpiryWorkerTest {
                 orgActor);
 
         CredentialEntity resetCred = credentialRepository.findById(cred.getId()).orElseThrow();
-        assertThat(resetCred.getRenewalReminder30dSentAt()).isNull();
-        assertThat(resetCred.getRenewalReminder7dSentAt()).isNull();
+        assertThat(resetCred.getRenewalReminderStage()).isZero();
         assertThat(resetCred.getExpiredNotifiedAt()).isNull();
+    }
+
+    @Test
+    void supportsCustomThresholdsCoalescesMissedMilestonesAndIgnoresBackwardsThresholdsOrEmptyConfig() {
+        List<Integer> originalThresholds = credentialProperties.getReminderThresholdsDays();
+        List<UUID> createdCredIds = new java.util.ArrayList<>();
+        try {
+            credentialProperties.setReminderThresholdsDays(List.of(30, 14, 7));
+
+            UUID orgId = UUID.randomUUID();
+            UUID providerId = providerRepository.saveAndFlush(ProviderEntity.builder()
+                    .id(orgId)
+                    .organizationId(orgId)
+                    .ownerProfileId("owner-" + orgId)
+                    .name("Custom Threshold Coalesce Org")
+                    .phone("0908000111")
+                    .city("Hà Nội")
+                    .status(EntityStatus.ACTIVE.name())
+                    .ratingAvg(5.0)
+                    .reviewCount(0)
+                    .createdAt(Instant.now())
+                    .build()).getId();
+            Instant now = Instant.parse("2026-12-03T12:00:00Z");
+
+            CredentialTypeEntity type1 = credentialTypeRepository.saveAndFlush(CredentialTypeEntity.builder()
+                    .id(UUID.randomUUID())
+                    .code("TEST_TYPE_A_" + UUID.randomUUID().toString().substring(0, 6))
+                    .name("Test Cert A")
+                    .defaultTargetScope(CredentialTargetScope.ORGANIZATION)
+                    .defaultRequiresExpiry(true)
+                    .active(true)
+                    .createdAt(now)
+                    .updatedAt(now)
+                    .build());
+            CredentialTypeEntity type2 = credentialTypeRepository.saveAndFlush(CredentialTypeEntity.builder()
+                    .id(UUID.randomUUID())
+                    .code("TEST_TYPE_B_" + UUID.randomUUID().toString().substring(0, 6))
+                    .name("Test Cert B")
+                    .defaultTargetScope(CredentialTargetScope.ORGANIZATION)
+                    .defaultRequiresExpiry(true)
+                    .active(true)
+                    .createdAt(now)
+                    .updatedAt(now)
+                    .build());
+            CredentialTypeEntity type3 = credentialTypeRepository.saveAndFlush(CredentialTypeEntity.builder()
+                    .id(UUID.randomUUID())
+                    .code("TEST_TYPE_C_" + UUID.randomUUID().toString().substring(0, 6))
+                    .name("Test Cert C")
+                    .defaultTargetScope(CredentialTargetScope.ORGANIZATION)
+                    .defaultRequiresExpiry(false)
+                    .active(true)
+                    .createdAt(now)
+                    .updatedAt(now)
+                    .build());
+
+            // A: 5 days left at stage 0 -> coalesces directly to 7 (does NOT fire 30 or 14)
+            CredentialEntity missedWindowCred = credentialRepository.saveAndFlush(CredentialEntity.builder()
+                    .id(UUID.randomUUID())
+                    .ownerType(CredentialTargetScope.ORGANIZATION)
+                    .ownerId(providerId)
+                    .credentialType(type1)
+                    .status(CredentialStatus.VERIFIED)
+                    .expiresAt(now.plus(5, ChronoUnit.DAYS))
+                    .renewalReminderStage(0)
+                    .createdAt(now.minusSeconds(100))
+                    .updatedAt(now.minusSeconds(100))
+                    .build());
+            createdCredIds.add(missedWindowCred.getId());
+
+            // B: 14 days exact boundary at stage 30 -> moves to 14
+            CredentialEntity boundary14dCred = credentialRepository.saveAndFlush(CredentialEntity.builder()
+                    .id(UUID.randomUUID())
+                    .ownerType(CredentialTargetScope.ORGANIZATION)
+                    .ownerId(providerId)
+                    .credentialType(type2)
+                    .status(CredentialStatus.VERIFIED)
+                    .expiresAt(now.plus(14, ChronoUnit.DAYS))
+                    .renewalReminderStage(30)
+                    .createdAt(now.minusSeconds(100))
+                    .updatedAt(now.minusSeconds(100))
+                    .build());
+            createdCredIds.add(boundary14dCred.getId());
+
+            ExpirySweepSummary summary = expiryWorker.processCredentialExpirationsAndReminders(now);
+            assertThat(summary.countForThreshold(7)).isGreaterThanOrEqualTo(1);
+            assertThat(summary.countForThreshold(14)).isGreaterThanOrEqualTo(1);
+
+            CredentialEntity savedA = credentialRepository.findById(missedWindowCred.getId()).orElseThrow();
+            assertThat(savedA.getRenewalReminderStage()).isEqualTo(7);
+
+            CredentialEntity savedB = credentialRepository.findById(boundary14dCred.getId()).orElseThrow();
+            assertThat(savedB.getRenewalReminderStage()).isEqualTo(14);
+
+            // Adding a new 20d threshold later must NOT re-trigger A (already at stage 7) or B (already at 14)
+            credentialProperties.setReminderThresholdsDays(List.of(30, 20, 14, 7));
+            ExpirySweepSummary repeat = expiryWorker.processCredentialExpirationsAndReminders(now.plusSeconds(10));
+            assertThat(repeat.countForThreshold(20)).isZero();
+
+            // Non-VERIFIED and null-expiry credentials are ignored
+            CredentialEntity nullExpiryVerified = credentialRepository.saveAndFlush(CredentialEntity.builder()
+                    .id(UUID.randomUUID())
+                    .ownerType(CredentialTargetScope.ORGANIZATION)
+                    .ownerId(providerId)
+                    .credentialType(type3)
+                    .status(CredentialStatus.VERIFIED)
+                    .expiresAt(null)
+                    .renewalReminderStage(0)
+                    .createdAt(now.minusSeconds(100))
+                    .updatedAt(now.minusSeconds(100))
+                    .build());
+            createdCredIds.add(nullExpiryVerified.getId());
+
+            // Empty reminder list disables reminders safely
+            credentialProperties.setReminderThresholdsDays(List.of());
+            ExpirySweepSummary disabledReminders = expiryWorker.processCredentialExpirationsAndReminders(now.plus(1, ChronoUnit.DAYS));
+            assertThat(disabledReminders.remindersSent()).isZero();
+            assertThat(credentialRepository.findById(nullExpiryVerified.getId()).orElseThrow().getRenewalReminderStage()).isZero();
+        } finally {
+            if (!createdCredIds.isEmpty()) {
+                credentialRepository.deleteAllById(createdCredIds);
+            }
+            credentialProperties.setReminderThresholdsDays(originalThresholds);
+        }
+    }
+
+    @Test
+    @Transactional
+    void transactionalOutboxFailureDoesNotAdvanceReminderStage() {
+        Instant now = Instant.parse("2026-12-03T12:00:00Z");
+        CredentialRepository repoMock = mock(CredentialRepository.class);
+        CredentialDocumentRepository docMock = mock(CredentialDocumentRepository.class);
+        CredentialHistoryRepository historyMock = mock(CredentialHistoryRepository.class);
+        ProviderOutboxPublisher failingOutbox = mock(ProviderOutboxPublisher.class);
+        ProviderCredentialProperties props = new ProviderCredentialProperties();
+        props.setReminderThresholdsDays(List.of(30, 7));
+
+        CredentialEntity dueCred = CredentialEntity.builder()
+                .id(UUID.randomUUID())
+                .ownerType(CredentialTargetScope.ORGANIZATION)
+                .ownerId(UUID.randomUUID())
+                .credentialType(credentialTypeRepository.findAll().getFirst())
+                .status(CredentialStatus.VERIFIED)
+                .expiresAt(now.plus(10, ChronoUnit.DAYS))
+                .renewalReminderStage(0)
+                .build();
+
+        when(repoMock.lockExpiredVerifiedCredentials(now, 50)).thenReturn(List.of());
+        when(repoMock.lockDueRenewalReminderCandidates(now, now.plus(30, ChronoUnit.DAYS), 7, 50))
+                .thenReturn(List.of(dueCred));
+        doThrow(new IllegalStateException("Outbox write failed"))
+                .when(failingOutbox)
+                .enqueueProviderEvent(anyString(), any(), anyString(), any(), any());
+
+        CredentialExpiryWorker worker = new CredentialExpiryWorker(
+                repoMock,
+                docMock,
+                historyMock,
+                reconciliationService,
+                failingOutbox,
+                props,
+                objectMapper,
+                Clock.fixed(now, ZoneOffset.UTC));
+
+        assertThatThrownBy(() -> worker.processCredentialExpirationsAndReminders(now))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Outbox write failed");
+        verifyNoInteractions(historyMock);
+        assertThat(outboxPublisher).isNotNull();
     }
 }

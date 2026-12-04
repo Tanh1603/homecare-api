@@ -49,8 +49,8 @@ public class AssignmentCompensationRecoveryWorker {
     private record ClaimedRecovery(AssignmentAttemptEntity attempt, String claimedStatus) {}
 
     @Scheduled(
-            fixedDelayString = "${homecare.bookings.recovery-poll-ms:5000}",
-            initialDelayString = "${homecare.bookings.recovery-poll-ms:5000}")
+            fixedDelayString = "${homecare.bookings.recovery-poll-ms}",
+            initialDelayString = "${homecare.bookings.recovery-poll-ms}")
     public void recoverPendingAttempts() {
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
         tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);

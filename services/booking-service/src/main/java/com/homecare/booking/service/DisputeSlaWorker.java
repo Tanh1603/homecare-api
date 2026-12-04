@@ -32,7 +32,7 @@ public class DisputeSlaWorker {
     public record DisputeSlaSummary(int providerReminders, int providerNoResponses, int customerSlaExpired) {
     }
 
-    @Scheduled(fixedDelayString = "${homecare.dispute.sla-poll-ms:60000}")
+    @Scheduled(fixedDelayString = "${homecare.dispute.sla-poll-ms}")
     public void scheduledRun() {
         processSla(Instant.now());
     }

@@ -39,7 +39,7 @@ public class AdminServiceCategoryController {
     private final ServiceCategoryService categoryService;
     private final ServletApiResponseFactory responseFactory;
 
-    public record UpdateCategoryStatusRequest(@NotNull Boolean active) {}
+    public record UpdateCategoryStatusRequest(@NotNull Boolean active, Long version) {}
 
     @GetMapping
     public ResponseEntity<ApiResponse<PageResponse<AdminServiceCategoryResponse>>> listCategories(
@@ -85,7 +85,7 @@ public class AdminServiceCategoryController {
             HttpServletRequest request) {
         return ResponseEntity.ok(responseFactory.ok(
                 ApiMessages.UPDATED,
-                categoryService.updateCategoryStatus(id, body.active(), jwt.getSubject()),
+                categoryService.updateCategoryStatus(id, body.active(), body.version(), jwt.getSubject()),
                 request));
     }
 }

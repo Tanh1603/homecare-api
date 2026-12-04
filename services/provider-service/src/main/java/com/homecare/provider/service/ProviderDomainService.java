@@ -6,11 +6,10 @@ import com.homecare.common.domain.EntityStatus;
 import com.homecare.common.error.CommonErrorCode;
 import com.homecare.common.error.DomainException;
 import com.homecare.common.event.DomainEventContracts;
-import com.homecare.common.security.AccessMode;
 import com.homecare.common.security.ActorContext;
-import com.homecare.common.security.RbacConstants;
 import com.homecare.common.web.EtagSupport;
 import com.homecare.common.web.PageResponse;
+import com.homecare.provider.config.ProviderScheduleProperties;
 import com.homecare.provider.security.ProviderAccessPolicy;
 import com.homecare.provider.dto.ProviderDtos.CoverageAreaItem;
 import com.homecare.provider.dto.ProviderDtos.CreateScheduleWindowRequest;
@@ -35,12 +34,12 @@ import com.homecare.provider.entity.ServiceCategoryEntity;
 import com.homecare.provider.entity.ServiceCoverageAreaEntity;
 import com.homecare.provider.entity.ServiceOffering;
 import com.homecare.provider.entity.ServicePriceType;
-import com.homecare.common.storage.MediaPurpose;
 import com.homecare.provider.media.ProviderMediaAdapter;
 import com.homecare.provider.entity.Technician;
 import com.homecare.provider.entity.TechnicianAllocation;
 import com.homecare.provider.entity.TechnicianScheduleAudit;
 import com.homecare.provider.exception.ProviderErrorCode;
+import com.homecare.provider.organization.entity.OrganizationEntity;
 import com.homecare.provider.organization.entity.OrganizationMemberEntity;
 import com.homecare.provider.organization.entity.OrganizationStatus;
 import com.homecare.provider.organization.entity.OrgRole;
@@ -59,7 +58,9 @@ import com.homecare.provider.repository.TechnicianAllocationRepository;
 import com.homecare.provider.repository.TechnicianRepository;
 import com.homecare.provider.repository.TechnicianScheduleAuditRepository;
 import com.homecare.provider.repository.WeeklyScheduleRuleRepository;
+import com.homecare.provider.service.QualificationEligibilityService.ProviderCategoryKey;
 import java.text.Normalizer;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -77,7 +78,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import tools.jackson.databind.ObjectMapper;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.data.domain.Pageable;
@@ -337,29 +337,62 @@ public class ProviderDomainService {
             return List.of();
         }
         Set<UUID> providerIds = activeOfferings.stream().map(ServiceOffering::getProviderId).collect(Collectors.toSet());
-        Map<UUID, ProviderEntity> activeProviders = providerRepository.findAllById(providerIds).stream()
+        List<ProviderEntity> rawProviders = providerRepository.findAllById(providerIds).stream()
                 .filter(p -> "ACTIVE".equalsIgnoreCase(p.getStatus()))
-                .filter(p -> organizationRepository.findById(p.getOrganizationId())
-                        .map(o -> o.getStatus() == OrganizationStatus.APPROVED)
-                        .orElse(true))
+                .toList();
+        Set<UUID> orgIds = rawProviders.stream()
+                .map(ProviderEntity::getOrganizationId)
+                .filter(java.util.Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<UUID, OrganizationStatus> orgStatusById = orgIds.isEmpty()
+                ? Map.of()
+                : organizationRepository.findAllById(orgIds).stream()
+                        .collect(Collectors.toMap(OrganizationEntity::getId, OrganizationEntity::getStatus, (a, b) -> a));
+        Map<UUID, ProviderEntity> activeProviders = rawProviders.stream()
+                .filter(p -> p.getOrganizationId() == null
+                        || !orgStatusById.containsKey(p.getOrganizationId())
+                        || orgStatusById.get(p.getOrganizationId()) == OrganizationStatus.APPROVED)
                 .collect(Collectors.toMap(ProviderEntity::getId, p -> p));
-
-        Map<UUID, List<ServiceCoverageAreaEntity>> coverageByOffering = coverageAreaRepository
-                .findByServiceOfferingIdInAndActiveTrue(
-                        activeOfferings.stream().map(ServiceOffering::getId).collect(Collectors.toSet()))
-                .stream()
-                .collect(Collectors.groupingBy(ServiceCoverageAreaEntity::getServiceOfferingId));
 
         Map<String, ServiceCategoryEntity> categoriesByCode = categoryRepository.findAll().stream()
                 .collect(Collectors.toMap(c -> ServiceCategoryEntity.normalizeCode(c.getCode()), c -> c, (a, b) -> a));
 
-        return activeOfferings.stream()
+        List<ServiceOffering> candidateOfferings = activeOfferings.stream()
                 .filter(o -> activeProviders.containsKey(o.getProviderId()))
                 .filter(o -> {
                     ServiceCategoryEntity cat = categoriesByCode.get(ServiceCategoryEntity.normalizeCode(o.getCategory()));
-                    return cat != null && cat.isActive()
-                            && qualificationEligibilityService.isEligible(o.getProviderId(), cat.getCode());
+                    return cat != null && cat.isActive();
                 })
+                .toList();
+        if (candidateOfferings.isEmpty()) {
+            return List.of();
+        }
+
+        Set<ProviderCategoryKey> distinctPairs = candidateOfferings.stream()
+                .map(o -> new ProviderCategoryKey(
+                        o.getProviderId(),
+                        categoriesByCode.get(ServiceCategoryEntity.normalizeCode(o.getCategory())).getCode()))
+                .collect(Collectors.toSet());
+        Map<ProviderCategoryKey, Boolean> eligibilityByPair = qualificationEligibilityService
+                .batchEvaluateEligibility(distinctPairs, clock.instant());
+
+        List<ServiceOffering> eligibleOfferings = candidateOfferings.stream()
+                .filter(o -> {
+                    String catCode = categoriesByCode.get(ServiceCategoryEntity.normalizeCode(o.getCategory())).getCode();
+                    return eligibilityByPair.getOrDefault(new ProviderCategoryKey(o.getProviderId(), catCode), false);
+                })
+                .toList();
+        if (eligibleOfferings.isEmpty()) {
+            return List.of();
+        }
+
+        Map<UUID, List<ServiceCoverageAreaEntity>> coverageByOffering = coverageAreaRepository
+                .findByServiceOfferingIdInAndActiveTrue(
+                        eligibleOfferings.stream().map(ServiceOffering::getId).collect(Collectors.toSet()))
+                .stream()
+                .collect(Collectors.groupingBy(ServiceCoverageAreaEntity::getServiceOfferingId));
+
+        return eligibleOfferings.stream()
                 .filter(o -> matchesCoverage(coverageByOffering.getOrDefault(o.getId(), List.of()), normProvince, normWard))
                 .sorted(Comparator
                         .comparingInt((ServiceOffering o) -> coverageRank(coverageByOffering.getOrDefault(o.getId(), List.of()), normProvince, normWard))
@@ -625,19 +658,18 @@ public class ProviderDomainService {
     private final ProviderMediaAdapter mediaAdapter;
     private final ServiceCategoryService categoryService;
     private final ServiceCategoryRepository categoryRepository;
-
-    @Value("${homecare.schedule.immediate-booking-threshold-minutes:120}")
-    private int immediateBookingThresholdMinutes = 120;
+    private final ProviderScheduleProperties scheduleProperties;
+    private final Clock clock;
 
     public int getImmediateBookingThresholdMinutes() {
-        return immediateBookingThresholdMinutes;
+        return scheduleProperties.getImmediateBookingThresholdMinutes();
     }
 
     public boolean isImmediateBooking(Instant preferredStart, Instant referenceNow) {
         if (preferredStart == null || referenceNow == null) {
             return false;
         }
-        return !preferredStart.isAfter(referenceNow.plus(immediateBookingThresholdMinutes, ChronoUnit.MINUTES));
+        return !preferredStart.isAfter(referenceNow.plus(getImmediateBookingThresholdMinutes(), ChronoUnit.MINUTES));
     }
 
     @Transactional(readOnly = true)

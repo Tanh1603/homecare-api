@@ -66,7 +66,8 @@ class HouseholdMediaIntegrationTest {
                         .build());
 
         HouseholdMediaAdapter adapter = new HouseholdMediaAdapter(
-                mockClient, outboxRepository, objectMapper, securityProperties);
+                outboxRepository, objectMapper, securityProperties);
+        adapter.overrideClientForTest(mockClient);
         ActorContext owner = new ActorContext("cust-1", AccessMode.PERSONAL, null,
                 Set.of("CUSTOMER"), Set.of(), Set.of(), Set.of());
         UUID warrantyId = UUID.randomUUID();

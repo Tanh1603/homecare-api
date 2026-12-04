@@ -299,15 +299,15 @@ class CredentialMigrationPostgresIT {
                 assertThat(rsHistory.getInt(1)).isEqualTo(2);
 
                 ResultSet rsPolicyVersion = st.executeQuery(
-                        "SELECT COUNT(*) FROM service_categories WHERE policy_version >= 1");
+                        "SELECT COUNT(*) FROM service_categories WHERE policy_version >= 1 AND version >= 0");
                 assertThat(rsPolicyVersion.next()).isTrue();
                 assertThat(rsPolicyVersion.getInt(1)).isGreaterThanOrEqualTo(6);
 
                 ResultSet rsCredColumns = st.executeQuery(
                         "SELECT COUNT(*) FROM information_schema.columns WHERE table_name = 'credentials' "
-                                + "AND column_name IN ('renewal_reminder_30d_sent_at', 'renewal_reminder_7d_sent_at', 'expired_notified_at')");
+                                + "AND column_name IN ('renewal_reminder_stage', 'expired_notified_at')");
                 assertThat(rsCredColumns.next()).isTrue();
-                assertThat(rsCredColumns.getInt(1)).isEqualTo(3);
+                assertThat(rsCredColumns.getInt(1)).isEqualTo(2);
             }
         }
     }

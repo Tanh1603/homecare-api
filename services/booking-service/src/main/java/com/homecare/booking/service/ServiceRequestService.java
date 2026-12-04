@@ -46,7 +46,7 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import org.springframework.beans.factory.annotation.Value;
+import com.homecare.booking.config.BookingPolicyProperties;
 import com.homecare.booking.entity.InspectionFeePolicy;
 import com.homecare.booking.entity.QuotationEntity;
 import com.homecare.booking.repository.QuotationRepository;
@@ -57,9 +57,7 @@ public class ServiceRequestService {
 
     public static final int MAX_FALLBACK_ROUNDS = 3;
 
-    @Value("${homecare.policy.inspection-fee-warning-vnd:500000}")
-    private long inspectionFeeWarningThresholdVnd = 500_000L;
-
+    private final BookingPolicyProperties policyProperties;
     private final ServiceRequestRepository requestRepository;
     private final QuotationRepository quotationRepository;
     private final BookingRepository bookingRepository;
@@ -205,7 +203,7 @@ public class ServiceRequestService {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "inspectionFee must be >= 0.");
         }
         InspectionFeePolicy feePolicy = resolveFeePolicy(input.inspectionFeePolicy(), fee);
-        boolean feeWarningFlag = fee > inspectionFeeWarningThresholdVnd;
+        boolean feeWarningFlag = fee > policyProperties.getInspectionFeeWarningVnd();
 
         ResolvedServiceAddress resolvedAddress = input.serviceAddressId() != null
                 ? householdClient.resolveUserAddress(input.serviceAddressId(), requesterProfileId)
@@ -255,7 +253,7 @@ public class ServiceRequestService {
                 agreedFixedPrice = verified.agreedFixedPrice();
                 fee = verified.inspectionFee();
                 feePolicy = verified.inspectionFeePolicy();
-                feeWarningFlag = fee > inspectionFeeWarningThresholdVnd;
+                feeWarningFlag = fee > policyProperties.getInspectionFeeWarningVnd();
             }
         }
         String initialStatus = "AWAITING_PROVIDER";
@@ -504,7 +502,7 @@ public class ServiceRequestService {
         }
         req.setInspectionFee(fee);
         req.setInspectionFeePolicy(feePolicy.name());
-        req.setInspectionFeeWarningFlag(fee > inspectionFeeWarningThresholdVnd);
+        req.setInspectionFeeWarningFlag(fee > policyProperties.getInspectionFeeWarningVnd());
         req.setFallbackCount(req.getFallbackCount() + 1);
         req.setStatus("AWAITING_PROVIDER");
         req.setStatusChangedAt(now);

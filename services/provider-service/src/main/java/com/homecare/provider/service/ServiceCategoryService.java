@@ -14,6 +14,9 @@ import com.homecare.provider.repository.CategoryRequirementRepository;
 import com.homecare.provider.repository.CredentialTypeRepository;
 import com.homecare.provider.repository.ServiceCategoryRepository;
 import com.homecare.provider.repository.ServiceOfferingRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -26,13 +29,15 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-import org.springframework.beans.factory.annotation.Autowired;
+import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
+@RequiredArgsConstructor
 public class ServiceCategoryService {
 
     private static final Pattern CODE_PATTERN = Pattern.compile("^[A-Z0-9_]{2,50}$");
@@ -48,32 +53,9 @@ public class ServiceCategoryService {
     private final CategoryRequirementRepository requirementRepository;
     private final CredentialTypeRepository credentialTypeRepository;
     private final ProviderMediaAdapter mediaAdapter;
-    private final CredentialService credentialService;
-
-    @Autowired
-    public ServiceCategoryService(
-            ServiceCategoryRepository categoryRepository,
-            ServiceOfferingRepository offeringRepository,
-            CategoryRequirementRepository requirementRepository,
-            CredentialTypeRepository credentialTypeRepository,
-            ProviderMediaAdapter mediaAdapter,
-            CredentialService credentialService) {
-        this.categoryRepository = categoryRepository;
-        this.offeringRepository = offeringRepository;
-        this.requirementRepository = requirementRepository;
-        this.credentialTypeRepository = credentialTypeRepository;
-        this.mediaAdapter = mediaAdapter;
-        this.credentialService = credentialService;
-    }
-
-    ServiceCategoryService(
-            ServiceCategoryRepository categoryRepository,
-            ServiceOfferingRepository offeringRepository,
-            CategoryRequirementRepository requirementRepository,
-            CredentialTypeRepository credentialTypeRepository,
-            ProviderMediaAdapter mediaAdapter) {
-        this(categoryRepository, offeringRepository, requirementRepository, credentialTypeRepository, mediaAdapter, null);
-    }
+    private final OfferingEligibilityReconciliationService reconciliationService;
+    private final EntityManager entityManager;
+    private final Clock clock;
 
     public record CategoryRequirementInput(
             UUID credentialTypeId,
@@ -166,6 +148,7 @@ public class ServiceCategoryService {
             long qualificationCount,
             boolean referenced,
             int policyVersion,
+            Long version,
             List<CategoryRequirementResponse> requirements,
             Instant createdAt,
             Instant updatedAt) {
@@ -196,6 +179,7 @@ public class ServiceCategoryService {
                     reqCount,
                     offeringCount + reqCount > 0,
                     Math.max(1, e.getPolicyVersion()),
+                    e.getVersion(),
                     safeReqs,
                     e.getCreatedAt(),
                     e.getUpdatedAt());
@@ -232,7 +216,28 @@ public class ServiceCategoryService {
             Integer defaultWorkmanshipDays,
             Boolean clearThumbnail,
             CategoryRiskLevel riskLevel,
-            List<CategoryRequirementInput> requirements) {}
+            List<CategoryRequirementInput> requirements,
+            Long version) {
+        public UpdateServiceCategoryRequest(
+                String code,
+                String name,
+                String description,
+                UUID thumbnailMediaId,
+                String thumbnailUrl,
+                String iconName,
+                Integer displayOrder,
+                Boolean requiresQualification,
+                Integer minWorkmanshipDays,
+                Integer maxWorkmanshipDays,
+                Integer defaultWorkmanshipDays,
+                Boolean clearThumbnail,
+                CategoryRiskLevel riskLevel,
+                List<CategoryRequirementInput> requirements) {
+            this(code, name, description, thumbnailMediaId, thumbnailUrl, iconName, displayOrder,
+                    requiresQualification, minWorkmanshipDays, maxWorkmanshipDays, defaultWorkmanshipDays,
+                    clearThumbnail, riskLevel, requirements, null);
+        }
+    }
 
     @Transactional(readOnly = true)
     public List<ServiceCategoryResponse> listActiveCategories() {
@@ -306,7 +311,7 @@ public class ServiceCategoryService {
         validateWorkmanshipBounds(minDays, maxDays, defaultDays);
 
         boolean active = req.active() == null || req.active();
-        Instant now = Instant.now();
+        Instant now = clock.instant();
         UUID id = UUID.randomUUID();
         List<CategoryRequirementEntity> preparedReqs = req.requirements() != null
                 ? buildAndValidateRequirements(id, req.requirements(), active, now)
@@ -366,6 +371,9 @@ public class ServiceCategoryService {
         }
         ServiceCategoryEntity existing = categoryRepository.findById(id)
                 .orElseThrow(() -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "Service category not found."));
+        if (req.version() != null && existing.getVersion() != null && !req.version().equals(existing.getVersion())) {
+            throw new ObjectOptimisticLockingFailureException(ServiceCategoryEntity.class, id);
+        }
 
         if (req.code() != null && !req.code().isBlank()) {
             String normalizedIncoming = ServiceCategoryEntity.normalizeCode(req.code());
@@ -389,7 +397,7 @@ public class ServiceCategoryService {
             existing.setRiskLevel(req.riskLevel());
         }
 
-        Instant now = Instant.now();
+        Instant now = clock.instant();
         List<CategoryRequirementEntity> previousReqs = requirementRepository
                 .findByCategoryIdOrderByDisplayOrderAscCreatedAtAsc(existing.getId());
         boolean previousRequiresQual = existing.isRequiresQualification();
@@ -397,6 +405,7 @@ public class ServiceCategoryService {
         if (req.requirements() != null) {
             List<CategoryRequirementEntity> nextReqs = buildAndValidateRequirements(
                     existing.getId(), req.requirements(), existing.isActive(), now);
+            entityManager.lock(existing, LockModeType.OPTIMISTIC_FORCE_INCREMENT);
             requirementRepository.deleteByCategoryId(existing.getId());
             requirementRepository.flush();
             finalReqs = nextReqs.isEmpty() ? List.of() : requirementRepository.saveAll(nextReqs);
@@ -448,7 +457,7 @@ public class ServiceCategoryService {
 
         existing.setUpdatedAt(now);
         existing.setUpdatedBy(adminUserId);
-        ServiceCategoryEntity saved = categoryRepository.save(existing);
+        ServiceCategoryEntity saved = categoryRepository.saveAndFlush(existing);
 
         if (clearThumbnail && previousMediaId != null) {
             mediaAdapter.enqueueDetached("SERVICE_CATEGORY", saved.getId(), List.of(previousMediaId), now);
@@ -459,35 +468,39 @@ public class ServiceCategoryService {
                     "SERVICE_CATEGORY", saved.getId(), List.of(saved.getThumbnailMediaId()), replaced, now);
             if (!urls.isEmpty()) {
                 saved.setThumbnailUrl(urls.getFirst());
-                saved = categoryRepository.save(saved);
+                saved = categoryRepository.saveAndFlush(saved);
             }
         }
-        if (policyChanged && saved.isActive() && credentialService != null) {
-            credentialService.deactivateIneligibleOfferingsForCategory(
+        if (policyChanged && saved.isActive()) {
+            reconciliationService.reconcileCategoryOfferings(
                     saved.getCode(), "CATEGORY_POLICY_UPDATED", saved.getPolicyVersion(), now);
         }
         return toAdminResponse(saved, finalReqs.stream().map(CategoryRequirementResponse::from).toList());
     }
 
     @Transactional
-    public AdminServiceCategoryResponse updateCategoryStatus(UUID id, boolean active, String adminUserId) {
+    public AdminServiceCategoryResponse updateCategoryStatus(
+            UUID id, boolean active, Long expectedVersion, String adminUserId) {
         ServiceCategoryEntity existing = categoryRepository.findById(id)
                 .orElseThrow(() -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "Service category not found."));
+        if (expectedVersion != null && existing.getVersion() != null && !expectedVersion.equals(existing.getVersion())) {
+            throw new ObjectOptimisticLockingFailureException(ServiceCategoryEntity.class, id);
+        }
         if (active && requirementRepository.existsByCategoryIdAndTargetScopeAndRequiredTrue(
                 existing.getId(), CredentialTargetScope.TECHNICIAN)) {
             throw new DomainException(CommonErrorCode.CONFLICT, TECH_SCOPE_PUBLISH_ERROR);
         }
-        Instant now = Instant.now();
+        Instant now = clock.instant();
         existing.setActive(active);
         existing.setUpdatedAt(now);
         existing.setUpdatedBy(adminUserId);
-        ServiceCategoryEntity saved = categoryRepository.save(existing);
+        ServiceCategoryEntity saved = categoryRepository.saveAndFlush(existing);
         List<CategoryRequirementResponse> reqs = requirementRepository
                 .findByCategoryIdOrderByDisplayOrderAscCreatedAtAsc(saved.getId()).stream()
                 .map(CategoryRequirementResponse::from)
                 .toList();
-        if (saved.isActive() && saved.isRequiresQualification() && credentialService != null) {
-            credentialService.deactivateIneligibleOfferingsForCategory(
+        if (saved.isActive() && saved.isRequiresQualification()) {
+            reconciliationService.reconcileCategoryOfferings(
                     saved.getCode(), "CATEGORY_POLICY_UPDATED", saved.getPolicyVersion(), now);
         }
         return toAdminResponse(saved, reqs);

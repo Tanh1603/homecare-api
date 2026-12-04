@@ -61,6 +61,21 @@ homecare:
     service-role-key: ${SUPABASE_SECRET_KEY:}
   bookings:
     evidence-bucket: ${BOOKING_EVIDENCE_BUCKET:booking-work-evidence}
+    recovery-poll-ms: ${BOOKINGS_RECOVERY_POLL_MS:5000}
+  booking:
+    acceptance-timer-poll-ms: ${BOOKING_ACCEPTANCE_TIMER_POLL_MS:60000}
+    warranty-claim-sla-poll-ms: ${BOOKING_WARRANTY_CLAIM_SLA_POLL_MS:60000}
+  media:
+    local-fallback-enabled: ${MEDIA_LOCAL_FALLBACK_ENABLED:false}
+    reconcile-poll-ms: ${MEDIA_RECONCILE_POLL_MS:300000}
+  outbox:
+    relay-interval-ms: ${OUTBOX_RELAY_INTERVAL_MS:10000}
+  dispute:
+    sla-poll-ms: ${DISPUTE_SLA_POLL_MS:60000}
+  service-request:
+    ttl-poll-ms: ${SERVICE_REQUEST_TTL_POLL_MS:60000}
+  policy:
+    inspection-fee-warning-vnd: ${BOOKING_INSPECTION_FEE_WARNING_VND:500000}
 
 springdoc:
   api-docs:

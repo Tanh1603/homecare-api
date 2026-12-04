@@ -24,7 +24,6 @@ import java.util.UUID;
 import net.devh.boot.grpc.client.inject.GrpcClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -46,7 +45,6 @@ public class ProviderMediaAdapter {
 
     private MediaInternalClient overrideClient;
 
-    @Autowired
     public ProviderMediaAdapter(
             ProviderOutboxEventRepository outboxRepository,
             ObjectMapper objectMapper,
@@ -56,12 +54,7 @@ public class ProviderMediaAdapter {
         this.securityProperties = securityProperties;
     }
 
-    ProviderMediaAdapter(
-            MediaInternalClient mediaClient,
-            ProviderOutboxEventRepository outboxRepository,
-            ObjectMapper objectMapper,
-            HomecareSecurityProperties securityProperties) {
-        this(outboxRepository, objectMapper, securityProperties);
+    public void overrideClientForTest(MediaInternalClient mediaClient) {
         this.overrideClient = mediaClient;
     }
 
@@ -275,7 +268,7 @@ public class ProviderMediaAdapter {
         }
     }
 
-    @Scheduled(fixedDelayString = "${homecare.media.reconcile-poll-ms:300000}")
+    @Scheduled(fixedDelayString = "${homecare.media.reconcile-poll-ms}")
     public void reconcileStaleReservations() {
         MediaInternalClient client = currentClientOrNull();
         if (client == null) {

@@ -16,7 +16,7 @@ public class UnpaidOrderExpiryJob {
     private static final Logger log = LoggerFactory.getLogger(UnpaidOrderExpiryJob.class);
     private final OrderRepository orders;
     private final CommerceDomainService service;
-    @Scheduled(fixedDelayString = "${homecare.orders.expiry-poll-ms:60000}", initialDelayString = "${homecare.orders.expiry-poll-ms:60000}")
+    @Scheduled(fixedDelayString = "${homecare.orders.expiry-poll-ms}", initialDelayString = "${homecare.orders.expiry-poll-ms}")
     public void expire() {
         Instant now = Instant.now();
         for (var order : orders.findByStatusAndQuoteExpiresAtBefore(

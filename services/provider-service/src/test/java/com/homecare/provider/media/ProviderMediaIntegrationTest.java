@@ -119,7 +119,8 @@ class ProviderMediaIntegrationTest {
                         .build());
 
         ProviderMediaAdapter isolatedAdapter = new ProviderMediaAdapter(
-                mockClient, outboxRepository, objectMapper, securityProperties);
+                outboxRepository, objectMapper, securityProperties);
+        isolatedAdapter.overrideClientForTest(mockClient);
 
         UUID orgId = UUID.randomUUID();
         UUID mediaId = UUID.randomUUID();
@@ -213,7 +214,8 @@ class ProviderMediaIntegrationTest {
         when(forbiddenClient.reserveMedia(any(), anyList(), anyString(), any(), anyString(), anyString(), anyString(), anyString()))
                 .thenThrow(new StatusRuntimeException(Status.PERMISSION_DENIED.withDescription("Wrong organization")));
         ProviderMediaAdapter failingAdapter = new ProviderMediaAdapter(
-                forbiddenClient, outboxRepository, objectMapper, securityProperties);
+                outboxRepository, objectMapper, securityProperties);
+        failingAdapter.overrideClientForTest(forbiddenClient);
         UUID foreignMedia = UUID.randomUUID();
         assertThatThrownBy(() -> failingAdapter.reserveAndEnqueueAttached(
                 ownerId, org.id(), MediaPurpose.PRIVATE_DOCUMENT, "CATEGORY_QUALIFICATION",

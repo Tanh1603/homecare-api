@@ -1,5 +1,6 @@
 package com.homecare.provider.service;
 
+import com.homecare.provider.config.ProviderScheduleProperties;
 import com.homecare.provider.repository.ScheduleExceptionRepository;
 import com.homecare.provider.repository.WeeklyScheduleRuleRepository;
 import java.time.LocalDate;
@@ -10,7 +11,6 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -28,18 +28,16 @@ public class ScheduleMaterializationWorker {
     private final WeeklyScheduleRuleRepository weeklyRuleRepository;
     private final ScheduleExceptionRepository exceptionRepository;
     private final ScheduleReconciliationService reconciliationService;
+    private final ProviderScheduleProperties scheduleProperties;
 
-    @Value("${homecare.schedule.startup-recovery-enabled:true}")
-    private boolean startupRecoveryEnabled = true;
-
-    @Scheduled(cron = "${homecare.schedule.materialization-cron:0 15 * * * *}", zone = "Asia/Ho_Chi_Minh")
+    @Scheduled(cron = "${homecare.schedule.materialization-cron}", zone = "Asia/Ho_Chi_Minh")
     public void runDailyHorizonReplenishment() {
         replenishAllActiveTechnicians("SCHEDULED_CRON");
     }
 
     @EventListener(ApplicationReadyEvent.class)
     public void runStartupRecovery() {
-        if (!startupRecoveryEnabled) {
+        if (!scheduleProperties.isStartupRecoveryEnabled()) {
             return;
         }
         replenishAllActiveTechnicians("STARTUP_RECOVERY");

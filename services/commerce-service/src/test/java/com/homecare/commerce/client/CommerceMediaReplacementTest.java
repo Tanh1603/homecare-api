@@ -90,7 +90,8 @@ class CommerceMediaReplacementTest {
                 });
 
         CommerceMediaAdapter adapter = new CommerceMediaAdapter(
-                mockClient, outboxRepository, objectMapper, securityProperties);
+                outboxRepository, objectMapper, securityProperties);
+        adapter.overrideClientForTest(mockClient);
         ActorContext seller = new ActorContext("seller-1", AccessMode.ORGANIZATION, orgId,
                 Set.of("ORGANIZATION"), Set.of(), Set.of("ORG_OWNER"), Set.of());
         MerchantEntity merchant = MerchantEntity.builder().id(UUID.randomUUID()).organizationId(orgId).name("Shop").build();

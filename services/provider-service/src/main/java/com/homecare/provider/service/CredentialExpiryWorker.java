@@ -1,7 +1,11 @@
 package com.homecare.provider.service;
 
 import com.homecare.common.event.DomainEventContracts;
+import com.homecare.provider.config.ProviderCredentialProperties;
+import com.homecare.provider.entity.CredentialDocumentEntity;
 import com.homecare.provider.entity.CredentialEntity;
+import com.homecare.provider.repository.CredentialDocumentRepository;
+import com.homecare.provider.repository.CredentialHistoryRepository;
 import com.homecare.provider.repository.CredentialRepository;
 import java.time.Clock;
 import java.time.Instant;
@@ -9,67 +13,69 @@ import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.springframework.beans.factory.annotation.Autowired;
+import lombok.RequiredArgsConstructor;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Scheduled credential lifecycle worker (MVP-03.2):
  * 1) Processes newly expired VERIFIED credentials idempotently, appends EXPIRED history,
- *    deactivates affected offerings, and emits credential.expired.v1 notifications.
- * 2) Sends idempotent 7-day and 30-day renewal reminder outbox events to org service managers.
+ *    reconciles affected offerings, and emits credential.expired.v1 notifications.
+ * 2) Sends stage-based configurable renewal reminder outbox events using a single
+ *    parameterized SKIP LOCKED query, coalescing missed less-urgent thresholds cleanly.
  */
 @Component
+@RequiredArgsConstructor
 public class CredentialExpiryWorker {
-
-    static final int BATCH_SIZE = 50;
 
     public record ExpirySweepSummary(
             int expiredProcessed,
-            int reminders7dSent,
-            int reminders30dSent,
-            int offeringsDeactivated) {}
+            int remindersSent,
+            Map<Integer, Integer> remindersByThresholdDays,
+            int offeringsDeactivated) {
+        public int countForThreshold(int thresholdDays) {
+            return remindersByThresholdDays.getOrDefault(thresholdDays, 0);
+        }
+    }
 
     private final CredentialRepository credentialRepository;
-    private final CredentialService credentialService;
+    private final CredentialDocumentRepository documentRepository;
+    private final CredentialHistoryRepository historyRepository;
+    private final OfferingEligibilityReconciliationService reconciliationService;
+    private final ProviderOutboxPublisher outboxPublisher;
+    private final ProviderCredentialProperties credentialProperties;
+    private final ObjectMapper objectMapper;
     private final Clock clock;
 
-    @Autowired
-    public CredentialExpiryWorker(
-            CredentialRepository credentialRepository,
-            CredentialService credentialService) {
-        this(credentialRepository, credentialService, Clock.systemUTC());
-    }
-
-    CredentialExpiryWorker(
-            CredentialRepository credentialRepository,
-            CredentialService credentialService,
-            Clock clock) {
-        this.credentialRepository = credentialRepository;
-        this.credentialService = credentialService;
-        this.clock = clock;
-    }
-
-    @Scheduled(cron = "${homecare.credential.expiry-cron:0 0 * * * *}", zone = "Asia/Ho_Chi_Minh")
+    @Scheduled(cron = "${homecare.credential.expiry-cron}", zone = "Asia/Ho_Chi_Minh")
     public void scheduledRun() {
         processCredentialExpirationsAndReminders(clock.instant());
     }
 
     @Transactional
     public ExpirySweepSummary processCredentialExpirationsAndReminders(Instant now) {
-        Instant cutoff7d = now.plus(7, ChronoUnit.DAYS);
-        Instant cutoff30d = now.plus(30, ChronoUnit.DAYS);
+        int batchSize = credentialProperties.getBatchSize();
 
         int expiredProcessed = 0;
         int offeringsDeactivated = 0;
-        for (CredentialEntity cred : credentialRepository.lockExpiredVerifiedCredentials(now, BATCH_SIZE)) {
+        for (CredentialEntity cred : credentialRepository.lockExpiredVerifiedCredentials(now, batchSize)) {
             cred.setExpiredNotifiedAt(now);
             cred.setUpdatedAt(now);
             credentialRepository.save(cred);
 
-            credentialService.recordSystemExpiryHistory(cred, now);
-            int deact = credentialService.deactivateIneligibleOfferingsForExpiry(
+            List<CredentialDocumentEntity> docs = documentRepository.findByCredentialIdOrderByCreatedAtAsc(cred.getId());
+            CredentialHistorySupport.appendHistory(
+                    historyRepository,
+                    objectMapper,
+                    cred,
+                    "EXPIRED",
+                    "Chứng chỉ đã hết hạn hiệu lực.",
+                    "SYSTEM",
+                    docs,
+                    now);
+            int deact = reconciliationService.reconcileProviderOfferings(
                     cred.getOwnerId(), "CREDENTIAL_EXPIRED", now);
             offeringsDeactivated += deact;
 
@@ -78,32 +84,61 @@ public class CredentialExpiryWorker {
             expiredProcessed++;
         }
 
-        int reminders7d = 0;
-        for (CredentialEntity cred : credentialRepository.lockDue7DayRenewalReminders(now, cutoff7d, BATCH_SIZE)) {
-            cred.setRenewalReminder7dSentAt(now);
-            if (cred.getRenewalReminder30dSentAt() == null) {
-                cred.setRenewalReminder30dSentAt(now);
+        List<Integer> thresholdsDesc = credentialProperties.getSortedThresholdsDescending();
+        Map<Integer, Integer> remindersByThreshold = new LinkedHashMap<>();
+        thresholdsDesc.forEach(threshold -> remindersByThreshold.put(threshold, 0));
+        int totalReminders = 0;
+
+        if (!thresholdsDesc.isEmpty()) {
+            int maxThresholdDays = thresholdsDesc.getFirst();
+            int minThresholdDays = thresholdsDesc.getLast();
+            Instant maxCutoff = now.plus(maxThresholdDays, ChronoUnit.DAYS);
+
+            for (CredentialEntity cred : credentialRepository.lockDueRenewalReminderCandidates(
+                    now, maxCutoff, minThresholdDays, batchSize)) {
+                Integer dueThreshold = resolveMostUrgentDueThreshold(cred, thresholdsDesc, now);
+                if (dueThreshold == null) {
+                    continue;
+                }
+                cred.setRenewalReminderStage(dueThreshold);
+                cred.setUpdatedAt(now);
+                credentialRepository.save(cred);
+
+                enqueueCredentialLifecycleEvent(
+                        cred, DomainEventContracts.CREDENTIAL_RENEWAL_REMINDER, dueThreshold + "_DAYS", 0, now);
+                remindersByThreshold.merge(dueThreshold, 1, Integer::sum);
+                totalReminders++;
             }
-            cred.setUpdatedAt(now);
-            credentialRepository.save(cred);
-
-            enqueueCredentialLifecycleEvent(
-                    cred, DomainEventContracts.CREDENTIAL_RENEWAL_REMINDER, "7_DAYS", 0, now);
-            reminders7d++;
         }
 
-        int reminders30d = 0;
-        for (CredentialEntity cred : credentialRepository.lockDue30DayRenewalReminders(cutoff7d, cutoff30d, BATCH_SIZE)) {
-            cred.setRenewalReminder30dSentAt(now);
-            cred.setUpdatedAt(now);
-            credentialRepository.save(cred);
+        return new ExpirySweepSummary(
+                expiredProcessed,
+                totalReminders,
+                Map.copyOf(remindersByThreshold),
+                offeringsDeactivated);
+    }
 
-            enqueueCredentialLifecycleEvent(
-                    cred, DomainEventContracts.CREDENTIAL_RENEWAL_REMINDER, "30_DAYS", 0, now);
-            reminders30d++;
+    /**
+     * Picks the smallest (most urgent) configured threshold whose window now covers expiresAt
+     * and that has not yet been satisfied by the stored renewalReminderStage.
+     * Because renewalReminderStage stores days remaining (e.g. 30, 14, 7), adding new earlier
+     * thresholds never re-triggers notifications for credentials already past a smaller stage.
+     */
+    private static Integer resolveMostUrgentDueThreshold(
+            CredentialEntity cred, List<Integer> thresholdsDesc, Instant now) {
+        if (cred.getExpiresAt() == null) {
+            return null;
         }
-
-        return new ExpirySweepSummary(expiredProcessed, reminders7d, reminders30d, offeringsDeactivated);
+        int currentStage = cred.getRenewalReminderStage();
+        for (int i = thresholdsDesc.size() - 1; i >= 0; i--) {
+            int thresholdDays = thresholdsDesc.get(i);
+            Instant cutoff = now.plus(thresholdDays, ChronoUnit.DAYS);
+            if (!cred.getExpiresAt().isAfter(cutoff)
+                    && (currentStage == 0 || thresholdDays < currentStage)) {
+                return thresholdDays;
+            }
+        }
+        return null;
     }
 
     private void enqueueCredentialLifecycleEvent(
@@ -127,10 +162,10 @@ public class CredentialExpiryWorker {
         if (deactivatedOfferings > 0) {
             data.put("deactivatedOfferings", deactivatedOfferings);
         }
-        List<String> recipients = credentialService.resolveServiceManagerRecipients(cred.getOwnerId());
+        List<String> recipients = outboxPublisher.resolveServiceManagerRecipients(cred.getOwnerId());
         if (!recipients.isEmpty()) {
             data.put("recipientProfileIds", recipients);
         }
-        credentialService.enqueueProviderEvent("Credential", cred.getId(), eventType, data, now);
+        outboxPublisher.enqueueProviderEvent("Credential", cred.getId(), eventType, data, now);
     }
 }

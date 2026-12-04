@@ -81,8 +81,11 @@ class BookingMediaIntegrationTest {
         when(mockClient.getSignedReadUrl(eq(mediaId), anyInt()))
                 .thenReturn("https://supa.signed/read/" + mediaId);
 
+        var mediaProps = new com.homecare.booking.config.BookingMediaProperties();
+        mediaProps.setLocalFallbackEnabled(false);
         BookingMediaAdapter adapter = new BookingMediaAdapter(
-                mockClient, outboxRepository, objectMapper, securityProperties, false);
+                outboxRepository, objectMapper, securityProperties, mediaProps);
+        adapter.overrideClientForTest(mockClient);
 
         UUID bookingId = UUID.randomUUID();
         StoredObject stored = adapter.uploadForUser(

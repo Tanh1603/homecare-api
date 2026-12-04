@@ -31,7 +31,7 @@ public class MaintenanceReminderWorker {
     private final HouseholdOutboxEventRepository outboxEventRepository;
     private final RabbitTemplate rabbitTemplate;
 
-    @Scheduled(fixedDelayString = "${homecare.maintenance.poll-ms:60000}")
+    @Scheduled(fixedDelayString = "${homecare.maintenance.poll-ms}")
     @Transactional
     public void emitDueMaintenanceReminders() {
         domainService.enqueueDueMaintenanceReminders(LocalDate.now(HouseholdDomainService.VIETNAM_ZONE));

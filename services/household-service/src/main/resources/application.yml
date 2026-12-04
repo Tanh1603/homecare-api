@@ -64,6 +64,10 @@ homecare:
     security:
         enforce-gateway: ${HOMECARE_SECURITY_ENFORCE_GATEWAY:false}
         internal-gateway-secret: ${INTERNAL_GATEWAY_SECRET:homecare-internal-secret-2026}
+    media:
+        reconcile-poll-ms: ${MEDIA_RECONCILE_POLL_MS:300000}
+    maintenance:
+        poll-ms: ${MAINTENANCE_POLL_MS:60000}
 
 springdoc:
     api-docs:

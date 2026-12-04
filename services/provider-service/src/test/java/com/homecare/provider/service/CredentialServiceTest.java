@@ -62,11 +62,9 @@ class CredentialServiceTest {
     private CredentialDocumentRepository documentRepository;
     private CredentialHistoryRepository historyRepository;
     private ServiceCategoryRepository categoryRepository;
-    private ServiceOfferingRepository offeringRepository;
     private ProviderRepository providerRepository;
-    private ProviderOutboxEventRepository outboxRepository;
     private ProviderMediaAdapter mediaAdapter;
-    private QualificationEligibilityService eligibilityService;
+    private OfferingEligibilityReconciliationService reconciliationService;
     private CredentialService service;
 
     private UUID providerId;
@@ -82,11 +80,9 @@ class CredentialServiceTest {
         documentRepository = mock(CredentialDocumentRepository.class);
         historyRepository = mock(CredentialHistoryRepository.class);
         categoryRepository = mock(ServiceCategoryRepository.class);
-        offeringRepository = mock(ServiceOfferingRepository.class);
         providerRepository = mock(ProviderRepository.class);
-        outboxRepository = mock(ProviderOutboxEventRepository.class);
         mediaAdapter = mock(ProviderMediaAdapter.class);
-        eligibilityService = mock(QualificationEligibilityService.class);
+        reconciliationService = mock(OfferingEligibilityReconciliationService.class);
 
         Clock fixedClock = Clock.fixed(FIXED_NOW, ZoneOffset.UTC);
         service = new CredentialService(
@@ -96,11 +92,9 @@ class CredentialServiceTest {
                 documentRepository,
                 historyRepository,
                 categoryRepository,
-                offeringRepository,
                 providerRepository,
-                outboxRepository,
                 mediaAdapter,
-                eligibilityService,
+                reconciliationService,
                 new ObjectMapper(),
                 fixedClock);
 
@@ -365,22 +359,12 @@ class CredentialServiceTest {
                 .extracting("errorCode")
                 .isEqualTo(CommonErrorCode.VALIDATION_FAILED.name());
 
-        // Rejecting deactivates affected active offerings
-        ServiceOffering activeOffering = ServiceOffering.builder()
-                .id(UUID.randomUUID())
-                .providerId(providerId)
-                .category("ELECTRICAL_REPAIR")
-                .name("Sửa điện")
-                .active(true)
-                .build();
-        when(offeringRepository.findByProviderIdAndActiveTrue(providerId)).thenReturn(List.of(activeOffering));
-        when(eligibilityService.isEligible(providerId, "ELECTRICAL_REPAIR")).thenReturn(false);
-
+        // Rejecting delegates offering reconciliation to OfferingEligibilityReconciliationService
         CredentialResponse rejected = service.verifyCredential(
                 credId, CredentialStatus.REJECTED, "Ảnh mờ không đọc được", "admin-1");
         assertThat(rejected.status()).isEqualTo(CredentialStatus.REJECTED);
-        assertThat(activeOffering.isActive()).isFalse();
-        verify(outboxRepository).save(any());
+        verify(reconciliationService).reconcileProviderOfferings(
+                eq(providerId), eq("CREDENTIAL_REJECTED"), eq(FIXED_NOW));
     }
 
     @Test
@@ -840,5 +824,142 @@ class CredentialServiceTest {
         verify(mediaAdapter, never()).reserveMediaIdsWithMetadata(any(), any(), any(), any(), any(), any(), any(), any());
         verify(mediaAdapter, never()).enqueueDetached(any(), any(), any(), any());
         verify(credentialRepository, never()).save(any());
+    }
+
+    @Test
+    void enforcesTwoLevelRbacAndPreservesReminderStageOnNoOpMetadataResubmit() {
+        Instant sameExpiry = FIXED_NOW.plusSeconds(86400 * 30L);
+
+        // Two-level RBAC check: personal ROLE_TECHNICIAN, ORG_TECHNICIAN, and ORG_STAFF cannot submit/delete org credentials
+        ActorContext personalTech = new ActorContext(
+                "personal-tech-1", AccessMode.PERSONAL, null,
+                Set.of(RbacConstants.ROLE_TECHNICIAN), Set.of(), Set.of(), Set.of());
+        ActorContext orgTech = new ActorContext(
+                "org-tech-1", AccessMode.ORGANIZATION, providerId,
+                Set.of(RbacConstants.ROLE_TECHNICIAN), Set.of(),
+                Set.of(RbacConstants.ORG_ROLE_TECHNICIAN), Set.of());
+        ActorContext orgStaff = new ActorContext(
+                "org-staff-1", AccessMode.ORGANIZATION, providerId,
+                Set.of(RbacConstants.ROLE_ORGANIZATION), Set.of(),
+                Set.of(RbacConstants.ORG_ROLE_STAFF), Set.of());
+
+        UpsertCredentialRequest dummyReq = new UpsertCredentialRequest(
+                sameExpiry, "CERT-1", "EVN", null,
+                List.of(new CredentialDocumentInput(UUID.randomUUID(), null, null, null, null, null)), null);
+
+        for (ActorContext denied : List.of(personalTech, orgTech, orgStaff)) {
+            assertThatThrownBy(() -> service.submitOrgCredential(credTypeId, dummyReq, denied))
+                    .isInstanceOf(DomainException.class)
+                    .extracting("errorCode")
+                    .isEqualTo(CommonErrorCode.RESOURCE_FORBIDDEN.name());
+            assertThatThrownBy(() -> service.deleteOrgCredential(UUID.randomUUID(), denied))
+                    .isInstanceOf(DomainException.class)
+                    .extracting("errorCode")
+                    .isEqualTo(CommonErrorCode.RESOURCE_FORBIDDEN.name());
+        }
+
+        // ORG_ADMIN with service:manage can do metadata-only resubmit keeping same docs + expiresAt without clearing stage
+        ActorContext orgAdmin = new ActorContext(
+                "org-admin-1", AccessMode.ORGANIZATION, providerId,
+                Set.of(RbacConstants.ROLE_ORGANIZATION), Set.of(),
+                Set.of(RbacConstants.ORG_ROLE_ADMIN), Set.of(RbacConstants.PERM_SERVICE_MANAGE));
+        UUID credId = UUID.randomUUID();
+        UUID mediaId = UUID.randomUUID();
+        String existingKey = "private_document/org-admin-1/" + mediaId + ".pdf";
+        CredentialEntity verifiedCred = CredentialEntity.builder()
+                .id(credId)
+                .ownerType(CredentialTargetScope.ORGANIZATION)
+                .ownerId(providerId)
+                .credentialType(credType)
+                .status(CredentialStatus.VERIFIED)
+                .expiresAt(sameExpiry)
+                .renewalReminderStage(30)
+                .createdAt(FIXED_NOW.minusSeconds(3600))
+                .updatedAt(FIXED_NOW.minusSeconds(1800))
+                .build();
+        CredentialDocumentEntity existingDoc = CredentialDocumentEntity.builder()
+                .id(UUID.randomUUID())
+                .credentialId(credId)
+                .mediaId(mediaId)
+                .objectKey(existingKey)
+                .bucket("media-private")
+                .fileName("cert.pdf")
+                .createdAt(FIXED_NOW.minusSeconds(3600))
+                .build();
+        when(credentialRepository.findByOwnerTypeAndOwnerIdAndCredentialTypeId(
+                CredentialTargetScope.ORGANIZATION, providerId, credTypeId))
+                .thenReturn(Optional.of(verifiedCred));
+        when(documentRepository.findByCredentialIdOrderByCreatedAtAsc(credId)).thenReturn(List.of(existingDoc));
+        when(historyRepository.findByCredentialIdOrderByOccurredAtDesc(credId)).thenReturn(List.of());
+        when(credentialRepository.save(any(CredentialEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(documentRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        service.submitOrgCredential(
+                credTypeId,
+                new UpsertCredentialRequest(
+                        sameExpiry, "CERT-TYPO-FIX", "EVN", null,
+                        List.of(new CredentialDocumentInput(mediaId, null, null, null, null, null)),
+                        null),
+                orgAdmin);
+
+        assertThat(verifiedCred.getRenewalReminderStage()).isEqualTo(30);
+        verify(reconciliationService).reconcileProviderOfferings(
+                eq(providerId), eq("CREDENTIAL_RESUBMITTED"), eq(FIXED_NOW));
+    }
+
+    @Test
+    void setsDeletableFalseForPendingCredentialsWithPreviouslyReviewedHistoryAndTrueForFreshDrafts() {
+        UUID freshPendingId = UUID.randomUUID();
+        UUID resubmittedPendingId = UUID.randomUUID();
+        UUID secondTypeId = UUID.randomUUID();
+        CredentialTypeEntity secondType = CredentialTypeEntity.builder()
+                .id(secondTypeId)
+                .code("BUSINESS_LICENSE")
+                .name("Giấy phép kinh doanh")
+                .defaultTargetScope(CredentialTargetScope.ORGANIZATION)
+                .defaultRequiresExpiry(false)
+                .active(true)
+                .build();
+
+        CredentialEntity freshPending = CredentialEntity.builder()
+                .id(freshPendingId)
+                .ownerType(CredentialTargetScope.ORGANIZATION)
+                .ownerId(providerId)
+                .credentialType(credType)
+                .status(CredentialStatus.PENDING)
+                .verifiedAt(null)
+                .createdAt(FIXED_NOW.minusSeconds(1200))
+                .updatedAt(FIXED_NOW.minusSeconds(600))
+                .build();
+        CredentialEntity resubmittedAfterVerified = CredentialEntity.builder()
+                .id(resubmittedPendingId)
+                .ownerType(CredentialTargetScope.ORGANIZATION)
+                .ownerId(providerId)
+                .credentialType(secondType)
+                .status(CredentialStatus.PENDING)
+                .verifiedAt(null)
+                .createdAt(FIXED_NOW.minusSeconds(7200))
+                .updatedAt(FIXED_NOW.minusSeconds(300))
+                .build();
+
+        when(credentialRepository.findByOwnerTypeAndOwnerIdOrderByUpdatedAtDescCreatedAtDesc(
+                CredentialTargetScope.ORGANIZATION, providerId))
+                .thenReturn(List.of(resubmittedAfterVerified, freshPending));
+        when(documentRepository.findByCredentialIdInOrderByCreatedAtAsc(any())).thenReturn(List.of());
+        when(requirementRepository.findAll()).thenReturn(List.of());
+        when(historyRepository.findCredentialIdsWithHistoryEventTypes(any(), any()))
+                .thenReturn(Set.of(resubmittedPendingId));
+
+        List<CredentialResponse> list = service.listCurrentOrgCredentials(providerId);
+        assertThat(list).hasSize(2);
+        CredentialResponse resubmittedDto = list.stream()
+                .filter(c -> c.id().equals(resubmittedPendingId)).findFirst().orElseThrow();
+        CredentialResponse freshDto = list.stream()
+                .filter(c -> c.id().equals(freshPendingId)).findFirst().orElseThrow();
+
+        assertThat(resubmittedDto.status()).isEqualTo(CredentialStatus.PENDING);
+        assertThat(resubmittedDto.deletable()).isFalse();
+        assertThat(freshDto.status()).isEqualTo(CredentialStatus.PENDING);
+        assertThat(freshDto.deletable()).isTrue();
     }
 }

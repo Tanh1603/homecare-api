@@ -6,6 +6,7 @@ import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
@@ -153,6 +154,15 @@ public abstract class BaseApiExceptionHandler {
             DataIntegrityViolationException exception,
             HttpServletRequest request) {
         log.warn("Persistence conflict exceptionType={} traceId={}",
+                exception.getClass().getSimpleName(), traceId(request));
+        return response(CommonErrorCode.CONFLICT, null, request);
+    }
+
+    @ExceptionHandler(OptimisticLockingFailureException.class)
+    public ResponseEntity<ApiResponse<Void>> handleOptimisticLockConflict(
+            OptimisticLockingFailureException exception,
+            HttpServletRequest request) {
+        log.warn("Optimistic lock conflict exceptionType={} traceId={}",
                 exception.getClass().getSimpleName(), traceId(request));
         return response(CommonErrorCode.CONFLICT, null, request);
     }

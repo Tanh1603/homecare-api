@@ -436,6 +436,19 @@ class OrganizationControllerWebTest {
                         .param("objectKey", legacyIdentityKey))
                 .andExpect(status().isForbidden());
 
+        // Global JWT ROLE_TECHNICIAN without org membership / org context is blocked from org credential routes
+        mvc.perform(get("/api/v1/providers/current/credentials")
+                        .with(jwt().jwt(j -> j.subject("pure-tech-no-org")
+                                        .claim("app_metadata", Map.of("roles", List.of("TECHNICIAN"))))
+                                .authorities(new SimpleGrantedAuthority("ROLE_TECHNICIAN"))))
+                .andExpect(status().isForbidden());
+
+        mvc.perform(get("/api/v1/providers/current/credentials")
+                        .with(jwt().jwt(j -> j.subject(techUserId))
+                                .authorities(new SimpleGrantedAuthority("ROLE_TECHNICIAN")))
+                        .header("X-Organization-Id", org.id().toString()))
+                .andExpect(status().isForbidden());
+
         // Delete evidence object rejects cross-tenant key with 403 and deletes own key with 204
         mvc.perform(delete("/api/v1/organizations/{id}/evidence", org.id())
                         .with(jwt().jwt(j -> j.subject(ownerId)))

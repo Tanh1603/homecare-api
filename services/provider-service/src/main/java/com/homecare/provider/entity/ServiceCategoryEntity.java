@@ -6,6 +6,7 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.UUID;
@@ -65,6 +66,10 @@ public class ServiceCategoryEntity {
     @Column(name = "policy_version", nullable = false, columnDefinition = "integer default 1")
     @Builder.Default
     private int policyVersion = 1;
+
+    @Version
+    @Column(nullable = false, columnDefinition = "bigint default 0")
+    private Long version;
 
     @Column(name = "min_workmanship_days", nullable = false)
     @Builder.Default

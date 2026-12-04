@@ -1,5 +1,6 @@
 package com.homecare.booking.client;
 
+import com.homecare.booking.config.BookingMediaProperties;
 import com.homecare.booking.entity.BookingOutboxEventEntity;
 import com.homecare.booking.repository.BookingOutboxEventRepository;
 import com.homecare.booking.service.WorkEvidenceStoragePort;
@@ -27,8 +28,6 @@ import java.util.UUID;
 import net.devh.boot.grpc.client.inject.GrpcClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -51,25 +50,18 @@ public class BookingMediaAdapter implements WorkEvidenceStoragePort {
 
     private MediaInternalClient overrideClient;
 
-    @Autowired
     public BookingMediaAdapter(
             BookingOutboxEventRepository outboxRepository,
             ObjectMapper objectMapper,
             HomecareSecurityProperties securityProperties,
-            @Value("${homecare.media.local-fallback-enabled:false}") boolean localFallbackEnabled) {
+            BookingMediaProperties mediaProperties) {
         this.outboxRepository = outboxRepository;
         this.objectMapper = objectMapper;
         this.securityProperties = securityProperties;
-        this.localFallbackEnabled = localFallbackEnabled;
+        this.localFallbackEnabled = mediaProperties.isLocalFallbackEnabled();
     }
 
-    BookingMediaAdapter(
-            MediaInternalClient mediaClient,
-            BookingOutboxEventRepository outboxRepository,
-            ObjectMapper objectMapper,
-            HomecareSecurityProperties securityProperties,
-            boolean localFallbackEnabled) {
-        this(outboxRepository, objectMapper, securityProperties, localFallbackEnabled);
+    void overrideClientForTest(MediaInternalClient mediaClient) {
         this.overrideClient = mediaClient;
     }
 
@@ -253,7 +245,7 @@ public class BookingMediaAdapter implements WorkEvidenceStoragePort {
         }
     }
 
-    @Scheduled(fixedDelayString = "${homecare.media.reconcile-poll-ms:300000}")
+    @Scheduled(fixedDelayString = "${homecare.media.reconcile-poll-ms}")
     public void reconcileStaleReservations() {
         MediaInternalClient client = currentClientOrNull();
         if (client == null || localFallbackEnabled) {

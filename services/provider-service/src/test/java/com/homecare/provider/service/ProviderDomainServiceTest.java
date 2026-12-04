@@ -445,7 +445,7 @@ class ProviderDomainServiceTest {
                 adminActor);
 
         // Admin deactivates category
-        categoryService.updateCategoryStatus(cat.id(), false, "admin-1");
+        categoryService.updateCategoryStatus(cat.id(), false, null, "admin-1");
 
         // Public catalog hides existing active offering in deactivated category
         assertThat(service.listEligibleOfferings(catCode, "79", null)).isEmpty();

@@ -18,17 +18,23 @@ import com.homecare.provider.repository.ProviderRepository;
 import com.homecare.provider.repository.ServiceCategoryRepository;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
-import org.springframework.beans.factory.annotation.Autowired;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
+@RequiredArgsConstructor
 public class QualificationEligibilityService {
+
+    public record ProviderCategoryKey(UUID providerId, String categoryCode) {}
 
     public record CredentialDocumentSummary(
             UUID id,
@@ -81,31 +87,6 @@ public class QualificationEligibilityService {
     private final ProviderRepository providerRepository;
     private final Clock clock;
 
-    @Autowired
-    public QualificationEligibilityService(
-            ServiceCategoryRepository categoryRepository,
-            CategoryRequirementRepository requirementRepository,
-            CredentialRepository credentialRepository,
-            CredentialDocumentRepository documentRepository,
-            ProviderRepository providerRepository) {
-        this(categoryRepository, requirementRepository, credentialRepository, documentRepository, providerRepository, Clock.systemUTC());
-    }
-
-    QualificationEligibilityService(
-            ServiceCategoryRepository categoryRepository,
-            CategoryRequirementRepository requirementRepository,
-            CredentialRepository credentialRepository,
-            CredentialDocumentRepository documentRepository,
-            ProviderRepository providerRepository,
-            Clock clock) {
-        this.categoryRepository = categoryRepository;
-        this.requirementRepository = requirementRepository;
-        this.credentialRepository = credentialRepository;
-        this.documentRepository = documentRepository;
-        this.providerRepository = providerRepository;
-        this.clock = clock;
-    }
-
     @Transactional(readOnly = true)
     public boolean isEligible(UUID providerOrOrgId, String categoryCode) {
         return isEligibleAt(providerOrOrgId, categoryCode, clock.instant());
@@ -120,6 +101,67 @@ public class QualificationEligibilityService {
         Optional<ServiceCategoryEntity> categoryOpt = categoryRepository.findByCodeIgnoreCase(code);
         Instant effectiveNow = now != null ? now : clock.instant();
         return categoryOpt.map(cat -> evaluateCategory(providerOrOrgId, cat, effectiveNow).eligible()).orElse(false);
+    }
+
+    @Transactional(readOnly = true)
+    public Map<ProviderCategoryKey, Boolean> batchEvaluateEligibility(
+            Collection<ProviderCategoryKey> pairs, Instant now) {
+        if (pairs == null || pairs.isEmpty()) {
+            return Map.of();
+        }
+        Instant effectiveNow = now != null ? now : clock.instant();
+        Set<ProviderCategoryKey> distinctPairs = pairs.stream()
+                .filter(p -> p != null && p.providerId() != null && p.categoryCode() != null && !p.categoryCode().isBlank())
+                .map(p -> new ProviderCategoryKey(p.providerId(), ServiceCategoryEntity.normalizeCode(p.categoryCode())))
+                .collect(Collectors.toSet());
+        if (distinctPairs.isEmpty()) {
+            return Map.of();
+        }
+
+        Set<String> categoryCodes = distinctPairs.stream()
+                .map(ProviderCategoryKey::categoryCode)
+                .collect(Collectors.toSet());
+        Map<String, ServiceCategoryEntity> categoriesByCode = categoryRepository.findByCodeIn(categoryCodes).stream()
+                .collect(Collectors.toMap(
+                        c -> ServiceCategoryEntity.normalizeCode(c.getCode()),
+                        c -> c,
+                        (a, b) -> a));
+
+        List<UUID> catIds = categoriesByCode.values().stream()
+                .map(ServiceCategoryEntity::getId)
+                .toList();
+        Map<UUID, List<CategoryRequirementEntity>> reqsByCat = catIds.isEmpty()
+                ? Map.of()
+                : requirementRepository.findByCategoryIdInOrderByDisplayOrderAscCreatedAtAsc(catIds).stream()
+                        .collect(Collectors.groupingBy(CategoryRequirementEntity::getCategoryId));
+
+        Set<UUID> inputIds = distinctPairs.stream()
+                .map(ProviderCategoryKey::providerId)
+                .collect(Collectors.toSet());
+        Map<UUID, UUID> ownerIdByInput = resolveCanonicalOwnerIds(inputIds);
+        Set<UUID> ownerIds = Set.copyOf(ownerIdByInput.values());
+
+        Map<UUID, Map<UUID, CredentialEntity>> credsByOwnerAndType = loadOrgCredentialsByOwner(ownerIds);
+        List<CredentialEntity> allCreds = credsByOwnerAndType.values().stream()
+                .flatMap(m -> m.values().stream())
+                .toList();
+        Map<UUID, List<CredentialDocumentSummary>> docsByCred = loadDocsByCredential(allCreds);
+
+        Map<ProviderCategoryKey, Boolean> results = new HashMap<>(distinctPairs.size());
+        for (ProviderCategoryKey pair : distinctPairs) {
+            ServiceCategoryEntity category = categoriesByCode.get(pair.categoryCode());
+            if (category == null) {
+                results.put(pair, false);
+                continue;
+            }
+            UUID ownerId = ownerIdByInput.getOrDefault(pair.providerId(), pair.providerId());
+            Map<UUID, CredentialEntity> credsByType = credsByOwnerAndType.getOrDefault(ownerId, Map.of());
+            List<CategoryRequirementEntity> reqs = reqsByCat.getOrDefault(category.getId(), List.of());
+            boolean eligible = evaluateCategoryWithPreloaded(category, reqs, credsByType, docsByCred, effectiveNow)
+                    .eligible();
+            results.put(pair, eligible);
+        }
+        return results;
     }
 
     @Transactional(readOnly = true)
@@ -357,6 +399,44 @@ public class QualificationEligibilityService {
                 .or(() -> providerRepository.findByOrganizationId(providerOrOrgId))
                 .map(ProviderEntity::getId)
                 .orElse(providerOrOrgId);
+    }
+
+    private Map<UUID, UUID> resolveCanonicalOwnerIds(Set<UUID> providerOrOrgIds) {
+        Map<UUID, UUID> ownerByInput = new HashMap<>();
+        if (providerOrOrgIds == null || providerOrOrgIds.isEmpty()) {
+            return ownerByInput;
+        }
+        for (ProviderEntity p : providerRepository.findAllById(providerOrOrgIds)) {
+            ownerByInput.put(p.getId(), p.getId());
+        }
+        Set<UUID> remaining = providerOrOrgIds.stream()
+                .filter(id -> !ownerByInput.containsKey(id))
+                .collect(Collectors.toSet());
+        if (!remaining.isEmpty()) {
+            for (ProviderEntity p : providerRepository.findByOrganizationIdIn(remaining)) {
+                if (p.getOrganizationId() != null) {
+                    ownerByInput.put(p.getOrganizationId(), p.getId());
+                }
+            }
+        }
+        for (UUID id : providerOrOrgIds) {
+            ownerByInput.putIfAbsent(id, id);
+        }
+        return ownerByInput;
+    }
+
+    private Map<UUID, Map<UUID, CredentialEntity>> loadOrgCredentialsByOwner(Set<UUID> ownerIds) {
+        if (ownerIds == null || ownerIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, Map<UUID, CredentialEntity>> grouped = new HashMap<>();
+        for (CredentialEntity cred : credentialRepository
+                .findByOwnerTypeAndOwnerIdInOrderByUpdatedAtDescCreatedAtDesc(
+                        CredentialTargetScope.ORGANIZATION, ownerIds)) {
+            grouped.computeIfAbsent(cred.getOwnerId(), ignored -> new HashMap<>())
+                    .putIfAbsent(cred.getCredentialType().getId(), cred);
+        }
+        return grouped;
     }
 
     private Map<UUID, CredentialEntity> loadOrgCredentialsByType(UUID ownerId) {

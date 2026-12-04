@@ -27,7 +27,7 @@ public class OrganizationOutboxRelayWorker {
     private final ProviderOutboxEventRepository outboxRepository;
     private final RabbitTemplate rabbitTemplate;
 
-    @Scheduled(fixedDelayString = "${homecare.organization.outbox-poll-ms:5000}")
+    @Scheduled(fixedDelayString = "${homecare.organization.outbox-poll-ms}")
     @Transactional
     public void relayPendingEvents() {
         Instant now = Instant.now();

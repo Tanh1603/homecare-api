@@ -2,12 +2,11 @@ package com.homecare.provider.organization.service;
 
 import com.homecare.common.storage.SupabaseStorageClient;
 import com.homecare.common.storage.SupabaseStorageClient.PresignedUploadResult;
+import com.homecare.provider.config.ProviderOrganizationProperties;
 import com.homecare.provider.config.SupabaseProperties;
 import com.homecare.provider.organization.dto.OrganizationDtos.PresignedEvidenceUploadResponse;
 import java.util.Set;
 import java.util.UUID;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -25,16 +24,16 @@ public class OrganizationEvidenceStorageService {
     private final SupabaseStorageClient storageClient;
     private final String bucket;
 
-    @Autowired
     public OrganizationEvidenceStorageService(
             SupabaseProperties supabaseProperties,
-            @Value("${homecare.organization.evidence-bucket:organization-evidence}") String bucket) {
-        this(supabaseProperties.getUrl(), supabaseProperties.getSecretKey(), bucket);
-    }
-
-    public OrganizationEvidenceStorageService(String supabaseUrl, String secretKey, String bucket) {
-        this.storageClient = new SupabaseStorageClient(supabaseUrl, secretKey);
-        this.bucket = bucket == null || bucket.isBlank() ? "organization-evidence" : bucket.trim();
+            ProviderOrganizationProperties organizationProperties) {
+        this.storageClient = new SupabaseStorageClient(
+                supabaseProperties.getUrl(),
+                supabaseProperties.getSecretKey());
+        String configuredBucket = organizationProperties.getEvidenceBucket();
+        this.bucket = configuredBucket == null || configuredBucket.isBlank()
+                ? "organization-evidence"
+                : configuredBucket.trim();
     }
 
     public PresignedEvidenceUploadResponse createPresignedUpload(

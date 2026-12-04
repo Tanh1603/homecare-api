@@ -8,7 +8,6 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -20,12 +19,14 @@ import com.homecare.booking.repository.BookingOutboxEventRepository;
 import com.homecare.common.domain.EntityStatus;
 import com.homecare.common.event.DomainEventContracts;
 
+import lombok.RequiredArgsConstructor;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 @Component
+@RequiredArgsConstructor
 @ConditionalOnProperty(name = "homecare.outbox.relay.enabled", havingValue = "true", matchIfMissing = true)
 public class BookingOutboxRelayWorker {
 
@@ -41,23 +42,7 @@ public class BookingOutboxRelayWorker {
     private final ProviderGrpcClientAdapter providerGrpcClient;
     private final ObjectMapper objectMapper;
 
-    BookingOutboxRelayWorker(BookingOutboxEventRepository repository, RabbitTemplate rabbitTemplate) {
-        this(repository, rabbitTemplate, null, null);
-    }
-
-    @Autowired
-    BookingOutboxRelayWorker(
-            BookingOutboxEventRepository repository,
-            RabbitTemplate rabbitTemplate,
-            ProviderGrpcClientAdapter providerGrpcClient,
-            ObjectMapper objectMapper) {
-        this.repository = repository;
-        this.rabbitTemplate = rabbitTemplate;
-        this.providerGrpcClient = providerGrpcClient;
-        this.objectMapper = objectMapper;
-    }
-
-    @Scheduled(fixedDelayString = "${homecare.outbox.relay-interval-ms:10000}")
+    @Scheduled(fixedDelayString = "${homecare.outbox.relay-interval-ms}")
     @Transactional
     public void relayPendingEvents() {
         List<BookingOutboxEventEntity> pending = repository.findPendingDueEvents(Instant.now());

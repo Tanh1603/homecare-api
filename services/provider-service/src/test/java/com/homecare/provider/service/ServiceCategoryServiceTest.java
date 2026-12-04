@@ -27,7 +27,11 @@ import com.homecare.provider.service.ServiceCategoryService.AdminServiceCategory
 import com.homecare.provider.service.ServiceCategoryService.CategoryRequirementInput;
 import com.homecare.provider.service.ServiceCategoryService.CreateServiceCategoryRequest;
 import com.homecare.provider.service.ServiceCategoryService.UpdateServiceCategoryRequest;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -35,15 +39,19 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 
 class ServiceCategoryServiceTest {
+
+    private static final Instant FIXED_NOW = Instant.parse("2026-12-03T12:00:00Z");
 
     private ServiceCategoryRepository categoryRepository;
     private ServiceOfferingRepository offeringRepository;
     private CategoryRequirementRepository requirementRepository;
     private CredentialTypeRepository credentialTypeRepository;
     private ProviderMediaAdapter mediaAdapter;
-    private CredentialService credentialService;
+    private OfferingEligibilityReconciliationService reconciliationService;
+    private EntityManager entityManager;
     private ServiceCategoryService service;
 
     @BeforeEach
@@ -53,10 +61,17 @@ class ServiceCategoryServiceTest {
         requirementRepository = mock(CategoryRequirementRepository.class);
         credentialTypeRepository = mock(CredentialTypeRepository.class);
         mediaAdapter = mock(ProviderMediaAdapter.class);
-        credentialService = mock(CredentialService.class);
+        reconciliationService = mock(OfferingEligibilityReconciliationService.class);
+        entityManager = mock(EntityManager.class);
         service = new ServiceCategoryService(
-                categoryRepository, offeringRepository, requirementRepository,
-                credentialTypeRepository, mediaAdapter, credentialService);
+                categoryRepository,
+                offeringRepository,
+                requirementRepository,
+                credentialTypeRepository,
+                mediaAdapter,
+                reconciliationService,
+                entityManager,
+                Clock.fixed(FIXED_NOW, ZoneOffset.UTC));
     }
 
     @Test
@@ -164,7 +179,7 @@ class ServiceCategoryServiceTest {
         when(requirementRepository.existsByCategoryIdAndTargetScopeAndRequiredTrue(
                 draft.id(), CredentialTargetScope.TECHNICIAN)).thenReturn(true);
 
-        assertThatThrownBy(() -> service.updateCategoryStatus(draft.id(), true, "admin-1"))
+        assertThatThrownBy(() -> service.updateCategoryStatus(draft.id(), true, null, "admin-1"))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo(CommonErrorCode.CONFLICT.name());
@@ -230,7 +245,7 @@ class ServiceCategoryServiceTest {
                 .build();
 
         when(categoryRepository.findById(id)).thenReturn(Optional.of(existing));
-        when(categoryRepository.save(any(ServiceCategoryEntity.class)))
+        when(categoryRepository.saveAndFlush(any(ServiceCategoryEntity.class)))
                 .thenAnswer(inv -> inv.getArgument(0));
         when(requirementRepository.findByCategoryIdOrderByDisplayOrderAscCreatedAtAsc(id))
                 .thenReturn(List.of());
@@ -270,10 +285,14 @@ class ServiceCategoryServiceTest {
         verify(mediaAdapter).enqueueDetached(
                 eq("SERVICE_CATEGORY"), eq(id), eq(List.of(newMediaId)), any(Instant.class));
 
-        AdminServiceCategoryResponse deactivated = service.updateCategoryStatus(id, false, "admin-1");
+        AdminServiceCategoryResponse deactivated = service.updateCategoryStatus(id, false, null, "admin-1");
         assertThat(deactivated.active()).isFalse();
         assertThat(deactivated.id()).isEqualTo(id);
         assertThat(deactivated.code()).isEqualTo("ELECTRICAL_REPAIR");
+
+        existing.setVersion(5L);
+        assertThatThrownBy(() -> service.updateCategoryStatus(id, true, 4L, "admin-1"))
+                .isInstanceOf(ObjectOptimisticLockingFailureException.class);
     }
 
     @Test
@@ -362,7 +381,7 @@ class ServiceCategoryServiceTest {
                 .defaultWorkmanshipDays(30)
                 .build();
         when(categoryRepository.findById(catId)).thenReturn(Optional.of(existing));
-        when(categoryRepository.save(any(ServiceCategoryEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(categoryRepository.saveAndFlush(any(ServiceCategoryEntity.class))).thenAnswer(inv -> inv.getArgument(0));
         when(credentialTypeRepository.findAllById(any())).thenReturn(List.of(certType));
         when(requirementRepository.findByCategoryIdOrderByDisplayOrderAscCreatedAtAsc(catId)).thenReturn(List.of());
         when(requirementRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
@@ -374,7 +393,7 @@ class ServiceCategoryServiceTest {
                         null, "Sửa điện dân dụng", null, null, null, null, null, null, null, null, null, null, null, null),
                 "admin-1");
         assertThat(metaOnly.policyVersion()).isEqualTo(1);
-        verifyNoInteractions(credentialService);
+        verifyNoInteractions(reconciliationService);
 
         // Adding required qualification increments policyVersion -> 2 and re-evaluates active offerings
         AdminServiceCategoryResponse stricter = service.updateCategory(
@@ -386,7 +405,70 @@ class ServiceCategoryServiceTest {
                 "admin-1");
         assertThat(stricter.policyVersion()).isEqualTo(2);
         assertThat(stricter.requiresQualification()).isTrue();
-        verify(credentialService).deactivateIneligibleOfferingsForCategory(
+        verify(reconciliationService).reconcileCategoryOfferings(
                 eq("ELECTRICAL_REPAIR"), eq("CATEGORY_POLICY_UPDATED"), eq(2), any(Instant.class));
+        verify(entityManager).lock(existing, LockModeType.OPTIMISTIC_FORCE_INCREMENT);
+    }
+
+    @Test
+    void semanticNoOpRequirementReorderDoesNotIncrementPolicyVersionAndStaleVersionThrowsConflict() {
+        UUID catId = UUID.randomUUID();
+        UUID certTypeA = UUID.randomUUID();
+        UUID certTypeB = UUID.randomUUID();
+        CredentialTypeEntity typeA = CredentialTypeEntity.builder()
+                .id(certTypeA).code("TYPE_A").name("Type A")
+                .defaultTargetScope(CredentialTargetScope.ORGANIZATION).defaultRequiresExpiry(true).active(true).build();
+        CredentialTypeEntity typeB = CredentialTypeEntity.builder()
+                .id(certTypeB).code("TYPE_B").name("Type B")
+                .defaultTargetScope(CredentialTargetScope.ORGANIZATION).defaultRequiresExpiry(false).active(true).build();
+        ServiceCategoryEntity existing = ServiceCategoryEntity.builder()
+                .id(catId)
+                .code("HVAC_CARE")
+                .name("Bảo dưỡng điều hòa")
+                .active(true)
+                .requiresQualification(true)
+                .riskLevel(CategoryRiskLevel.HIGH)
+                .policyVersion(3)
+                .version(5L)
+                .minWorkmanshipDays(7)
+                .maxWorkmanshipDays(90)
+                .defaultWorkmanshipDays(30)
+                .build();
+        CategoryRequirementEntity existingReqA = CategoryRequirementEntity.builder()
+                .id(UUID.randomUUID()).categoryId(catId).credentialType(typeA)
+                .targetScope(CredentialTargetScope.ORGANIZATION).required(true).requiresExpiry(true).displayOrder(1).build();
+        CategoryRequirementEntity existingReqB = CategoryRequirementEntity.builder()
+                .id(UUID.randomUUID()).categoryId(catId).credentialType(typeB)
+                .targetScope(CredentialTargetScope.ORGANIZATION).required(true).requiresExpiry(false).displayOrder(2).build();
+
+        when(categoryRepository.findById(catId)).thenReturn(Optional.of(existing));
+        when(categoryRepository.saveAndFlush(any(ServiceCategoryEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(credentialTypeRepository.findAllById(any())).thenReturn(List.of(typeA, typeB));
+        when(requirementRepository.findByCategoryIdOrderByDisplayOrderAscCreatedAtAsc(catId))
+                .thenReturn(List.of(existingReqA, existingReqB));
+        when(requirementRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        // Reordering only displayOrder is a semantic policy no-op -> policyVersion stays 3 and no reconciliation fires
+        AdminServiceCategoryResponse reordered = service.updateCategory(
+                catId,
+                new UpdateServiceCategoryRequest(
+                        null, null, null, null, null, null, null, null, null, null, null, null, null,
+                        List.of(
+                                new CategoryRequirementInput(certTypeB, CredentialTargetScope.ORGANIZATION, true, false, 1),
+                                new CategoryRequirementInput(certTypeA, CredentialTargetScope.ORGANIZATION, true, true, 2)),
+                        5L),
+                "admin-1");
+        assertThat(reordered.policyVersion()).isEqualTo(3);
+        assertThat(reordered.version()).isEqualTo(5L);
+        verify(entityManager).lock(existing, LockModeType.OPTIMISTIC_FORCE_INCREMENT);
+        verifyNoInteractions(reconciliationService);
+
+        // Stale version fails fast with ObjectOptimisticLockingFailureException
+        assertThatThrownBy(() -> service.updateCategory(
+                catId,
+                new UpdateServiceCategoryRequest(
+                        null, "Stale edit", null, null, null, null, null, null, null, null, null, null, null, null, 4L),
+                "admin-1"))
+                .isInstanceOf(ObjectOptimisticLockingFailureException.class);
     }
 }
