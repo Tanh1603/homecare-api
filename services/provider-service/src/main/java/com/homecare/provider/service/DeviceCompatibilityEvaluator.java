@@ -9,6 +9,7 @@ import com.homecare.provider.entity.CompatibilityMode;
 import com.homecare.provider.entity.DeviceCompatibilitySpec;
 import com.homecare.provider.entity.DeviceCompatibilitySpec.DeviceAttributeRule;
 import com.homecare.provider.entity.ServiceCategoryFieldEntity;
+import com.homecare.provider.entity.ServiceCategoryFieldType;
 import com.homecare.provider.entity.ServiceOffering;
 import com.homecare.provider.repository.ServiceCategoryFieldRepository;
 import java.math.BigDecimal;
@@ -26,8 +27,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 /**
- * Validates offering compatibility rules (reusing Dynamic Service Fields when linked)
- * and evaluates customer household devices deterministically as COMPATIBLE, INCOMPATIBLE, or UNKNOWN.
+ * Validates offering compatibility rules (reusing Dynamic Service Fields when linked,
+ * including single or paired min/max linked bounds) and evaluates customer household
+ * devices fail-closed as COMPATIBLE, INCOMPATIBLE, or UNKNOWN.
  */
 @Component
 @RequiredArgsConstructor
@@ -38,7 +40,8 @@ public class DeviceCompatibilityEvaluator {
     private static final int MAX_ATTRIBUTE_RULES = 15;
     private static final Pattern SPEC_KEY_PATTERN = Pattern.compile("^[a-z][a-z0-9_]{1,59}$");
     private static final Set<String> VALID_COMPARATORS = Set.of(
-            "LTE_LINKED", "GTE_LINKED", "IN_LINKED", "EQUALS_LINKED", "BOOLEAN_SUPPORTED_BY_LINKED", "RANGE", "EXACT");
+            "LTE_LINKED", "GTE_LINKED", "RANGE_LINKED", "IN_LINKED", "EQUALS_LINKED",
+            "BOOLEAN_SUPPORTED_BY_LINKED", "RANGE", "EXACT");
 
     private final ServiceCategoryFieldRepository fieldRepository;
 
@@ -71,7 +74,25 @@ public class DeviceCompatibilityEvaluator {
         if (spec == null || spec.supportedDeviceTypes() == null || spec.supportedDeviceTypes().isEmpty()) {
             return List.of("Cần chọn ít nhất 1 loại thiết bị hỗ trợ cho chế độ tương thích.");
         }
-        return List.of();
+        if (mode != CompatibilityMode.RESTRICTED || spec.attributeRules() == null || spec.attributeRules().isEmpty()) {
+            return List.of();
+        }
+        Map<String, Object> attrs = item.getAttributes() != null ? item.getAttributes() : Map.of();
+        List<String> issues = new ArrayList<>();
+        for (DeviceAttributeRule rule : spec.attributeRules()) {
+            checkLinkedValuePresent(rule.linkedFieldCode(), attrs, issues);
+            checkLinkedValuePresent(rule.minLinkedFieldCode(), attrs, issues);
+            checkLinkedValuePresent(rule.maxLinkedFieldCode(), attrs, issues);
+            if (rule.minLinkedFieldCode() != null && rule.maxLinkedFieldCode() != null) {
+                BigDecimal minBound = toBigDecimal(attrs.get(rule.minLinkedFieldCode()));
+                BigDecimal maxBound = toBigDecimal(attrs.get(rule.maxLinkedFieldCode()));
+                if (minBound != null && maxBound != null && minBound.compareTo(maxBound) > 0) {
+                    issues.add("Giới hạn dưới (" + rule.minLinkedFieldCode()
+                            + ") không được lớn hơn giới hạn trên (" + rule.maxLinkedFieldCode() + ").");
+                }
+            }
+        }
+        return issues;
     }
 
     public DeviceCompatibilityCheckResponse evaluate(ServiceOffering offering, DeviceCompatibilityCheckRequest device) {
@@ -175,9 +196,45 @@ public class DeviceCompatibilityEvaluator {
             List<String> incompatibleReasons,
             List<String> unknownReasons,
             Set<String> missingSpecKeys) {
+        if (hasRangeLinks(rule)) {
+            BigDecimal devNum = toBigDecimal(rawDeviceVal);
+            if (devNum == null) {
+                missingSpecKeys.add(rule.specKey());
+                unknownReasons.add("Thông số '" + rule.specKey() + "' không ở dạng số hợp lệ.");
+                return;
+            }
+            if (rule.minLinkedFieldCode() != null) {
+                Object minObj = offeringAttrs.get(rule.minLinkedFieldCode());
+                BigDecimal minBound = toBigDecimal(minObj);
+                if (minBound == null) {
+                    unknownReasons.add("Gói dịch vụ chưa có giá trị giới hạn dưới '" + rule.minLinkedFieldCode() + "' để đối chiếu.");
+                    return;
+                }
+                if (devNum.compareTo(minBound) < 0) {
+                    incompatibleReasons.add("Thông số '" + rule.specKey() + "' (" + devNum.stripTrailingZeros().toPlainString()
+                            + ") nhỏ hơn mức tối thiểu (" + minBound.stripTrailingZeros().toPlainString() + ").");
+                }
+            }
+            if (rule.maxLinkedFieldCode() != null) {
+                Object maxObj = offeringAttrs.get(rule.maxLinkedFieldCode());
+                BigDecimal maxBound = toBigDecimal(maxObj);
+                if (maxBound == null) {
+                    unknownReasons.add("Gói dịch vụ chưa có giá trị giới hạn trên '" + rule.maxLinkedFieldCode() + "' để đối chiếu.");
+                    return;
+                }
+                if (devNum.compareTo(maxBound) > 0) {
+                    incompatibleReasons.add("Thông số '" + rule.specKey() + "' (" + devNum.stripTrailingZeros().toPlainString()
+                            + ") vượt quá giới hạn gói (" + maxBound.stripTrailingZeros().toPlainString() + ").");
+                }
+            }
+            return;
+        }
+
         if (rule.linkedFieldCode() != null && !rule.linkedFieldCode().isBlank()) {
             Object linkedOfferingVal = offeringAttrs.get(rule.linkedFieldCode());
             if (linkedOfferingVal == null) {
+                // Fail-closed: never treat a missing linked offering attribute as COMPATIBLE.
+                unknownReasons.add("Gói dịch vụ chưa có giá trị liên kết '" + rule.linkedFieldCode() + "' để đối chiếu.");
                 return;
             }
             String cmp = rule.comparator() != null ? rule.comparator().toUpperCase(Locale.ROOT) : inferLinkedComparator(linkedOfferingVal);
@@ -214,7 +271,7 @@ public class DeviceCompatibilityEvaluator {
                         unknownReasons.add("Thông số '" + rule.specKey() + "' cần giá trị Đúng/Sai.");
                     }
                 }
-                case "IN_LINKED", "EQUALS_LINKED" -> {
+                case "IN_LINKED", "EQUALS_LINKED", "EXACT" -> {
                     String devStr = rawDeviceVal.toString().trim();
                     if (linkedOfferingVal instanceof Collection<?> col) {
                         boolean match = col.stream().anyMatch(v -> v != null && v.toString().trim().equalsIgnoreCase(devStr));
@@ -225,7 +282,7 @@ public class DeviceCompatibilityEvaluator {
                         incompatibleReasons.add("Giá trị '" + rule.specKey() + "=" + devStr + "' không khớp cấu hình gói.");
                     }
                 }
-                default -> {}
+                default -> throw new IllegalStateException("Unsupported compatibility comparator: " + cmp);
             }
             return;
         }
@@ -257,6 +314,17 @@ public class DeviceCompatibilityEvaluator {
                 incompatibleReasons.add("Yêu cầu '" + rule.specKey() + "' = " + rule.requiredBoolean() + ".");
             }
         }
+    }
+
+    private static void checkLinkedValuePresent(String code, Map<String, Object> attrs, List<String> issues) {
+        if (code != null && !code.isBlank() && attrs.get(code) == null) {
+            issues.add("Cần nhập thông số '" + code + "' trước khi mở bán vì điều kiện tương thích đang liên kết tới trường này.");
+        }
+    }
+
+    private static boolean hasRangeLinks(DeviceAttributeRule rule) {
+        return (rule.minLinkedFieldCode() != null && !rule.minLinkedFieldCode().isBlank())
+                || (rule.maxLinkedFieldCode() != null && !rule.maxLinkedFieldCode().isBlank());
     }
 
     private static String inferLinkedComparator(Object linkedVal) {
@@ -309,9 +377,13 @@ public class DeviceCompatibilityEvaluator {
                 throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
                         "Duplicate compatibility specKey: " + specKey);
             }
-            String linked = rule.linkedFieldCode() == null || rule.linkedFieldCode().isBlank()
-                    ? null
-                    : ServiceCategoryFieldEntity.normalizeCode(rule.linkedFieldCode());
+            String linked = normalizeOptionalCode(rule.linkedFieldCode());
+            String minLinked = normalizeOptionalCode(rule.minLinkedFieldCode());
+            String maxLinked = normalizeOptionalCode(rule.maxLinkedFieldCode());
+            if (linked != null && (minLinked != null || maxLinked != null)) {
+                throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                        "Cannot combine linkedFieldCode with minLinkedFieldCode/maxLinkedFieldCode on rule: " + specKey);
+            }
             String comparator = rule.comparator() == null || rule.comparator().isBlank()
                     ? null
                     : rule.comparator().trim().toUpperCase(Locale.ROOT);
@@ -319,20 +391,29 @@ public class DeviceCompatibilityEvaluator {
                 throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
                         "Unsupported compatibility comparator: " + comparator);
             }
-            if (linked != null) {
+
+            if (minLinked != null || maxLinked != null) {
+                if (minLinked != null) {
+                    requireActiveLinkedFieldType(fieldsByCode, minLinked, ServiceCategoryFieldType.NUMBER);
+                }
+                if (maxLinked != null) {
+                    requireActiveLinkedFieldType(fieldsByCode, maxLinked, ServiceCategoryFieldType.NUMBER);
+                }
+                if (comparator != null && !"RANGE_LINKED".equals(comparator)) {
+                    throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                            "Paired bound rules require comparator RANGE_LINKED.");
+                }
+                normalized.add(new DeviceAttributeRule(specKey, null, minLinked, maxLinked, "RANGE_LINKED",
+                        null, null, null, null));
+            } else if (linked != null) {
                 ServiceCategoryFieldEntity field = fieldsByCode.get(linked);
                 if (field == null) {
                     throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
                             "linkedFieldCode is not an active field in this category: " + linked);
                 }
-                if (comparator == null) {
-                    comparator = switch (field.getFieldType()) {
-                        case NUMBER -> "LTE_LINKED";
-                        case BOOLEAN -> "BOOLEAN_SUPPORTED_BY_LINKED";
-                        case SELECT, MULTI_SELECT, TEXT -> "IN_LINKED";
-                    };
-                }
-                normalized.add(new DeviceAttributeRule(specKey, linked, comparator, null, null, null, null));
+                String resolvedComparator = resolveAndValidateLinkedComparator(field, comparator);
+                normalized.add(new DeviceAttributeRule(specKey, linked, null, null, resolvedComparator,
+                        null, null, null, null));
             } else {
                 if (rule.minValue() != null && rule.maxValue() != null && rule.minValue().compareTo(rule.maxValue()) > 0) {
                     throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Rule minValue must be <= maxValue.");
@@ -340,14 +421,52 @@ public class DeviceCompatibilityEvaluator {
                 List<String> allowed = normalizeTokenList(rule.allowedValues(), false, 30, "allowedValues");
                 if (rule.minValue() == null && rule.maxValue() == null && allowed.isEmpty() && rule.requiredBoolean() == null) {
                     throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
-                            "Compatibility rule '" + specKey + "' requires linkedFieldCode or explicit constraint.");
+                            "Compatibility rule '" + specKey + "' requires linkedFieldCode, min/max linked fields, or explicit constraint.");
                 }
                 normalized.add(new DeviceAttributeRule(
-                        specKey, null, comparator != null ? comparator : "RANGE",
+                        specKey, null, null, null, comparator != null ? comparator : "RANGE",
                         rule.minValue(), rule.maxValue(), allowed.isEmpty() ? null : allowed, rule.requiredBoolean()));
             }
         }
         return List.copyOf(normalized);
+    }
+
+    private static void requireActiveLinkedFieldType(
+            Map<String, ServiceCategoryFieldEntity> fieldsByCode,
+            String code,
+            ServiceCategoryFieldType expectedType) {
+        ServiceCategoryFieldEntity field = fieldsByCode.get(code);
+        if (field == null) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "Linked field is not an active field in this category: " + code);
+        }
+        if (field.getFieldType() != expectedType) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "Linked bound field '" + code + "' must have type " + expectedType + ".");
+        }
+    }
+
+    private static String resolveAndValidateLinkedComparator(ServiceCategoryFieldEntity field, String comparator) {
+        String effective = comparator != null ? comparator : switch (field.getFieldType()) {
+            case NUMBER -> "LTE_LINKED";
+            case BOOLEAN -> "BOOLEAN_SUPPORTED_BY_LINKED";
+            case SELECT, MULTI_SELECT, TEXT -> "IN_LINKED";
+        };
+        boolean allowed = switch (field.getFieldType()) {
+            case NUMBER -> Set.of("LTE_LINKED", "GTE_LINKED", "EQUALS_LINKED", "EXACT").contains(effective);
+            case BOOLEAN -> Set.of("BOOLEAN_SUPPORTED_BY_LINKED", "EQUALS_LINKED", "EXACT").contains(effective);
+            case SELECT, MULTI_SELECT, TEXT -> Set.of("IN_LINKED", "EQUALS_LINKED", "EXACT").contains(effective);
+        };
+        if (!allowed) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "Comparator '" + effective + "' is incompatible with field type " + field.getFieldType()
+                            + " for field '" + field.getCode() + "'.");
+        }
+        return effective;
+    }
+
+    private static String normalizeOptionalCode(String raw) {
+        return raw == null || raw.isBlank() ? null : ServiceCategoryFieldEntity.normalizeCode(raw);
     }
 
     private static List<String> normalizeTokenList(

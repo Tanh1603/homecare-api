@@ -15,9 +15,22 @@ public record DeviceCompatibilitySpec(
     public record DeviceAttributeRule(
             String specKey,
             String linkedFieldCode,
+            String minLinkedFieldCode,
+            String maxLinkedFieldCode,
             String comparator,
             BigDecimal minValue,
             BigDecimal maxValue,
             List<String> allowedValues,
-            Boolean requiredBoolean) {}
+            Boolean requiredBoolean) {
+        public DeviceAttributeRule(
+                String specKey,
+                String linkedFieldCode,
+                String comparator,
+                BigDecimal minValue,
+                BigDecimal maxValue,
+                List<String> allowedValues,
+                Boolean requiredBoolean) {
+            this(specKey, linkedFieldCode, null, null, comparator, minValue, maxValue, allowedValues, requiredBoolean);
+        }
+    }
 }

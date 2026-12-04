@@ -79,6 +79,49 @@ public class HouseholdVerificationClient {
         return fallbackDeviceType;
     }
 
+    public record VerifiedDeviceDetails(
+            UUID deviceId,
+            String deviceType,
+            String brand,
+            String model,
+            String specsJson) {
+    }
+
+    public VerifiedDeviceDetails verifyDeviceDetails(UUID deviceId, String requesterProfileId) {
+        if (deviceId == null) {
+            return null;
+        }
+        try {
+            VerifyDeviceReferenceResponse response = withInternalMetadata(householdStub)
+                    .withDeadlineAfter(3, TimeUnit.SECONDS)
+                    .verifyDeviceReference(VerifyDeviceReferenceRequest.newBuilder()
+                            .setDeviceId(deviceId.toString())
+                            .setRequesterProfileId(requesterProfileId)
+                            .build());
+
+            if (!response.getValid()) {
+                if ("ARCHIVED".equalsIgnoreCase(response.getStatus())) {
+                    throw new DomainException(BookingErrorCode.DEVICE_ARCHIVED);
+                }
+                throw new DomainException(BookingErrorCode.DEVICE_REFERENCE_INVALID);
+            }
+            return new VerifiedDeviceDetails(
+                    deviceId,
+                    response.getDeviceType(),
+                    response.getDeviceBrand(),
+                    response.getDeviceModel(),
+                    response.getSpecsJson());
+        } catch (DomainException e) {
+            throw e;
+        } catch (StatusRuntimeException e) {
+            log.warn("Household gRPC verification unavailable ({}: {})", e.getStatus().getCode(), e.getMessage());
+            throw new DomainException(BookingErrorCode.HOUSEHOLD_SERVICE_UNAVAILABLE);
+        } catch (Exception e) {
+            log.warn("Household gRPC verification unreachable ({})", e.getMessage());
+            throw new DomainException(BookingErrorCode.DEVICE_REFERENCE_INVALID);
+        }
+    }
+
     public WarrantyVerificationResult verifyWarranty(UUID warrantyId, String requesterProfileId) {
         if (warrantyId == null) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED,

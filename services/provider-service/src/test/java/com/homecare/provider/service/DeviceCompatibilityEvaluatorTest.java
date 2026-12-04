@@ -159,4 +159,93 @@ class DeviceCompatibilityEvaluatorTest {
                 new DeviceCompatibilityCheckRequest("AIR_CONDITIONER", "Casper", null, null), orgActor);
         assertThat(matchBroad.status()).isEqualTo(CompatibilityEvaluationStatus.COMPATIBLE);
     }
+
+    @Test
+    void failClosedOnMissingLinkedValuesInvalidComparatorsAndPairedLinkedRangeBounds() {
+        ActorContext orgActor = new ActorContext(
+                "demo-organization", AccessMode.ORGANIZATION, ProviderDataInitializer.PROVIDER_1_ID,
+                Set.of(RbacConstants.ROLE_ORGANIZATION), Set.of(),
+                Set.of(RbacConstants.ORG_ROLE_OWNER), Set.of(RbacConstants.PERM_SERVICE_MANAGE));
+
+        String catCode = "AC_PAIR_" + UUID.randomUUID().toString().substring(0, 5).toUpperCase();
+        var cat = categoryService.createCategory(new CreateServiceCategoryRequest(
+                catCode, "Bảo dưỡng điều hòa paired", "Test paired bounds",
+                null, null, "wind", 10, true, false, 0, 30, 14, null, List.of()), "admin-1");
+        fieldService.createField(cat.id(), new CreateCategoryFieldRequest(
+                "min_btu", "Công suất tối thiểu", null,
+                ServiceCategoryFieldType.NUMBER, false, true, true, 1, "BTU",
+                new BigDecimal("9000"), new BigDecimal("120000"), null, List.of()));
+        fieldService.createField(cat.id(), new CreateCategoryFieldRequest(
+                "max_btu", "Công suất tối đa", null,
+                ServiceCategoryFieldType.NUMBER, false, true, true, 2, "BTU",
+                new BigDecimal("9000"), new BigDecimal("120000"), null, List.of()));
+        fieldService.createField(cat.id(), new CreateCategoryFieldRequest(
+                "inverter_supported", "Hỗ trợ Inverter", null,
+                ServiceCategoryFieldType.BOOLEAN, false, true, true, 3, null,
+                null, null, null, List.of()));
+
+        // Unsupported comparator combination (LTE_LINKED on BOOLEAN field) must fail validation
+        assertThatThrownBy(() -> providerDomainService.saveOffering(null, new OfferingInput(
+                ProviderDataInitializer.PROVIDER_1_ID, "Invalid comparator", catCode,
+                "Chi tiết", 280_000L, 60, false, ServicePriceType.FIXED, null,
+                InspectionFeePolicy.NO_FEE, 14, PublicationStatus.DRAFT,
+                "Mô tả", null, null, null, null, false, List.of(),
+                Map.of("inverter_supported", true),
+                CompatibilityMode.RESTRICTED,
+                new DeviceCompatibilitySpec(
+                        List.of("AIR_CONDITIONER"),
+                        List.of(),
+                        List.of(new DeviceAttributeRule(
+                                "inverter", "inverter_supported", "LTE_LINKED",
+                                null, null, null, null)))), orgActor))
+                .isInstanceOf(DomainException.class);
+
+        // Missing linked value on draft: publish readiness must block AND evaluation must be UNKNOWN (never COMPATIBLE)
+        ServiceOfferingResponse missingLinkedDraft = providerDomainService.saveOffering(null, new OfferingInput(
+                ProviderDataInitializer.PROVIDER_1_ID, "Missing linked value", catCode,
+                "Chi tiết", 280_000L, 60, false, ServicePriceType.FIXED, null,
+                InspectionFeePolicy.NO_FEE, 14, PublicationStatus.DRAFT,
+                "Mô tả", null, null, null, null, false, List.of(),
+                Map.of("min_btu", 9000),
+                CompatibilityMode.RESTRICTED,
+                new DeviceCompatibilitySpec(
+                        List.of("AIR_CONDITIONER"),
+                        List.of(),
+                        List.of(new DeviceAttributeRule(
+                                "cooling_capacity_btu", null, "min_btu", "max_btu", "RANGE_LINKED",
+                                null, null, null, null)))), orgActor);
+        providerDomainService.replaceOfferingCoverage(
+                missingLinkedDraft.id(),
+                new UpsertServiceCoverageRequest(List.of(new CoverageAreaItem("79", "PROVINCE", true))),
+                orgActor);
+        var readiness = providerDomainService.getOfferingPublishReadiness(missingLinkedDraft.id(), orgActor);
+        assertThat(readiness.readyToPublish()).isFalse();
+        assertThat(readiness.blockingReasons()).anyMatch(r -> r.contains("max_btu"));
+
+        var evalMissingLinked = providerDomainService.checkOfferingCompatibility(missingLinkedDraft.id(),
+                new DeviceCompatibilityCheckRequest(
+                        "AIR_CONDITIONER", "Daikin", "FTC35",
+                        Map.of("cooling_capacity_btu", 12000)), orgActor);
+        assertThat(evalMissingLinked.status()).isEqualTo(CompatibilityEvaluationStatus.UNKNOWN);
+
+        // Populate both bounds [9000, 18000] -> publish succeeds and RANGE_LINKED evaluates accurately
+        ServiceOfferingResponse populated = providerDomainService.saveOffering(missingLinkedDraft.id(), new OfferingInput(
+                null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, false, null,
+                Map.of("min_btu", 9000, "max_btu", 18000)), orgActor);
+        ServiceOfferingResponse published = providerDomainService.publishOffering(populated.id(), orgActor);
+
+        assertThat(providerDomainService.checkOfferingCompatibility(published.id(),
+                new DeviceCompatibilityCheckRequest(
+                        "AIR_CONDITIONER", "Daikin", null, Map.of("cooling_capacity_btu", 12000)), null).status())
+                .isEqualTo(CompatibilityEvaluationStatus.COMPATIBLE);
+        assertThat(providerDomainService.checkOfferingCompatibility(published.id(),
+                new DeviceCompatibilityCheckRequest(
+                        "AIR_CONDITIONER", "Daikin", null, Map.of("cooling_capacity_btu", 7000)), null).status())
+                .isEqualTo(CompatibilityEvaluationStatus.INCOMPATIBLE);
+        assertThat(providerDomainService.checkOfferingCompatibility(published.id(),
+                new DeviceCompatibilityCheckRequest(
+                        "AIR_CONDITIONER", "Daikin", null, Map.of("cooling_capacity_btu", 24000)), null).status())
+                .isEqualTo(CompatibilityEvaluationStatus.INCOMPATIBLE);
+    }
 }

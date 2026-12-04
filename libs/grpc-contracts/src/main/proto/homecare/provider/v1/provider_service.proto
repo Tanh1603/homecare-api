@@ -8,6 +8,7 @@ option java_outer_classname = "ProviderServiceProto";
 
 service ProviderAllocationService {
   rpc VerifyOffering (VerifyOfferingRequest) returns (VerifyOfferingResponse);
+  rpc CheckDeviceCompatibility (CheckDeviceCompatibilityRequest) returns (CheckDeviceCompatibilityResponse);
   rpc GetServiceCategory (GetServiceCategoryRequest) returns (GetServiceCategoryResponse);
   rpc ListBookingTechnicianAvailability (BookingTechnicianAvailabilityRequest) returns (BookingTechnicianAvailabilityResponse);
   rpc AllocateTechnician (AllocateTechnicianRequest) returns (AllocateTechnicianResponse);
@@ -45,6 +46,21 @@ message VerifyOfferingResponse {
   int32 min_workmanship_days = 19;
   int32 max_workmanship_days = 20;
   int32 default_workmanship_days = 21;
+  string compatibility_mode = 22;
+}
+
+message CheckDeviceCompatibilityRequest {
+  string service_id = 1;
+  string device_type = 2;
+  string device_brand = 3;
+  string device_model = 4;
+  string specs_json = 5;
+}
+
+message CheckDeviceCompatibilityResponse {
+  string status = 1;
+  repeated string reasons = 2;
+  repeated string missing_spec_keys = 3;
 }
 
 message GetServiceCategoryRequest {

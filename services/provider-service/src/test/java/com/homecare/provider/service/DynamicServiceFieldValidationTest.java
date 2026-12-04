@@ -63,6 +63,9 @@ class DynamicServiceFieldValidationTest {
     private ProviderDomainService providerDomainService;
 
     @Autowired
+    private com.homecare.provider.repository.ServiceCategoryRepository categoryRepository;
+
+    @Autowired
     private WebApplicationContext webApplicationContext;
 
     @MockitoBean
@@ -202,5 +205,93 @@ class DynamicServiceFieldValidationTest {
                 null, null, "PLUMBING", null, null, null, null, null, null, null, 30,
                 null, null, null, null, null, null, false, null, null), orgActor);
         assertThat(switched.attributes()).isEmpty();
+    }
+
+    @Test
+    void fieldPolicyChangesBlockCompatibilityOrUsedOptionBreaksAndDeactivateNonCompliantPublishedOfferings() {
+        ActorContext orgActor = new ActorContext(
+                "demo-organization", AccessMode.ORGANIZATION, ProviderDataInitializer.PROVIDER_1_ID,
+                Set.of(RbacConstants.ROLE_ORGANIZATION), Set.of(),
+                Set.of(RbacConstants.ORG_ROLE_OWNER), Set.of(RbacConstants.PERM_SERVICE_MANAGE));
+
+        String catCode = "POLICY_CHG_" + UUID.randomUUID().toString().substring(0, 5).toUpperCase();
+        var cat = categoryService.createCategory(new CreateServiceCategoryRequest(
+                catCode, "Danh mục kiểm thử policy", "Test field changes",
+                null, null, "wrench", 20, true, false, 7, 60, 30, null, List.of()), "admin-1");
+
+        var modeField = fieldService.createField(cat.id(), new CreateCategoryFieldRequest(
+                "heat_mode", "Chế độ sấy", null,
+                ServiceCategoryFieldType.SELECT, true, true, true, 1, null,
+                null, null, null, List.of(
+                        new ServiceCategoryFieldOption("HEAT_PUMP", "Bơm nhiệt"),
+                        new ServiceCategoryFieldOption("CONDENSER", "Ngưng tụ"))));
+        var maxCapField = fieldService.createField(cat.id(), new CreateCategoryFieldRequest(
+                "max_kg", "Khối lượng tối đa", null,
+                ServiceCategoryFieldType.NUMBER, false, true, true, 2, "kg",
+                new BigDecimal("5"), new BigDecimal("20"), null, List.of()));
+        var optionalNoteField = fieldService.createField(cat.id(), new CreateCategoryFieldRequest(
+                "extra_note", "Ghi chú thêm", null,
+                ServiceCategoryFieldType.TEXT, false, true, true, 3, null,
+                null, null, 100, List.of()));
+
+        ServiceOfferingResponse compliant = providerDomainService.saveOffering(null, new OfferingInput(
+                ProviderDataInitializer.PROVIDER_1_ID, "Dịch vụ tuân thủ", catCode,
+                "Mô tả", 300_000L, 60, false, ServicePriceType.FIXED, null,
+                InspectionFeePolicy.NO_FEE, 30, PublicationStatus.DRAFT,
+                "Tóm tắt", null, null, null, null, false, List.of(),
+                Map.of("heat_mode", "HEAT_PUMP", "max_kg", 10, "extra_note", "OK"),
+                com.homecare.provider.entity.CompatibilityMode.RESTRICTED,
+                new com.homecare.provider.entity.DeviceCompatibilitySpec(
+                        List.of("WASHING_MACHINE"),
+                        List.of(),
+                        List.of(new com.homecare.provider.entity.DeviceCompatibilitySpec.DeviceAttributeRule(
+                                "load_capacity_kg", "max_kg", "LTE_LINKED", null, null, null, null)))), orgActor);
+        providerDomainService.replaceOfferingCoverage(
+                compliant.id(),
+                new UpsertServiceCoverageRequest(List.of(new CoverageAreaItem("79", "PROVINCE", true))),
+                orgActor);
+        providerDomainService.publishOffering(compliant.id(), orgActor);
+
+        ServiceOfferingResponse willBecomeNonCompliant = providerDomainService.saveOffering(null, new OfferingInput(
+                ProviderDataInitializer.PROVIDER_1_ID, "Dịch vụ thiếu ghi chú", catCode,
+                "Mô tả", 320_000L, 60, false, ServicePriceType.FIXED, null,
+                InspectionFeePolicy.NO_FEE, 30, PublicationStatus.DRAFT,
+                "Tóm tắt", null, null, null, null, false, List.of(),
+                Map.of("heat_mode", "CONDENSER", "max_kg", 9)), orgActor);
+        providerDomainService.replaceOfferingCoverage(
+                willBecomeNonCompliant.id(),
+                new UpsertServiceCoverageRequest(List.of(new CoverageAreaItem("79", "PROVINCE", true))),
+                orgActor);
+        providerDomainService.publishOffering(willBecomeNonCompliant.id(), orgActor);
+
+        // 1. Deactivating a field referenced by compatibility rule on a PUBLISHED offering must be blocked
+        assertThatThrownBy(() -> fieldService.updateFieldStatus(
+                cat.id(), maxCapField.id(), new UpdateCategoryFieldStatusRequest(false, maxCapField.version())))
+                .isInstanceOf(DomainException.class)
+                .satisfies(ex -> assertThat(((DomainException) ex).errorCode()).isEqualTo(CommonErrorCode.CONFLICT.name()));
+
+        // 2. Removing an option value currently used by an active offering must be blocked
+        assertThatThrownBy(() -> fieldService.updateField(
+                cat.id(), modeField.id(), new UpdateCategoryFieldRequest(
+                        "Chế độ sấy", null, ServiceCategoryFieldType.SELECT, true, true, true, 1, null,
+                        null, null, null,
+                        List.of(new ServiceCategoryFieldOption("HEAT_PUMP", "Bơm nhiệt")),
+                        modeField.version())))
+                .isInstanceOf(DomainException.class)
+                .satisfies(ex -> assertThat(((DomainException) ex).errorCode()).isEqualTo(CommonErrorCode.CONFLICT.name()));
+
+        // 3. Tightening required=true increments policyVersion and transitions only non-compliant PUBLISHED offering to INACTIVE
+        fieldService.updateField(cat.id(), optionalNoteField.id(), new UpdateCategoryFieldRequest(
+                "Ghi chú thêm", null, ServiceCategoryFieldType.TEXT, true, true, true, 3, null,
+                null, null, 100, List.of(), optionalNoteField.version()));
+
+        var updatedCat = categoryRepository.findById(cat.id()).orElseThrow();
+        assertThat(updatedCat.getPolicyVersion()).isGreaterThan(cat.policyVersion());
+
+        var allOfferings = providerDomainService.offeringsPage(catCode, ProviderDataInitializer.PROVIDER_1_ID, null, true, 1, 20).items();
+        var reloadedCompliant = allOfferings.stream().filter(o -> o.id().equals(compliant.id())).findFirst().orElseThrow();
+        var reloadedNonCompliant = allOfferings.stream().filter(o -> o.id().equals(willBecomeNonCompliant.id())).findFirst().orElseThrow();
+        assertThat(reloadedCompliant.publicationStatus()).isEqualTo(PublicationStatus.PUBLISHED);
+        assertThat(reloadedNonCompliant.publicationStatus()).isEqualTo(PublicationStatus.INACTIVE);
     }
 }

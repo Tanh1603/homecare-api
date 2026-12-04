@@ -1,0 +1,237 @@
+package com.homecare.booking.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.UUID;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
+import com.homecare.booking.client.HouseholdVerificationClient;
+import com.homecare.booking.client.HouseholdVerificationClient.VerifiedDeviceDetails;
+import com.homecare.booking.client.HouseholdVerificationClient.WarrantyCheckStatus;
+import com.homecare.booking.client.HouseholdVerificationClient.WarrantyVerificationResult;
+import com.homecare.booking.client.ProviderGrpcClientAdapter;
+import com.homecare.booking.client.ProviderGrpcClientAdapter.CompatibilityCheckResult;
+import com.homecare.booking.dto.BookingDtos.BookingResponse;
+import com.homecare.booking.dto.BookingDtos.CreateBookingRequest;
+import com.homecare.booking.service.ServiceRequestService.CreateServiceRequestInput;
+import com.homecare.booking.service.ServiceRequestService.ServiceRequestResponse;
+import com.homecare.common.error.DomainException;
+import com.homecare.provider.v1.AllocateTechnicianResponse;
+import com.homecare.provider.v1.GetServiceCategoryResponse;
+import com.homecare.provider.v1.VerifyOfferingResponse;
+
+@SpringBootTest
+@ActiveProfiles("test")
+class BookingCompatibilityEnforcementTest {
+
+    @Autowired
+    private BookingLifecycleService bookingLifecycleService;
+
+    @Autowired
+    private ServiceRequestService serviceRequestService;
+
+    @MockitoBean
+    private ProviderGrpcClientAdapter providerGrpcClient;
+
+    @MockitoBean
+    private HouseholdVerificationClient householdVerificationClient;
+
+    @Test
+    void bookingRejectsIncompatibleAndUnknownDevicesButAllowsCompatibleAndWarrantyClaim() {
+        UUID serviceId = UUID.randomUUID();
+        UUID providerId = UUID.fromString("11111111-1111-1111-1111-111111111111");
+        UUID techId = UUID.fromString("44444444-4444-4444-4444-444444444401");
+        UUID deviceId = UUID.randomUUID();
+
+        when(householdVerificationClient.verifyDeviceOrFallback(eq(deviceId), anyString(), any()))
+                .thenReturn("AIR_CONDITIONER");
+        when(householdVerificationClient.verifyDeviceDetails(eq(deviceId), anyString()))
+                .thenReturn(new VerifiedDeviceDetails(
+                        deviceId, "AIR_CONDITIONER", "Daikin", "FTC35", "{\"cooling_capacity_btu\":12000}"));
+        when(providerGrpcClient.verifyOffering(serviceId))
+                .thenReturn(VerifyOfferingResponse.newBuilder()
+                        .setServiceId(serviceId.toString())
+                        .setProviderId(providerId.toString())
+                        .setName("Vệ sinh AC Inverter")
+                        .setBasePrice(280_000L)
+                        .setActive(true)
+                        .setCategory("AC_CLEANING_MAINTENANCE")
+                        .setEstimatedDurationMinutes(60)
+                        .setCompatibilityMode("RESTRICTED")
+                        .build());
+
+        // 1. INCOMPATIBLE rejected
+        when(providerGrpcClient.checkDeviceCompatibility(
+                eq(serviceId), eq("AIR_CONDITIONER"), eq("Daikin"), eq("FTC35"), anyString()))
+                .thenReturn(new CompatibilityCheckResult(
+                        "INCOMPATIBLE", List.of("Công suất thiết bị vượt giới hạn gói."), List.of()));
+
+        assertThatThrownBy(() -> bookingLifecycleService.createBooking(
+                "cust-compat-1",
+                new CreateBookingRequest(
+                        serviceId, deviceId, "AIR_CONDITIONER",
+                        Instant.now().plus(3, ChronoUnit.HOURS), null, "123 Lê Lợi", "Bảo dưỡng")))
+                .isInstanceOf(DomainException.class)
+                .satisfies(ex -> assertThat(((DomainException) ex).errorCode()).isEqualTo("DEVICE_INCOMPATIBLE"));
+
+        // 2. UNKNOWN rejected (fail-closed)
+        when(providerGrpcClient.checkDeviceCompatibility(
+                eq(serviceId), eq("AIR_CONDITIONER"), eq("Daikin"), eq("FTC35"), anyString()))
+                .thenReturn(new CompatibilityCheckResult(
+                        "UNKNOWN", List.of("Thiếu thông số công suất"), List.of("cooling_capacity_btu")));
+
+        assertThatThrownBy(() -> bookingLifecycleService.createBooking(
+                "cust-compat-1",
+                new CreateBookingRequest(
+                        serviceId, deviceId, "AIR_CONDITIONER",
+                        Instant.now().plus(3, ChronoUnit.HOURS), null, "123 Lê Lợi", "Bảo dưỡng")))
+                .isInstanceOf(DomainException.class)
+                .satisfies(ex -> assertThat(((DomainException) ex).errorCode()).isEqualTo("DEVICE_COMPATIBILITY_UNKNOWN"));
+
+        // 3. COMPATIBLE succeeds
+        when(providerGrpcClient.checkDeviceCompatibility(
+                eq(serviceId), eq("AIR_CONDITIONER"), eq("Daikin"), eq("FTC35"), anyString()))
+                .thenReturn(new CompatibilityCheckResult("COMPATIBLE", List.of(), List.of()));
+        when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean()))
+                .thenReturn(AllocateTechnicianResponse.newBuilder()
+                        .setAllocated(true)
+                        .setTechnicianId(techId.toString())
+                        .setTechnicianProfileId("demo-technician")
+                        .setTechnicianName("Trần Văn Kỹ Thuật")
+                        .setProviderId(providerId.toString())
+                        .build());
+
+        BookingResponse ok = bookingLifecycleService.createBooking(
+                "cust-compat-1",
+                new CreateBookingRequest(
+                        serviceId, deviceId, "AIR_CONDITIONER",
+                        Instant.now().plus(3, ChronoUnit.HOURS), null, "123 Lê Lợi", "Bảo dưỡng"));
+        assertThat(ok.id()).isNotNull();
+
+        // 4. WARRANTY_CLAIM bypasses paid offering compatibility restriction
+        UUID warrantyId = UUID.randomUUID();
+        when(householdVerificationClient.verifyWarranty(eq(warrantyId), anyString()))
+                .thenReturn(new WarrantyVerificationResult(warrantyId, deviceId, "AIR_CONDITIONER", providerId, "Org A"));
+        when(providerGrpcClient.verifyOffering(serviceId))
+                .thenReturn(VerifyOfferingResponse.newBuilder()
+                        .setServiceId(serviceId.toString())
+                        .setProviderId(providerId.toString())
+                        .setName("Bảo hành AC")
+                        .setBasePrice(0L)
+                        .setActive(true)
+                        .setWarrantyEligible(true)
+                        .setCategory("AC_CLEANING_MAINTENANCE")
+                        .setEstimatedDurationMinutes(60)
+                        .setCompatibilityMode("RESTRICTED")
+                        .build());
+
+        BookingResponse warrantyBooking = bookingLifecycleService.createBooking(
+                "cust-compat-warranty",
+                new CreateBookingRequest(
+                        serviceId, null, "AIR_CONDITIONER",
+                        Instant.now().plus(4, ChronoUnit.HOURS), null, "123 Lê Lợi", "Bảo hành",
+                        "WARRANTY_CLAIM", warrantyId, providerId));
+        assertThat(warrantyBooking.id()).isNotNull();
+    }
+
+    @Test
+    void serviceRequestEnforcesAuthoritativeCompatibilityForPaidRequestAndPreservesWarrantyClaim() {
+        UUID serviceOfferingId = UUID.randomUUID();
+        UUID providerId = UUID.fromString("11111111-1111-1111-1111-111111111111");
+        UUID deviceId = UUID.randomUUID();
+
+        when(providerGrpcClient.isUserMemberOfProvider(providerId, "cust-req-1")).thenReturn(false);
+        when(providerGrpcClient.getServiceCategory("AC_CLEANING_MAINTENANCE"))
+                .thenReturn(GetServiceCategoryResponse.newBuilder()
+                        .setFound(true).setCode("AC_CLEANING_MAINTENANCE").setActive(true).build());
+        when(providerGrpcClient.verifyOffering(serviceOfferingId))
+                .thenReturn(VerifyOfferingResponse.newBuilder()
+                        .setServiceId(serviceOfferingId.toString())
+                        .setProviderId(providerId.toString())
+                        .setName("Khảo sát VRV")
+                        .setPriceType("QUOTE_REQUIRED")
+                        .setInspectionFee(0L)
+                        .setInspectionFeePolicy("NO_FEE")
+                        .setActive(true)
+                        .setWarrantyEligible(true)
+                        .setCategory("AC_CLEANING_MAINTENANCE")
+                        .setCompatibilityMode("RESTRICTED")
+                        .build());
+        when(householdVerificationClient.verifyDeviceOrFallback(eq(deviceId), anyString(), any()))
+                .thenReturn("WASHING_MACHINE");
+        when(householdVerificationClient.verifyDeviceDetails(eq(deviceId), anyString()))
+                .thenReturn(new VerifiedDeviceDetails(
+                        deviceId, "WASHING_MACHINE", "LG", "FV1409", "{}"));
+        when(providerGrpcClient.checkDeviceCompatibility(
+                eq(serviceOfferingId), eq("WASHING_MACHINE"), eq("LG"), eq("FV1409"), anyString()))
+                .thenReturn(new CompatibilityCheckResult(
+                        "INCOMPATIBLE", List.of("Không hỗ trợ loại thiết bị WASHING_MACHINE."), List.of()));
+
+        assertThatThrownBy(() -> serviceRequestService.createRequest(
+                "cust-req-1", "Khách hàng",
+                new CreateServiceRequestInput(
+                        "PAID_REPAIR",
+                        "AC_CLEANING_MAINTENANCE",
+                        serviceOfferingId,
+                        "QUOTE_REQUIRED",
+                        false,
+                        0L,
+                        deviceId,
+                        null,
+                        null,
+                        providerId,
+                        null,
+                        "123 Lê Lợi",
+                        "Khảo sát điều hòa",
+                        Instant.now().plus(2, ChronoUnit.HOURS),
+                        null,
+                        "NO_FEE")))
+                .isInstanceOf(DomainException.class)
+                .satisfies(ex -> assertThat(((DomainException) ex).errorCode()).isEqualTo("DEVICE_INCOMPATIBLE"));
+
+        // Warranty claim request still succeeds without blocking compatibility check
+        UUID warrantyId = UUID.randomUUID();
+        when(householdVerificationClient.checkWarrantyStatus(eq(warrantyId), eq("cust-req-2")))
+                .thenReturn(new WarrantyCheckStatus(
+                        true, false, warrantyId, deviceId, "AIR_CONDITIONER", providerId, "Org A", "ACTIVE"));
+
+        ServiceRequestResponse warrantyReq = serviceRequestService.createRequest(
+                "cust-req-2", "Khách hàng BH",
+                new CreateServiceRequestInput(
+                        "WARRANTY_CLAIM",
+                        "AC_CLEANING_MAINTENANCE",
+                        serviceOfferingId,
+                        "FIXED",
+                        false,
+                        0L,
+                        deviceId,
+                        null,
+                        warrantyId,
+                        providerId,
+                        null,
+                        "123 Lê Lợi",
+                        "Bảo hành máy lạnh",
+                        Instant.now().plus(2, ChronoUnit.HOURS),
+                        null,
+                        "NO_FEE"));
+        assertThat(warrantyReq.id()).isNotNull();
+        verify(providerGrpcClient, never()).checkDeviceCompatibility(
+                eq(serviceOfferingId), eq("AIR_CONDITIONER"), anyString(), anyString(), anyString());
+    }
+}

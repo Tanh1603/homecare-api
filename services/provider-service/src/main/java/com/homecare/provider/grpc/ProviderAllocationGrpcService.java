@@ -11,6 +11,8 @@ import com.homecare.provider.v1.AllocateTechnicianRequest;
 import com.homecare.provider.v1.BookingTechnicianAvailabilityRequest;
 import com.homecare.provider.v1.BookingTechnicianAvailabilityResponse;
 import com.homecare.provider.v1.AllocateTechnicianResponse;
+import com.homecare.provider.v1.CheckDeviceCompatibilityRequest;
+import com.homecare.provider.v1.CheckDeviceCompatibilityResponse;
 import com.homecare.provider.v1.GetBookingAllocationRequest;
 import com.homecare.provider.v1.GetBookingAllocationResponse;
 import com.homecare.provider.v1.GetServiceCategoryRequest;
@@ -120,7 +122,10 @@ public class ProviderAllocationGrpcService extends ProviderAllocationServiceGrpc
                     .setPriceType(offering.priceType().name())
                     .setInspectionFee(offering.inspectionFee() != null ? offering.inspectionFee() : 0L)
                     .setCategoryInactive(!categoryActive)
-                    .setWarrantyEligible(warrantyEligible);
+                    .setWarrantyEligible(warrantyEligible)
+                    .setCompatibilityMode(offering.compatibilityMode() != null
+                            ? offering.compatibilityMode().name()
+                            : "NOT_APPLICABLE");
             if (cat != null) {
                 builder.setHasCategoryBounds(true)
                         .setMinWorkmanshipDays(cat.getMinWorkmanshipDays())
@@ -135,6 +140,37 @@ public class ProviderAllocationGrpcService extends ProviderAllocationServiceGrpc
                     .setActive(false)
                     .build();
             responseObserver.onNext(response);
+            responseObserver.onCompleted();
+        }
+    }
+
+    @Override
+    public void checkDeviceCompatibility(
+            CheckDeviceCompatibilityRequest request,
+            StreamObserver<CheckDeviceCompatibilityResponse> responseObserver) {
+        try {
+            UUID serviceId = UUID.fromString(request.getServiceId());
+            var result = domainService.checkOfferingCompatibilityInternal(
+                    serviceId,
+                    request.getDeviceType(),
+                    request.getDeviceBrand(),
+                    request.getDeviceModel(),
+                    request.getSpecsJson());
+            CheckDeviceCompatibilityResponse.Builder builder = CheckDeviceCompatibilityResponse.newBuilder()
+                    .setStatus(result.status().name());
+            if (result.reasons() != null) {
+                builder.addAllReasons(result.reasons());
+            }
+            if (result.missingSpecKeys() != null) {
+                builder.addAllMissingSpecKeys(result.missingSpecKeys());
+            }
+            responseObserver.onNext(builder.build());
+            responseObserver.onCompleted();
+        } catch (Exception e) {
+            responseObserver.onNext(CheckDeviceCompatibilityResponse.newBuilder()
+                    .setStatus("UNKNOWN")
+                    .addReasons("Không thể xác minh tính tương thích thiết bị lúc này.")
+                    .build());
             responseObserver.onCompleted();
         }
     }

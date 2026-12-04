@@ -1110,6 +1110,22 @@ public class ProviderDomainService {
         return compatibilityEvaluator.evaluate(offering, request);
     }
 
+    @Transactional(readOnly = true)
+    public DeviceCompatibilityCheckResponse checkOfferingCompatibilityInternal(
+            UUID serviceId, String deviceType, String brand, String model, String specsJson) {
+        ServiceOffering offering = offeringRepository.findById(serviceId)
+                .orElseThrow(() -> new DomainException(ProviderErrorCode.SERVICE_NOT_FOUND));
+        Map<String, Object> specsMap = Map.of();
+        if (specsJson != null && !specsJson.isBlank()) {
+            try {
+                specsMap = objectMapper.readValue(specsJson, new tools.jackson.core.type.TypeReference<Map<String, Object>>() {});
+            } catch (Exception e) {
+                throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Malformed device specs JSON.");
+            }
+        }
+        return compatibilityEvaluator.evaluate(offering, new DeviceCompatibilityCheckRequest(deviceType, brand, model, specsMap));
+    }
+
     private ServiceOffering resolvePublicOrOwnedOfferingEntity(UUID serviceId, ActorContext optionalActor) {
         ServiceOffering offering = offeringRepository.findById(serviceId)
                 .orElseThrow(() -> new DomainException(ProviderErrorCode.SERVICE_NOT_FOUND));

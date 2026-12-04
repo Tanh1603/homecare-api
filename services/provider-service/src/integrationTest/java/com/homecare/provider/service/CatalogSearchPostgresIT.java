@@ -16,9 +16,11 @@ import com.homecare.provider.entity.CompatibilityMode;
 import com.homecare.provider.entity.DeviceCompatibilitySpec;
 import com.homecare.provider.entity.InspectionFeePolicy;
 import com.homecare.provider.entity.PublicationStatus;
+import com.homecare.provider.entity.ServiceOffering;
 import com.homecare.provider.entity.ServicePriceType;
 import com.homecare.provider.media.ProviderMediaAdapter;
 import com.homecare.provider.organization.service.SupabaseRoleClient;
+import com.homecare.provider.repository.ServiceOfferingRepository;
 import com.homecare.provider.service.ServiceCatalogSearchService.CatalogSearchCriteria;
 import java.util.List;
 import java.util.Map;
@@ -56,6 +58,9 @@ class CatalogSearchPostgresIT {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private ServiceOfferingRepository offeringRepository;
 
     @MockitoBean
     private ProviderMediaAdapter mediaAdapter;
@@ -156,5 +161,83 @@ class CatalogSearchPostgresIT {
                 "UPDATE service_offerings SET publication_status = 'DRAFT', active = TRUE WHERE id = ?",
                 fixedAc.id()))
                 .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void postgresSearchPreservesTwoTierOrganizationAndTechnicianQualificationEligibility() {
+        String catCode = "QUAL_SEARCH_" + java.util.UUID.randomUUID().toString().substring(0, 5).toUpperCase();
+        java.util.UUID catId = java.util.UUID.randomUUID();
+        java.util.UUID credTypeId = java.util.UUID.randomUUID();
+        java.util.UUID qualOfferingId = java.util.UUID.randomUUID();
+        java.util.UUID unqualOfferingId = java.util.UUID.randomUUID();
+
+        jdbcTemplate.update("""
+                INSERT INTO service_categories (id, code, name, display_order, active, requires_qualification, min_workmanship_days, max_workmanship_days, default_workmanship_days, policy_version)
+                VALUES (?, ?, 'Điện lạnh có chứng chỉ', 99, TRUE, TRUE, 0, 30, 14, 1)
+                """, catId, catCode);
+        jdbcTemplate.update("""
+                INSERT INTO credential_types (id, code, name, default_target_scope, default_requires_expiry, active, created_at, updated_at)
+                VALUES (?, ?, 'Chứng chỉ an toàn điện', 'TECHNICIAN', FALSE, TRUE, NOW(), NOW())
+                """, credTypeId, "CERT_" + catCode);
+        jdbcTemplate.update("""
+                INSERT INTO category_requirements (id, category_id, credential_type_id, required, target_scope, requires_expiry, display_order, created_at, updated_at)
+                VALUES (?, ?, ?, TRUE, 'TECHNICIAN', FALSE, 1, NOW(), NOW())
+                """, java.util.UUID.randomUUID(), catId, credTypeId);
+
+        jdbcTemplate.update(
+                "UPDATE technicians SET specialties = COALESCE(specialties, '') || ',' || ? WHERE id = ?",
+                catCode, ProviderDataInitializer.DEMO_TECH_ID);
+
+        java.util.UUID credId = java.util.UUID.randomUUID();
+        jdbcTemplate.update("""
+                INSERT INTO credentials (id, owner_type, owner_id, credential_type_id, status, created_at, updated_at)
+                VALUES (?, 'TECHNICIAN', ?, ?, 'VERIFIED', NOW(), NOW())
+                """, credId, ProviderDataInitializer.DEMO_TECH_ID, credTypeId);
+        jdbcTemplate.update("""
+                INSERT INTO credential_documents (id, credential_id, object_key, file_name, created_at)
+                VALUES (?, ?, 'credentials/cert.pdf', 'cert.pdf', NOW())
+                """, java.util.UUID.randomUUID(), credId);
+
+        offeringRepository.saveAndFlush(ServiceOffering.builder()
+                .id(qualOfferingId)
+                .providerId(ProviderDataInitializer.PROVIDER_1_ID)
+                .name("Dịch vụ đạt chuẩn KTV")
+                .category(catCode)
+                .basePrice(350_000L)
+                .estimatedDurationMinutes(60)
+                .active(true)
+                .priceType(ServicePriceType.FIXED)
+                .inspectionFee(0L)
+                .inspectionFeePolicy(InspectionFeePolicy.NO_FEE)
+                .workmanshipDurationDays(14)
+                .publicationStatus(PublicationStatus.PUBLISHED)
+                .shortDescription("Đạt chuẩn")
+                .compatibilityMode(CompatibilityMode.NOT_APPLICABLE)
+                .createdAt(java.time.Instant.now())
+                .build());
+        offeringRepository.saveAndFlush(ServiceOffering.builder()
+                .id(unqualOfferingId)
+                .providerId(ProviderDataInitializer.PROVIDER_2_ID)
+                .name("Dịch vụ thiếu chứng chỉ KTV")
+                .category(catCode)
+                .basePrice(250_000L)
+                .estimatedDurationMinutes(60)
+                .active(true)
+                .priceType(ServicePriceType.FIXED)
+                .inspectionFee(0L)
+                .inspectionFeePolicy(InspectionFeePolicy.NO_FEE)
+                .workmanshipDurationDays(14)
+                .publicationStatus(PublicationStatus.PUBLISHED)
+                .shortDescription("Thiếu chứng chỉ")
+                .compatibilityMode(CompatibilityMode.NOT_APPLICABLE)
+                .createdAt(java.time.Instant.now())
+                .build());
+
+        var page = searchService.searchPublicCatalog(new CatalogSearchCriteria(
+                null, catCode, null, null, null, null,
+                null, null, null, Map.of(), "rating", 1, 20));
+        assertThat(page.items()).extracting(ServiceOfferingResponse::id)
+                .containsExactly(qualOfferingId)
+                .doesNotContain(unqualOfferingId);
     }
 }

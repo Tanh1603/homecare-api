@@ -68,6 +68,36 @@ public class ProviderGrpcClientAdapter implements OrganizationMembershipVerifier
                         .build());
     }
 
+    public record CompatibilityCheckResult(
+            String status,
+            List<String> reasons,
+            List<String> missingSpecKeys) {
+    }
+
+    public CompatibilityCheckResult checkDeviceCompatibility(
+            UUID serviceId,
+            String deviceType,
+            String brand,
+            String model,
+            String specsJson) {
+        if (serviceId == null) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "serviceId is required.");
+        }
+        var response = withInternalMetadata(providerStub)
+                .withDeadlineAfter(3, TimeUnit.SECONDS)
+                .checkDeviceCompatibility(com.homecare.provider.v1.CheckDeviceCompatibilityRequest.newBuilder()
+                        .setServiceId(serviceId.toString())
+                        .setDeviceType(deviceType != null ? deviceType : "")
+                        .setDeviceBrand(brand != null ? brand : "")
+                        .setDeviceModel(model != null ? model : "")
+                        .setSpecsJson(specsJson != null ? specsJson : "")
+                        .build());
+        return new CompatibilityCheckResult(
+                response.getStatus(),
+                response.getReasonsList(),
+                response.getMissingSpecKeysList());
+    }
+
     public GetServiceCategoryResponse getServiceCategory(String code) {
         if (code == null || code.isBlank()) {
             return null;

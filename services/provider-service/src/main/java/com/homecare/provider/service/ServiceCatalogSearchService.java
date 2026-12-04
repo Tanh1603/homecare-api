@@ -5,26 +5,17 @@ import com.homecare.common.error.DomainException;
 import com.homecare.common.web.PageResponse;
 import com.homecare.provider.dto.ProviderDtos.ServiceOfferingResponse;
 import com.homecare.provider.entity.ProviderEntity;
-import com.homecare.provider.entity.PublicationStatus;
 import com.homecare.provider.entity.ServiceCategoryEntity;
 import com.homecare.provider.entity.ServiceCategoryFieldEntity;
-import com.homecare.provider.entity.ServiceCategoryFieldType;
-import com.homecare.provider.entity.ServiceCoverageAreaEntity;
 import com.homecare.provider.entity.ServiceOffering;
 import com.homecare.provider.entity.ServicePriceType;
 import com.homecare.provider.repository.ProviderRepository;
 import com.homecare.provider.repository.ServiceCategoryFieldRepository;
 import com.homecare.provider.repository.ServiceCategoryRepository;
-import com.homecare.provider.repository.ServiceCoverageAreaRepository;
 import com.homecare.provider.repository.ServiceOfferingRepository;
 import java.math.BigDecimal;
 import java.sql.Connection;
-import java.text.Normalizer;
 import java.time.Clock;
-import java.time.Instant;
-import java.util.Collection;
-import java.util.Comparator;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -42,9 +33,9 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Executes public marketplace catalog discovery with PostgreSQL unaccent keyword matching,
+ * Executes public marketplace catalog discovery in native PostgreSQL with unaccent keyword matching,
  * typed JSONB dynamic attribute filters, FIXED-only price range filtering, coverage matching,
- * live qualification enforcement, and deterministic sorting.
+ * complete two-tier (Organization + Technician) live qualification parity, and deterministic sorting.
  */
 @Service
 @RequiredArgsConstructor
@@ -63,8 +54,6 @@ public class ServiceCatalogSearchService {
     private final ProviderRepository providerRepository;
     private final ServiceCategoryRepository categoryRepository;
     private final ServiceCategoryFieldRepository categoryFieldRepository;
-    private final ServiceCoverageAreaRepository coverageAreaRepository;
-    private final QualificationEligibilityService qualificationEligibilityService;
     private final ProviderDomainService providerDomainService;
     private final ObjectMapper objectMapper;
     private final Clock clock;
@@ -88,7 +77,6 @@ public class ServiceCatalogSearchService {
 
     private record ValidatedAttributeFilter(
             ServiceCategoryFieldEntity field,
-            String rawValue,
             BigDecimal minNum,
             BigDecimal maxNum,
             BigDecimal exactNum,
@@ -108,19 +96,11 @@ public class ServiceCatalogSearchService {
         String normCategory = blankToNull(criteria.category());
         List<ValidatedAttributeFilter> attrFilters = validateAttributeFilters(normCategory, criteria.attributeFilters());
 
-        if (isPostgreSql()) {
-            return searchPostgres(criteria, normCategory, attrFilters, sortKey, safePage, safeSize);
+        if (!isPostgreSql()) {
+            // H2 in-memory test profile reuses existing JPA catalog search instead of duplicating search logic.
+            return providerDomainService.offeringsPage(normCategory, criteria.providerId(), criteria.q(), false, safePage, safeSize);
         }
-        return searchFallback(criteria, normCategory, attrFilters, sortKey, safePage, safeSize);
-    }
 
-    private PageResponse<ServiceOfferingResponse> searchPostgres(
-            CatalogSearchCriteria criteria,
-            String normCategory,
-            List<ValidatedAttributeFilter> attrFilters,
-            String sortKey,
-            int page,
-            int size) {
         StringBuilder where = new StringBuilder("""
                 WHERE o.active = TRUE
                   AND o.publication_status = 'PUBLISHED'
@@ -128,25 +108,61 @@ public class ServiceCatalogSearchService {
                   AND p.status = 'ACTIVE'
                   AND (
                       (c.requires_qualification = FALSE
-                       AND NOT EXISTS (SELECT 1 FROM category_requirements r0 WHERE r0.category_id = c.id AND r0.required = TRUE))
+                       AND NOT EXISTS (SELECT 1 FROM category_requirements r0 WHERE r0.category_id = c.id))
                       OR (
-                          EXISTS (SELECT 1 FROM category_requirements r1 WHERE r1.category_id = c.id AND r1.required = TRUE)
+                          EXISTS (SELECT 1 FROM category_requirements r1 WHERE r1.category_id = c.id)
                           AND NOT EXISTS (
                               SELECT 1 FROM category_requirements req
-                              WHERE req.category_id = c.id AND req.required = TRUE
-                                AND (
-                                    req.target_scope <> 'ORGANIZATION'
-                                    OR NOT EXISTS (
-                                        SELECT 1 FROM credentials cred
-                                        WHERE cred.owner_type = 'ORGANIZATION'
-                                          AND cred.owner_id = o.provider_id
-                                          AND cred.credential_type_id = req.credential_type_id
-                                          AND cred.status = 'VERIFIED'
-                                          AND (cred.expires_at IS NULL OR cred.expires_at > :now)
-                                          AND (req.requires_expiry = FALSE OR cred.expires_at IS NOT NULL)
-                                          AND EXISTS (SELECT 1 FROM credential_documents doc WHERE doc.credential_id = cred.id)
-                                    )
+                              WHERE req.category_id = c.id
+                                AND req.required = TRUE
+                                AND req.target_scope = 'ORGANIZATION'
+                                AND NOT EXISTS (
+                                    SELECT 1 FROM credentials cred
+                                    WHERE cred.owner_type = 'ORGANIZATION'
+                                      AND cred.owner_id = COALESCE(p.organization_id, o.provider_id)
+                                      AND cred.credential_type_id = req.credential_type_id
+                                      AND cred.status = 'VERIFIED'
+                                      AND (cred.expires_at IS NULL OR cred.expires_at > :now)
+                                      AND (req.requires_expiry = FALSE OR cred.expires_at IS NOT NULL)
+                                      AND EXISTS (SELECT 1 FROM credential_documents doc WHERE doc.credential_id = cred.id)
                                 )
+                          )
+                          AND (
+                              NOT EXISTS (
+                                  SELECT 1 FROM category_requirements tr
+                                  WHERE tr.category_id = c.id
+                                    AND tr.required = TRUE
+                                    AND tr.target_scope = 'TECHNICIAN'
+                              )
+                              OR EXISTS (
+                                  SELECT 1 FROM technicians t
+                                  WHERE t.provider_id = o.provider_id
+                                    AND UPPER(t.status) = 'ACTIVE'
+                                    AND t.specialties IS NOT NULL
+                                    AND EXISTS (
+                                        SELECT 1 FROM unnest(regexp_split_to_array(UPPER(TRIM(t.specialties)), '\\s*,\\s*')) AS sp(token)
+                                        WHERE sp.token = 'ALL'
+                                           OR sp.token = UPPER(c.code)
+                                           OR (UPPER(c.code) IN ('AC_CLEANING_MAINTENANCE', 'AC_REPAIR_INSTALL')
+                                               AND sp.token IN ('AIR_CONDITIONER', 'AC', 'ĐIỆN LẠNH'))
+                                    )
+                                    AND NOT EXISTS (
+                                        SELECT 1 FROM category_requirements treq
+                                        WHERE treq.category_id = c.id
+                                          AND treq.required = TRUE
+                                          AND treq.target_scope = 'TECHNICIAN'
+                                          AND NOT EXISTS (
+                                              SELECT 1 FROM credentials tcred
+                                              WHERE tcred.owner_type = 'TECHNICIAN'
+                                                AND tcred.owner_id = t.id
+                                                AND tcred.credential_type_id = treq.credential_type_id
+                                                AND tcred.status = 'VERIFIED'
+                                                AND (tcred.expires_at IS NULL OR tcred.expires_at > :now)
+                                                AND (treq.requires_expiry = FALSE OR tcred.expires_at IS NOT NULL)
+                                                AND EXISTS (SELECT 1 FROM credential_documents tdoc WHERE tdoc.credential_id = tcred.id)
+                                          )
+                                    )
+                              )
                           )
                       )
                   )
@@ -164,13 +180,13 @@ public class ServiceCatalogSearchService {
         }
         String normQ = blankToNull(criteria.q());
         if (normQ != null) {
-            params.addValue("qPattern", "%" + normQ.toLowerCase(Locale.ROOT) + "%");
+            params.addValue("qPattern", "%" + escapeLike(normQ.toLowerCase(Locale.ROOT)) + "%");
             where.append("""
                      AND (
-                         unaccent(lower(o.name)) LIKE unaccent(lower(:qPattern))
-                         OR unaccent(lower(COALESCE(o.short_description, ''))) LIKE unaccent(lower(:qPattern))
-                         OR unaccent(lower(COALESCE(o.description, ''))) LIKE unaccent(lower(:qPattern))
-                         OR unaccent(lower(p.name)) LIKE unaccent(lower(:qPattern))
+                         unaccent(lower(o.name)) LIKE unaccent(lower(:qPattern)) ESCAPE '\\'
+                         OR unaccent(lower(COALESCE(o.short_description, ''))) LIKE unaccent(lower(:qPattern)) ESCAPE '\\'
+                         OR unaccent(lower(COALESCE(o.description, ''))) LIKE unaccent(lower(:qPattern)) ESCAPE '\\'
+                         OR unaccent(lower(p.name)) LIKE unaccent(lower(:qPattern)) ESCAPE '\\'
                      )
                     """);
         }
@@ -249,9 +265,9 @@ public class ServiceCatalogSearchService {
                 }
                 case TEXT -> {
                     String patParam = "attrTxt" + idx;
-                    params.addValue(patParam, "%" + f.textVal().toLowerCase(Locale.ROOT) + "%");
+                    params.addValue(patParam, "%" + escapeLike(f.textVal().toLowerCase(Locale.ROOT)) + "%");
                     where.append(" AND unaccent(lower(COALESCE(o.attributes ->> :").append(keyParam)
-                            .append(", ''))) LIKE unaccent(lower(:").append(patParam).append("))");
+                            .append(", ''))) LIKE unaccent(lower(:").append(patParam).append(")) ESCAPE '\\'");
                 }
                 case NUMBER -> {
                     where.append(" AND (o.attributes ->> :").append(keyParam).append(") ~ '^-?[0-9]+(\\.[0-9]+)?$'");
@@ -284,16 +300,16 @@ public class ServiceCatalogSearchService {
         Long totalObj = jdbcTemplate.queryForObject("SELECT COUNT(*) " + fromSql + where, params, Long.class);
         long total = totalObj != null ? totalObj : 0L;
         if (total == 0) {
-            return PageResponse.of(List.of(), page, size, 0L);
+            return PageResponse.of(List.of(), safePage, safeSize, 0L);
         }
 
-        params.addValue("limit", size);
-        params.addValue("offset", (page - 1) * size);
+        params.addValue("limit", safeSize);
+        params.addValue("offset", (safePage - 1) * safeSize);
         String orderBy = SORT_CLAUSES.get(sortKey);
         String idSql = "SELECT o.id " + fromSql + where + " ORDER BY " + orderBy + " LIMIT :limit OFFSET :offset";
         List<UUID> orderedIds = jdbcTemplate.query(idSql, params, (rs, rowNum) -> rs.getObject(1, UUID.class));
         if (orderedIds.isEmpty()) {
-            return PageResponse.of(List.of(), page, size, total);
+            return PageResponse.of(List.of(), safePage, safeSize, total);
         }
 
         Map<UUID, ServiceOffering> byId = offeringRepository.findAllById(orderedIds).stream()
@@ -303,60 +319,7 @@ public class ServiceCatalogSearchService {
         Map<UUID, String> pNames = pIds.isEmpty() ? Map.of()
                 : providerRepository.findAllById(pIds).stream()
                         .collect(Collectors.toMap(ProviderEntity::getId, ProviderEntity::getName));
-        return PageResponse.of(providerDomainService.toOfferingResponses(orderedOfferings, pNames), page, size, total);
-    }
-
-    private PageResponse<ServiceOfferingResponse> searchFallback(
-            CatalogSearchCriteria criteria,
-            String normCategory,
-            List<ValidatedAttributeFilter> attrFilters,
-            String sortKey,
-            int page,
-            int size) {
-        List<ServiceOffering> activeOfferings = offeringRepository.findByActiveTrueOrderByCreatedAtDesc();
-        Map<String, ServiceCategoryEntity> activeCategories = categoryRepository.findAll().stream()
-                .filter(ServiceCategoryEntity::isActive)
-                .collect(Collectors.toMap(c -> ServiceCategoryEntity.normalizeCode(c.getCode()), c -> c, (a, b) -> a));
-        Set<UUID> providerIds = activeOfferings.stream().map(ServiceOffering::getProviderId).collect(Collectors.toSet());
-        Map<UUID, ProviderEntity> activeProviders = providerIds.isEmpty() ? Map.of()
-                : providerRepository.findAllById(providerIds).stream()
-                        .filter(p -> "ACTIVE".equalsIgnoreCase(p.getStatus()))
-                        .collect(Collectors.toMap(ProviderEntity::getId, p -> p));
-
-        String normProvince = blankToNull(criteria.provinceCode());
-        String normWard = blankToNull(criteria.wardCode());
-        Map<UUID, List<ServiceCoverageAreaEntity>> coverageMap = (normProvince != null || normWard != null) && !activeOfferings.isEmpty()
-                ? coverageAreaRepository.findByServiceOfferingIdInAndActiveTrue(
-                        activeOfferings.stream().map(ServiceOffering::getId).collect(Collectors.toSet()))
-                        .stream()
-                        .collect(Collectors.groupingBy(ServiceCoverageAreaEntity::getServiceOfferingId))
-                : Map.of();
-
-        String normQ = foldAccents(criteria.q());
-        List<ServiceOffering> matched = activeOfferings.stream()
-                .filter(o -> o.getPublicationStatus() == PublicationStatus.PUBLISHED)
-                .filter(o -> activeCategories.containsKey(ServiceCategoryEntity.normalizeCode(o.getCategory())))
-                .filter(o -> activeProviders.containsKey(o.getProviderId()))
-                .filter(o -> normCategory == null || normCategory.equalsIgnoreCase(o.getCategory()))
-                .filter(o -> criteria.providerId() == null || criteria.providerId().equals(o.getProviderId()))
-                .filter(o -> criteria.priceType() == null || criteria.priceType() == o.getPriceType())
-                .filter(o -> matchesPriceRange(o, criteria.minPrice(), criteria.maxPrice()))
-                .filter(o -> criteria.minRating() == null
-                        || activeProviders.get(o.getProviderId()).getRatingAvg() >= criteria.minRating())
-                .filter(o -> normQ == null || matchesKeywordFallback(o, activeProviders.get(o.getProviderId()), normQ))
-                .filter(o -> matchesCoverageFallback(coverageMap.getOrDefault(o.getId(), List.of()), normProvince, normWard))
-                .filter(o -> matchesAttributesFallback(o, attrFilters))
-                .filter(o -> qualificationEligibilityService.isEligible(o.getProviderId(), o.getCategory()))
-                .sorted(fallbackComparator(sortKey, activeProviders))
-                .toList();
-
-        long total = matched.size();
-        int fromIdx = Math.min((page - 1) * size, matched.size());
-        int toIdx = Math.min(fromIdx + size, matched.size());
-        List<ServiceOffering> pageItems = matched.subList(fromIdx, toIdx);
-        Map<UUID, String> pNames = activeProviders.entrySet().stream()
-                .collect(Collectors.toMap(Map.Entry::getKey, e -> e.getValue().getName()));
-        return PageResponse.of(providerDomainService.toOfferingResponses(pageItems, pNames), page, size, total);
+        return PageResponse.of(providerDomainService.toOfferingResponses(orderedOfferings, pNames), safePage, safeSize, total);
     }
 
     private List<ValidatedAttributeFilter> validateAttributeFilters(
@@ -407,7 +370,7 @@ public class ServiceCatalogSearchService {
                     throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
                             "Boolean attribute filter '" + field.getCode() + "' must be true or false.");
                 }
-                yield new ValidatedAttributeFilter(field, raw, null, null, null, Boolean.parseBoolean(raw), null);
+                yield new ValidatedAttributeFilter(field, null, null, null, Boolean.parseBoolean(raw), null);
             }
             case SELECT, MULTI_SELECT -> {
                 String canonical = field.getOptions().stream()
@@ -416,9 +379,9 @@ public class ServiceCatalogSearchService {
                         .findFirst()
                         .orElseThrow(() -> new DomainException(CommonErrorCode.VALIDATION_FAILED,
                                 "Invalid option filter '" + raw + "' for attribute '" + field.getCode() + "'."));
-                yield new ValidatedAttributeFilter(field, raw, null, null, null, null, canonical);
+                yield new ValidatedAttributeFilter(field, null, null, null, null, canonical);
             }
-            case TEXT -> new ValidatedAttributeFilter(field, raw, null, null, null, null, raw);
+            case TEXT -> new ValidatedAttributeFilter(field, null, null, null, null, raw);
             case NUMBER -> {
                 if (raw.contains("..")) {
                     String[] parts = raw.split("\\.\\.", 2);
@@ -432,10 +395,10 @@ public class ServiceCatalogSearchService {
                         throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
                                 "Numeric range min must be <= max for '" + field.getCode() + "'.");
                     }
-                    yield new ValidatedAttributeFilter(field, raw, min, max, null, null, null);
+                    yield new ValidatedAttributeFilter(field, min, max, null, null, null);
                 }
                 BigDecimal exact = parseBigDecimal(field.getCode(), raw);
-                yield new ValidatedAttributeFilter(field, raw, null, null, exact, null, null);
+                yield new ValidatedAttributeFilter(field, null, null, exact, null, null);
             }
         };
     }
@@ -473,88 +436,6 @@ public class ServiceCatalogSearchService {
         }
     }
 
-    private static boolean matchesPriceRange(ServiceOffering o, Long minPrice, Long maxPrice) {
-        if (minPrice == null && maxPrice == null) {
-            return true;
-        }
-        if (o.getPriceType() != ServicePriceType.FIXED) {
-            return false;
-        }
-        return (minPrice == null || o.getBasePrice() >= minPrice)
-                && (maxPrice == null || o.getBasePrice() <= maxPrice);
-    }
-
-    private static boolean matchesKeywordFallback(ServiceOffering o, ProviderEntity p, String foldedQ) {
-        return containsFolded(o.getName(), foldedQ)
-                || containsFolded(o.getShortDescription(), foldedQ)
-                || containsFolded(o.getDescription(), foldedQ)
-                || containsFolded(p.getName(), foldedQ);
-    }
-
-    private static boolean containsFolded(String candidate, String foldedQ) {
-        String folded = foldAccents(candidate);
-        return folded != null && folded.contains(foldedQ);
-    }
-
-    private static boolean matchesCoverageFallback(
-            List<ServiceCoverageAreaEntity> areas, String normProvince, String normWard) {
-        if (normProvince == null && normWard == null) {
-            return true;
-        }
-        return areas.stream().anyMatch(a -> {
-            if (!a.isActive() || a.getLocationCode() == null) return false;
-            if ("WARD".equalsIgnoreCase(a.getLevel()) && normWard != null && normWard.equalsIgnoreCase(a.getLocationCode())) {
-                return true;
-            }
-            return "PROVINCE".equalsIgnoreCase(a.getLevel()) && normProvince != null && normProvince.equalsIgnoreCase(a.getLocationCode());
-        });
-    }
-
-    private static boolean matchesAttributesFallback(ServiceOffering o, List<ValidatedAttributeFilter> filters) {
-        if (filters.isEmpty()) {
-            return true;
-        }
-        Map<String, Object> attrs = o.getAttributes() != null ? o.getAttributes() : Map.of();
-        for (ValidatedAttributeFilter f : filters) {
-            Object raw = attrs.get(f.field().getCode());
-            if (raw == null) return false;
-            boolean ok = switch (f.field().getFieldType()) {
-                case BOOLEAN -> raw instanceof Boolean b && f.boolVal().equals(b);
-                case SELECT -> f.textVal().equalsIgnoreCase(raw.toString());
-                case MULTI_SELECT -> raw instanceof Collection<?> col
-                        && col.stream().anyMatch(v -> v != null && f.textVal().equalsIgnoreCase(v.toString()));
-                case TEXT -> containsFolded(raw.toString(), foldAccents(f.textVal()));
-                case NUMBER -> {
-                    BigDecimal val = raw instanceof BigDecimal bd ? bd
-                            : raw instanceof Number n ? BigDecimal.valueOf(n.doubleValue()) : null;
-                    if (val == null) yield false;
-                    if (f.exactNum() != null) yield val.compareTo(f.exactNum()) == 0;
-                    yield (f.minNum() == null || val.compareTo(f.minNum()) >= 0)
-                            && (f.maxNum() == null || val.compareTo(f.maxNum()) <= 0);
-                }
-            };
-            if (!ok) return false;
-        }
-        return true;
-    }
-
-    private static Comparator<ServiceOffering> fallbackComparator(
-            String sortKey, Map<UUID, ProviderEntity> providers) {
-        return switch (sortKey) {
-            case "price_asc" -> Comparator.comparingLong(ServiceOffering::getBasePrice)
-                    .thenComparing(Comparator.comparingDouble((ServiceOffering o) -> providers.get(o.getProviderId()).getRatingAvg()).reversed())
-                    .thenComparing(ServiceOffering::getId);
-            case "price_desc" -> Comparator.comparingLong(ServiceOffering::getBasePrice).reversed()
-                    .thenComparing(Comparator.comparingDouble((ServiceOffering o) -> providers.get(o.getProviderId()).getRatingAvg()).reversed())
-                    .thenComparing(ServiceOffering::getId);
-            case "newest" -> Comparator.comparing(ServiceOffering::getCreatedAt).reversed()
-                    .thenComparing(ServiceOffering::getId);
-            default -> Comparator.comparingDouble((ServiceOffering o) -> providers.get(o.getProviderId()).getRatingAvg()).reversed()
-                    .thenComparing(Comparator.comparing(ServiceOffering::getCreatedAt).reversed())
-                    .thenComparing(ServiceOffering::getId);
-        };
-    }
-
     private static String normalizeSort(String sort) {
         if (sort == null || sort.isBlank()) {
             return "rating";
@@ -579,15 +460,8 @@ public class ServiceCatalogSearchService {
         }
     }
 
-    private static String foldAccents(String input) {
-        if (input == null || input.isBlank()) {
-            return null;
-        }
-        String replaced = input.replace('đ', 'd').replace('Đ', 'D');
-        return Normalizer.normalize(replaced, Normalizer.Form.NFD)
-                .replaceAll("\\p{M}+", "")
-                .toLowerCase(Locale.ROOT)
-                .trim();
+    private static String escapeLike(String raw) {
+        return raw.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 
     private static String blankToNull(String value) {

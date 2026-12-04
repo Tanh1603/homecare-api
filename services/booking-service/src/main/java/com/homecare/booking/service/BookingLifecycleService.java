@@ -170,6 +170,15 @@ public class BookingLifecycleService {
             throw new DomainException(HttpStatus.CONFLICT, "QUOTATION_REQUIRED",
                     "Dịch vụ này cần được báo giá. Vui lòng gửi yêu cầu dịch vụ.");
         }
+        DeviceCompatibilityEnforcer.enforce(
+                providerGrpcClient,
+                householdVerificationClient,
+                offering.getCompatibilityMode(),
+                request.serviceId(),
+                resolvedDeviceId,
+                requesterProfileId,
+                resolvedDeviceType,
+                isWarrantyClaim);
 
         int durationMins = offering.getEstimatedDurationMinutes() > 0
                 ? offering.getEstimatedDurationMinutes()

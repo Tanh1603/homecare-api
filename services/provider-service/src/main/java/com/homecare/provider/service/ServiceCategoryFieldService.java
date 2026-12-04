@@ -2,12 +2,15 @@ package com.homecare.provider.service;
 
 import com.homecare.common.error.CommonErrorCode;
 import com.homecare.common.error.DomainException;
+import com.homecare.provider.entity.PublicationStatus;
 import com.homecare.provider.entity.ServiceCategoryEntity;
 import com.homecare.provider.entity.ServiceCategoryFieldEntity;
 import com.homecare.provider.entity.ServiceCategoryFieldOption;
 import com.homecare.provider.entity.ServiceCategoryFieldType;
+import com.homecare.provider.entity.ServiceOffering;
 import com.homecare.provider.repository.ServiceCategoryFieldRepository;
 import com.homecare.provider.repository.ServiceCategoryRepository;
+import com.homecare.provider.repository.ServiceOfferingRepository;
 import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -19,6 +22,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,6 +45,9 @@ public class ServiceCategoryFieldService {
 
     private final ServiceCategoryRepository categoryRepository;
     private final ServiceCategoryFieldRepository fieldRepository;
+    private final ServiceOfferingRepository offeringRepository;
+    private final DynamicOfferingAttributeValidator attributeValidator;
+    private final DeviceCompatibilityEvaluator compatibilityEvaluator;
 
     public record ServiceCategoryFieldResponse(
             UUID id,
@@ -190,7 +197,7 @@ public class ServiceCategoryFieldService {
 
     @Transactional
     public ServiceCategoryFieldResponse updateField(UUID categoryId, UUID fieldId, UpdateCategoryFieldRequest req) {
-        requireCategory(categoryId);
+        ServiceCategoryEntity category = requireCategory(categoryId);
         if (req == null) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Request body is required.");
         }
@@ -203,6 +210,11 @@ public class ServiceCategoryFieldService {
             throw new DomainException(CommonErrorCode.CONFLICT,
                     "fieldType is immutable once created to protect existing offering attributes.");
         }
+        if (Boolean.FALSE.equals(req.active()) && entity.isActive()) {
+            assertNotReferencedByPublishedCompatibility(category.getCode(), entity.getCode());
+        }
+
+        boolean policyTightened = false;
         if (req.label() != null) {
             entity.setLabel(requireNonBlank(req.label(), "label", MAX_LABEL_LENGTH));
         }
@@ -213,6 +225,9 @@ public class ServiceCategoryFieldService {
             entity.setUnit(normalizeOptional(req.unit(), "unit", MAX_UNIT_LENGTH));
         }
         if (req.required() != null) {
+            if (!entity.isRequired() && req.required()) {
+                policyTightened = true;
+            }
             entity.setRequired(req.required());
         }
         if (req.filterable() != null) {
@@ -233,18 +248,37 @@ public class ServiceCategoryFieldService {
                 : entity.getOptions();
 
         validateConstraints(entity.getFieldType(), nextMin, nextMax, nextMaxLen, nextOptions);
+        if (entity.getFieldType() == ServiceCategoryFieldType.NUMBER) {
+            if ((nextMin != null && (entity.getMinValue() == null || nextMin.compareTo(entity.getMinValue()) > 0))
+                    || (nextMax != null && (entity.getMaxValue() == null || nextMax.compareTo(entity.getMaxValue()) < 0))) {
+                policyTightened = true;
+            }
+        }
+        if (entity.getFieldType() == ServiceCategoryFieldType.TEXT
+                && nextMaxLen != null
+                && (entity.getMaxLength() == null || nextMaxLen < entity.getMaxLength())) {
+            policyTightened = true;
+        }
+        if (req.options() != null) {
+            assertRemovedOptionsUnused(category.getCode(), entity.getCode(), entity.getOptions(), nextOptions);
+        }
+
         entity.setMinValue(entity.getFieldType() == ServiceCategoryFieldType.NUMBER ? nextMin : null);
         entity.setMaxValue(entity.getFieldType() == ServiceCategoryFieldType.NUMBER ? nextMax : null);
         entity.setMaxLength(entity.getFieldType() == ServiceCategoryFieldType.TEXT ? nextMaxLen : null);
         entity.setOptions(nextOptions);
 
-        return ServiceCategoryFieldResponse.from(fieldRepository.saveAndFlush(entity));
+        ServiceCategoryFieldEntity saved = fieldRepository.saveAndFlush(entity);
+        if (policyTightened) {
+            reconcilePublishedOfferingsAfterFieldPolicyChange(category);
+        }
+        return ServiceCategoryFieldResponse.from(saved);
     }
 
     @Transactional
     public ServiceCategoryFieldResponse updateFieldStatus(
             UUID categoryId, UUID fieldId, UpdateCategoryFieldStatusRequest req) {
-        requireCategory(categoryId);
+        ServiceCategoryEntity category = requireCategory(categoryId);
         if (req == null || req.active() == null) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "active flag is required.");
         }
@@ -252,8 +286,78 @@ public class ServiceCategoryFieldService {
                 .orElseThrow(() -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND,
                         "Category field not found."));
         verifyExpectedVersion(entity, req.version());
+        if (Boolean.FALSE.equals(req.active()) && entity.isActive()) {
+            assertNotReferencedByPublishedCompatibility(category.getCode(), entity.getCode());
+        }
         entity.setActive(req.active());
         return ServiceCategoryFieldResponse.from(fieldRepository.saveAndFlush(entity));
+    }
+
+    private void assertNotReferencedByPublishedCompatibility(String categoryCode, String fieldCode) {
+        List<ServiceOffering> activeOfferings = offeringRepository.findByCategoryIgnoreCaseAndActiveTrue(categoryCode);
+        for (ServiceOffering offering : activeOfferings) {
+            var spec = offering.getDeviceCompatibility();
+            if (spec == null || spec.attributeRules() == null) {
+                continue;
+            }
+            boolean referenced = spec.attributeRules().stream().anyMatch(rule ->
+                    fieldCode.equalsIgnoreCase(rule.linkedFieldCode())
+                            || fieldCode.equalsIgnoreCase(rule.minLinkedFieldCode())
+                            || fieldCode.equalsIgnoreCase(rule.maxLinkedFieldCode()));
+            if (referenced) {
+                throw new DomainException(CommonErrorCode.CONFLICT,
+                        "Không thể tắt trường '" + fieldCode
+                                + "' vì đang được sử dụng trong điều kiện tương thích thiết bị của dịch vụ đang mở bán.");
+            }
+        }
+    }
+
+    private void assertRemovedOptionsUnused(
+            String categoryCode,
+            String fieldCode,
+            List<ServiceCategoryFieldOption> previous,
+            List<ServiceCategoryFieldOption> next) {
+        Set<String> nextValues = next.stream()
+                .map(o -> o.value().toUpperCase(Locale.ROOT))
+                .collect(Collectors.toSet());
+        Set<String> removed = previous.stream()
+                .map(o -> o.value().toUpperCase(Locale.ROOT))
+                .filter(v -> !nextValues.contains(v))
+                .collect(Collectors.toSet());
+        if (removed.isEmpty()) {
+            return;
+        }
+        List<ServiceOffering> activeOfferings = offeringRepository.findByCategoryIgnoreCaseAndActiveTrue(categoryCode);
+        for (ServiceOffering offering : activeOfferings) {
+            Map<String, Object> attrs = offering.getAttributes();
+            if (attrs == null || !attrs.containsKey(fieldCode)) {
+                continue;
+            }
+            Object raw = attrs.get(fieldCode);
+            if (raw instanceof String s && removed.contains(s.trim().toUpperCase(Locale.ROOT))) {
+                throw new DomainException(CommonErrorCode.CONFLICT,
+                        "Không thể xóa tùy chọn đang được sử dụng bởi dịch vụ đang mở bán (" + s + ").");
+            }
+            if (raw instanceof java.util.Collection<?> col && col.stream()
+                    .anyMatch(v -> v != null && removed.contains(v.toString().trim().toUpperCase(Locale.ROOT)))) {
+                throw new DomainException(CommonErrorCode.CONFLICT,
+                        "Không thể xóa tùy chọn đang được sử dụng bởi dịch vụ đang mở bán.");
+            }
+        }
+    }
+
+    private void reconcilePublishedOfferingsAfterFieldPolicyChange(ServiceCategoryEntity category) {
+        category.setPolicyVersion(Math.max(1, category.getPolicyVersion()) + 1);
+        categoryRepository.save(category);
+        List<ServiceOffering> activeOfferings = offeringRepository.findByCategoryIgnoreCaseAndActiveTrue(category.getCode());
+        for (ServiceOffering offering : activeOfferings) {
+            List<String> attrIssues = attributeValidator.evaluateRequiredForPublish(category.getId(), offering.getAttributes());
+            List<String> compatIssues = compatibilityEvaluator.evaluatePublishReadiness(offering);
+            if (!attrIssues.isEmpty() || !compatIssues.isEmpty()) {
+                offering.transitionTo(PublicationStatus.INACTIVE);
+                offeringRepository.save(offering);
+            }
+        }
     }
 
     @Transactional
