@@ -248,7 +248,7 @@ public class CommerceDomainService {
         if (input.merchantId() != null && !merchant.equals(input.merchantId())) throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
         if (id == null) {
             if (input.sku() == null || input.name() == null || input.category() == null || input.brand() == null || input.unitPrice() == null) throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
-            item.setId(UUID.randomUUID()); item.setMerchantId(merchant); item.setCreatedAt(Instant.now());
+            item.setId(UUID.randomUUID()); item.setMerchantId(merchant);
             item.setStatus(EntityStatus.ACTIVE.name()); item.setProductType(ProductType.SMALL_PART.name()); item.setReturnWindowDays(7);
             item.setModel(null);
             item.setDeviceEligibility(DeviceEligibility.NONE);
@@ -286,7 +286,7 @@ public class CommerceDomainService {
             commerceMediaAdapter.attachOrReplaceProductImage(actor, merchantEntity, item, input.imageMediaId(), Instant.now());
         }
         productRepository.saveAndFlush(item);
-        if (id == null) inventoryRepository.save(InventoryEntity.builder().id(UUID.randomUUID()).productId(item.getId()).updatedAt(Instant.now()).build());
+        if (id == null) inventoryRepository.save(InventoryEntity.builder().id(UUID.randomUUID()).productId(item.getId()).build());
         return toProductResponse(item);
     }
 
@@ -307,7 +307,7 @@ public class CommerceDomainService {
                 .orElseThrow(() -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND));
         accessPolicy.assertCanManageCatalog(actor, merchant);
         var inventory = inventoryRepository.lockByProductId(id).orElseThrow(() -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND));
-        inventory.setAvailableQty(quantity); inventory.setUpdatedAt(Instant.now()); inventoryRepository.save(inventory);
+        inventory.setAvailableQty(quantity); inventoryRepository.save(inventory);
         return toProductResponse(item);
     }
 
@@ -347,7 +347,7 @@ public class CommerceDomainService {
             var inventory = inventoryRepository.lockByProductId(reservation.getProductId()).orElseThrow();
             inventory.setAvailableQty(Math.addExact(inventory.getAvailableQty(), reservation.getQuantity()));
             inventory.setReservedQty(inventory.getReservedQty() - reservation.getQuantity());
-            inventory.setUpdatedAt(Instant.now()); inventoryRepository.save(inventory);
+            inventoryRepository.save(inventory);
             reservation.setStatus("RELEASED"); reservation.setResolvedAt(Instant.now()); reservationRepository.save(reservation);
         }
     }
@@ -475,7 +475,6 @@ public class CommerceDomainService {
                 }
                 inv.setAvailableQty(inv.getAvailableQty() - quantity);
                 inv.setReservedQty(inv.getReservedQty() + quantity);
-                inv.setUpdatedAt(now);
                 inventoryRepository.save(inv);
 
                 reservationsToSave.add(InventoryReservationEntity.builder()
@@ -638,7 +637,6 @@ public class CommerceDomainService {
             for (OrderLineEntity line : sortedLines) {
                 inventoryRepository.lockByProductId(line.getProductId()).ifPresent(inv -> {
                     inv.setReservedQty(Math.max(0, inv.getReservedQty() - line.getQuantity()));
-                    inv.setUpdatedAt(now);
                     inventoryRepository.save(inv);
                 });
             }
@@ -957,7 +955,6 @@ public class CommerceDomainService {
                 if (!ret.isRestocked()) {
                     inventoryRepository.lockByProductId(ret.getProductId()).ifPresent(inv -> {
                         inv.setAvailableQty(inv.getAvailableQty() + ret.getQuantity());
-                        inv.setUpdatedAt(now);
                         inventoryRepository.save(inv);
                     });
                     ret.setRestocked(true);

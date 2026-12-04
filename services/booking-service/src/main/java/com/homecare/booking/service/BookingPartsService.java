@@ -102,8 +102,6 @@ public class BookingPartsService {
                 .evidenceRef(trimOrNull(request.evidenceRef()))
                 .approvedByProfileId("PROVIDER_APPROVED".equals(initialStatus) ? actor.userId() : null)
                 .approvedAt("PROVIDER_APPROVED".equals(initialStatus) ? now : null)
-                .createdAt(now)
-                .updatedAt(now)
                 .build());
 
         if ("PENDING_PROVIDER_APPROVAL".equals(initialStatus)) {
@@ -169,7 +167,6 @@ public class BookingPartsService {
             entity.setApprovedByProfileId(actor.userId());
             entity.setApprovedAt(now);
         }
-        entity.setUpdatedAt(now);
         BookingPartsRequestEntity saved = partsRequestRepository.saveAndFlush(entity);
         publishPartsEvent(DomainEventContracts.PARTS_REQUEST_REVIEWED, saved, now);
         return toRequestResponse(saved, true);
@@ -209,7 +206,6 @@ public class BookingPartsService {
         if (request.evidenceRef() != null && !request.evidenceRef().isBlank()) {
             entity.setEvidenceRef(request.evidenceRef().trim());
         }
-        entity.setUpdatedAt(now);
         BookingPartsRequestEntity saved = partsRequestRepository.saveAndFlush(entity);
 
         // D-30 CAND-BD-05: Move IN_PROGRESS booking to WAITING_FOR_PARTS on CUSTOMER_SUPPLIED refusal
@@ -254,7 +250,6 @@ public class BookingPartsService {
         if (reason != null && !reason.isBlank()) {
             entity.setRefusalReason(reason.trim());
         }
-        entity.setUpdatedAt(now);
         BookingPartsRequestEntity saved = partsRequestRepository.saveAndFlush(entity);
         return toRequestResponse(saved, canSeeCostPrice(actor, booking));
     }
@@ -324,7 +319,6 @@ public class BookingPartsService {
 
         if (linkedRequest != null) {
             linkedRequest.setStatus("USED");
-            linkedRequest.setUpdatedAt(now);
             partsRequestRepository.saveAndFlush(linkedRequest);
         }
         return toUsageResponse(saved);

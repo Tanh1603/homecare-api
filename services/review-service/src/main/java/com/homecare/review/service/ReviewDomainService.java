@@ -144,7 +144,6 @@ public class ReviewDomainService {
                         .status(EntityStatus.PUBLISHED.name())
                         .editCount(0)
                         .createdAt(txNow)
-                        .updatedAt(txNow)
                         .build();
                 ReviewEntity saved = reviewRepository.saveAndFlush(review);
                 ratingEventPublisher.scheduleAfterCommitPublish(providerId);
@@ -216,7 +215,6 @@ public class ReviewDomainService {
                 review.setRating(rating);
                 review.setComment(comment.trim());
                 review.setStatus(EntityStatus.PUBLISHED.name());
-                review.setUpdatedAt(now);
                 return toResponse(reviewRepository.saveAndFlush(review));
             });
         } catch (DataIntegrityViolationException ex) {
@@ -272,7 +270,6 @@ public class ReviewDomainService {
         }
         r.setEditCount(r.getEditCount() + 1);
         r.setEditedAt(now);
-        r.setUpdatedAt(now);
         ReviewEntity saved = reviewRepository.saveAndFlush(r);
         ratingEventPublisher.scheduleAfterCommitPublish(saved.getTargetId());
         return toResponse(saved);
@@ -283,7 +280,6 @@ public class ReviewDomainService {
         ReviewEntity r = requireServiceReviewForAuthor(authorProfileId, reviewId);
         EtagSupport.verifyIfMatch(ifMatch, r.getVersion());
         r.setStatus("DELETED");
-        r.setUpdatedAt(Instant.now());
         ReviewEntity saved = reviewRepository.saveAndFlush(r);
         ratingEventPublisher.scheduleAfterCommitPublish(saved.getTargetId());
     }
@@ -349,7 +345,6 @@ public class ReviewDomainService {
         r.setHiddenReason(reason.trim());
         r.setHiddenBy(adminProfileId);
         r.setHiddenAt(now);
-        r.setUpdatedAt(now);
         ReviewEntity saved = reviewRepository.saveAndFlush(r);
         ratingEventPublisher.scheduleAfterCommitPublish(saved.getTargetId());
         return toAdminResponse(saved);
@@ -374,7 +369,6 @@ public class ReviewDomainService {
         r.setRestoredBy(adminProfileId);
         r.setRestoredAt(now);
         r.setRestoreNote(note != null && !note.isBlank() ? note.trim() : null);
-        r.setUpdatedAt(now);
         ReviewEntity saved = reviewRepository.saveAndFlush(r);
         ratingEventPublisher.scheduleAfterCommitPublish(saved.getTargetId());
         return toAdminResponse(saved);
@@ -453,7 +447,6 @@ public class ReviewDomainService {
         if (input.comment() != null && !input.comment().isBlank()) {
             review.setComment(input.comment().trim());
         }
-        review.setUpdatedAt(Instant.now());
         return toResponse(reviewRepository.saveAndFlush(review));
     }
 
@@ -461,7 +454,6 @@ public class ReviewDomainService {
     public void deleteProductReview(String user, UUID productId, UUID reviewId) {
         var review = requireProductReview(user, productId, reviewId);
         review.setStatus("DELETED");
-        review.setUpdatedAt(Instant.now());
         reviewRepository.save(review);
     }
 }

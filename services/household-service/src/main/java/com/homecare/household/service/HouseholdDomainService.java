@@ -107,7 +107,6 @@ public class HouseholdDomainService {
                     CommonErrorCode.VALIDATION_FAILED,
                     "Either defaultServiceAddressId or address must be provided.");
         }
-        Instant now = Instant.now();
         Household household = Household.builder()
                 .id(UUID.randomUUID())
                 .ownerProfileId(ownerProfileId)
@@ -116,13 +115,11 @@ public class HouseholdDomainService {
                 .timezone(request.timezone() == null || request.timezone().isBlank()
                         ? "Asia/Ho_Chi_Minh"
                         : request.timezone().trim())
-                .createdAt(now)
-                .updatedAt(now)
                 .build();
         if (request.defaultServiceAddressId() != null) {
             assignServiceAddress(household, request.defaultServiceAddressId(), ownerProfileId);
         }
-        Household saved = householdRepository.save(household);
+        Household saved = householdRepository.saveAndFlush(household);
         return toHouseholdResponse(saved);
     }
 
@@ -159,16 +156,14 @@ public class HouseholdDomainService {
         if (request.getTimezone() != null && !request.getTimezone().isBlank()) {
             h.setTimezone(request.getTimezone().trim());
         }
-        h.setUpdatedAt(Instant.now());
-        return toHouseholdResponse(householdRepository.save(h));
+        return toHouseholdResponse(householdRepository.saveAndFlush(h));
     }
 
     @Transactional
     public HouseholdResponse assignHouseholdServiceAddress(String ownerProfileId, UUID householdId, UUID addressId) {
         Household h = requireOwnedHousehold(ownerProfileId, householdId);
         assignServiceAddress(h, addressId, ownerProfileId);
-        h.setUpdatedAt(Instant.now());
-        return toHouseholdResponse(householdRepository.save(h));
+        return toHouseholdResponse(householdRepository.saveAndFlush(h));
     }
 
     private void assignServiceAddress(Household household, UUID addressId, String actorUserId) {
@@ -211,7 +206,6 @@ public class HouseholdDomainService {
         } else {
             householdId = ensureDefaultHouseholdId(ownerProfileId);
         }
-        Instant now = Instant.now();
         String normalizedModel = (request.model() == null || request.model().isBlank()) ? null : request.model().trim();
         Device saved = deviceRepository.saveAndFlush(Device.builder()
                 .id(UUID.randomUUID())
@@ -226,8 +220,6 @@ public class HouseholdDomainService {
                 .purchaseDate(request.purchaseDate())
                 .status(EntityStatus.ACTIVE.name())
                 .originSource(ORIGIN_MANUAL)
-                .createdAt(now)
-                .updatedAt(now)
                 .build());
         createScheduleFromApprovedPolicy(saved.getId());
         return toDeviceResponse(saved);
@@ -301,7 +293,6 @@ public class HouseholdDomainService {
                 throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Unsupported device status transition.");
             }
         }
-        device.setUpdatedAt(Instant.now());
         return toDeviceResponse(deviceRepository.saveAndFlush(device));
     }
 
@@ -314,7 +305,6 @@ public class HouseholdDomainService {
         Instant now = Instant.now();
         device.setStatus(STATUS_ARCHIVED);
         device.setArchivedAt(now);
-        device.setUpdatedAt(now);
         return toDeviceResponse(deviceRepository.saveAndFlush(device));
     }
 
@@ -385,7 +375,7 @@ public class HouseholdDomainService {
                     HouseholdErrorCode.DATE_ORDER_INVALID,
                     "Warranty endsOn must not be before startsOn.");
         }
-        Warranty saved = warrantyRepository.save(Warranty.builder()
+        Warranty saved = warrantyRepository.saveAndFlush(Warranty.builder()
                 .id(UUID.randomUUID())
                 .deviceId(device.getId())
                 .ownerProfileId(ownerProfileId)
@@ -398,7 +388,6 @@ public class HouseholdDomainService {
                 .notes(request.notes())
                 .documentUrl(request.documentUrl())
                 .status(request.endsOn().isBefore(LocalDate.now()) ? "EXPIRED" : EntityStatus.ACTIVE.name())
-                .createdAt(Instant.now())
                 .build());
         return toWarrantyResponse(saved);
     }
@@ -540,8 +529,6 @@ public class HouseholdDomainService {
                                 .purchaseDate(today)
                                 .status(EntityStatus.ACTIVE.name())
                                 .originSource(ORIGIN_STORE_ORDER)
-                                .createdAt(now)
-                                .updatedAt(now)
                                 .build()));
             }
 
@@ -571,7 +558,6 @@ public class HouseholdDomainService {
                         .endsOn(endsOn)
                         .notes("Bảo hành điện tử tự động kích hoạt (" + warrantyMonths + " tháng) từ đơn hàng #" + orderId)
                         .status(status)
-                        .createdAt(now)
                         .build());
                 results.add(toWarrantyResponse(savedWarranty));
             }
@@ -649,7 +635,6 @@ public class HouseholdDomainService {
                         .title("Installation completed")
                         .notes(evidenceRefs == null ? null : String.join(",", evidenceRefs))
                         .bookingId(bookingId)
-                        .createdAt(Instant.now())
                         .build());
             }
         }
@@ -666,7 +651,6 @@ public class HouseholdDomainService {
     public DeviceResponse registerSerial(String ownerProfileId, UUID deviceId, RegisterSerialRequest request) {
         Device device = requireOwnedDevice(ownerProfileId, deviceId);
         device.setSerialNumber(request.serialNumber().trim());
-        device.setUpdatedAt(Instant.now());
         Device saved = deviceRepository.saveAndFlush(device);
         warrantyRepository.findByDeviceIdOrderByEndsOnDesc(deviceId).stream()
                 .filter(w -> "PENDING_SERIAL".equalsIgnoreCase(w.getStatus()))
@@ -745,7 +729,6 @@ public class HouseholdDomainService {
                     .title(serviceName != null && !serviceName.isBlank() ? serviceName : kind)
                     .notes(notes)
                     .bookingId(bookingId)
-                    .createdAt(Instant.now())
                     .build());
             if ("MAINTENANCE".equals(kind)) {
                 advanceMaintenanceSchedule(deviceId, occurredAt);
@@ -804,7 +787,7 @@ public class HouseholdDomainService {
                     .filter(s -> java.util.Objects.equals(s.getPolicyVersion(), p.getPolicyVersion()))
                     .findFirst().map(this::toScheduleResponse).orElse(null);
         }
-        MaintenanceSchedule saved = scheduleRepository.save(MaintenanceSchedule.builder()
+        MaintenanceSchedule saved = scheduleRepository.saveAndFlush(MaintenanceSchedule.builder()
                 .id(UUID.randomUUID())
                 .deviceId(deviceId)
                 .ownerProfileId(device.getOwnerProfileId())
@@ -816,7 +799,6 @@ public class HouseholdDomainService {
                         : p.getFirstDueOn())
                 .status("SCHEDULED")
                 .reminderEnabled(true)
-                .createdAt(Instant.now())
                 .build());
         return toScheduleResponse(saved);
     }
@@ -852,7 +834,6 @@ public class HouseholdDomainService {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Policy status must be DRAFT, APPROVED, or ARCHIVED.");
         }
         int nextVersion = maintenancePolicyRepository.findMaxPolicyVersion(category, model) + 1;
-        Instant now = Instant.now();
         MaintenancePolicyEntity saved = maintenancePolicyRepository.saveAndFlush(MaintenancePolicyEntity.builder()
                 .id(UUID.randomUUID())
                 .category(category)
@@ -863,8 +844,6 @@ public class HouseholdDomainService {
                 .status(status)
                 .consentGranted(true)
                 .firstDueOn(request.firstDueOn())
-                .createdAt(now)
-                .updatedAt(now)
                 .build());
         return toPolicyResponse(saved);
     }
@@ -892,7 +871,6 @@ public class HouseholdDomainService {
         if (request.firstDueOn() != null) {
             policy.setFirstDueOn(request.firstDueOn());
         }
-        policy.setUpdatedAt(Instant.now());
         return toPolicyResponse(maintenancePolicyRepository.saveAndFlush(policy));
     }
 
@@ -964,7 +942,7 @@ public class HouseholdDomainService {
         requireActiveDevice(device);
         int cadence = request.cadenceMonths() == null ? 6 : request.cadenceMonths();
         validateCadenceMonths(cadence);
-        MaintenanceSchedule saved = scheduleRepository.save(MaintenanceSchedule.builder()
+        MaintenanceSchedule saved = scheduleRepository.saveAndFlush(MaintenanceSchedule.builder()
                 .id(UUID.randomUUID())
                 .deviceId(device.getId())
                 .ownerProfileId(ownerProfileId)
@@ -973,7 +951,6 @@ public class HouseholdDomainService {
                 .dueOn(request.dueOn())
                 .status("SCHEDULED")
                 .reminderEnabled(request.reminderEnabled() == null || request.reminderEnabled())
-                .createdAt(Instant.now())
                 .build());
         return toScheduleResponse(saved);
     }
@@ -1084,7 +1061,7 @@ public class HouseholdDomainService {
                     "Manual care records cannot reference a bookingId; link the accepted booking instead.");
         }
         Instant occurredAt = request.occurredAt() != null ? request.occurredAt() : Instant.now();
-        CareRecord saved = careRecordRepository.save(CareRecord.builder()
+        CareRecord saved = careRecordRepository.saveAndFlush(CareRecord.builder()
                 .id(UUID.randomUUID())
                 .deviceId(device.getId())
                 .ownerProfileId(ownerProfileId)
@@ -1093,7 +1070,6 @@ public class HouseholdDomainService {
                 .title(request.title() != null ? request.title().trim() : request.kind().trim())
                 .notes(request.notes())
                 .bookingId(null)
-                .createdAt(Instant.now())
                 .build());
         return toCareRecordResponse(saved);
     }

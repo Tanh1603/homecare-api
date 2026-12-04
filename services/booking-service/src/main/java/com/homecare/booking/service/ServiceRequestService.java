@@ -316,8 +316,6 @@ public class ServiceRequestService {
                 .longitude(resolvedAddress != null ? resolvedAddress.longitude() : null)
                 .status(initialStatus)
                 .statusChangedAt(now)
-                .createdAt(now)
-                .updatedAt(now)
                 .build());
 
         publishEvent("service.request.created.v1", saved, now);
@@ -381,7 +379,6 @@ public class ServiceRequestService {
         }
 
         req.setStatusChangedAt(now);
-        req.setUpdatedAt(now);
         ServiceRequestEntity saved = requestRepository.saveAndFlush(req);
         publishEvent("service.request.provider.matched.v1", saved, now);
         return toResponse(saved);
@@ -404,7 +401,6 @@ public class ServiceRequestService {
         req.setStatus("AWAITING_ALTERNATIVE");
         req.setStatusChangedAt(now);
         req.setExpiryWarningNotifiedAt(null);
-        req.setUpdatedAt(now);
         ServiceRequestEntity saved = requestRepository.saveAndFlush(req);
         publishEvent("service.request.fallback.available.v1", saved, now);
         return toResponse(saved);
@@ -424,7 +420,6 @@ public class ServiceRequestService {
         req.setStatus("AWAITING_WARRANTY_FALLBACK_CONSENT");
         req.setStatusChangedAt(now);
         req.setExpiryWarningNotifiedAt(null);
-        req.setUpdatedAt(now);
         ServiceRequestEntity saved = requestRepository.saveAndFlush(req);
         publishEvent("warranty.request.fallback.available.v1", saved, now);
         return toResponse(saved);
@@ -507,7 +502,6 @@ public class ServiceRequestService {
         req.setStatus("AWAITING_PROVIDER");
         req.setStatusChangedAt(now);
         req.setExpiryWarningNotifiedAt(null);
-        req.setUpdatedAt(now);
         return toResponse(requestRepository.saveAndFlush(req));
     }
 
@@ -566,7 +560,6 @@ public class ServiceRequestService {
         req.setStatus("AWAITING_PROVIDER");
         req.setStatusChangedAt(now);
         req.setExpiryWarningNotifiedAt(null);
-        req.setUpdatedAt(now);
         return toResponse(requestRepository.saveAndFlush(req));
     }
 
@@ -629,14 +622,12 @@ public class ServiceRequestService {
         for (QuotationEntity q : quotationRepository.findByServiceRequestIdAndQuoteKindOrderByVersionDesc(requestId, "INITIAL")) {
             if ("SENT".equals(q.getStatus())) {
                 q.setStatus("EXPIRED");
-                q.setUpdatedAt(now);
                 quotationRepository.save(q);
             }
         }
         req.setStatus("CANCELLED");
         req.setCancelReason(cancelReason);
         req.setStatusChangedAt(now);
-        req.setUpdatedAt(now);
         return toResponse(requestRepository.saveAndFlush(req));
     }
 
@@ -755,14 +746,12 @@ public class ServiceRequestService {
                 req.setFallbackNotifiedAt(now);
                 req.setExpiryWarningNotifiedAt(null);
                 req.setStatusChangedAt(now);
-                req.setUpdatedAt(now);
                 ServiceRequestEntity saved = requestRepository.saveAndFlush(req);
                 publishEvent("service.request.fallback.available.v1", saved, now);
             } else {
                 req.setStatus("CANCELLED");
                 req.setCancelReason(reason != null && !reason.isBlank() ? reason.trim() : "Diagnostic booking cancelled");
                 req.setStatusChangedAt(now);
-                req.setUpdatedAt(now);
                 requestRepository.saveAndFlush(req);
             }
         });
@@ -777,7 +766,6 @@ public class ServiceRequestService {
             if ("DIAGNOSTIC_BOOKED".equals(req.getStatus())) {
                 req.setStatus("AWAITING_QUOTATION");
                 req.setStatusChangedAt(now);
-                req.setUpdatedAt(now);
                 requestRepository.saveAndFlush(req);
             }
         });
@@ -794,7 +782,6 @@ public class ServiceRequestService {
             req.setFallbackNotifiedAt(now);
             req.setStatusChangedAt(now);
             req.setExpiryWarningNotifiedAt(null);
-            req.setUpdatedAt(now);
             requestRepository.saveAndFlush(req);
             String eventType = "WARRANTY_CLAIM".equals(req.getRequestType())
                     ? "warranty.request.fallback.available.v1"

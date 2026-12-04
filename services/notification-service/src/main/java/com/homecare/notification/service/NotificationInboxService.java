@@ -202,7 +202,6 @@ public class NotificationInboxService {
                 .platform(platform)
                 .pushToken(request.pushToken().trim())
                 .active(true)
-                .createdAt(Instant.now().truncatedTo(ChronoUnit.MILLIS))
                 .build());
         return toDeviceResponse(saved);
     }
