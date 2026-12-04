@@ -19,11 +19,16 @@ import com.homecare.provider.dto.ProviderDtos.ScheduleWindowResponse;
 import com.homecare.provider.dto.ProviderDtos.ServiceOfferingResponse;
 import com.homecare.provider.dto.ProviderDtos.TechnicianResponse;
 import com.homecare.provider.dto.ProviderDtos.UpdateScheduleWindowRequest;
+import com.homecare.provider.entity.ServicePriceType;
 import com.homecare.provider.security.ProviderAccessPolicy;
 import com.homecare.provider.service.ProviderDomainService;
+import com.homecare.provider.service.ServiceCatalogSearchService;
+import com.homecare.provider.service.ServiceCatalogSearchService.CatalogSearchCriteria;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
@@ -49,6 +54,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class ProviderPublicAndTechController {
 
     private final ProviderDomainService service;
+    private final ServiceCatalogSearchService catalogSearchService;
     private final ProviderAccessPolicy accessPolicy;
     private final ServletApiResponseFactory responseFactory;
 
@@ -57,18 +63,42 @@ public class ProviderPublicAndTechController {
             @RequestParam(required = false) String category,
             @RequestParam(required = false) UUID providerId,
             @RequestParam(required = false) String q,
+            @RequestParam(required = false) ServicePriceType priceType,
+            @RequestParam(required = false) Long minPrice,
+            @RequestParam(required = false) Long maxPrice,
+            @RequestParam(required = false) String provinceCode,
+            @RequestParam(required = false) String wardCode,
+            @RequestParam(required = false) Double minRating,
+            @RequestParam(required = false) String sort,
             @RequestParam(defaultValue = "false") boolean includeInactive,
+            @RequestParam(required = false) Map<String, String> allQueryParams,
             @AuthenticationPrincipal Jwt jwt,
             @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
             @RequestParam(defaultValue = PageResponse.DEFAULT_PAGE_STRING) int page,
             @RequestParam(defaultValue = PageResponse.DEFAULT_SIZE_STRING) int size,
             HttpServletRequest httpRequest) {
-        UUID effectiveProviderId = includeInactive
-                ? resolveAuthorizedInactiveScope(jwt, rawOrgId, providerId, RbacConstants.PERM_SERVICE_MANAGE)
-                : providerId;
+        if (includeInactive) {
+            UUID effectiveProviderId = resolveAuthorizedInactiveScope(
+                    jwt, rawOrgId, providerId, RbacConstants.PERM_SERVICE_MANAGE);
+            return ResponseEntity.ok(responseFactory.ok(
+                    ApiMessages.RETRIEVED,
+                    service.offeringsPage(category, effectiveProviderId, q, true, page, size),
+                    httpRequest));
+        }
+        Map<String, String> attrFilters = new LinkedHashMap<>();
+        if (allQueryParams != null) {
+            allQueryParams.forEach((key, value) -> {
+                if (key != null && key.startsWith("attr.") && value != null && !value.isBlank()) {
+                    attrFilters.put(key.substring("attr.".length()), value);
+                }
+            });
+        }
+        var criteria = new CatalogSearchCriteria(
+                q, category, providerId, priceType, minPrice, maxPrice,
+                provinceCode, wardCode, minRating, attrFilters, sort, page, size);
         return ResponseEntity.ok(responseFactory.ok(
                 ApiMessages.RETRIEVED,
-                service.offeringsPage(category, effectiveProviderId, q, includeInactive, page, size),
+                catalogSearchService.searchPublicCatalog(criteria),
                 httpRequest));
     }
 
