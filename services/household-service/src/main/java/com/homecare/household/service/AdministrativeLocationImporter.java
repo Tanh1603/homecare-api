@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -146,7 +145,6 @@ public class AdministrativeLocationImporter implements ApplicationRunner {
         int inserted = 0;
         int updated = 0;
         int unchanged = 0;
-        Instant now = Instant.now();
 
         Map<String, Integer> provinceIdByCode = new HashMap<>();
         int sortOrder = 0;
@@ -170,8 +168,6 @@ public class AdministrativeLocationImporter implements ApplicationRunner {
                             .sortOrder(sortOrder)
                             .parentId(null)
                             .active(true)
-                            .createdAt(now)
-                            .updatedAt(now)
                             .build());
                     provinceIdByCode.put(officialCode, saved.getId());
                 }
@@ -181,7 +177,7 @@ public class AdministrativeLocationImporter implements ApplicationRunner {
                     continue;
                 }
                 boolean changed = updateIfChanged(existing, p.name().trim(), safeTrim(p.codename()),
-                        p.divisionType().trim(), p.phoneCode(), sortOrder, now);
+                        p.divisionType().trim(), p.phoneCode(), sortOrder);
                 if (changed) {
                     updated++;
                     if (!dryRun) {
@@ -225,8 +221,6 @@ public class AdministrativeLocationImporter implements ApplicationRunner {
                             .sortOrder(wardSort)
                             .parentId(parentId)
                             .active(true)
-                            .createdAt(now)
-                            .updatedAt(now)
                             .build());
                 }
             } else {
@@ -235,7 +229,7 @@ public class AdministrativeLocationImporter implements ApplicationRunner {
                     continue;
                 }
                 boolean changed = updateIfChanged(existing, w.name().trim(), safeTrim(w.codename()),
-                        w.divisionType().trim(), null, wardSort, now);
+                        w.divisionType().trim(), null, wardSort);
                 if (changed) {
                     updated++;
                     if (!dryRun) {
@@ -292,8 +286,7 @@ public class AdministrativeLocationImporter implements ApplicationRunner {
             String codename,
             String divisionType,
             Integer phoneCode,
-            int sortOrder,
-            Instant now) {
+            int sortOrder) {
         boolean changed = !Objects.equals(existing.getName(), name)
                 || !Objects.equals(existing.getCodename(), codename)
                 || !Objects.equals(existing.getDivisionType(), divisionType)
@@ -307,7 +300,6 @@ public class AdministrativeLocationImporter implements ApplicationRunner {
             existing.setPhoneCode(phoneCode);
             existing.setSortOrder(sortOrder);
             existing.setActive(true);
-            existing.setUpdatedAt(now);
         }
         return changed;
     }

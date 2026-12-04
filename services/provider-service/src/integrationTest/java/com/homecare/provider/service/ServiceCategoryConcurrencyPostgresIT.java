@@ -35,6 +35,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -42,6 +43,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -97,6 +101,18 @@ class ServiceCategoryConcurrencyPostgresIT {
                 .migrate();
     }
 
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
+
+    private static void authenticateAdmin(String subject) {
+        Jwt jwt = new Jwt("test-token", Instant.now(), Instant.now().plusSeconds(3600),
+                Map.of("alg", "HS256"), Map.of("sub", subject));
+        SecurityContextHolder.getContext().setAuthentication(
+                new JwtAuthenticationToken(jwt, List.of(new SimpleGrantedAuthority("ROLE_" + RbacConstants.ROLE_ADMIN))));
+    }
+
     @Test
     void migrationV20261204_03SchemaColumnsAndIndexExistAndOptimisticLockingReturns409WithAtomicRollback()
             throws Exception {
@@ -116,6 +132,7 @@ class ServiceCategoryConcurrencyPostgresIT {
             assertThat(count).isEqualTo(4);
         }
 
+        authenticateAdmin("admin-1");
         UUID certTypeId = UUID.fromString("22222222-2222-4222-8222-222222222202");
         String code = "LOCK_IT_" + UUID.randomUUID().toString().substring(0, 6).toUpperCase();
         AdminServiceCategoryResponse created = categoryService.createCategory(
@@ -139,6 +156,7 @@ class ServiceCategoryConcurrencyPostgresIT {
                 "admin-1");
         assertThat(updated.version()).isGreaterThan(initialVersion);
         assertThat(updated.policyVersion()).isEqualTo(2);
+        SecurityContextHolder.clearContext();
 
         String staleBody = """
                 {

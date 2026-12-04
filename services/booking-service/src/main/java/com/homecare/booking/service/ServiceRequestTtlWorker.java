@@ -64,7 +64,6 @@ public class ServiceRequestTtlWorker {
             req.setFallbackNotifiedAt(now);
             req.setStatusChangedAt(now);
             req.setExpiryWarningNotifiedAt(null);
-            req.setUpdatedAt(now);
             requestRepository.save(req);
             serviceRequestService.publishEvent(DomainEventContracts.SERVICE_REQUEST_TIMEOUT, req, now);
         }
@@ -75,7 +74,6 @@ public class ServiceRequestTtlWorker {
         List<QuotationEntity> expired = quotationRepository.lockExpiredSentQuotations(now, BATCH_SIZE);
         for (QuotationEntity quote : expired) {
             quote.setStatus("EXPIRED");
-            quote.setUpdatedAt(now);
             quotationRepository.save(quote);
             if (QuotationService.QUOTE_KIND_INITIAL.equals(quote.getQuoteKind()) && quote.getServiceRequestId() != null) {
                 requestRepository.lockById(quote.getServiceRequestId()).ifPresent(req -> {
@@ -84,7 +82,6 @@ public class ServiceRequestTtlWorker {
                         req.setFallbackReason("QUOTATION_EXPIRED");
                         req.setStatusChangedAt(now);
                         req.setExpiryWarningNotifiedAt(null);
-                        req.setUpdatedAt(now);
                         requestRepository.save(req);
                     }
                 });
@@ -106,7 +103,6 @@ public class ServiceRequestTtlWorker {
         List<ServiceRequestEntity> dueForWarning = requestRepository.lockDueForExpiryWarning(warningCutoff, BATCH_SIZE);
         for (ServiceRequestEntity req : dueForWarning) {
             req.setExpiryWarningNotifiedAt(now);
-            req.setUpdatedAt(now);
             requestRepository.save(req);
             serviceRequestService.publishEvent(DomainEventContracts.SERVICE_REQUEST_EXPIRY_WARNING, req, now);
         }
@@ -119,7 +115,6 @@ public class ServiceRequestTtlWorker {
         for (ServiceRequestEntity req : expired) {
             req.setStatus("EXPIRED");
             req.setStatusChangedAt(now);
-            req.setUpdatedAt(now);
             requestRepository.save(req);
             serviceRequestService.publishEvent(DomainEventContracts.SERVICE_REQUEST_EXPIRED, req, now);
         }

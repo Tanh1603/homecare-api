@@ -1,6 +1,5 @@
 package com.homecare.household.service;
 
-import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -96,7 +95,6 @@ public class AddressBookService {
             userAddressRepository.flush();
         }
 
-        Instant now = Instant.now();
         UserAddress entity = UserAddress.builder()
                 .id(UUID.randomUUID())
                 .ownerProfileId(ownerProfileId)
@@ -109,8 +107,6 @@ public class AddressBookService {
                 .longitude(request.longitude())
                 .defaultShipping(makeDefault)
                 .active(true)
-                .createdAt(now)
-                .updatedAt(now)
                 .build();
         UserAddress saved;
         try {
@@ -153,15 +149,13 @@ public class AddressBookService {
             addr.setLatitude(nextLat);
             addr.setLongitude(nextLng);
         }
-        addr.setUpdatedAt(Instant.now());
-        UserAddress saved = userAddressRepository.save(addr);
+        UserAddress saved = userAddressRepository.saveAndFlush(addr);
 
         UserAddressResponse response = toAddressResponse(saved);
         List<Household> linkedHouseholds = householdRepository
                 .findByOwnerProfileIdAndDefaultServiceAddressId(ownerProfileId, addressId);
         for (Household h : linkedHouseholds) {
             h.setAddress(response.formattedAddress());
-            h.setUpdatedAt(saved.getUpdatedAt());
             householdRepository.save(h);
         }
         return response;
@@ -175,18 +169,15 @@ public class AddressBookService {
                 .findFirst()
                 .orElseThrow(() -> new DomainException(HouseholdErrorCode.ADDRESS_NOT_FOUND));
 
-        Instant now = Instant.now();
         for (UserAddress a : locked) {
             if (a.isDefaultShipping() && !a.getId().equals(addressId)) {
                 a.setDefaultShipping(false);
-                a.setUpdatedAt(now);
             }
         }
         userAddressRepository.flush();
 
         target.setDefaultShipping(true);
-        target.setUpdatedAt(now);
-        return toAddressResponse(userAddressRepository.save(target));
+        return toAddressResponse(userAddressRepository.saveAndFlush(target));
     }
 
     @Transactional
@@ -195,17 +186,14 @@ public class AddressBookService {
                 .filter(UserAddress::isActive)
                 .orElseThrow(() -> new DomainException(HouseholdErrorCode.ADDRESS_NOT_FOUND));
 
-        Instant now = Instant.now();
         addr.setActive(false);
         addr.setDefaultShipping(false);
-        addr.setUpdatedAt(now);
         userAddressRepository.save(addr);
 
         List<Household> linkedHouseholds = householdRepository
                 .findByOwnerProfileIdAndDefaultServiceAddressId(ownerProfileId, addressId);
         for (Household h : linkedHouseholds) {
             h.setDefaultServiceAddressId(null);
-            h.setUpdatedAt(now);
             householdRepository.save(h);
         }
     }

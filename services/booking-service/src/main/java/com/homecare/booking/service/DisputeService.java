@@ -146,7 +146,6 @@ public class DisputeService {
                 .description(request.description().trim())
                 .status(DisputeStatus.SUBMITTED.name())
                 .createdAt(now)
-                .updatedAt(now)
                 .build());
 
         linkWorkEvidenceIfProvided(saved.getId(), bookingId, booking.getProviderId(), actor.userId(), "CUSTOMER", request.evidenceIds(), now);
@@ -172,7 +171,6 @@ public class DisputeService {
                     .description(description)
                     .status(DisputeStatus.SUBMITTED.name())
                     .createdAt(now)
-                    .updatedAt(now)
                     .build());
             publishDisputeEvent(DomainEventContracts.DISPUTE_OPENED, saved, booking.getRequesterProfileId(), now);
             return saved;
@@ -315,7 +313,6 @@ public class DisputeService {
         dispute.setStatus(DisputeStatus.UNDER_REVIEW.name());
         dispute.setSlaDueAt(null);
         dispute.setSlaReminderStage(0);
-        dispute.setUpdatedAt(now);
         DisputeEntity saved = disputeRepository.saveAndFlush(dispute);
         linkWorkEvidenceIfProvided(disputeId, dispute.getBookingId(), dispute.getProviderId(), actor.userId(), "PROVIDER", request.evidenceIds(), now);
         return toResponse(saved);
@@ -336,7 +333,6 @@ public class DisputeService {
         // D-27: 48h calendar SLA for Provider response
         dispute.setSlaDueAt(now.plus(48, ChronoUnit.HOURS));
         dispute.setSlaReminderStage(0);
-        dispute.setUpdatedAt(now);
         return toResponse(disputeRepository.saveAndFlush(dispute));
     }
 
@@ -355,7 +351,6 @@ public class DisputeService {
         // D-30: 7 calendar days (Asia/Ho_Chi_Minh) Customer SLA
         dispute.setSlaDueAt(BookingAcceptanceService.computeAutoAcceptAt(now));
         dispute.setSlaReminderStage(0);
-        dispute.setUpdatedAt(now);
         return toResponse(disputeRepository.saveAndFlush(dispute));
     }
 
@@ -375,7 +370,6 @@ public class DisputeService {
         dispute.setStatus(DisputeStatus.RESOLUTION_PROPOSED.name());
         dispute.setSlaDueAt(BookingAcceptanceService.computeAutoAcceptAt(now));
         dispute.setSlaReminderStage(0);
-        dispute.setUpdatedAt(now);
         return toResponse(disputeRepository.saveAndFlush(dispute));
     }
 
@@ -404,7 +398,6 @@ public class DisputeService {
         dispute.setResolutionNote(request.note().trim());
         dispute.setSlaDueAt(null);
         dispute.setClosedAt(now);
-        dispute.setUpdatedAt(now);
         DisputeEntity saved = disputeRepository.saveAndFlush(dispute);
 
         // Apply Booking transition ONLY for PRE_ACCEPTANCE disputes (D-11.4, D-27)

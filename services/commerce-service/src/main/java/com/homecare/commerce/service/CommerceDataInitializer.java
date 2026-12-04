@@ -1,6 +1,5 @@
 package com.homecare.commerce.service;
 
-import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -43,7 +42,6 @@ public class CommerceDataInitializer implements CommandLineRunner {
         if (productRepository.count() > 0) {
             return;
         }
-        Instant now = Instant.now();
 
         MerchantEntity m1 = merchantRepository.save(MerchantEntity.builder()
                 .id(MERCHANT_1_ID)
@@ -53,7 +51,6 @@ public class CommerceDataInitializer implements CommandLineRunner {
                 .city("TP. Hồ Chí Minh")
                 .ratingAvg(4.9)
                 .status(EntityStatus.ACTIVE.name())
-                .createdAt(now)
                 .build());
 
         MerchantEntity m2 = merchantRepository.save(MerchantEntity.builder()
@@ -64,7 +61,6 @@ public class CommerceDataInitializer implements CommandLineRunner {
                 .city("TP. Hồ Chí Minh")
                 .ratingAvg(4.85)
                 .status(EntityStatus.ACTIVE.name())
-                .createdAt(now)
                 .build());
 
         record SeedProduct(
@@ -112,7 +108,6 @@ public class CommerceDataInitializer implements CommandLineRunner {
                     .imageUrl("https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&w=600&q=80")
                     .unitPrice(sp.price())
                     .status(EntityStatus.ACTIVE.name())
-                    .createdAt(now)
                     .build());
 
             inventoryRepository.save(InventoryEntity.builder()
@@ -120,7 +115,6 @@ public class CommerceDataInitializer implements CommandLineRunner {
                     .productId(sp.id())
                     .availableQty(sp.stock())
                     .reservedQty(0)
-                    .updatedAt(now)
                     .build());
         }
     }

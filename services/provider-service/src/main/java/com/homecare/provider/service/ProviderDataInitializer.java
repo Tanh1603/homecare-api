@@ -5,11 +5,14 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.homecare.common.domain.EntityStatus;
+import com.homecare.persistence.audit.SystemAuditScope;
 import com.homecare.provider.entity.CategoryRequirementEntity;
 import com.homecare.provider.entity.CategoryRiskLevel;
 import com.homecare.provider.entity.CredentialDocumentEntity;
@@ -67,12 +70,17 @@ public class ProviderDataInitializer implements CommandLineRunner {
     private final ScheduleWindowRepository scheduleWindowRepository;
     private final OrganizationRepository organizationRepository;
     private final OrganizationMemberRepository organizationMemberRepository;
+    private final PlatformTransactionManager transactionManager;
 
     @Override
-    @Transactional
     public void run(String... args) {
+        SystemAuditScope.runAs("system-seed", () ->
+                new TransactionTemplate(transactionManager).executeWithoutResult(status -> seedInitialData()));
+    }
+
+    private void seedInitialData() {
         Instant now = Instant.now();
-        seedServiceCategoriesIfEmpty(now);
+        seedServiceCategoriesIfEmpty();
         seedOrganizationsIfEmpty(now);
 
         if (providerRepository.count() > 0) {
@@ -182,19 +190,19 @@ public class ProviderDataInitializer implements CommandLineRunner {
         CredentialTypeEntity refrigCert = ensureSeededCredentialType(
                 "22222222-2222-4222-8222-222222222201", "REFRIGERATION_LICENSE",
                 "Chứng chỉ hành nghề điện lạnh",
-                "Giấy phép / chứng chỉ hành nghề lắp đặt, sửa chữa và xử lý môi chất lạnh", now);
+                "Giấy phép / chứng chỉ hành nghề lắp đặt, sửa chữa và xử lý môi chất lạnh");
         CredentialTypeEntity elecCert = ensureSeededCredentialType(
                 "22222222-2222-4222-8222-222222222202", "ELECTRICAL_SAFETY_CERT",
                 "Chứng chỉ an toàn điện",
-                "Thẻ an toàn điện / chứng nhận đủ điều kiện thi công sửa chữa điện dân dụng", now);
+                "Thẻ an toàn điện / chứng nhận đủ điều kiện thi công sửa chữa điện dân dụng");
         CredentialTypeEntity gasCert = ensureSeededCredentialType(
                 "22222222-2222-4222-8222-222222222203", "GAS_APPLIANCE_SAFETY_CERT",
                 "Chứng nhận an toàn thiết bị gas & nhiệt",
-                "Chứng nhận kiểm định và an toàn lắp đặt bảo trì bình nóng lạnh, thiết bị gas", now);
+                "Chứng nhận kiểm định và an toàn lắp đặt bảo trì bình nóng lạnh, thiết bị gas");
 
-        seedRequirementIfMissing("33333333-3333-4333-8333-333333333301", "AC_REPAIR_INSTALL", refrigCert, now);
-        seedRequirementIfMissing("33333333-3333-4333-8333-333333333302", "ELECTRICAL_REPAIR", elecCert, now);
-        seedRequirementIfMissing("33333333-3333-4333-8333-333333333303", "WATER_HEATER_GAS", gasCert, now);
+        seedRequirementIfMissing("33333333-3333-4333-8333-333333333301", "AC_REPAIR_INSTALL", refrigCert);
+        seedRequirementIfMissing("33333333-3333-4333-8333-333333333302", "ELECTRICAL_REPAIR", elecCert);
+        seedRequirementIfMissing("33333333-3333-4333-8333-333333333303", "WATER_HEATER_GAS", gasCert);
 
         seedDemoVerifiedCredential(p1.getId(), refrigCert, "seed/demo-refrig-license.pdf", now);
         seedDemoVerifiedCredential(p2.getId(), elecCert, "seed/demo-electrical-cert.pdf", now);
@@ -252,29 +260,29 @@ public class ProviderDataInitializer implements CommandLineRunner {
         }
     }
 
-    private void seedServiceCategoriesIfEmpty(Instant now) {
+    private void seedServiceCategoriesIfEmpty() {
         if (serviceCategoryRepository.count() > 0) {
             return;
         }
         serviceCategoryRepository.saveAll(List.of(
                 seedCategory("11111111-1111-4111-8111-111111111101", "AC_CLEANING_MAINTENANCE",
                         "Vệ sinh & Bảo dưỡng máy lạnh", "Vệ sinh, bảo dưỡng định kỳ máy lạnh dân dụng",
-                        "wind", 1, false, 0, 30, 14, now),
+                        "wind", 1, false, 0, 30, 14),
                 seedCategory("11111111-1111-4111-8111-111111111102", "AC_REPAIR_INSTALL",
                         "Sửa chữa & Lắp đặt máy lạnh", "Kiểm tra, sửa chữa, nạp gas và lắp đặt máy lạnh",
-                        "wrench", 2, true, 7, 90, 30, now),
+                        "wrench", 2, true, 7, 90, 30),
                 seedCategory("11111111-1111-4111-8111-111111111103", "ELECTRICAL_REPAIR",
                         "Sửa chữa điện dân dụng", "Xử lý sự cố điện, ổ cắm, aptomat và chiếu sáng",
-                        "zap", 3, true, 7, 90, 30, now),
+                        "zap", 3, true, 7, 90, 30),
                 seedCategory("11111111-1111-4111-8111-111111111104", "PLUMBING",
                         "Sửa chữa ống nước", "Sửa chữa rò rỉ, thông tắc và thay thế thiết bị nước",
-                        "droplets", 4, false, 7, 90, 30, now),
+                        "droplets", 4, false, 7, 90, 30),
                 seedCategory("11111111-1111-4111-8111-111111111105", "APPLIANCE_REPAIR",
                         "Sửa chữa thiết bị gia dụng", "Sửa chữa tủ lạnh, máy giặt, lò vi sóng và thiết bị gia dụng",
-                        "refrigerator", 5, false, 7, 90, 30, now),
+                        "refrigerator", 5, false, 7, 90, 30),
                 seedCategory("11111111-1111-4111-8111-111111111106", "WATER_HEATER_GAS",
                         "Máy nước nóng & Thiết bị gas", "Lắp đặt, bảo trì và sửa chữa máy nước nóng, bếp gas",
-                        "flame", 6, true, 7, 90, 30, now)));
+                        "flame", 6, true, 7, 90, 30)));
     }
 
     private static ServiceCategoryEntity seedCategory(
@@ -287,8 +295,7 @@ public class ProviderDataInitializer implements CommandLineRunner {
             boolean requiresQualification,
             int minDays,
             int maxDays,
-            int defaultDays,
-            Instant now) {
+            int defaultDays) {
         return ServiceCategoryEntity.builder()
                 .id(UUID.fromString(id))
                 .code(code)
@@ -302,10 +309,6 @@ public class ProviderDataInitializer implements CommandLineRunner {
                 .minWorkmanshipDays(minDays)
                 .maxWorkmanshipDays(maxDays)
                 .defaultWorkmanshipDays(defaultDays)
-                .createdAt(now)
-                .updatedAt(now)
-                .createdBy("system-seed")
-                .updatedBy("system-seed")
                 .build();
     }
 
@@ -369,7 +372,7 @@ public class ProviderDataInitializer implements CommandLineRunner {
     }
 
     private CredentialTypeEntity ensureSeededCredentialType(
-            String id, String code, String name, String description, Instant now) {
+            String id, String code, String name, String description) {
         return credentialTypeRepository.findByCodeIgnoreCase(code)
                 .orElseGet(() -> credentialTypeRepository.save(CredentialTypeEntity.builder()
                         .id(UUID.fromString(id))
@@ -379,15 +382,11 @@ public class ProviderDataInitializer implements CommandLineRunner {
                         .defaultTargetScope(CredentialTargetScope.ORGANIZATION)
                         .defaultRequiresExpiry(true)
                         .active(true)
-                        .createdAt(now)
-                        .updatedAt(now)
-                        .createdBy("system-seed")
-                        .updatedBy("system-seed")
                         .build()));
     }
 
     private void seedRequirementIfMissing(
-            String reqId, String categoryCode, CredentialTypeEntity credType, Instant now) {
+            String reqId, String categoryCode, CredentialTypeEntity credType) {
         serviceCategoryRepository.findByCodeIgnoreCase(categoryCode).ifPresent(cat -> {
             if (categoryRequirementRepository
                     .findByCategoryIdOrderByDisplayOrderAscCreatedAtAsc(cat.getId()).isEmpty()) {
@@ -399,8 +398,6 @@ public class ProviderDataInitializer implements CommandLineRunner {
                         .required(true)
                         .requiresExpiry(true)
                         .displayOrder(1)
-                        .createdAt(now)
-                        .updatedAt(now)
                         .build());
             }
         });
@@ -421,10 +418,6 @@ public class ProviderDataInitializer implements CommandLineRunner {
                 .status(CredentialStatus.VERIFIED)
                 .verifiedBy("system-seed")
                 .verifiedAt(now)
-                .createdAt(now)
-                .updatedAt(now)
-                .createdBy("system-seed")
-                .updatedBy("system-seed")
                 .build());
         credentialDocumentRepository.save(CredentialDocumentEntity.builder()
                 .id(UUID.randomUUID())
@@ -433,7 +426,6 @@ public class ProviderDataInitializer implements CommandLineRunner {
                 .bucket("private-docs")
                 .fileName("demo-certificate.pdf")
                 .uploadedBy("system-seed")
-                .createdAt(now)
                 .build());
     }
 }

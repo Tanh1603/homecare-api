@@ -1,5 +1,8 @@
 package com.homecare.provider.entity;
 
+import com.homecare.persistence.audit.AuditedEntity;
+import jakarta.persistence.AttributeOverride;
+import jakarta.persistence.AttributeOverrides;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -7,7 +10,6 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
-import java.time.Instant;
 import java.util.Locale;
 import java.util.UUID;
 import lombok.AllArgsConstructor;
@@ -15,15 +17,22 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import lombok.experimental.SuperBuilder;
 
 @Entity
 @Table(name = "service_categories")
+@AttributeOverrides({
+    @AttributeOverride(name = "createdAt", column = @Column(name = "created_at", nullable = false, updatable = false, columnDefinition = "timestamp with time zone default current_timestamp")),
+    @AttributeOverride(name = "updatedAt", column = @Column(name = "updated_at", nullable = false, columnDefinition = "timestamp with time zone default current_timestamp")),
+    @AttributeOverride(name = "createdBy", column = @Column(name = "created_by", length = 100, updatable = false)),
+    @AttributeOverride(name = "updatedBy", column = @Column(name = "updated_by", length = 100))
+})
 @Getter
 @Setter
-@Builder
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class ServiceCategoryEntity {
+public class ServiceCategoryEntity extends AuditedEntity {
 
     @Id
     private UUID id;
@@ -82,18 +91,6 @@ public class ServiceCategoryEntity {
     @Column(name = "default_workmanship_days", nullable = false)
     @Builder.Default
     private int defaultWorkmanshipDays = 30;
-
-    @Column(name = "created_at", nullable = false, columnDefinition = "timestamp with time zone default current_timestamp")
-    private Instant createdAt;
-
-    @Column(name = "updated_at", nullable = false, columnDefinition = "timestamp with time zone default current_timestamp")
-    private Instant updatedAt;
-
-    @Column(name = "created_by", length = 100)
-    private String createdBy;
-
-    @Column(name = "updated_by", length = 100)
-    private String updatedBy;
 
     public boolean isValidWorkmanshipDays(int days) {
         return days >= minWorkmanshipDays && days <= maxWorkmanshipDays;

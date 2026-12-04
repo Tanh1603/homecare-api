@@ -131,7 +131,6 @@ public class MediaLifecycleService {
                 .uploadUrlExpiresAt(uploadUrlExpiresAt)
                 .expiresAt(sessionExpiresAt)
                 .createdAt(now)
-                .updatedAt(now)
                 .build()));
 
         PresignedUploadResult presigned;
@@ -147,7 +146,6 @@ public class MediaLifecycleService {
                 entity.setStatus(MediaStatus.CANCELLED);
                 entity.setDeleteAfter(Instant.now());
                 entity.setLastDeleteError("presign_failed: " + truncate(ex.getMessage(), 450));
-                entity.setUpdatedAt(Instant.now());
                 assetRepository.saveAndFlush(entity);
             }));
             throw ex;
@@ -281,7 +279,6 @@ public class MediaLifecycleService {
                 if (tracked.getStatus() == MediaStatus.PENDING) {
                     tracked.setBucket(trackedBucket);
                     tracked.setObjectKey(trackedKey);
-                    tracked.setUpdatedAt(Instant.now());
                     assetRepository.saveAndFlush(tracked);
                 }
             });
@@ -318,7 +315,6 @@ public class MediaLifecycleService {
             entity.setSizeBytes(validated.sizeBytes());
             entity.setSha256(validated.sha256());
             entity.setStatus(MediaStatus.VERIFIED);
-            entity.setUpdatedAt(Instant.now());
             return assetRepository.saveAndFlush(entity);
         });
 
@@ -353,7 +349,6 @@ public class MediaLifecycleService {
             entity.setStatus(MediaStatus.CANCELLED);
             // Respect the 2-hour signed upload URL window if a client still holds a writable staging/private URL.
             entity.setDeleteAfter(canDeletePublicImmediately ? now : maxInstant(now, entity.getUploadUrlExpiresAt()));
-            entity.setUpdatedAt(now);
             return assetRepository.saveAndFlush(entity);
         });
         if (updated != null && !storageClient.isConfigured()) {
@@ -444,7 +439,6 @@ public class MediaLifecycleService {
                 asset.setOwnerEntityType(trimToNull(ownerEntityType));
                 asset.setOwnerEntityId(trimToNull(ownerEntityId));
                 asset.setReservationExpiresAt(resExpires);
-                asset.setUpdatedAt(now);
             }
             return assetRepository.saveAllAndFlush(assets);
         });
@@ -490,7 +484,6 @@ public class MediaLifecycleService {
                         entity.setOwnerEntityId(ownerEntityId.trim());
                     }
                     entity.setReservationExpiresAt(null);
-                    entity.setUpdatedAt(now);
                     attached++;
                 }
             }
@@ -527,7 +520,6 @@ public class MediaLifecycleService {
                     entity.setOwnerEntityType(null);
                     entity.setOwnerEntityId(null);
                     entity.setReservationExpiresAt(null);
-                    entity.setUpdatedAt(now);
                     restored++;
                 }
             }
@@ -669,7 +661,6 @@ public class MediaLifecycleService {
                 .uploadUrlExpiresAt(now)
                 .expiresAt(sessionExpires)
                 .createdAt(now)
-                .updatedAt(now)
                 .build()));
 
         try {
@@ -696,7 +687,6 @@ public class MediaLifecycleService {
             entity.setSizeBytes(validated.sizeBytes());
             entity.setSha256(validated.sha256());
             entity.setStatus(MediaStatus.VERIFIED);
-            entity.setUpdatedAt(Instant.now());
             return assetRepository.saveAndFlush(entity);
         });
     }
@@ -803,7 +793,6 @@ public class MediaLifecycleService {
                 if (fresh.getStatus() == MediaStatus.DELETE_PENDING) {
                     fresh.setStatus(MediaStatus.DELETED);
                     fresh.setLastDeleteError(null);
-                    fresh.setUpdatedAt(Instant.now());
                     assetRepository.saveAndFlush(fresh);
                 }
             }));
@@ -818,7 +807,6 @@ public class MediaLifecycleService {
                     fresh.setDeleteAttempts(nextAttempt);
                     fresh.setDeleteAfter(now.plusSeconds(backoffSeconds));
                     fresh.setLastDeleteError(truncate(ex.getMessage(), 500));
-                    fresh.setUpdatedAt(now);
                     assetRepository.saveAndFlush(fresh);
                 }
             }));
@@ -851,7 +839,6 @@ public class MediaLifecycleService {
             if (entity.getStatus() == MediaStatus.ATTACHED || entity.getStatus() == MediaStatus.RESERVED) {
                 entity.setStatus(MediaStatus.DELETE_PENDING);
                 entity.setDeleteAfter(now);
-                entity.setUpdatedAt(now);
                 released++;
             }
         }
@@ -871,7 +858,6 @@ public class MediaLifecycleService {
             txTemplate.executeWithoutResult(s -> assetRepository.findById(mediaId).ifPresent(entity -> {
                 entity.setStagingBucket(null);
                 entity.setStagingObjectKey(null);
-                entity.setUpdatedAt(Instant.now());
                 assetRepository.saveAndFlush(entity);
             }));
         } catch (Exception ex) {
@@ -885,7 +871,6 @@ public class MediaLifecycleService {
                 Instant now = Instant.now();
                 entity.setStatus(MediaStatus.CANCELLED);
                 entity.setDeleteAfter(now);
-                entity.setUpdatedAt(now);
                 assetRepository.saveAndFlush(entity);
             }
         }));

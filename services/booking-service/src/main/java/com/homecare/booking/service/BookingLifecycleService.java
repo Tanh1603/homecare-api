@@ -1055,7 +1055,6 @@ public class BookingLifecycleService {
                         q.setRejectedAt(now);
                         q.setRejectionReason(request.note());
                     }
-                    q.setUpdatedAt(now);
                     quotationRepository.save(q);
                 }
             });

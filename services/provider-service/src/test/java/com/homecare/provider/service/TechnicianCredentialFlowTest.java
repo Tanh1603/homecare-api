@@ -58,11 +58,17 @@ import com.homecare.provider.service.ServiceCategoryService.CreateServiceCategor
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
@@ -115,6 +121,18 @@ class TechnicianCredentialFlowTest {
     @MockitoBean
     private SupabaseRoleClient supabaseRoleClient;
 
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
+
+    private static void authenticateAs(String subject, String role) {
+        Jwt jwt = new Jwt("test-token", Instant.now(), Instant.now().plusSeconds(3600),
+                Map.of("alg", "HS256"), Map.of("sub", subject));
+        SecurityContextHolder.getContext().setAuthentication(
+                new JwtAuthenticationToken(jwt, List.of(new SimpleGrantedAuthority("ROLE_" + role))));
+    }
+
     @Test
     void endToEndTechnicianCredentialSubmissionTwoTierEligibilityDispatchReassignAndExpiryFlow() {
         Instant futureExpiry = Instant.now().plus(20, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
@@ -151,6 +169,7 @@ class TechnicianCredentialFlowTest {
                 .build());
 
         // 2. Admin creates ORG credential type + TECH credential type and activates category with BOTH
+        authenticateAs("admin-1", RbacConstants.ROLE_ADMIN);
         CredentialTypeResponse orgType = credentialService.createCredentialType(
                 new SaveCredentialTypeRequest(
                         "HV_ORG_" + UUID.randomUUID().toString().substring(0, 6).toUpperCase(),
@@ -158,8 +177,7 @@ class TechnicianCredentialFlowTest {
                         null,
                         CredentialTargetScope.ORGANIZATION,
                         true,
-                        true),
-                "admin-1");
+                        true));
         CredentialTypeResponse techType = credentialService.createCredentialType(
                 new SaveCredentialTypeRequest(
                         "HV_TECH_" + UUID.randomUUID().toString().substring(0, 6).toUpperCase(),
@@ -167,8 +185,7 @@ class TechnicianCredentialFlowTest {
                         null,
                         CredentialTargetScope.TECHNICIAN,
                         true,
-                        true),
-                "admin-1");
+                        true));
 
         String catCode = "HIGH_VOLT_" + UUID.randomUUID().toString().substring(0, 6).toUpperCase();
         AdminServiceCategoryResponse category = categoryService.createCategory(
@@ -226,6 +243,7 @@ class TechnicianCredentialFlowTest {
                 });
 
         // 4. Org submits & Admin verifies ORG credential, but NO technician has TECH credential yet
+        authenticateAs("owner-tech-flow", RbacConstants.ROLE_ORGANIZATION);
         UUID orgMediaId = UUID.randomUUID();
         CredentialResponse orgCred = credentialService.submitOrgCredential(
                 orgType.id(),
@@ -233,6 +251,7 @@ class TechnicianCredentialFlowTest {
                         futureExpiry, "ORG-001", "Bộ Công Thương", Instant.now().minus(10, ChronoUnit.DAYS),
                         List.of(new CredentialDocumentInput(orgMediaId, null, null, null, null, null)), null),
                 orgManager);
+        authenticateAs("admin-1", RbacConstants.ROLE_ADMIN);
         credentialService.verifyCredential(orgCred.id(), CredentialStatus.VERIFIED, null, "admin-1");
 
         // Activating offering MUST fail because 0 technicians hold required TECHNICIAN cert
@@ -252,6 +271,7 @@ class TechnicianCredentialFlowTest {
         ActorContext tech1Actor = new ActorContext(
                 "tech-profile-1-" + catCode, AccessMode.PERSONAL, null,
                 Set.of(RbacConstants.ROLE_TECHNICIAN), Set.of(), Set.of(), Set.of());
+        authenticateAs("tech-profile-1-" + catCode, RbacConstants.ROLE_TECHNICIAN);
         UUID tech1Media = UUID.randomUUID();
         CredentialResponse tech1Cred = credentialService.submitMyTechnicianCredential(
                 techType.id(),
@@ -263,9 +283,11 @@ class TechnicianCredentialFlowTest {
         assertThat(tech1Cred.ownerId()).isEqualTo(tech1.id());
         // Technician 1 can access their own evidence & Admin sees grouped tech credentials
         assertThat(credentialService.resolveMyTechnicianEvidenceAccess(tech1Actor, tech1Media, null)).isNotNull();
+        authenticateAs("admin-1", RbacConstants.ROLE_ADMIN);
         assertThat(credentialService.listAdminProviderTechnicianCredentials(providerId))
                 .anySatisfy(g -> assertThat(g.credentials()).hasSize(1));
 
+        authenticateAs("owner-tech-flow", RbacConstants.ROLE_ORGANIZATION);
         UUID tech3Media = UUID.randomUUID();
         CredentialResponse tech3Cred = credentialService.submitOrgTechnicianCredential(
                 tech3.id(),
@@ -283,6 +305,7 @@ class TechnicianCredentialFlowTest {
                 .isInstanceOf(DomainException.class);
 
         // Admin verifies Tech 1 -> now offering can activate!
+        authenticateAs("admin-1", RbacConstants.ROLE_ADMIN);
         credentialService.verifyCredential(tech1Cred.id(), CredentialStatus.VERIFIED, null, "admin-1");
         credentialService.verifyCredential(tech3Cred.id(), CredentialStatus.VERIFIED, null, "admin-1");
 
@@ -346,6 +369,7 @@ class TechnicianCredentialFlowTest {
         assertThat(goodReassign.technicianId()).isEqualTo(otherQualified);
 
         // 7. Scheduled renewal reminder for Tech 1 (20d -> stage 30) notifies BOTH tech-profile-1 AND org managers!
+        SecurityContextHolder.clearContext();
         var reminderSummary = expiryWorker.processCredentialExpirationsAndReminders(Instant.now());
         assertThat(reminderSummary.countForThreshold(30)).isGreaterThanOrEqualTo(1);
         List<ProviderOutboxEventEntity> reminders = outboxRepository.findAll().stream()
@@ -360,9 +384,11 @@ class TechnicianCredentialFlowTest {
                 .contains("owner-tech-flow");
 
         // 8. When Admin revokes Tech 3 & expires Tech 1, active offering reconciles & deactivates!
+        authenticateAs("admin-1", RbacConstants.ROLE_ADMIN);
         credentialService.verifyCredential(tech3Cred.id(), CredentialStatus.REVOKED, "Hết hiệu lực đào tạo", "admin-1");
         assertThat(offeringRepository.findById(activeOffering.id()).orElseThrow().isActive()).isTrue(); // Tech 1 still valid
 
+        SecurityContextHolder.clearContext();
         expiryWorker.processCredentialExpirationsAndReminders(futureExpiry.plus(1, ChronoUnit.DAYS));
         assertThat(offeringRepository.findById(activeOffering.id()).orElseThrow().isActive()).isFalse();
         assertThat(eligibilityService.evaluateTechnicianForCategory(
@@ -409,6 +435,7 @@ class TechnicianCredentialFlowTest {
         providerDomainService.createScheduleWindow(
                 techB.id().toString(), orgBManager,
                 new CreateScheduleWindowRequest(slotStart.minus(1, ChronoUnit.HOURS), slotEnd.plus(1, ChronoUnit.HOURS)));
+        authenticateAs("owner-org-b-" + catCode, RbacConstants.ROLE_ORGANIZATION);
         UUID techBMedia = UUID.randomUUID();
         CredentialResponse techBCred = credentialService.submitOrgTechnicianCredential(
                 techB.id(), techType.id(),
@@ -416,9 +443,11 @@ class TechnicianCredentialFlowTest {
                         futureExpiry, "KTV-B-001", "Sở LĐTBXH", null,
                         List.of(new CredentialDocumentInput(techBMedia, null, null, null, null, null)), null),
                 orgBManager);
+        authenticateAs("admin-1", RbacConstants.ROLE_ADMIN);
         credentialService.verifyCredential(techBCred.id(), CredentialStatus.VERIFIED, null, "admin-1");
 
         // Re-activate Org A offering with a second active offering while Org A's tech1 is already verified (submit fresh tech1 cred)
+        authenticateAs("tech-profile-1-" + catCode, RbacConstants.ROLE_TECHNICIAN);
         Instant refreshedExpiry = Instant.now().plus(90, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
         CredentialResponse tech1Refreshed = credentialService.submitMyTechnicianCredential(
                 techType.id(),
@@ -426,6 +455,7 @@ class TechnicianCredentialFlowTest {
                         refreshedExpiry, "KTV-001-R", "Sở LĐTBXH", null,
                         List.of(new CredentialDocumentInput(UUID.randomUUID(), null, null, null, null, null)), null),
                 tech1Actor);
+        authenticateAs("admin-1", RbacConstants.ROLE_ADMIN);
         credentialService.verifyCredential(tech1Refreshed.id(), CredentialStatus.VERIFIED, null, "admin-1");
         ServiceOfferingResponse activeOffering2 = providerDomainService.saveOffering(
                 draftOffering.id(),

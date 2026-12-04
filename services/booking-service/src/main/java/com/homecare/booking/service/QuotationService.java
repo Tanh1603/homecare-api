@@ -223,7 +223,6 @@ public class QuotationService {
             if ("SENT".equals(prev.getStatus())) {
                 prev.setStatus("SUPERSEDED");
                 prev.setSupersedeReason(input.supersedeReason().trim());
-                prev.setUpdatedAt(now);
                 quotationRepository.save(prev);
                 publishQuotationEvent(DomainEventContracts.QUOTATION_SUPERSEDED, prev, req.getRequesterProfileId(), now);
             }
@@ -261,15 +260,12 @@ public class QuotationService {
                 .policyVersion(req.getPolicyVersion())
                 .validUntil(validUntil)
                 .status("SENT")
-                .createdAt(now)
-                .updatedAt(now)
                 .build());
 
         List<QuotationItemEntity> savedItems = persistItems(quoteId, input.items());
 
         req.setStatus("QUOTATION_SENT");
         req.setStatusChangedAt(now);
-        req.setUpdatedAt(now);
         requestRepository.saveAndFlush(req);
 
         publishQuotationEvent("quotation.sent.v1", quote, req.getRequesterProfileId(), now);
@@ -347,7 +343,6 @@ public class QuotationService {
         quote.setStatus("ACCEPTED");
         quote.setAcceptedAt(now);
         quote.setRepairBookingId(repairBooking.getId());
-        quote.setUpdatedAt(now);
         try {
             quotationRepository.saveAndFlush(quote);
         } catch (DataIntegrityViolationException e) {
@@ -358,7 +353,6 @@ public class QuotationService {
         req.setRepairBookingId(repairBooking.getId());
         req.setStatus("BOOKED");
         req.setStatusChangedAt(now);
-        req.setUpdatedAt(now);
         requestRepository.saveAndFlush(req);
 
         WarrantySnapshotService snapshotService = warrantySnapshotServiceProvider != null
@@ -424,7 +418,6 @@ public class QuotationService {
         quote.setStatus("REJECTED");
         quote.setRejectedAt(now);
         quote.setRejectionReason(input.reason().trim());
-        quote.setUpdatedAt(now);
         quotationRepository.saveAndFlush(quote);
 
         Set<String> rejectedProviders = ServiceRequestService.parseRejectedProviders(req.getRejectedProviderIds());
@@ -433,7 +426,6 @@ public class QuotationService {
         req.setStatus("QUOTATION_REJECTED");
         req.setStatusChangedAt(now);
         req.setExpiryWarningNotifiedAt(null);
-        req.setUpdatedAt(now);
         requestRepository.saveAndFlush(req);
 
         publishQuotationEvent(DomainEventContracts.QUOTATION_REJECTED, quote, requesterProfileId, now);
@@ -525,8 +517,6 @@ public class QuotationService {
                 .status("SENT")
                 .revisionReason(revisionReason)
                 .repairBookingId(booking.getId())
-                .createdAt(now)
-                .updatedAt(now)
                 .build());
         persistItems(quoteId, items);
         publishQuotationEvent(DomainEventContracts.QUOTATION_REVISED_SENT, quote, booking.getRequesterProfileId(), now);
@@ -565,7 +555,6 @@ public class QuotationService {
         }
         quote.setStatus("ACCEPTED");
         quote.setAcceptedAt(now);
-        quote.setUpdatedAt(now);
         quotationRepository.saveAndFlush(quote);
 
         booking.setQuotedPrice(Math.addExact(booking.getQuotedPrice(), quote.getTotalDueAfterCredit()));
@@ -616,7 +605,6 @@ public class QuotationService {
         quote.setStatus("REJECTED");
         quote.setRejectedAt(now);
         quote.setRejectionReason(input.reason().trim());
-        quote.setUpdatedAt(now);
         quotationRepository.saveAndFlush(quote);
 
         syncLinkedWorkUpdateStatus(bookingId, quoteId, false, requesterProfileId, now);
@@ -810,7 +798,6 @@ public class QuotationService {
         QuotationEntity expiredQuote = tx.execute(status -> quotationRepository.findById(quoteId).map(q -> {
             if ("SENT".equals(q.getStatus())) {
                 q.setStatus("EXPIRED");
-                q.setUpdatedAt(now);
                 return quotationRepository.saveAndFlush(q);
             }
             return q;
@@ -826,7 +813,6 @@ public class QuotationService {
                         req.setFallbackReason("QUOTATION_EXPIRED");
                         req.setStatusChangedAt(now);
                         req.setExpiryWarningNotifiedAt(null);
-                        req.setUpdatedAt(now);
                         requestRepository.saveAndFlush(req);
                     }
                 });

@@ -5,8 +5,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -76,6 +78,12 @@ class DeviceCareHistoryPostgresIT {
         var household = service.createHousehold(owner, new CreateHouseholdRequest("PG Home", "123 Street", "Asia/Ho_Chi_Minh"));
         var device = service.createDevice(owner,
                 new CreateDeviceRequest(household.id(), "Điều hòa", "AIR_CONDITIONER", "Daikin", null, null, LocalDate.now()));
+        Instant deviceCreatedAt = jdbcTemplate.queryForObject(
+                "SELECT created_at FROM devices WHERE id = ?", Timestamp.class, device.id()).toInstant();
+        assertThat(device.createdAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(deviceCreatedAt);
+        assertThat(device.updatedAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(
+                jdbcTemplate.queryForObject("SELECT updated_at FROM devices WHERE id = ?",
+                        Timestamp.class, device.id()).toInstant());
         // Auto-created schedule from seeded category default policy
         assertThat(scheduleRepository.findByDeviceIdOrderByDueOnAsc(device.id())).hasSize(1);
 
@@ -129,5 +137,12 @@ class DeviceCareHistoryPostgresIT {
 
         assertThat(totalEnqueued).isEqualTo(1);
         assertThat(outboxEventRepository.count()).isEqualTo(1);
+        var archived = service.archiveDevice(owner, device.id());
+        assertThat(archived.archivedAt()).isNotNull();
+        assertThat(jdbcTemplate.queryForObject("SELECT created_at FROM devices WHERE id = ?",
+                Timestamp.class, device.id()).toInstant()).isEqualTo(deviceCreatedAt);
+        assertThat(archived.updatedAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(
+                jdbcTemplate.queryForObject("SELECT updated_at FROM devices WHERE id = ?",
+                        Timestamp.class, device.id()).toInstant());
     }
 }

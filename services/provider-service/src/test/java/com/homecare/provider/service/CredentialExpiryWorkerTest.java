@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -59,7 +60,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest
@@ -463,6 +466,9 @@ class CredentialExpiryWorkerTest {
                 .when(failingOutbox)
                 .enqueueProviderEvent(anyString(), any(), anyString(), any(), any());
 
+        PlatformTransactionManager txManager = mock(PlatformTransactionManager.class);
+        when(txManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+
         CredentialExpiryWorker worker = new CredentialExpiryWorker(
                 repoMock,
                 docMock,
@@ -472,11 +478,13 @@ class CredentialExpiryWorkerTest {
                 failingOutbox,
                 props,
                 objectMapper,
-                Clock.fixed(now, ZoneOffset.UTC));
+                Clock.fixed(now, ZoneOffset.UTC),
+                txManager);
 
         assertThatThrownBy(() -> worker.processCredentialExpirationsAndReminders(now))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("Outbox write failed");
+        verify(txManager).rollback(any());
         verifyNoInteractions(historyMock);
         assertThat(outboxPublisher).isNotNull();
     }

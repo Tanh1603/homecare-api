@@ -63,11 +63,10 @@ public class AdminCredentialController {
     @PostMapping("/credential-types")
     public ResponseEntity<ApiResponse<CredentialTypeResponse>> createCredentialType(
             @RequestBody SaveCredentialTypeRequest body,
-            @AuthenticationPrincipal Jwt jwt,
             HttpServletRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(responseFactory.created(
                 ApiMessages.CREATED,
-                credentialService.createCredentialType(body, jwt.getSubject()),
+                credentialService.createCredentialType(body),
                 request));
     }
 
@@ -75,11 +74,10 @@ public class AdminCredentialController {
     public ResponseEntity<ApiResponse<CredentialTypeResponse>> updateCredentialType(
             @PathVariable UUID id,
             @RequestBody SaveCredentialTypeRequest body,
-            @AuthenticationPrincipal Jwt jwt,
             HttpServletRequest request) {
         return ResponseEntity.ok(responseFactory.ok(
                 ApiMessages.UPDATED,
-                credentialService.updateCredentialType(id, body, jwt.getSubject()),
+                credentialService.updateCredentialType(id, body),
                 request));
     }
 

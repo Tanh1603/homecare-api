@@ -82,7 +82,6 @@ public class ProviderGovernanceConsumer {
             sr.setStatus("AWAITING_ALTERNATIVE");
             sr.setFallbackReason(reason);
             sr.setFallbackNotifiedAt(now);
-            sr.setUpdatedAt(now);
             serviceRequestRepository.save(sr);
         }
     }
@@ -106,7 +105,6 @@ public class ProviderGovernanceConsumer {
             sr.setStatus("AWAITING_ALTERNATIVE");
             sr.setFallbackReason(eventType);
             sr.setFallbackNotifiedAt(now);
-            sr.setUpdatedAt(now);
             serviceRequestRepository.save(sr);
         }
 
@@ -132,7 +130,6 @@ public class ProviderGovernanceConsumer {
                     sr.setStatus("AWAITING_ALTERNATIVE");
                     sr.setFallbackReason(eventType);
                     sr.setFallbackNotifiedAt(now);
-                    sr.setUpdatedAt(now);
                     serviceRequestRepository.save(sr);
                 });
             }

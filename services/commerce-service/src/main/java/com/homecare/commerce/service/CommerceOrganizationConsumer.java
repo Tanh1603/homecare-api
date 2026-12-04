@@ -101,7 +101,6 @@ public class CommerceOrganizationConsumer {
                 .city(city != null ? city : "TP. Hồ Chí Minh")
                 .ratingAvg(0.0)
                 .status(EntityStatus.ACTIVE.name())
-                .createdAt(Instant.now())
                 .build());
         log.info("Initialized ACTIVE MerchantEntity for approved organizationId={} type={}", orgId, type);
     }

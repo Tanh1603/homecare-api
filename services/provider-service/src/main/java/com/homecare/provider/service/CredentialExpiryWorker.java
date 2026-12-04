@@ -1,6 +1,7 @@
 package com.homecare.provider.service;
 
 import com.homecare.common.event.DomainEventContracts;
+import com.homecare.persistence.audit.SystemAuditScope;
 import com.homecare.provider.config.ProviderCredentialProperties;
 import com.homecare.provider.entity.CredentialDocumentEntity;
 import com.homecare.provider.entity.CredentialEntity;
@@ -17,12 +18,15 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
-import lombok.RequiredArgsConstructor;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -33,7 +37,6 @@ import tools.jackson.databind.ObjectMapper;
  *    SKIP LOCKED passes per configured threshold, preventing starvation and coalescing missed windows.
  */
 @Component
-@RequiredArgsConstructor
 public class CredentialExpiryWorker {
 
     public record ExpirySweepSummary(
@@ -55,15 +58,54 @@ public class CredentialExpiryWorker {
     private final ProviderCredentialProperties credentialProperties;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    private final TransactionTemplate transactionTemplate;
 
-    @Transactional
+    public CredentialExpiryWorker(
+            CredentialRepository credentialRepository,
+            CredentialDocumentRepository documentRepository,
+            CredentialHistoryRepository historyRepository,
+            TechnicianRepository technicianRepository,
+            OfferingEligibilityReconciliationService reconciliationService,
+            ProviderOutboxPublisher outboxPublisher,
+            ProviderCredentialProperties credentialProperties,
+            ObjectMapper objectMapper,
+            Clock clock,
+            PlatformTransactionManager transactionManager) {
+        this.credentialRepository = Objects.requireNonNull(credentialRepository, "credentialRepository must not be null");
+        this.documentRepository = Objects.requireNonNull(documentRepository, "documentRepository must not be null");
+        this.historyRepository = Objects.requireNonNull(historyRepository, "historyRepository must not be null");
+        this.technicianRepository = Objects.requireNonNull(technicianRepository, "technicianRepository must not be null");
+        this.reconciliationService = Objects.requireNonNull(reconciliationService, "reconciliationService must not be null");
+        this.outboxPublisher = Objects.requireNonNull(outboxPublisher, "outboxPublisher must not be null");
+        this.credentialProperties = Objects.requireNonNull(credentialProperties, "credentialProperties must not be null");
+        this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper must not be null");
+        this.clock = Objects.requireNonNull(clock, "clock must not be null");
+        TransactionTemplate template = new TransactionTemplate(
+                Objects.requireNonNull(transactionManager, "transactionManager must not be null"));
+        // REQUIRED owns a fresh atomic tx for @Scheduled/non-tx callers and avoids lock self-blocking in nested tx tests.
+        template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRED);
+        this.transactionTemplate = template;
+    }
+
     @Scheduled(cron = "${homecare.credential.expiry-cron}", zone = "Asia/Ho_Chi_Minh")
     public void scheduledRun() {
         processCredentialExpirationsAndReminders(clock.instant());
     }
 
-    @Transactional
     public ExpirySweepSummary processCredentialExpirationsAndReminders(Instant now) {
+        // Flush prior caller changes under the caller's own audit context before joining an outer tx as SYSTEM.
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            credentialRepository.flush();
+        }
+        // Scope wraps TransactionTemplate so "SYSTEM" remains active through Hibernate flush & tx commit.
+        return SystemAuditScope.runAs("SYSTEM", () -> transactionTemplate.execute(status -> {
+            ExpirySweepSummary summary = executeSweep(now);
+            credentialRepository.flush();
+            return summary;
+        }));
+    }
+
+    private ExpirySweepSummary executeSweep(Instant now) {
         int batchSize = credentialProperties.getBatchSize();
 
         Map<UUID, List<String>> serviceManagerCache = new java.util.HashMap<>();
@@ -72,7 +114,6 @@ public class CredentialExpiryWorker {
         int offeringsDeactivated = 0;
         for (CredentialEntity cred : credentialRepository.lockExpiredVerifiedCredentials(now, batchSize)) {
             cred.setExpiredNotifiedAt(now);
-            cred.setUpdatedAt(now);
             credentialRepository.save(cred);
 
             List<CredentialDocumentEntity> docs = documentRepository.findByCredentialIdOrderByCreatedAtAsc(cred.getId());
@@ -115,7 +156,6 @@ public class CredentialExpiryWorker {
                 for (CredentialEntity cred : credentialRepository.lockDueRenewalReminderCandidates(
                         now, cutoff, thresholdDays, remainingBudget)) {
                     cred.setRenewalReminderStage(thresholdDays);
-                    cred.setUpdatedAt(now);
                     credentialRepository.saveAndFlush(cred);
 
                     enqueueCredentialLifecycleEvent(

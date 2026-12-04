@@ -7,6 +7,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +26,7 @@ import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.rabbitmq.RabbitMQContainer;
@@ -32,6 +34,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import com.homecare.common.event.DomainEventContracts;
+import com.homecare.notification.dto.NotificationDtos.RegisterDeviceRequest;
 
 import tools.jackson.databind.ObjectMapper;
 
@@ -52,12 +55,20 @@ class NotificationPostgresAndRabbitDlqIT {
     @Autowired AmqpAdmin amqpAdmin;
     @Autowired TopicExchange domainEventsExchange;
     @Autowired ObjectMapper objectMapper;
+    @Autowired JdbcTemplate jdbcTemplate;
 
     @MockitoSpyBean NotificationDlqFailureHandler dlqFailureHandler;
     @MockitoSpyBean NotificationInboxService spyInboxService;
 
     @Test
     void validatesFlywaySchemaDeduplicatesEventsConsumes006AndEmitsDlqFailureCallback() throws Exception {
+        var registration = new RegisterDeviceRequest("ANDROID", "pg-token-" + UUID.randomUUID());
+        var device = inboxService.registerDevice("pg-user", registration);
+        Instant createdAt = jdbcTemplate.queryForObject(
+                "SELECT created_at FROM notification_devices WHERE id = ?", Timestamp.class, device.id()).toInstant();
+        assertThat(device.createdAt()).isEqualTo(createdAt);
+        assertThat(inboxService.registerDevice("pg-user", registration).createdAt()).isEqualTo(createdAt);
+
         Queue failedSpyQueue = QueueBuilder.durable("test.completion.failed.spy.q").build();
         amqpAdmin.declareQueue(failedSpyQueue);
         Binding failedSpyBinding = BindingBuilder.bind(failedSpyQueue)

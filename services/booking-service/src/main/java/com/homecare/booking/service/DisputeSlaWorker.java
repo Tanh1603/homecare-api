@@ -52,7 +52,6 @@ public class DisputeSlaWorker {
         List<DisputeEntity> due = disputeRepository.lockCustomerSlaReminderDue(reminderCutoff, targetStage, BATCH_SIZE);
         for (DisputeEntity dispute : due) {
             dispute.setSlaReminderStage(targetStage);
-            dispute.setUpdatedAt(now);
             disputeRepository.save(dispute);
             disputeService.publishDisputeEvent(
                     DomainEventContracts.DISPUTE_SLA_REMINDER, dispute, dispute.getOpenedByProfileId(), now);
@@ -65,7 +64,6 @@ public class DisputeSlaWorker {
         List<DisputeEntity> due = disputeRepository.lockProviderSlaReminderDue(reminderCutoff, BATCH_SIZE);
         for (DisputeEntity dispute : due) {
             dispute.setSlaReminderStage(24);
-            dispute.setUpdatedAt(now);
             disputeRepository.save(dispute);
             disputeService.publishDisputeEvent(
                     DomainEventContracts.DISPUTE_SLA_REMINDER, dispute, dispute.getOpenedByProfileId(), now);
@@ -80,7 +78,6 @@ public class DisputeSlaWorker {
             dispute.setProviderNoResponse(true);
             dispute.setStatus(DisputeStatus.UNDER_REVIEW.name());
             dispute.setSlaDueAt(null);
-            dispute.setUpdatedAt(now);
             disputeRepository.save(dispute);
             disputeService.publishDisputeEvent(
                     DomainEventContracts.DISPUTE_SLA_REMINDER, dispute, dispute.getOpenedByProfileId(), now);
@@ -94,7 +91,6 @@ public class DisputeSlaWorker {
             dispute.setStatus(DisputeStatus.UNDER_REVIEW.name());
             dispute.setSlaDueAt(null);
             dispute.setSlaReminderStage(7);
-            dispute.setUpdatedAt(now);
             disputeRepository.save(dispute);
             disputeService.publishDisputeEvent(
                     DomainEventContracts.DISPUTE_SLA_REMINDER, dispute, dispute.getOpenedByProfileId(), now);
