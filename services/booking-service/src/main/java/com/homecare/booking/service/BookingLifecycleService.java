@@ -24,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.homecare.booking.client.HouseholdVerificationClient;
+import com.homecare.booking.client.HouseholdVerificationClient.VerifiedDeviceDetails;
 import com.homecare.booking.client.HouseholdVerificationClient.WarrantyVerificationResult;
 import com.homecare.booking.client.ProviderGrpcClientAdapter;
 import com.homecare.booking.dto.BookingDtos.ApproveExtraCostRequest;
@@ -135,6 +136,7 @@ public class BookingLifecycleService {
         String resolvedDeviceType;
         UUID warrantyOrganizationId = null;
 
+        VerifiedDeviceDetails verifiedDevice = null;
         if (isWarrantyClaim) {
             WarrantyVerificationResult warrantyResult = householdVerificationClient.verifyWarranty(
                     request.warrantyId(), requesterProfileId);
@@ -146,8 +148,13 @@ public class BookingLifecycleService {
                     : request.deviceType();
             warrantyOrganizationId = warrantyResult.organizationId();
         } else {
-            resolvedDeviceType = householdVerificationClient.verifyDeviceOrFallback(
-                    request.deviceId(), requesterProfileId, request.deviceType());
+            verifiedDevice = householdVerificationClient.verifyDeviceDetails(
+                    request.deviceId(), requesterProfileId);
+            resolvedDeviceType = verifiedDevice != null
+                    && verifiedDevice.deviceType() != null
+                    && !verifiedDevice.deviceType().isBlank()
+                    ? verifiedDevice.deviceType()
+                    : request.deviceType();
         }
 
         UUID bookingId = UUID.randomUUID();
@@ -172,11 +179,9 @@ public class BookingLifecycleService {
         }
         DeviceCompatibilityEnforcer.enforce(
                 providerGrpcClient,
-                householdVerificationClient,
                 offering.getCompatibilityMode(),
                 request.serviceId(),
-                resolvedDeviceId,
-                requesterProfileId,
+                verifiedDevice,
                 resolvedDeviceType,
                 isWarrantyClaim,
                 false);

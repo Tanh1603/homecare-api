@@ -141,18 +141,7 @@ public class ServiceOffering {
             this.publicationStatus = this.active ? PublicationStatus.PUBLISHED : PublicationStatus.DRAFT;
         }
         this.active = (this.publicationStatus == PublicationStatus.PUBLISHED);
-        if (this.galleryMedia == null) {
-            this.galleryMedia = new ArrayList<>();
-        }
-        if (this.attributes == null) {
-            this.attributes = new LinkedHashMap<>();
-        }
-        if (this.compatibilityMode == null) {
-            this.compatibilityMode = CompatibilityMode.NOT_APPLICABLE;
-        }
-        if (this.deviceCompatibility == null) {
-            this.deviceCompatibility = DeviceCompatibilitySpec.empty();
-        }
+        normalizeDefaults();
     }
 
     @PreUpdate
@@ -161,6 +150,10 @@ public class ServiceOffering {
             this.publicationStatus = this.active ? PublicationStatus.PUBLISHED : PublicationStatus.INACTIVE;
         }
         this.active = (this.publicationStatus == PublicationStatus.PUBLISHED);
+        normalizeDefaults();
+    }
+
+    private void normalizeDefaults() {
         if (this.galleryMedia == null) {
             this.galleryMedia = new ArrayList<>();
         }

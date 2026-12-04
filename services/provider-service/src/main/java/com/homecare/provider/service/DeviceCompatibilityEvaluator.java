@@ -64,6 +64,10 @@ public class DeviceCompatibilityEvaluator {
     }
 
     public List<String> evaluatePublishReadiness(ServiceOffering item) {
+        return evaluatePublishReadiness(null, item);
+    }
+
+    public List<String> evaluatePublishReadiness(List<ServiceCategoryFieldEntity> activeFields, ServiceOffering item) {
         CompatibilityMode mode = item.getCompatibilityMode() != null
                 ? item.getCompatibilityMode()
                 : CompatibilityMode.NOT_APPLICABLE;
@@ -77,12 +81,18 @@ public class DeviceCompatibilityEvaluator {
         if (mode != CompatibilityMode.RESTRICTED || spec.attributeRules() == null || spec.attributeRules().isEmpty()) {
             return List.of();
         }
+        Map<String, ServiceCategoryFieldEntity> activeByCode = activeFields == null ? null : activeFields.stream()
+                .filter(ServiceCategoryFieldEntity::isActive)
+                .collect(Collectors.toMap(
+                        f -> ServiceCategoryFieldEntity.normalizeCode(f.getCode()),
+                        f -> f,
+                        (a, b) -> a));
         Map<String, Object> attrs = item.getAttributes() != null ? item.getAttributes() : Map.of();
         List<String> issues = new ArrayList<>();
         for (DeviceAttributeRule rule : spec.attributeRules()) {
-            checkLinkedValuePresent(rule.linkedFieldCode(), attrs, issues);
-            checkLinkedValuePresent(rule.minLinkedFieldCode(), attrs, issues);
-            checkLinkedValuePresent(rule.maxLinkedFieldCode(), attrs, issues);
+            checkLinkedFieldReady(rule.linkedFieldCode(), activeByCode, attrs, false, issues);
+            checkLinkedFieldReady(rule.minLinkedFieldCode(), activeByCode, attrs, true, issues);
+            checkLinkedFieldReady(rule.maxLinkedFieldCode(), activeByCode, attrs, true, issues);
             if (rule.minLinkedFieldCode() != null && rule.maxLinkedFieldCode() != null) {
                 BigDecimal minBound = toBigDecimal(attrs.get(rule.minLinkedFieldCode()));
                 BigDecimal maxBound = toBigDecimal(attrs.get(rule.maxLinkedFieldCode()));
@@ -93,6 +103,30 @@ public class DeviceCompatibilityEvaluator {
             }
         }
         return issues;
+    }
+
+    private void checkLinkedFieldReady(
+            String linkedCode,
+            Map<String, ServiceCategoryFieldEntity> activeByCode,
+            Map<String, Object> attrs,
+            boolean numericOnly,
+            List<String> issues) {
+        if (linkedCode == null || linkedCode.isBlank()) {
+            return;
+        }
+        String norm = ServiceCategoryFieldEntity.normalizeCode(linkedCode);
+        if (activeByCode != null) {
+            ServiceCategoryFieldEntity field = activeByCode.get(norm);
+            if (field == null) {
+                issues.add("Thông số liên kết '" + linkedCode + "' không còn tồn tại hoặc đã bị vô hiệu hóa.");
+                return;
+            }
+            if (numericOnly && field.getFieldType() != ServiceCategoryFieldType.NUMBER) {
+                issues.add("Thông số liên kết '" + linkedCode + "' phải có kiểu NUMBER.");
+                return;
+            }
+        }
+        checkLinkedValuePresent(linkedCode, attrs, issues);
     }
 
     public DeviceCompatibilityCheckResponse evaluate(ServiceOffering offering, DeviceCompatibilityCheckRequest device) {

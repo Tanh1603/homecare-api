@@ -120,11 +120,22 @@ public class DynamicOfferingAttributeValidator {
         if (categoryId == null) {
             return List.of();
         }
-        List<ServiceCategoryFieldEntity> activeFields =
-                fieldRepository.findByCategoryIdAndActiveTrueOrderByDisplayOrderAscCodeAsc(categoryId);
+        return evaluateRequiredForPublish(
+                fieldRepository.findByCategoryIdAndActiveTrueOrderByDisplayOrderAscCodeAsc(categoryId),
+                attributes);
+    }
+
+    public List<String> evaluateRequiredForPublish(
+            List<ServiceCategoryFieldEntity> activeFields, Map<String, Object> attributes) {
+        if (activeFields == null || activeFields.isEmpty()) {
+            return List.of();
+        }
         Map<String, Object> safeAttrs = attributes != null ? attributes : Map.of();
         List<String> issues = new ArrayList<>();
         for (ServiceCategoryFieldEntity field : activeFields) {
+            if (!field.isActive()) {
+                continue;
+            }
             Object raw = safeAttrs.get(field.getCode());
             if (raw == null) {
                 if (field.isRequired()) {

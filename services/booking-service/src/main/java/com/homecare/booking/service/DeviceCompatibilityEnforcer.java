@@ -5,7 +5,6 @@ import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
 
-import com.homecare.booking.client.HouseholdVerificationClient;
 import com.homecare.booking.client.HouseholdVerificationClient.VerifiedDeviceDetails;
 import com.homecare.booking.client.ProviderGrpcClientAdapter;
 import com.homecare.booking.client.ProviderGrpcClientAdapter.CompatibilityCheckResult;
@@ -22,15 +21,13 @@ final class DeviceCompatibilityEnforcer {
 
     static void enforce(
             ProviderGrpcClientAdapter providerGrpcClient,
-            HouseholdVerificationClient householdClient,
             String compatibilityMode,
             UUID serviceOfferingId,
-            UUID deviceId,
-            String requesterProfileId,
+            VerifiedDeviceDetails verifiedDevice,
             String fallbackDeviceType,
             boolean isWarrantyClaim,
             boolean allowUnknownForQuoteOrDiagnostic) {
-        if (isWarrantyClaim || serviceOfferingId == null || providerGrpcClient == null) {
+        if (isWarrantyClaim || serviceOfferingId == null) {
             return;
         }
         if (!"RESTRICTED".equalsIgnoreCase(compatibilityMode)
@@ -43,21 +40,13 @@ final class DeviceCompatibilityEnforcer {
         String model = "";
         String specsJson = "";
 
-        if (deviceId != null && householdClient != null) {
-            VerifiedDeviceDetails details = householdClient.verifyDeviceDetails(deviceId, requesterProfileId);
-            if (details != null) {
-                if (details.deviceType() != null && !details.deviceType().isBlank()) {
-                    deviceType = details.deviceType();
-                }
-                brand = details.brand() != null ? details.brand() : "";
-                model = details.model() != null ? details.model() : "";
-                specsJson = details.specsJson() != null ? details.specsJson() : "";
-            } else {
-                String resolved = householdClient.verifyDeviceOrFallback(deviceId, requesterProfileId, deviceType);
-                if (resolved != null && !resolved.isBlank()) {
-                    deviceType = resolved;
-                }
+        if (verifiedDevice != null) {
+            if (verifiedDevice.deviceType() != null && !verifiedDevice.deviceType().isBlank()) {
+                deviceType = verifiedDevice.deviceType();
             }
+            brand = verifiedDevice.brand() != null ? verifiedDevice.brand() : "";
+            model = verifiedDevice.model() != null ? verifiedDevice.model() : "";
+            specsJson = verifiedDevice.specsJson() != null ? verifiedDevice.specsJson() : "";
         }
 
         CompatibilityCheckResult result;
@@ -72,11 +61,8 @@ final class DeviceCompatibilityEnforcer {
         }
 
         if (result == null || result.status() == null) {
-            if (allowUnknownForQuoteOrDiagnostic) {
-                return;
-            }
-            throw new DomainException(HttpStatus.CONFLICT, "DEVICE_COMPATIBILITY_UNKNOWN",
-                    "Device compatibility could not be verified.");
+            throw new DomainException(BookingErrorCode.SERVICE_NOT_AVAILABLE,
+                    "Unable to verify device compatibility.");
         }
 
         String normalizedStatus = result.status().trim().toUpperCase(Locale.ROOT);
@@ -89,7 +75,7 @@ final class DeviceCompatibilityEnforcer {
                         : "Device is not compatible with this service offering.";
                 throw new DomainException(HttpStatus.CONFLICT, "DEVICE_INCOMPATIBLE", reason);
             }
-            default -> {
+            case "UNKNOWN" -> {
                 if (allowUnknownForQuoteOrDiagnostic) {
                     return;
                 }
@@ -98,6 +84,8 @@ final class DeviceCompatibilityEnforcer {
                         : "Device specifications are insufficient to verify compatibility.";
                 throw new DomainException(HttpStatus.CONFLICT, "DEVICE_COMPATIBILITY_UNKNOWN", reason);
             }
+            default -> throw new DomainException(BookingErrorCode.SERVICE_NOT_AVAILABLE,
+                    "Unable to verify device compatibility.");
         }
     }
 }

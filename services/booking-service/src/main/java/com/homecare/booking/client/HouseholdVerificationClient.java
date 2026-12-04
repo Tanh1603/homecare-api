@@ -47,34 +47,9 @@ public class HouseholdVerificationClient {
     }
 
     public String verifyDeviceOrFallback(UUID deviceId, String requesterProfileId, String fallbackDeviceType) {
-        if (deviceId == null) {
-            return fallbackDeviceType;
-        }
-        try {
-            VerifyDeviceReferenceResponse response = withInternalMetadata(householdStub)
-                    .withDeadlineAfter(3, TimeUnit.SECONDS)
-                    .verifyDeviceReference(VerifyDeviceReferenceRequest.newBuilder()
-                            .setDeviceId(deviceId.toString())
-                            .setRequesterProfileId(requesterProfileId)
-                            .build());
-
-            if (!response.getValid()) {
-                if ("ARCHIVED".equalsIgnoreCase(response.getStatus())) {
-                    throw new DomainException(BookingErrorCode.DEVICE_ARCHIVED);
-                }
-                throw new DomainException(BookingErrorCode.DEVICE_REFERENCE_INVALID);
-            }
-            if (!response.getDeviceType().isBlank()) {
-                return response.getDeviceType();
-            }
-        } catch (DomainException e) {
-            throw e;
-        } catch (StatusRuntimeException e) {
-            log.warn("Household gRPC verification unavailable ({}: {})", e.getStatus().getCode(), e.getMessage());
-            throw new DomainException(BookingErrorCode.HOUSEHOLD_SERVICE_UNAVAILABLE);
-        } catch (Exception e) {
-            log.warn("Household gRPC verification unreachable ({})", e.getMessage());
-            throw new DomainException(BookingErrorCode.DEVICE_REFERENCE_INVALID);
+        VerifiedDeviceDetails details = verifyDeviceDetails(deviceId, requesterProfileId);
+        if (details != null && details.deviceType() != null && !details.deviceType().isBlank()) {
+            return details.deviceType();
         }
         return fallbackDeviceType;
     }

@@ -14,7 +14,6 @@ import com.homecare.provider.repository.ServiceCategoryFieldRepository;
 import com.homecare.provider.repository.ServiceCategoryRepository;
 import com.homecare.provider.repository.ServiceOfferingRepository;
 import java.math.BigDecimal;
-import java.sql.Connection;
 import java.time.Clock;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -24,7 +23,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
-import javax.sql.DataSource;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -48,7 +46,6 @@ public class ServiceCatalogSearchService {
             "price_desc", "o.base_price DESC, p.rating_avg DESC, o.id ASC",
             "newest", "o.created_at DESC, o.id ASC");
 
-    private final DataSource dataSource;
     private final NamedParameterJdbcTemplate jdbcTemplate;
     private final ServiceOfferingRepository offeringRepository;
     private final ProviderRepository providerRepository;
@@ -57,8 +54,6 @@ public class ServiceCatalogSearchService {
     private final ProviderDomainService providerDomainService;
     private final ObjectMapper objectMapper;
     private final Clock clock;
-
-    private volatile Boolean postgresDatabase;
 
     public record CatalogSearchCriteria(
             String q,
@@ -95,10 +90,6 @@ public class ServiceCatalogSearchService {
 
         String normCategory = blankToNull(criteria.category());
         List<ValidatedAttributeFilter> attrFilters = validateAttributeFilters(normCategory, criteria.attributeFilters());
-
-        if (!isPostgreSql()) {
-            return providerDomainService.offeringsPage(normCategory, criteria.providerId(), criteria.q(), false, safePage, safeSize);
-        }
 
         StringBuilder where = new StringBuilder("""
                 WHERE o.active = TRUE
@@ -416,22 +407,6 @@ public class ServiceCatalogSearchService {
             return objectMapper.writeValueAsString(List.of(singleValue));
         } catch (Exception e) {
             throw new IllegalStateException("Failed to serialize JSON array filter", e);
-        }
-    }
-
-    private boolean isPostgreSql() {
-        Boolean cached = postgresDatabase;
-        if (cached != null) {
-            return cached;
-        }
-        try (Connection conn = dataSource.getConnection()) {
-            String product = conn.getMetaData().getDatabaseProductName();
-            boolean pg = product != null && product.toLowerCase(Locale.ROOT).contains("postgres");
-            postgresDatabase = pg;
-            return pg;
-        } catch (Exception e) {
-            postgresDatabase = false;
-            return false;
         }
     }
 

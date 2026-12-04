@@ -582,10 +582,13 @@ public class ProviderDomainService {
                 && (item.getDescription() == null || item.getDescription().isBlank())) {
             reasons.add("Cần mô tả ngắn hoặc mô tả chi tiết cho dịch vụ.");
         }
-        if (category != null) {
-            reasons.addAll(attributeValidator.evaluateRequiredForPublish(category.getId(), item.getAttributes()));
+        List<ServiceCategoryFieldEntity> activeFields = category != null
+                ? categoryFieldRepository.findByCategoryIdAndActiveTrueOrderByDisplayOrderAscCodeAsc(category.getId())
+                : null;
+        if (activeFields != null) {
+            reasons.addAll(attributeValidator.evaluateRequiredForPublish(activeFields, item.getAttributes()));
         }
-        reasons.addAll(compatibilityEvaluator.evaluatePublishReadiness(item));
+        reasons.addAll(compatibilityEvaluator.evaluatePublishReadiness(activeFields, item));
         return reasons;
     }
 
@@ -2321,8 +2324,7 @@ public class ProviderDomainService {
                 && (p.getDescription() == null || p.getDescription().isBlank())) {
             missing.add("detailedDescription");
         }
-        if (p.getPublicPhone() == null || p.getPublicPhone().isBlank()) missing.add("publicPhone");
-        int completeness = (5 - missing.size()) * 20;
+        int completeness = (4 - missing.size()) * 25;
         return new ProviderManageProfileResponse(
                 p.getId(),
                 p.getOrganizationId(),

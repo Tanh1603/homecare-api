@@ -277,7 +277,7 @@ public class ServiceCategoryFieldService {
         entity.setOptions(nextOptions);
 
         ServiceCategoryFieldEntity saved = fieldRepository.saveAndFlush(entity);
-        if (policyTightened || (!wasActive && saved.isActive() && saved.isRequired())) {
+        if (saved.isActive() && (policyTightened || !wasActive)) {
             reconcilePublishedOfferingsAfterFieldPolicyChange(category);
         }
         return ServiceCategoryFieldResponse.from(saved);
@@ -300,7 +300,7 @@ public class ServiceCategoryFieldService {
         }
         entity.setActive(req.active());
         ServiceCategoryFieldEntity saved = fieldRepository.saveAndFlush(entity);
-        if (!wasActive && saved.isActive() && saved.isRequired()) {
+        if (!wasActive && saved.isActive()) {
             reconcilePublishedOfferingsAfterFieldPolicyChange(category);
         }
         return ServiceCategoryFieldResponse.from(saved);
@@ -363,11 +363,13 @@ public class ServiceCategoryFieldService {
         int nextPolicyVersion = Math.max(1, category.getPolicyVersion()) + 1;
         category.setPolicyVersion(nextPolicyVersion);
         categoryRepository.save(category);
+        List<ServiceCategoryFieldEntity> activeFields =
+                fieldRepository.findByCategoryIdAndActiveTrueOrderByDisplayOrderAscCodeAsc(category.getId());
         List<ServiceOffering> activeOfferings = offeringRepository.findByCategoryIgnoreCaseAndActiveTrue(category.getCode());
         List<ServiceOffering> toDeactivate = new ArrayList<>();
         for (ServiceOffering offering : activeOfferings) {
-            List<String> attrIssues = attributeValidator.evaluateRequiredForPublish(category.getId(), offering.getAttributes());
-            List<String> compatIssues = compatibilityEvaluator.evaluatePublishReadiness(offering);
+            List<String> attrIssues = attributeValidator.evaluateRequiredForPublish(activeFields, offering.getAttributes());
+            List<String> compatIssues = compatibilityEvaluator.evaluatePublishReadiness(activeFields, offering);
             if (!attrIssues.isEmpty() || !compatIssues.isEmpty()) {
                 offering.transitionTo(PublicationStatus.INACTIVE);
                 toDeactivate.add(offering);

@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.homecare.booking.client.HouseholdVerificationClient;
 import com.homecare.booking.client.HouseholdVerificationClient.ResolvedServiceAddress;
+import com.homecare.booking.client.HouseholdVerificationClient.VerifiedDeviceDetails;
 import com.homecare.booking.client.HouseholdVerificationClient.WarrantyCheckStatus;
 import com.homecare.booking.client.ProviderGrpcClientAdapter;
 import org.springframework.beans.factory.ObjectProvider;
@@ -260,6 +261,7 @@ public class ServiceRequestService {
         }
         String initialStatus = "AWAITING_PROVIDER";
 
+        VerifiedDeviceDetails verifiedDevice = null;
         if (isWarranty) {
             reqType = "WARRANTY_CLAIM";
             WarrantyCheckStatus check = householdClient.checkWarrantyStatus(input.warrantyId(), requesterProfileId);
@@ -276,18 +278,16 @@ public class ServiceRequestService {
                 initialStatus = "AWAITING_PROVIDER";
             }
         } else if (resolvedDeviceId != null) {
-            householdClient.verifyDeviceOrFallback(resolvedDeviceId, requesterProfileId, input.serviceCategory());
+            verifiedDevice = householdClient.verifyDeviceDetails(resolvedDeviceId, requesterProfileId);
         }
         if (input.serviceOfferingId() != null) {
             boolean allowUnknownForQuoteOrDiagnostic =
                     "QUOTE_REQUIRED".equalsIgnoreCase(priceType) || onsite;
             DeviceCompatibilityEnforcer.enforce(
                     grpc,
-                    householdClient,
                     compatibilityMode,
                     input.serviceOfferingId(),
-                    resolvedDeviceId,
-                    requesterProfileId,
+                    verifiedDevice,
                     input.serviceCategory(),
                     isWarranty,
                     allowUnknownForQuoteOrDiagnostic);
@@ -498,13 +498,15 @@ public class ServiceRequestService {
                     "QUOTE_REQUIRED".equalsIgnoreCase(fallbackPriceType)
                             || Boolean.TRUE.equals(input.requiresOnsiteSurvey())
                             || req.isRequiresOnsiteSurvey();
+            VerifiedDeviceDetails verifiedDevice =
+                    !isWarranty && req.getDeviceId() != null
+                            ? householdClient.verifyDeviceDetails(req.getDeviceId(), requesterProfileId)
+                            : null;
             DeviceCompatibilityEnforcer.enforce(
                     grpc,
-                    householdClient,
                     verified.compatibilityMode(),
                     input.serviceOfferingId(),
-                    req.getDeviceId(),
-                    requesterProfileId,
+                    verifiedDevice,
                     req.getServiceCategory(),
                     isWarranty,
                     allowUnknownForQuoteOrDiagnostic);
