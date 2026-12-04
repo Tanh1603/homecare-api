@@ -292,7 +292,9 @@ public class BookingExecutionService {
                         booking.getId(),
                         targetTechnicianId,
                         booking.getProviderId(),
-                        reason);
+                        reason,
+                        booking.getServiceId(),
+                        booking.getDeviceType());
             }
             if (resp != null && !resp.getAllocated()) {
                 throw new DomainException(CommonErrorCode.CONFLICT,

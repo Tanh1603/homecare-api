@@ -6,6 +6,7 @@ import com.homecare.common.web.ApiResponse;
 import com.homecare.common.web.servlet.ServletApiResponseFactory;
 import com.homecare.provider.entity.CredentialStatus;
 import com.homecare.provider.service.CredentialService;
+import com.homecare.provider.service.CredentialService.AdminTechnicianCredentialsGroup;
 import com.homecare.provider.service.CredentialService.CredentialHistoryResponse;
 import com.homecare.provider.service.CredentialService.CredentialResponse;
 import com.homecare.provider.service.CredentialService.CredentialTypeResponse;
@@ -89,6 +90,16 @@ public class AdminCredentialController {
         return ResponseEntity.ok(responseFactory.ok(
                 ApiMessages.RETRIEVED,
                 credentialService.listAdminProviderCredentials(providerId),
+                request));
+    }
+
+    @GetMapping("/providers/{providerId}/technician-credentials")
+    public ResponseEntity<ApiResponse<List<AdminTechnicianCredentialsGroup>>> listProviderTechnicianCredentials(
+            @PathVariable UUID providerId,
+            HttpServletRequest request) {
+        return ResponseEntity.ok(responseFactory.ok(
+                ApiMessages.RETRIEVED,
+                credentialService.listAdminProviderTechnicianCredentials(providerId),
                 request));
     }
 

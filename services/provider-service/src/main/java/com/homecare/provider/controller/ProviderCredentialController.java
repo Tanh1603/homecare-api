@@ -6,6 +6,7 @@ import com.homecare.common.security.RbacConstants;
 import com.homecare.common.web.ApiMessages;
 import com.homecare.common.web.ApiResponse;
 import com.homecare.common.web.servlet.ServletApiResponseFactory;
+import com.homecare.provider.entity.Technician;
 import com.homecare.provider.security.ProviderAccessPolicy;
 import com.homecare.provider.service.CredentialService;
 import com.homecare.provider.service.CredentialService.CredentialHistoryResponse;
@@ -99,6 +100,69 @@ public class ProviderCredentialController {
         CredentialService.requireOrgServiceManager(actor);
         List<CategoryEligibilityResponse> items = eligibilityService.evaluateAllCategories(
                 actor.organizationId(), category);
+        return ResponseEntity.ok(responseFactory.ok(ApiMessages.RETRIEVED, items, request));
+    }
+
+    @GetMapping("/technicians/{technicianId}/credentials")
+    public ResponseEntity<ApiResponse<List<CredentialResponse>>> listTechnicianCredentials(
+            @PathVariable UUID technicianId,
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
+            HttpServletRequest request) {
+        return ResponseEntity.ok(responseFactory.ok(
+                ApiMessages.RETRIEVED,
+                credentialService.listOrgTechnicianCredentials(technicianId, resolveActor(jwt, rawOrgId)),
+                request));
+    }
+
+    @PostMapping("/technicians/{technicianId}/credentials/{credentialTypeId}")
+    public ResponseEntity<ApiResponse<CredentialResponse>> submitTechnicianCredential(
+            @PathVariable UUID technicianId,
+            @PathVariable UUID credentialTypeId,
+            @RequestBody UpsertCredentialRequest body,
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
+            HttpServletRequest request) {
+        return ResponseEntity.ok(responseFactory.ok(
+                ApiMessages.UPDATED,
+                credentialService.submitOrgTechnicianCredential(
+                        technicianId, credentialTypeId, body, resolveActor(jwt, rawOrgId)),
+                request));
+    }
+
+    @DeleteMapping("/technicians/{technicianId}/credentials/{credentialId}")
+    public ResponseEntity<Void> deleteTechnicianCredential(
+            @PathVariable UUID technicianId,
+            @PathVariable UUID credentialId,
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId) {
+        credentialService.deleteOrgTechnicianCredential(technicianId, credentialId, resolveActor(jwt, rawOrgId));
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/technicians/{technicianId}/credentials/{credentialId}/history")
+    public ResponseEntity<ApiResponse<List<CredentialHistoryResponse>>> listTechnicianCredentialHistory(
+            @PathVariable UUID technicianId,
+            @PathVariable UUID credentialId,
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
+            HttpServletRequest request) {
+        return ResponseEntity.ok(responseFactory.ok(
+                ApiMessages.RETRIEVED,
+                credentialService.listOrgTechnicianCredentialHistory(
+                        technicianId, credentialId, resolveActor(jwt, rawOrgId)),
+                request));
+    }
+
+    @GetMapping("/technicians/{technicianId}/eligibility")
+    public ResponseEntity<ApiResponse<List<CategoryEligibilityResponse>>> getTechnicianEligibility(
+            @PathVariable UUID technicianId,
+            @RequestParam(required = false) String category,
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
+            HttpServletRequest request) {
+        Technician tech = credentialService.resolveTechnicianForOrg(technicianId, resolveActor(jwt, rawOrgId));
+        List<CategoryEligibilityResponse> items = eligibilityService.evaluateTechnicianCategories(tech, category);
         return ResponseEntity.ok(responseFactory.ok(ApiMessages.RETRIEVED, items, request));
     }
 }

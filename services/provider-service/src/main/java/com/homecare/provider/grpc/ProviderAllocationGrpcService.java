@@ -193,7 +193,9 @@ public class ProviderAllocationGrpcService extends ProviderAllocationServiceGrpc
                 UUID.fromString(request.getBookingId()),
                 UUID.fromString(request.getNewTechnicianId()),
                 parseUuidOrNull(request.getProviderId()),
-                request.getReason());
+                request.getReason(),
+                parseUuidOrNull(request.getServiceId()),
+                request.getDeviceType());
 
         AllocateTechnicianResponse.Builder builder = AllocateTechnicianResponse.newBuilder()
                 .setIntentId("")

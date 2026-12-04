@@ -72,6 +72,7 @@ class ProviderDomainServiceListOfferingsTest {
                 mock(ProviderAccessPolicy.class),
                 mock(PlatformTransactionManager.class),
                 eligibilityService,
+                mock(OfferingEligibilityReconciliationService.class),
                 mock(PlatformGovernanceService.class),
                 mock(ProviderOutboxEventRepository.class),
                 new ObjectMapper(),

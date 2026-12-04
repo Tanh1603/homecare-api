@@ -25,10 +25,8 @@ import com.homecare.provider.entity.CredentialTypeEntity;
 import com.homecare.provider.entity.EffectiveRequirementStatus;
 import com.homecare.provider.entity.ProviderEntity;
 import com.homecare.provider.entity.ServiceCategoryEntity;
-import com.homecare.provider.entity.ServiceOffering;
 import com.homecare.provider.media.ProviderMediaAdapter;
 import com.homecare.provider.media.ProviderMediaAdapter.AuthoritativeMediaItem;
-import com.homecare.provider.organization.repository.ProviderOutboxEventRepository;
 import com.homecare.provider.repository.CategoryRequirementRepository;
 import com.homecare.provider.repository.CredentialDocumentRepository;
 import com.homecare.provider.repository.CredentialHistoryRepository;
@@ -36,7 +34,7 @@ import com.homecare.provider.repository.CredentialRepository;
 import com.homecare.provider.repository.CredentialTypeRepository;
 import com.homecare.provider.repository.ProviderRepository;
 import com.homecare.provider.repository.ServiceCategoryRepository;
-import com.homecare.provider.repository.ServiceOfferingRepository;
+import com.homecare.provider.repository.TechnicianRepository;
 import com.homecare.provider.service.CredentialService.CredentialDocumentInput;
 import com.homecare.provider.service.CredentialService.CredentialResponse;
 import com.homecare.provider.service.CredentialService.SaveCredentialTypeRequest;
@@ -63,6 +61,7 @@ class CredentialServiceTest {
     private CredentialHistoryRepository historyRepository;
     private ServiceCategoryRepository categoryRepository;
     private ProviderRepository providerRepository;
+    private TechnicianRepository technicianRepository;
     private ProviderMediaAdapter mediaAdapter;
     private OfferingEligibilityReconciliationService reconciliationService;
     private CredentialService service;
@@ -81,6 +80,7 @@ class CredentialServiceTest {
         historyRepository = mock(CredentialHistoryRepository.class);
         categoryRepository = mock(ServiceCategoryRepository.class);
         providerRepository = mock(ProviderRepository.class);
+        technicianRepository = mock(TechnicianRepository.class);
         mediaAdapter = mock(ProviderMediaAdapter.class);
         reconciliationService = mock(OfferingEligibilityReconciliationService.class);
 
@@ -93,6 +93,7 @@ class CredentialServiceTest {
                 historyRepository,
                 categoryRepository,
                 providerRepository,
+                technicianRepository,
                 mediaAdapter,
                 reconciliationService,
                 new ObjectMapper(),

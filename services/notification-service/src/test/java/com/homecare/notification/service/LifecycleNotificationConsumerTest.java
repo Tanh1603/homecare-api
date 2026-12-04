@@ -226,6 +226,20 @@ class LifecycleNotificationConsumerTest {
 
         var mgr2Inbox = inboxService.inboxPage(manager2, 1, 20).items();
         assertThat(mgr2Inbox).hasSize(1);
+
+        // Technician-scoped credential events notify both technician & org manager with tech workforce deeplink
+        String techProfile = "cred-tech-" + UUID.randomUUID();
+        String mgrTech = "cred-mgrtech-" + UUID.randomUUID();
+        String techId = UUID.randomUUID().toString();
+        consumer.onDomainEvent(event("evt-tech-cred-rem", DomainEventContracts.CREDENTIAL_RENEWAL_REMINDER, """
+                "ownerType":"TECHNICIAN","technicianId":"%s","technicianName":"Nguyễn Văn Đạt","credentialId":"%s","credentialTypeName":"Thẻ an toàn điện","expiresAt":"2027-01-15T23:59:59Z","recipientProfileIds":["%s","%s"]
+                """.formatted(techId, credId, techProfile, mgrTech)));
+
+        var techCredInbox = inboxService.inboxPage(techProfile, 1, 20).items();
+        assertThat(techCredInbox).hasSize(1);
+        assertThat(techCredInbox.getFirst().body()).contains("Nguyễn Văn Đạt");
+        assertThat(techCredInbox.getFirst().deeplink()).isEqualTo("/org/workforce?techId=" + techId);
+        assertThat(inboxService.inboxPage(mgrTech, 1, 20).items()).hasSize(1);
     }
 
     private String event(String id, String type, String data) {

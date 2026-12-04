@@ -4,15 +4,21 @@ import com.homecare.common.event.DomainEventContracts;
 import com.homecare.provider.config.ProviderCredentialProperties;
 import com.homecare.provider.entity.CredentialDocumentEntity;
 import com.homecare.provider.entity.CredentialEntity;
+import com.homecare.provider.entity.CredentialTargetScope;
+import com.homecare.provider.entity.Technician;
 import com.homecare.provider.repository.CredentialDocumentRepository;
 import com.homecare.provider.repository.CredentialHistoryRepository;
 import com.homecare.provider.repository.CredentialRepository;
+import com.homecare.provider.repository.TechnicianRepository;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -43,6 +49,7 @@ public class CredentialExpiryWorker {
     private final CredentialRepository credentialRepository;
     private final CredentialDocumentRepository documentRepository;
     private final CredentialHistoryRepository historyRepository;
+    private final TechnicianRepository technicianRepository;
     private final OfferingEligibilityReconciliationService reconciliationService;
     private final ProviderOutboxPublisher outboxPublisher;
     private final ProviderCredentialProperties credentialProperties;
@@ -76,12 +83,17 @@ public class CredentialExpiryWorker {
                     "SYSTEM",
                     docs,
                     now);
-            int deact = reconciliationService.reconcileProviderOfferings(
-                    cred.getOwnerId(), "CREDENTIAL_EXPIRED", now);
+            CredentialOwnerContext ownerCtx = resolveOwnerContext(cred);
+            String reason = ownerCtx.technicianScoped()
+                    ? "TECHNICIAN_CREDENTIAL_EXPIRED"
+                    : "CREDENTIAL_EXPIRED";
+            int deact = ownerCtx.providerId() != null
+                    ? reconciliationService.reconcileProviderOfferings(ownerCtx.providerId(), reason, now)
+                    : 0;
             offeringsDeactivated += deact;
 
             enqueueCredentialLifecycleEvent(
-                    cred, DomainEventContracts.CREDENTIAL_EXPIRED, "EXPIRED", deact, now);
+                    cred, ownerCtx, DomainEventContracts.CREDENTIAL_EXPIRED, "EXPIRED", deact, now);
             expiredProcessed++;
         }
 
@@ -104,7 +116,8 @@ public class CredentialExpiryWorker {
                     credentialRepository.saveAndFlush(cred);
 
                     enqueueCredentialLifecycleEvent(
-                            cred, DomainEventContracts.CREDENTIAL_RENEWAL_REMINDER, thresholdDays + "_DAYS", 0, now);
+                            cred, resolveOwnerContext(cred), DomainEventContracts.CREDENTIAL_RENEWAL_REMINDER,
+                            thresholdDays + "_DAYS", 0, now);
                     remindersByThreshold.merge(thresholdDays, 1, Integer::sum);
                     totalReminders++;
                     remainingBudget--;
@@ -119,15 +132,54 @@ public class CredentialExpiryWorker {
                 offeringsDeactivated);
     }
 
+    private record CredentialOwnerContext(
+            boolean technicianScoped,
+            UUID providerId,
+            UUID technicianId,
+            String technicianName,
+            List<String> recipients) {}
+
+    private CredentialOwnerContext resolveOwnerContext(CredentialEntity cred) {
+        if (cred.getOwnerType() == CredentialTargetScope.TECHNICIAN) {
+            Technician tech = technicianRepository.findById(cred.getOwnerId()).orElse(null);
+            if (tech == null) {
+                return new CredentialOwnerContext(true, null, cred.getOwnerId(), null, List.of());
+            }
+            Set<String> recipients = new LinkedHashSet<>();
+            if (tech.getProfileId() != null && !tech.getProfileId().isBlank()) {
+                recipients.add(tech.getProfileId());
+            }
+            recipients.addAll(outboxPublisher.resolveServiceManagerRecipients(tech.getProviderId()));
+            return new CredentialOwnerContext(
+                    true, tech.getProviderId(), tech.getId(), tech.getFullName(), List.copyOf(recipients));
+        }
+        return new CredentialOwnerContext(
+                false,
+                cred.getOwnerId(),
+                null,
+                null,
+                outboxPublisher.resolveServiceManagerRecipients(cred.getOwnerId()));
+    }
+
     private void enqueueCredentialLifecycleEvent(
             CredentialEntity cred,
+            CredentialOwnerContext ownerCtx,
             String eventType,
             String milestone,
             int deactivatedOfferings,
             Instant now) {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("credentialId", cred.getId().toString());
-        data.put("providerId", cred.getOwnerId().toString());
+        data.put("ownerType", cred.getOwnerType().name());
+        if (ownerCtx.providerId() != null) {
+            data.put("providerId", ownerCtx.providerId().toString());
+        }
+        if (ownerCtx.technicianScoped() && ownerCtx.technicianId() != null) {
+            data.put("technicianId", ownerCtx.technicianId().toString());
+            if (ownerCtx.technicianName() != null && !ownerCtx.technicianName().isBlank()) {
+                data.put("technicianName", ownerCtx.technicianName());
+            }
+        }
         data.put("credentialTypeId", cred.getCredentialType().getId().toString());
         data.put("credentialTypeCode", cred.getCredentialType().getCode());
         data.put("credentialTypeName", cred.getCredentialType().getName());
@@ -140,9 +192,8 @@ public class CredentialExpiryWorker {
         if (deactivatedOfferings > 0) {
             data.put("deactivatedOfferings", deactivatedOfferings);
         }
-        List<String> recipients = outboxPublisher.resolveServiceManagerRecipients(cred.getOwnerId());
-        if (!recipients.isEmpty()) {
-            data.put("recipientProfileIds", recipients);
+        if (!ownerCtx.recipients().isEmpty()) {
+            data.put("recipientProfileIds", ownerCtx.recipients());
         }
         outboxPublisher.enqueueProviderEvent("Credential", cred.getId(), eventType, data, now);
     }

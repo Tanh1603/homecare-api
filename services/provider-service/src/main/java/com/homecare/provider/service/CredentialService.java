@@ -1,5 +1,6 @@
 package com.homecare.provider.service;
 
+import com.homecare.common.domain.EntityStatus;
 import com.homecare.common.error.CommonErrorCode;
 import com.homecare.common.error.DomainException;
 import com.homecare.common.security.AccessMode;
@@ -15,6 +16,7 @@ import com.homecare.provider.entity.CredentialTargetScope;
 import com.homecare.provider.entity.CredentialTypeEntity;
 import com.homecare.provider.entity.EffectiveRequirementStatus;
 import com.homecare.provider.entity.ProviderEntity;
+import com.homecare.provider.entity.Technician;
 import com.homecare.provider.exception.ProviderErrorCode;
 import com.homecare.provider.media.ProviderMediaAdapter;
 import com.homecare.provider.media.ProviderMediaAdapter.AuthoritativeMediaItem;
@@ -25,6 +27,7 @@ import com.homecare.provider.repository.CredentialRepository;
 import com.homecare.provider.repository.CredentialTypeRepository;
 import com.homecare.provider.repository.ProviderRepository;
 import com.homecare.provider.repository.ServiceCategoryRepository;
+import com.homecare.provider.repository.TechnicianRepository;
 import com.homecare.provider.service.QualificationEligibilityService.CredentialDocumentSummary;
 import java.time.Clock;
 import java.time.Instant;
@@ -127,6 +130,16 @@ public class CredentialService {
             List<CredentialDocumentSummary> documents,
             Instant occurredAt) {}
 
+    public record AdminTechnicianCredentialsGroup(
+            UUID technicianId,
+            String fullName,
+            String profileId,
+            String status,
+            List<String> specialties,
+            List<CredentialResponse> credentials) {}
+
+    public record AuthorizedTechnicianMedia(String bucket) {}
+
     private final CredentialTypeRepository credentialTypeRepository;
     private final CategoryRequirementRepository requirementRepository;
     private final CredentialRepository credentialRepository;
@@ -134,6 +147,7 @@ public class CredentialService {
     private final CredentialHistoryRepository historyRepository;
     private final ServiceCategoryRepository categoryRepository;
     private final ProviderRepository providerRepository;
+    private final TechnicianRepository technicianRepository;
     private final ProviderMediaAdapter mediaAdapter;
     private final OfferingEligibilityReconciliationService reconciliationService;
     private final ObjectMapper objectMapper;
@@ -147,6 +161,7 @@ public class CredentialService {
             CredentialHistoryRepository historyRepository,
             ServiceCategoryRepository categoryRepository,
             ProviderRepository providerRepository,
+            TechnicianRepository technicianRepository,
             ProviderMediaAdapter mediaAdapter,
             OfferingEligibilityReconciliationService reconciliationService,
             ObjectMapper objectMapper,
@@ -158,6 +173,7 @@ public class CredentialService {
         this.historyRepository = historyRepository;
         this.categoryRepository = categoryRepository;
         this.providerRepository = providerRepository;
+        this.technicianRepository = technicianRepository;
         this.mediaAdapter = mediaAdapter;
         this.reconciliationService = reconciliationService;
         this.objectMapper = objectMapper;
@@ -246,23 +262,90 @@ public class CredentialService {
     @Transactional(readOnly = true)
     public List<CredentialResponse> listCurrentOrgCredentials(UUID providerOrOrgId) {
         UUID providerId = resolveProviderId(providerOrOrgId);
-        return listCredentialsForOwner(providerId);
+        return listCredentialsForOwner(CredentialTargetScope.ORGANIZATION, providerId);
     }
 
     @Transactional(readOnly = true)
     public List<CredentialResponse> listAdminProviderCredentials(UUID providerOrOrgId) {
         UUID providerId = resolveProviderId(providerOrOrgId);
-        return listCredentialsForOwner(providerId);
+        return listCredentialsForOwner(CredentialTargetScope.ORGANIZATION, providerId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<AdminTechnicianCredentialsGroup> listAdminProviderTechnicianCredentials(UUID providerOrOrgId) {
+        UUID providerId = resolveProviderId(providerOrOrgId);
+        List<Technician> techs = technicianRepository.findByProviderIdOrderByCreatedAtAsc(providerId);
+        if (techs.isEmpty()) {
+            return List.of();
+        }
+        List<UUID> techIds = techs.stream().map(Technician::getId).toList();
+        List<CredentialEntity> allCreds = credentialRepository
+                .findByOwnerTypeAndOwnerIdInOrderByUpdatedAtDescCreatedAtDesc(
+                        CredentialTargetScope.TECHNICIAN, techIds);
+        Map<UUID, List<CredentialResponse>> byTechId = new HashMap<>();
+        for (CredentialResponse resp : mapCredentialsToResponses(allCreds)) {
+            byTechId.computeIfAbsent(resp.ownerId(), ignored -> new ArrayList<>()).add(resp);
+        }
+        return techs.stream()
+                .map(t -> new AdminTechnicianCredentialsGroup(
+                        t.getId(),
+                        t.getFullName(),
+                        t.getProfileId(),
+                        t.getStatus(),
+                        SpecialtyMatcher.parseSpecialties(t.getSpecialties()),
+                        byTechId.getOrDefault(t.getId(), List.of())))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<CredentialResponse> listOrgTechnicianCredentials(UUID technicianId, ActorContext actor) {
+        Technician tech = resolveTechnicianForOrg(technicianId, actor);
+        return listCredentialsForOwner(CredentialTargetScope.TECHNICIAN, tech.getId());
+    }
+
+    @Transactional(readOnly = true)
+    public List<CredentialResponse> listMyTechnicianCredentials(ActorContext actor) {
+        Technician tech = resolveMyTechnician(actor);
+        return listCredentialsForOwner(CredentialTargetScope.TECHNICIAN, tech.getId());
     }
 
     @Transactional
     public CredentialResponse submitOrgCredential(
             UUID credentialTypeId, UpsertCredentialRequest req, ActorContext actor) {
         requireOrgServiceManager(actor);
+        ProviderEntity provider = resolveProviderEntity(actor.organizationId());
+        return upsertCredentialForOwner(
+                CredentialTargetScope.ORGANIZATION, provider.getId(), provider, credentialTypeId, req, actor.userId());
+    }
+
+    @Transactional
+    public CredentialResponse submitOrgTechnicianCredential(
+            UUID technicianId, UUID credentialTypeId, UpsertCredentialRequest req, ActorContext actor) {
+        Technician tech = resolveTechnicianForOrg(technicianId, actor);
+        ProviderEntity provider = resolveProviderEntity(tech.getProviderId());
+        return upsertCredentialForOwner(
+                CredentialTargetScope.TECHNICIAN, tech.getId(), provider, credentialTypeId, req, actor.userId());
+    }
+
+    @Transactional
+    public CredentialResponse submitMyTechnicianCredential(
+            UUID credentialTypeId, UpsertCredentialRequest req, ActorContext actor) {
+        Technician tech = resolveMyTechnician(actor);
+        ProviderEntity provider = resolveProviderEntity(tech.getProviderId());
+        return upsertCredentialForOwner(
+                CredentialTargetScope.TECHNICIAN, tech.getId(), provider, credentialTypeId, req, actor.userId());
+    }
+
+    private CredentialResponse upsertCredentialForOwner(
+            CredentialTargetScope ownerType,
+            UUID ownerId,
+            ProviderEntity provider,
+            UUID credentialTypeId,
+            UpsertCredentialRequest req,
+            String actorUserId) {
         if (req == null) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Request body is required.");
         }
-        ProviderEntity provider = resolveProviderEntity(actor.organizationId());
         CredentialTypeEntity type = credentialTypeRepository.findById(credentialTypeId)
                 .filter(CredentialTypeEntity::isActive)
                 .orElseThrow(() -> new DomainException(
@@ -274,7 +357,7 @@ public class CredentialService {
         }
 
         List<CategoryRequirementEntity> linkedReqs = requirementRepository.findByCredentialTypeId(type.getId());
-        boolean expiryRequired = linkedReqs.stream().anyMatch(CategoryRequirementEntity::isRequiresExpiry);
+        boolean expiryRequired = isExpiryRequiredForOwner(linkedReqs, ownerType);
         Instant now = clock.instant();
         if (expiryRequired && req.expiresAt() == null) {
             throw new DomainException(
@@ -288,8 +371,7 @@ public class CredentialService {
         }
 
         CredentialEntity existing = credentialRepository
-                .findByOwnerTypeAndOwnerIdAndCredentialTypeId(
-                        CredentialTargetScope.ORGANIZATION, provider.getId(), type.getId())
+                .findByOwnerTypeAndOwnerIdAndCredentialTypeId(ownerType, ownerId, type.getId())
                 .orElse(null);
 
         boolean wasVerified = existing != null && existing.getStatus() == CredentialStatus.VERIFIED;
@@ -306,7 +388,7 @@ public class CredentialService {
                 : List.of();
 
         ResolvedSubmissionDocuments resolvedSubmission = resolveSubmissionDocuments(
-                credId, provider, actor, normalizedDocs, previousDocs, historyEntries);
+                credId, provider, normalizedDocs, previousDocs, historyEntries);
 
         List<UUID> nextMediaIds = resolvedSubmission.nextMediaIds();
         Set<UUID> reviewedMediaIds = resolvedSubmission.reviewedMediaIds();
@@ -318,28 +400,29 @@ public class CredentialService {
                 .distinct()
                 .toList();
 
+        UUID mediaOrgId = Objects.requireNonNullElse(provider.getOrganizationId(), provider.getId());
         Map<UUID, AuthoritativeMediaItem> reservedByMediaId = Map.of();
         if (!addedMediaIds.isEmpty()) {
             List<AuthoritativeMediaItem> reserved = mediaAdapter.reserveMediaIdsWithMetadata(
-                    actor.userId(), actor.organizationId(), MediaPurpose.PRIVATE_DOCUMENT,
-                    "CREDENTIAL", credId, addedMediaIds, removedMediaIds, now);
+                    actorUserId, mediaOrgId, MediaPurpose.PRIVATE_DOCUMENT,
+                    CREDENTIAL_OWNER_ENTITY_TYPE, credId, addedMediaIds, removedMediaIds, now);
             reservedByMediaId = indexMediaItemsById(addedMediaIds, reserved);
         } else if (!removedMediaIds.isEmpty()) {
-            mediaAdapter.enqueueDetached("CREDENTIAL", credId, removedMediaIds, now);
+            mediaAdapter.enqueueDetached(CREDENTIAL_OWNER_ENTITY_TYPE, credId, removedMediaIds, now);
         }
 
         List<CredentialDocumentEntity> preparedDocs = buildCredentialDocumentEntities(
-                credId, actor.userId(), now, resolvedSubmission.plannedDocs(), reservedByMediaId);
+                credId, actorUserId, now, resolvedSubmission.plannedDocs(), reservedByMediaId);
 
         CredentialEntity entity = existing != null
                 ? existing
                 : CredentialEntity.builder()
                         .id(credId)
-                        .ownerType(CredentialTargetScope.ORGANIZATION)
-                        .ownerId(provider.getId())
+                        .ownerType(ownerType)
+                        .ownerId(ownerId)
                         .credentialType(type)
                         .createdAt(now)
-                        .createdBy(actor.userId())
+                        .createdBy(actorUserId)
                         .build();
 
         boolean resetReminderCycle = existing == null
@@ -363,7 +446,7 @@ public class CredentialService {
             entity.setExpiredNotifiedAt(null);
         }
         entity.setUpdatedAt(now);
-        entity.setUpdatedBy(actor.userId());
+        entity.setUpdatedBy(actorUserId);
 
         CredentialEntity saved = credentialRepository.save(entity);
 
@@ -379,7 +462,7 @@ public class CredentialService {
                 saved,
                 existing == null ? "SUBMITTED" : "RESUBMITTED",
                 null,
-                actor.userId(),
+                actorUserId,
                 savedDocs,
                 now);
 
@@ -394,11 +477,27 @@ public class CredentialService {
     public void deleteOrgCredential(UUID credentialId, ActorContext actor) {
         requireOrgServiceManager(actor);
         ProviderEntity provider = resolveProviderEntity(actor.organizationId());
+        deleteCredentialForOwner(CredentialTargetScope.ORGANIZATION, provider.getId(), provider.getId(), credentialId);
+    }
+
+    @Transactional
+    public void deleteOrgTechnicianCredential(UUID technicianId, UUID credentialId, ActorContext actor) {
+        Technician tech = resolveTechnicianForOrg(technicianId, actor);
+        deleteCredentialForOwner(CredentialTargetScope.TECHNICIAN, tech.getId(), tech.getProviderId(), credentialId);
+    }
+
+    @Transactional
+    public void deleteMyTechnicianCredential(UUID credentialId, ActorContext actor) {
+        Technician tech = resolveMyTechnician(actor);
+        deleteCredentialForOwner(CredentialTargetScope.TECHNICIAN, tech.getId(), tech.getProviderId(), credentialId);
+    }
+
+    private void deleteCredentialForOwner(
+            CredentialTargetScope expectedOwnerType, UUID expectedOwnerId, UUID providerId, UUID credentialId) {
         CredentialEntity existing = credentialRepository.findById(credentialId)
                 .orElseThrow(() -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "Credential not found."));
-        if (existing.getOwnerType() != CredentialTargetScope.ORGANIZATION
-                || !existing.getOwnerId().equals(provider.getId())) {
-            throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN, "Credential does not belong to organization.");
+        if (existing.getOwnerType() != expectedOwnerType || !existing.getOwnerId().equals(expectedOwnerId)) {
+            throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN, "Credential does not belong to owner.");
         }
         if (hasAuditHistory(existing)) {
             throw new DomainException(
@@ -417,9 +516,9 @@ public class CredentialService {
         credentialRepository.delete(existing);
         credentialRepository.flush();
 
-        reconciliationService.reconcileProviderOfferings(provider.getId(), "CREDENTIAL_REMOVED", now);
+        reconciliationService.reconcileProviderOfferings(providerId, "CREDENTIAL_REMOVED", now);
         if (!mediaIds.isEmpty()) {
-            mediaAdapter.enqueueDetached("CREDENTIAL", existing.getId(), mediaIds, now);
+            mediaAdapter.enqueueDetached(CREDENTIAL_OWNER_ENTITY_TYPE, existing.getId(), mediaIds, now);
         }
     }
 
@@ -437,15 +536,63 @@ public class CredentialService {
     public List<CredentialHistoryResponse> listCurrentOrgCredentialHistory(UUID credentialId, ActorContext actor) {
         requireOrgServiceManager(actor);
         ProviderEntity provider = resolveProviderEntity(actor.organizationId());
+        return listHistoryForOwner(CredentialTargetScope.ORGANIZATION, provider.getId(), credentialId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<CredentialHistoryResponse> listOrgTechnicianCredentialHistory(
+            UUID technicianId, UUID credentialId, ActorContext actor) {
+        Technician tech = resolveTechnicianForOrg(technicianId, actor);
+        return listHistoryForOwner(CredentialTargetScope.TECHNICIAN, tech.getId(), credentialId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<CredentialHistoryResponse> listMyTechnicianCredentialHistory(UUID credentialId, ActorContext actor) {
+        Technician tech = resolveMyTechnician(actor);
+        return listHistoryForOwner(CredentialTargetScope.TECHNICIAN, tech.getId(), credentialId);
+    }
+
+    private List<CredentialHistoryResponse> listHistoryForOwner(
+            CredentialTargetScope expectedOwnerType, UUID expectedOwnerId, UUID credentialId) {
         CredentialEntity existing = credentialRepository.findById(credentialId)
                 .orElseThrow(() -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "Credential not found."));
-        if (existing.getOwnerType() != CredentialTargetScope.ORGANIZATION
-                || !existing.getOwnerId().equals(provider.getId())) {
-            throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN, "Credential does not belong to organization.");
+        if (existing.getOwnerType() != expectedOwnerType || !existing.getOwnerId().equals(expectedOwnerId)) {
+            throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN, "Credential does not belong to owner.");
         }
         return historyRepository.findByCredentialIdOrderByOccurredAtDesc(credentialId).stream()
                 .map(this::toHistoryResponse)
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public AuthorizedTechnicianMedia resolveMyTechnicianEvidenceAccess(
+            ActorContext actor, UUID mediaId, String objectKey) {
+        Technician tech = resolveMyTechnician(actor);
+        if (mediaId == null && trimToNull(objectKey) == null) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "mediaId or objectKey is required.");
+        }
+        List<CredentialEntity> creds = credentialRepository
+                .findByOwnerTypeAndOwnerIdOrderByUpdatedAtDescCreatedAtDesc(
+                        CredentialTargetScope.TECHNICIAN, tech.getId());
+        List<UUID> credIds = creds.stream().map(CredentialEntity::getId).toList();
+        if (!credIds.isEmpty()) {
+            for (CredentialDocumentEntity doc : documentRepository.findByCredentialIdInOrderByCreatedAtAsc(credIds)) {
+                if ((mediaId != null && mediaId.equals(doc.getMediaId()))
+                        || (objectKey != null && objectKey.trim().equals(doc.getObjectKey()))) {
+                    return new AuthorizedTechnicianMedia(trimToNull(doc.getBucket()));
+                }
+            }
+        }
+        for (CredentialHistoryEntity h : historyRepository
+                .findByOwnerTypeAndOwnerIdOrderByOccurredAtDesc(CredentialTargetScope.TECHNICIAN, tech.getId())) {
+            for (CredentialDocumentSummary sum : CredentialHistorySupport.parseHistoryDocuments(objectMapper, h.getDocumentsJson())) {
+                if ((mediaId != null && mediaId.equals(sum.mediaId()))
+                        || (objectKey != null && objectKey.trim().equals(sum.objectKey()))) {
+                    return new AuthorizedTechnicianMedia(trimToNull(sum.bucket()));
+                }
+            }
+        }
+        throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN, "Tài liệu không thuộc hồ sơ kỹ thuật viên này.");
     }
 
     @Transactional
@@ -468,7 +615,7 @@ public class CredentialService {
                         CommonErrorCode.VALIDATION_FAILED,
                         "Không thể duyệt hồ sơ chưa có tài liệu minh chứng.");
             }
-            boolean expiryRequired = linkedReqs.stream().anyMatch(CategoryRequirementEntity::isRequiresExpiry);
+            boolean expiryRequired = isExpiryRequiredForOwner(linkedReqs, cred.getOwnerType());
             if (expiryRequired && cred.getExpiresAt() == null) {
                 throw new DomainException(
                         CommonErrorCode.VALIDATION_FAILED,
@@ -503,10 +650,55 @@ public class CredentialService {
                 historyRepository, objectMapper, saved, decision.name(), saved.getRejectionReason(), adminUserId, docs, now);
 
         if (decision == CredentialStatus.REJECTED || decision == CredentialStatus.REVOKED) {
-            reconciliationService.reconcileProviderOfferings(saved.getOwnerId(), "CREDENTIAL_" + decision.name(), now);
+            UUID providerId = resolveOwningProviderId(saved);
+            if (providerId != null) {
+                String prefix = saved.getOwnerType() == CredentialTargetScope.TECHNICIAN
+                        ? "TECHNICIAN_CREDENTIAL_"
+                        : "CREDENTIAL_";
+                reconciliationService.reconcileProviderOfferings(providerId, prefix + decision.name(), now);
+            }
         }
         return toCredentialResponse(
                 saved, docs, linkedReqs, resolveCategoryCodesById(linkedReqs), now, !hasAuditHistory(saved));
+    }
+
+    private UUID resolveOwningProviderId(CredentialEntity cred) {
+        if (cred.getOwnerType() == CredentialTargetScope.TECHNICIAN) {
+            return technicianRepository.findById(cred.getOwnerId())
+                    .map(Technician::getProviderId)
+                    .orElse(null);
+        }
+        return cred.getOwnerId();
+    }
+
+    private static boolean isExpiryRequiredForOwner(
+            List<CategoryRequirementEntity> linkedReqs, CredentialTargetScope ownerType) {
+        return linkedReqs.stream()
+                .filter(r -> r.getTargetScope() == null || r.getTargetScope() == ownerType)
+                .anyMatch(CategoryRequirementEntity::isRequiresExpiry);
+    }
+
+    public Technician resolveMyTechnician(ActorContext actor) {
+        if (actor == null || actor.userId() == null || actor.userId().isBlank()) {
+            throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN, "Authentication required.");
+        }
+        Technician tech = technicianRepository.findByProfileId(actor.userId())
+                .orElseThrow(() -> new DomainException(ProviderErrorCode.TECHNICIAN_NOT_FOUND));
+        if (!EntityStatus.ACTIVE.name().equalsIgnoreCase(tech.getStatus())) {
+            throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN, "Hồ sơ kỹ thuật viên hiện không hoạt động.");
+        }
+        return tech;
+    }
+
+    public Technician resolveTechnicianForOrg(UUID technicianId, ActorContext actor) {
+        requireOrgTechnicianOrServiceManager(actor);
+        ProviderEntity provider = resolveProviderEntity(actor.organizationId());
+        Technician tech = technicianRepository.findById(technicianId)
+                .orElseThrow(() -> new DomainException(ProviderErrorCode.TECHNICIAN_NOT_FOUND));
+        if (!provider.getId().equals(tech.getProviderId())) {
+            throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN, "Kỹ thuật viên không thuộc tổ chức này.");
+        }
+        return tech;
     }
 
     private boolean hasAuditHistory(CredentialEntity existing) {
@@ -533,13 +725,16 @@ public class CredentialService {
                 h.getOccurredAt());
     }
 
-    private List<CredentialResponse> listCredentialsForOwner(UUID ownerId) {
+    private List<CredentialResponse> listCredentialsForOwner(CredentialTargetScope ownerType, UUID ownerId) {
         if (ownerId == null) {
             return List.of();
         }
         List<CredentialEntity> creds = credentialRepository
-                .findByOwnerTypeAndOwnerIdOrderByUpdatedAtDescCreatedAtDesc(
-                        CredentialTargetScope.ORGANIZATION, ownerId);
+                .findByOwnerTypeAndOwnerIdOrderByUpdatedAtDescCreatedAtDesc(ownerType, ownerId);
+        return mapCredentialsToResponses(creds);
+    }
+
+    private List<CredentialResponse> mapCredentialsToResponses(List<CredentialEntity> creds) {
         if (creds.isEmpty()) {
             return List.of();
         }
@@ -728,6 +923,17 @@ public class CredentialService {
         }
     }
 
+    public static void requireOrgTechnicianOrServiceManager(ActorContext actor) {
+        if (actor == null || actor.mode() != AccessMode.ORGANIZATION || actor.organizationId() == null) {
+            throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN, "Organization context is required.");
+        }
+        if (!actor.hasOrgPermission(RbacConstants.PERM_SERVICE_MANAGE)
+                && !actor.hasOrgPermission(RbacConstants.PERM_TECHNICIAN_MANAGE)) {
+            throw new DomainException(
+                    CommonErrorCode.RESOURCE_FORBIDDEN, "Missing technician or service manage permission.");
+        }
+    }
+
     private static UUID parseUuidOrNull(String raw) {
         String trimmed = trimToNull(raw);
         if (trimmed == null) {
@@ -792,7 +998,6 @@ public class CredentialService {
     private ResolvedSubmissionDocuments resolveSubmissionDocuments(
             UUID credId,
             ProviderEntity provider,
-            ActorContext actor,
             List<CredentialDocumentInput> normalizedDocs,
             List<CredentialDocumentEntity> previousDocs,
             List<CredentialHistoryEntity> historyEntries) {
@@ -824,7 +1029,7 @@ public class CredentialService {
             }
         }
 
-        UUID expectedOrgId = Objects.requireNonNullElse(provider.getOrganizationId(), actor.organizationId());
+        UUID expectedOrgId = Objects.requireNonNullElse(provider.getOrganizationId(), provider.getId());
 
         List<UUID> historyMediaToValidate = new ArrayList<>();
         Set<UUID> seenMediaIds = new LinkedHashSet<>();

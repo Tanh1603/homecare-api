@@ -26,7 +26,7 @@ public interface CredentialRepository extends JpaRepository<CredentialEntity, UU
 
     @Query(value = """
             SELECT * FROM credentials
-            WHERE owner_type = 'ORGANIZATION'
+            WHERE owner_type IN ('ORGANIZATION', 'TECHNICIAN')
               AND status = 'VERIFIED'
               AND expires_at IS NOT NULL
               AND expires_at <= :now
@@ -41,7 +41,7 @@ public interface CredentialRepository extends JpaRepository<CredentialEntity, UU
 
     @Query(value = """
             SELECT * FROM credentials
-            WHERE owner_type = 'ORGANIZATION'
+            WHERE owner_type IN ('ORGANIZATION', 'TECHNICIAN')
               AND status = 'VERIFIED'
               AND expires_at IS NOT NULL
               AND expires_at > :now

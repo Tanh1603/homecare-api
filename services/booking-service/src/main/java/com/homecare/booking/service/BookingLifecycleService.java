@@ -1243,6 +1243,8 @@ public class BookingLifecycleService {
                 }
             });
             String detailMessage = switch (failReason) {
+                case "TECHNICIAN_QUALIFICATION_REQUIRED" ->
+                        "Kỹ thuật viên được chọn chưa có đủ chứng chỉ chuyên môn bắt buộc.";
                 case "NO_AVAILABLE_TECHNICIAN_IN_WARRANTY_ORGANIZATION", "NO_AVAILABLE_TECHNICIAN" ->
                         "Technician has no available schedule window covering the booking time, or does not match the required specialty/provider.";
                 case "SERVICE_NOT_AVAILABLE" ->
@@ -1331,6 +1333,8 @@ public class BookingLifecycleService {
                 UUID operationId,
                 UUID claimToken,
                 UUID targetProviderId,
+                UUID serviceId,
+                String deviceType,
                 UUID previousTechnicianId,
                 String previousTechnicianProfileId,
                 String previousTechnicianName) {}
@@ -1383,6 +1387,8 @@ public class BookingLifecycleService {
                     operationId,
                     claimToken,
                     targetProviderId,
+                    booking.getServiceId(),
+                    booking.getDeviceType(),
                     booking.getAssignedTechnicianId(),
                     booking.getAssignedTechnicianProfileId(),
                     booking.getAssignedTechnicianName());
@@ -1391,7 +1397,8 @@ public class BookingLifecycleService {
         AllocateTechnicianResponse result;
         try {
             result = providerGrpcClient.reassignTechnician(
-                    claim.operationId(), bookingId, newTechnicianId, claim.targetProviderId(), reason);
+                    claim.operationId(), bookingId, newTechnicianId, claim.targetProviderId(),
+                    reason, claim.serviceId(), claim.deviceType());
         } catch (Exception ex) {
             tx.executeWithoutResult(status -> {
                 Instant now = Instant.now();
@@ -1412,9 +1419,9 @@ public class BookingLifecycleService {
         }
 
         if (result == null || !result.getAllocated()) {
+            String failReason = result != null ? result.getFailureReason() : "REASSIGNMENT_FAILED";
             tx.executeWithoutResult(status -> {
                 Instant now = Instant.now();
-                String failReason = result != null ? result.getFailureReason() : "REASSIGNMENT_FAILED";
                 int fenced = attemptRepository.transitionWithFence(
                         claim.operationId(), claim.claimToken(), "ALLOCATING", "FAILED", failReason, now);
                 if (fenced == 1) {
@@ -1427,7 +1434,14 @@ public class BookingLifecycleService {
                     });
                 }
             });
-            throw new DomainException(CommonErrorCode.CONFLICT);
+            String detailMessage = switch (failReason) {
+                case "TECHNICIAN_QUALIFICATION_REQUIRED" ->
+                        "Kỹ thuật viên được chọn chưa có đủ chứng chỉ chuyên môn bắt buộc.";
+                case "SPECIALTY_MISMATCH" ->
+                        "Kỹ thuật viên được chọn chưa đúng chuyên môn của dịch vụ.";
+                default -> null;
+            };
+            throw new DomainException(CommonErrorCode.CONFLICT, detailMessage);
         }
 
         return tx.execute(status -> {

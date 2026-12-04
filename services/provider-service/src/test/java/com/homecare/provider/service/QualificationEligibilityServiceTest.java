@@ -2,9 +2,11 @@ package com.homecare.provider.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.homecare.common.domain.EntityStatus;
 import com.homecare.common.error.DomainException;
 import com.homecare.provider.entity.CategoryRequirementEntity;
 import com.homecare.provider.entity.CategoryRiskLevel;
@@ -16,12 +18,15 @@ import com.homecare.provider.entity.CredentialTypeEntity;
 import com.homecare.provider.entity.EffectiveRequirementStatus;
 import com.homecare.provider.entity.ProviderEntity;
 import com.homecare.provider.entity.ServiceCategoryEntity;
+import com.homecare.provider.entity.Technician;
 import com.homecare.provider.repository.CategoryRequirementRepository;
 import com.homecare.provider.repository.CredentialDocumentRepository;
 import com.homecare.provider.repository.CredentialRepository;
 import com.homecare.provider.repository.ProviderRepository;
 import com.homecare.provider.repository.ServiceCategoryRepository;
+import com.homecare.provider.repository.TechnicianRepository;
 import com.homecare.provider.service.QualificationEligibilityService.CategoryEligibilityResponse;
+import com.homecare.provider.service.QualificationEligibilityService.TechnicianCategoryQualification;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -40,6 +45,7 @@ class QualificationEligibilityServiceTest {
     private CredentialRepository credentialRepository;
     private CredentialDocumentRepository documentRepository;
     private ProviderRepository providerRepository;
+    private TechnicianRepository technicianRepository;
     private QualificationEligibilityService service;
 
     private UUID providerId;
@@ -54,10 +60,11 @@ class QualificationEligibilityServiceTest {
         credentialRepository = mock(CredentialRepository.class);
         documentRepository = mock(CredentialDocumentRepository.class);
         providerRepository = mock(ProviderRepository.class);
+        technicianRepository = mock(TechnicianRepository.class);
         Clock fixedClock = Clock.fixed(FIXED_NOW, ZoneOffset.UTC);
         service = new QualificationEligibilityService(
                 categoryRepository, requirementRepository, credentialRepository,
-                documentRepository, providerRepository, fixedClock);
+                documentRepository, providerRepository, technicianRepository, fixedClock);
 
         providerId = UUID.randomUUID();
         when(providerRepository.findById(providerId))
@@ -269,8 +276,18 @@ class QualificationEligibilityServiceTest {
     }
 
     @Test
-    void requiredTechnicianRequirementOrMissingPolicyFailsClosed() {
-        CategoryRequirementEntity techReq = CategoryRequirementEntity.builder()
+    void twoTierTechnicianRequirementNeedsSingleMatchingActiveTechWithAllRequiredCertsAndEmptyPolicyFailsClosed() {
+        CredentialTypeEntity secondTechType = CredentialTypeEntity.builder()
+                .id(UUID.randomUUID())
+                .code("HIGH_ALTITUDE_CERT")
+                .name("Chứng chỉ làm việc trên cao")
+                .defaultTargetScope(CredentialTargetScope.TECHNICIAN)
+                .defaultRequiresExpiry(true)
+                .active(true)
+                .createdAt(FIXED_NOW)
+                .updatedAt(FIXED_NOW)
+                .build();
+        CategoryRequirementEntity techReq1 = CategoryRequirementEntity.builder()
                 .id(UUID.randomUUID())
                 .categoryId(electricalCategory.getId())
                 .credentialType(electricalCertType)
@@ -281,13 +298,93 @@ class QualificationEligibilityServiceTest {
                 .createdAt(FIXED_NOW)
                 .updatedAt(FIXED_NOW)
                 .build();
+        CategoryRequirementEntity techReq2 = CategoryRequirementEntity.builder()
+                .id(UUID.randomUUID())
+                .categoryId(electricalCategory.getId())
+                .credentialType(secondTechType)
+                .targetScope(CredentialTargetScope.TECHNICIAN)
+                .required(true)
+                .requiresExpiry(true)
+                .displayOrder(2)
+                .createdAt(FIXED_NOW)
+                .updatedAt(FIXED_NOW)
+                .build();
 
         when(requirementRepository.findByCategoryIdOrderByDisplayOrderAscCreatedAtAsc(electricalCategory.getId()))
-                .thenReturn(List.of(techReq));
-        CategoryEligibilityResponse techBlocked = service.evaluateCategory(providerId, electricalCategory);
-        assertThat(techBlocked.eligible()).isFalse();
-        assertThat(techBlocked.requirements().getFirst().effectiveStatus()).isEqualTo(EffectiveRequirementStatus.BLOCKED);
+                .thenReturn(List.of(techReq1, techReq2));
 
+        // 0 matching active technicians -> ineligible
+        when(technicianRepository.findByProviderIdAndStatus(providerId, EntityStatus.ACTIVE.name()))
+                .thenReturn(List.of());
+        CategoryEligibilityResponse noTech = service.evaluateCategory(providerId, electricalCategory);
+        assertThat(noTech.eligible()).isFalse();
+        assertThat(noTech.requirements().getFirst().effectiveStatus()).isEqualTo(EffectiveRequirementStatus.MISSING);
+
+        // Split certs across 2 technicians: Tech1 holds cert1, Tech2 holds cert2 -> STILL ineligible!
+        UUID tech1Id = UUID.randomUUID();
+        UUID tech2Id = UUID.randomUUID();
+        Technician tech1 = Technician.builder().id(tech1Id).providerId(providerId).profileId("t1")
+                .fullName("KTV 1").specialties("ELECTRICAL_REPAIR").status("ACTIVE").createdAt(FIXED_NOW).build();
+        Technician tech2 = Technician.builder().id(tech2Id).providerId(providerId).profileId("t2")
+                .fullName("KTV 2").specialties("ELECTRICAL_REPAIR").status("ACTIVE").createdAt(FIXED_NOW).build();
+        when(technicianRepository.findByProviderIdAndStatus(providerId, EntityStatus.ACTIVE.name()))
+                .thenReturn(List.of(tech1, tech2));
+
+        CredentialEntity cred1 = CredentialEntity.builder()
+                .id(UUID.randomUUID()).ownerType(CredentialTargetScope.TECHNICIAN).ownerId(tech1Id)
+                .credentialType(electricalCertType).status(CredentialStatus.VERIFIED)
+                .expiresAt(FIXED_NOW.plusSeconds(86400)).build();
+        CredentialEntity cred2 = CredentialEntity.builder()
+                .id(UUID.randomUUID()).ownerType(CredentialTargetScope.TECHNICIAN).ownerId(tech2Id)
+                .credentialType(secondTechType).status(CredentialStatus.VERIFIED)
+                .expiresAt(FIXED_NOW.plusSeconds(86400)).build();
+        when(credentialRepository.findByOwnerTypeAndOwnerIdInOrderByUpdatedAtDescCreatedAtDesc(
+                CredentialTargetScope.TECHNICIAN, java.util.Set.of(tech1Id, tech2Id)))
+                .thenReturn(List.of(cred1, cred2));
+        when(documentRepository.findByCredentialIdInOrderByCreatedAtAsc(any()))
+                .thenReturn(List.of(
+                        CredentialDocumentEntity.builder().id(UUID.randomUUID()).credentialId(cred1.getId())
+                                .mediaId(UUID.randomUUID()).fileName("c1.pdf").createdAt(FIXED_NOW).build(),
+                        CredentialDocumentEntity.builder().id(UUID.randomUUID()).credentialId(cred2.getId())
+                                .mediaId(UUID.randomUUID()).fileName("c2.pdf").createdAt(FIXED_NOW).build()));
+
+        CategoryEligibilityResponse splitCerts = service.evaluateCategory(providerId, electricalCategory);
+        assertThat(splitCerts.eligible()).isFalse();
+        assertThat(splitCerts.blockingReason()).contains("đạt đủ tất cả chứng chỉ bắt buộc");
+
+        // Now give Tech1 the 2nd cert too -> eligible!
+        CredentialEntity cred1Second = CredentialEntity.builder()
+                .id(UUID.randomUUID()).ownerType(CredentialTargetScope.TECHNICIAN).ownerId(tech1Id)
+                .credentialType(secondTechType).status(CredentialStatus.VERIFIED)
+                .expiresAt(FIXED_NOW.plusSeconds(86400)).build();
+        when(credentialRepository.findByOwnerTypeAndOwnerIdInOrderByUpdatedAtDescCreatedAtDesc(
+                CredentialTargetScope.TECHNICIAN, java.util.Set.of(tech1Id, tech2Id)))
+                .thenReturn(List.of(cred1, cred1Second, cred2));
+        when(documentRepository.findByCredentialIdInOrderByCreatedAtAsc(any()))
+                .thenReturn(List.of(
+                        CredentialDocumentEntity.builder().id(UUID.randomUUID()).credentialId(cred1.getId())
+                                .mediaId(UUID.randomUUID()).fileName("c1.pdf").createdAt(FIXED_NOW).build(),
+                        CredentialDocumentEntity.builder().id(UUID.randomUUID()).credentialId(cred1Second.getId())
+                                .mediaId(UUID.randomUUID()).fileName("c1b.pdf").createdAt(FIXED_NOW).build(),
+                        CredentialDocumentEntity.builder().id(UUID.randomUUID()).credentialId(cred2.getId())
+                                .mediaId(UUID.randomUUID()).fileName("c2.pdf").createdAt(FIXED_NOW).build()));
+
+        CategoryEligibilityResponse satisfied = service.evaluateCategory(providerId, electricalCategory);
+        assertThat(satisfied.eligible()).isTrue();
+
+        // Direct single-technician qualification evaluation matches Tech1 true and Tech2 false
+        when(categoryRepository.findByCodeIgnoreCase("ELECTRICAL_REPAIR")).thenReturn(Optional.of(electricalCategory));
+        when(credentialRepository.findByOwnerTypeAndOwnerIdOrderByUpdatedAtDescCreatedAtDesc(
+                CredentialTargetScope.TECHNICIAN, tech1Id)).thenReturn(List.of(cred1, cred1Second));
+        when(credentialRepository.findByOwnerTypeAndOwnerIdOrderByUpdatedAtDescCreatedAtDesc(
+                CredentialTargetScope.TECHNICIAN, tech2Id)).thenReturn(List.of(cred2));
+
+        TechnicianCategoryQualification t1Eval = service.evaluateTechnicianForCategory(tech1, "ELECTRICAL_REPAIR", FIXED_NOW);
+        TechnicianCategoryQualification t2Eval = service.evaluateTechnicianForCategory(tech2, "ELECTRICAL_REPAIR", FIXED_NOW);
+        assertThat(t1Eval.qualified()).isTrue();
+        assertThat(t2Eval.qualified()).isFalse();
+
+        // Missing policy still fails closed
         when(requirementRepository.findByCategoryIdOrderByDisplayOrderAscCreatedAtAsc(electricalCategory.getId()))
                 .thenReturn(List.of());
         electricalCategory.setPolicyVersion(3);

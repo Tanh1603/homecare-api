@@ -197,6 +197,17 @@ public class ProviderGrpcClientAdapter implements OrganizationMembershipVerifier
             UUID newTechnicianId,
             UUID providerId,
             String reason) {
+        return reassignTechnician(operationId, bookingId, newTechnicianId, providerId, reason, null, null);
+    }
+
+    public AllocateTechnicianResponse reassignTechnician(
+            UUID operationId,
+            UUID bookingId,
+            UUID newTechnicianId,
+            UUID providerId,
+            String reason,
+            UUID serviceId,
+            String deviceType) {
         ReassignTechnicianRequest.Builder builder = ReassignTechnicianRequest.newBuilder()
                 .setBookingId(bookingId.toString())
                 .setNewTechnicianId(newTechnicianId.toString())
@@ -206,6 +217,12 @@ public class ProviderGrpcClientAdapter implements OrganizationMembershipVerifier
         }
         if (providerId != null) {
             builder.setProviderId(providerId.toString());
+        }
+        if (serviceId != null) {
+            builder.setServiceId(serviceId.toString());
+        }
+        if (deviceType != null && !deviceType.isBlank()) {
+            builder.setDeviceType(deviceType);
         }
         return withInternalMetadata(providerStub)
                 .withDeadlineAfter(3, TimeUnit.SECONDS)

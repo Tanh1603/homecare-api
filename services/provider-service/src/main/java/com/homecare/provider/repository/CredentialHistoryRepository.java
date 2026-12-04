@@ -17,6 +17,9 @@ public interface CredentialHistoryRepository extends JpaRepository<CredentialHis
     List<CredentialHistoryEntity> findByOwnerTypeAndOwnerIdOrderByOccurredAtDesc(
             CredentialTargetScope ownerType, UUID ownerId);
 
+    List<CredentialHistoryEntity> findByOwnerTypeAndOwnerIdInOrderByOccurredAtDesc(
+            CredentialTargetScope ownerType, Collection<UUID> ownerIds);
+
     boolean existsByCredentialIdAndEventTypeIn(UUID credentialId, Collection<String> eventTypes);
 
     @Query("""

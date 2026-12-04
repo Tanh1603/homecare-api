@@ -23,6 +23,7 @@ import com.homecare.provider.repository.CredentialRepository;
 import com.homecare.provider.repository.ProviderRepository;
 import com.homecare.provider.repository.ServiceCategoryRepository;
 import com.homecare.provider.repository.ServiceOfferingRepository;
+import com.homecare.provider.repository.TechnicianRepository;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -41,6 +42,7 @@ class OfferingEligibilityReconciliationServiceTest {
     private CredentialRepository credentialRepository;
     private CredentialDocumentRepository documentRepository;
     private ProviderRepository providerRepository;
+    private TechnicianRepository technicianRepository;
     private ServiceOfferingRepository offeringRepository;
     private ProviderOutboxPublisher outboxPublisher;
     private OfferingEligibilityReconciliationService reconciliationService;
@@ -52,6 +54,7 @@ class OfferingEligibilityReconciliationServiceTest {
         credentialRepository = mock(CredentialRepository.class);
         documentRepository = mock(CredentialDocumentRepository.class);
         providerRepository = mock(ProviderRepository.class);
+        technicianRepository = mock(TechnicianRepository.class);
         offeringRepository = mock(ServiceOfferingRepository.class);
         outboxPublisher = mock(ProviderOutboxPublisher.class);
 
@@ -61,6 +64,7 @@ class OfferingEligibilityReconciliationServiceTest {
                 credentialRepository,
                 documentRepository,
                 providerRepository,
+                technicianRepository,
                 Clock.fixed(FIXED_NOW, ZoneOffset.UTC));
         reconciliationService = new OfferingEligibilityReconciliationService(
                 eligibilityService,

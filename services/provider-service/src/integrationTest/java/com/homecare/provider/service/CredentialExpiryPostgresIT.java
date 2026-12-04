@@ -16,11 +16,20 @@ import com.homecare.provider.entity.CredentialStatus;
 import com.homecare.provider.entity.CredentialTargetScope;
 import com.homecare.provider.entity.CredentialTypeEntity;
 import com.homecare.provider.entity.ProviderEntity;
+import com.homecare.provider.entity.Technician;
+import com.homecare.provider.organization.entity.OrgRole;
+import com.homecare.provider.organization.entity.OrganizationEntity;
+import com.homecare.provider.organization.entity.OrganizationMemberEntity;
+import com.homecare.provider.organization.entity.OrganizationStatus;
+import com.homecare.provider.organization.entity.OrganizationType;
 import com.homecare.provider.organization.entity.ProviderOutboxEventEntity;
+import com.homecare.provider.organization.repository.OrganizationMemberRepository;
+import com.homecare.provider.organization.repository.OrganizationRepository;
 import com.homecare.provider.organization.repository.ProviderOutboxEventRepository;
 import com.homecare.provider.repository.CredentialRepository;
 import com.homecare.provider.repository.CredentialTypeRepository;
 import com.homecare.provider.repository.ProviderRepository;
+import com.homecare.provider.repository.TechnicianRepository;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -69,6 +78,15 @@ class CredentialExpiryPostgresIT {
 
     @Autowired
     private ProviderRepository providerRepository;
+
+    @Autowired
+    private TechnicianRepository technicianRepository;
+
+    @Autowired
+    private OrganizationRepository organizationRepository;
+
+    @Autowired
+    private OrganizationMemberRepository organizationMemberRepository;
 
     @Autowired
     private ProviderOutboxEventRepository outboxEventRepository;
@@ -284,6 +302,176 @@ class CredentialExpiryPostgresIT {
         }
     }
 
+    @Test
+    void scheduledRunSweepsExpiredAndDueTechnicianCredentialsWithDualRecipients() {
+        List<Integer> originalThresholds = List.copyOf(credentialProperties.getReminderThresholdsDays());
+        int originalBatchSize = credentialProperties.getBatchSize();
+        List<UUID> createdCredIds = new ArrayList<>();
+        List<UUID> createdTechIds = new ArrayList<>();
+        List<UUID> createdMemberIds = new ArrayList<>();
+        List<UUID> createdOrgIds = new ArrayList<>();
+        List<UUID> createdProviderIds = new ArrayList<>();
+
+        try {
+            credentialProperties.setReminderThresholdsDays(List.of(30, 7));
+            credentialProperties.setBatchSize(50);
+
+            CredentialTypeEntity credType = credentialTypeRepository.findById(CERT_TYPE_ID).orElseThrow();
+            Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+
+            UUID orgId = UUID.randomUUID();
+            String orgOwnerSub = "owner-" + orgId;
+            String phone = "0918" + Math.abs(orgId.hashCode() % 1000000);
+            organizationRepository.saveAndFlush(OrganizationEntity.builder()
+                    .id(orgId)
+                    .name("Tech Expiry IT Org " + orgId.toString().substring(0, 6))
+                    .type(OrganizationType.SERVICE)
+                    .status(OrganizationStatus.APPROVED)
+                    .phone(phone)
+                    .city("Hồ Chí Minh")
+                    .ownerUserId(orgOwnerSub)
+                    .createdAt(now)
+                    .updatedAt(now)
+                    .build());
+            createdOrgIds.add(orgId);
+
+            OrganizationMemberEntity ownerMember = organizationMemberRepository.saveAndFlush(OrganizationMemberEntity.builder()
+                    .id(UUID.randomUUID())
+                    .organizationId(orgId)
+                    .userId(orgOwnerSub)
+                    .role(OrgRole.ORG_OWNER)
+                    .status(EntityStatus.ACTIVE.name())
+                    .joinedAt(now)
+                    .createdAt(now)
+                    .build());
+            createdMemberIds.add(ownerMember.getId());
+
+            ProviderEntity provider = providerRepository.saveAndFlush(ProviderEntity.builder()
+                    .id(orgId)
+                    .organizationId(orgId)
+                    .ownerProfileId(orgOwnerSub)
+                    .name("Tech Expiry IT Org " + orgId.toString().substring(0, 6))
+                    .phone(phone)
+                    .city("Hồ Chí Minh")
+                    .status(EntityStatus.ACTIVE.name())
+                    .ratingAvg(5.0)
+                    .reviewCount(0)
+                    .createdAt(now)
+                    .build());
+            createdProviderIds.add(provider.getId());
+
+            Technician expiredTech = technicianRepository.saveAndFlush(Technician.builder()
+                    .id(UUID.randomUUID())
+                    .profileId("tech-sub-" + UUID.randomUUID())
+                    .providerId(orgId)
+                    .fullName("KTV Nguyễn Văn Hùng")
+                    .specialties("ELECTRICAL_REPAIR")
+                    .experienceYears(5)
+                    .ratingAvg(5.0)
+                    .activeAllocations(0)
+                    .status(EntityStatus.ACTIVE.name())
+                    .isOnline(true)
+                    .createdAt(now)
+                    .build());
+            createdTechIds.add(expiredTech.getId());
+
+            Technician reminderTech = technicianRepository.saveAndFlush(Technician.builder()
+                    .id(UUID.randomUUID())
+                    .profileId("tech-sub-" + UUID.randomUUID())
+                    .providerId(orgId)
+                    .fullName("KTV Trần Minh Đức")
+                    .specialties("ELECTRICAL_REPAIR")
+                    .experienceYears(3)
+                    .ratingAvg(4.9)
+                    .activeAllocations(0)
+                    .status(EntityStatus.ACTIVE.name())
+                    .isOnline(true)
+                    .createdAt(now)
+                    .build());
+            createdTechIds.add(reminderTech.getId());
+
+            CredentialEntity expiredCred = credentialRepository.saveAndFlush(CredentialEntity.builder()
+                    .id(UUID.randomUUID())
+                    .ownerType(CredentialTargetScope.TECHNICIAN)
+                    .ownerId(expiredTech.getId())
+                    .credentialType(credType)
+                    .status(CredentialStatus.VERIFIED)
+                    .expiresAt(now.minus(2, ChronoUnit.DAYS))
+                    .renewalReminderStage(7)
+                    .createdAt(now.minusSeconds(600))
+                    .updatedAt(now.minusSeconds(600))
+                    .build());
+            createdCredIds.add(expiredCred.getId());
+
+            CredentialEntity due7dCred = credentialRepository.saveAndFlush(CredentialEntity.builder()
+                    .id(UUID.randomUUID())
+                    .ownerType(CredentialTargetScope.TECHNICIAN)
+                    .ownerId(reminderTech.getId())
+                    .credentialType(credType)
+                    .status(CredentialStatus.VERIFIED)
+                    .expiresAt(now.plus(5, ChronoUnit.DAYS))
+                    .renewalReminderStage(0)
+                    .createdAt(now.minusSeconds(600))
+                    .updatedAt(now.minusSeconds(600))
+                    .build());
+            createdCredIds.add(due7dCred.getId());
+
+            credentialExpiryWorker.scheduledRun();
+
+            CredentialEntity updatedExpired = credentialRepository.findById(expiredCred.getId()).orElseThrow();
+            assertThat(updatedExpired.getExpiredNotifiedAt()).isNotNull();
+
+            CredentialEntity updatedDue7d = credentialRepository.findById(due7dCred.getId()).orElseThrow();
+            assertThat(updatedDue7d.getRenewalReminderStage()).isEqualTo(7);
+
+            List<ProviderOutboxEventEntity> expiredEvents = allOutboxEventsFor(Set.of(expiredCred.getId()));
+            assertThat(expiredEvents)
+                    .hasSize(1)
+                    .allSatisfy(event -> {
+                        assertThat(event.getEventType()).isEqualTo(DomainEventContracts.CREDENTIAL_EXPIRED);
+                        assertThat(event.getPayloadJson()).contains("\"ownerType\":\"TECHNICIAN\"");
+                        assertThat(event.getPayloadJson()).contains(expiredTech.getId().toString());
+                        assertThat(event.getPayloadJson()).contains("KTV Nguyễn Văn Hùng");
+                        assertThat(event.getPayloadJson()).contains(expiredTech.getProfileId());
+                        assertThat(event.getPayloadJson()).contains(orgOwnerSub);
+                    });
+
+            List<ProviderOutboxEventEntity> reminderEvents = allOutboxEventsFor(Set.of(due7dCred.getId()));
+            assertThat(reminderEvents)
+                    .hasSize(1)
+                    .allSatisfy(event -> {
+                        assertThat(event.getEventType()).isEqualTo(DomainEventContracts.CREDENTIAL_RENEWAL_REMINDER);
+                        assertThat(event.getPayloadJson()).contains("\"7_DAYS\"");
+                        assertThat(event.getPayloadJson()).contains("\"ownerType\":\"TECHNICIAN\"");
+                        assertThat(event.getPayloadJson()).contains(reminderTech.getId().toString());
+                        assertThat(event.getPayloadJson()).contains(reminderTech.getProfileId());
+                        assertThat(event.getPayloadJson()).contains(orgOwnerSub);
+                    });
+        } finally {
+            List<ProviderOutboxEventEntity> techEvents = allOutboxEventsFor(Set.copyOf(createdCredIds));
+            if (!techEvents.isEmpty()) {
+                outboxEventRepository.deleteAll(techEvents);
+            }
+            if (!createdCredIds.isEmpty()) {
+                credentialRepository.deleteAllById(createdCredIds);
+            }
+            if (!createdTechIds.isEmpty()) {
+                technicianRepository.deleteAllById(createdTechIds);
+            }
+            if (!createdProviderIds.isEmpty()) {
+                providerRepository.deleteAllById(createdProviderIds);
+            }
+            if (!createdMemberIds.isEmpty()) {
+                organizationMemberRepository.deleteAllById(createdMemberIds);
+            }
+            if (!createdOrgIds.isEmpty()) {
+                organizationRepository.deleteAllById(createdOrgIds);
+            }
+            credentialProperties.setReminderThresholdsDays(originalThresholds);
+            credentialProperties.setBatchSize(originalBatchSize);
+        }
+    }
+
     private CredentialEntity createVerifiedCredential(
             CredentialTypeEntity credType,
             Instant expiresAt,
@@ -324,6 +512,12 @@ class CredentialExpiryPostgresIT {
     private List<ProviderOutboxEventEntity> outboxEventsFor(Set<UUID> credIds) {
         return outboxEventRepository.findAll().stream()
                 .filter(e -> DomainEventContracts.CREDENTIAL_RENEWAL_REMINDER.equals(e.getEventType()))
+                .filter(e -> credIds.contains(e.getAggregateId()))
+                .collect(Collectors.toList());
+    }
+
+    private List<ProviderOutboxEventEntity> allOutboxEventsFor(Set<UUID> credIds) {
+        return outboxEventRepository.findAll().stream()
                 .filter(e -> credIds.contains(e.getAggregateId()))
                 .collect(Collectors.toList());
     }

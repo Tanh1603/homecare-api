@@ -15,6 +15,7 @@ import com.homecare.provider.entity.CredentialHistoryEntity;
 import com.homecare.provider.entity.CredentialStatus;
 import com.homecare.provider.entity.CredentialTargetScope;
 import com.homecare.provider.entity.ProviderEntity;
+import com.homecare.provider.entity.Technician;
 import com.homecare.provider.exception.ProviderErrorCode;
 import com.homecare.provider.media.ProviderMediaAdapter;
 import com.homecare.provider.organization.dto.OrganizationDtos.AddMemberRequest;
@@ -43,6 +44,7 @@ import com.homecare.provider.repository.CredentialDocumentRepository;
 import com.homecare.provider.repository.CredentialHistoryRepository;
 import com.homecare.provider.repository.CredentialRepository;
 import com.homecare.provider.repository.ProviderRepository;
+import com.homecare.provider.repository.TechnicianRepository;
 import com.homecare.provider.service.PlatformGovernanceService;
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -83,6 +85,7 @@ public class OrganizationDomainService {
     private final CredentialRepository credentialRepository;
     private final CredentialDocumentRepository credentialDocumentRepository;
     private final CredentialHistoryRepository credentialHistoryRepository;
+    private final TechnicianRepository technicianRepository;
     private final SupabaseRoleClient supabaseRoleClient;
     private final PlatformGovernanceService governanceService;
     private final ProviderMediaAdapter mediaAdapter;
@@ -398,7 +401,10 @@ public class OrganizationDomainService {
         }
         EvidenceMatch credentialMatch = findCredentialObjectKeyMatch(orgId, objectKey);
         if (credentialMatch.matched()) {
-            if (!authorized.canManageServices()) {
+            boolean allowed = credentialMatch.technicianScoped()
+                    ? (authorized.canManageServices() || authorized.canManageTechnicians())
+                    : authorized.canManageServices();
+            if (!allowed) {
                 throw new DomainException(ProviderErrorCode.ORG_ROLE_FORBIDDEN,
                         "Service management permission is required to access credential evidence.");
             }
@@ -424,9 +430,12 @@ public class OrganizationDomainService {
         if (containsMediaId(org.getIdentityEvidenceRefs(), target)) {
             return;
         }
-        boolean matchedQualification = matchesCredentialEvidence(orgId, target);
-        if (matchedQualification) {
-            if (!authorized.canManageServices()) {
+        EvidenceMatch mediaMatch = matchesCredentialEvidence(orgId, target);
+        if (mediaMatch.matched()) {
+            boolean allowed = mediaMatch.technicianScoped()
+                    ? (authorized.canManageServices() || authorized.canManageTechnicians())
+                    : authorized.canManageServices();
+            if (!allowed) {
                 throw new DomainException(ProviderErrorCode.ORG_ROLE_FORBIDDEN,
                         "Service management permission is required to access credential evidence.");
             }
@@ -455,26 +464,24 @@ public class OrganizationDomainService {
     private EvidenceMatch findCredentialObjectKeyMatch(UUID orgId, String objectKey) {
         return providerRepository.findByOrganizationId(orgId)
                 .map(provider -> {
-                    List<UUID> credIds = credentialRepository
-                            .findByOwnerTypeAndOwnerIdOrderByUpdatedAtDescCreatedAtDesc(
-                                    CredentialTargetScope.ORGANIZATION, provider.getId())
-                            .stream()
-                            .map(CredentialEntity::getId)
-                            .toList();
-                    if (!credIds.isEmpty()) {
-                        for (CredentialDocumentEntity doc : credentialDocumentRepository
-                                .findByCredentialIdInOrderByCreatedAtAsc(credIds)) {
+                    EvidenceScopeData scopeData = loadEvidenceScopeData(provider);
+                    for (CredentialEntity cred : scopeData.allCreds()) {
+                        for (CredentialDocumentEntity doc : scopeData.docsByCred().getOrDefault(cred.getId(), List.of())) {
                             if (objectKey.equals(doc.getObjectKey())) {
-                                return new EvidenceMatch(true, trimToNull(doc.getBucket()));
+                                return new EvidenceMatch(
+                                        true,
+                                        trimToNull(doc.getBucket()),
+                                        cred.getOwnerType() == CredentialTargetScope.TECHNICIAN);
                             }
                         }
                     }
-                    for (CredentialHistoryEntity h : credentialHistoryRepository
-                            .findByOwnerTypeAndOwnerIdOrderByOccurredAtDesc(
-                                    CredentialTargetScope.ORGANIZATION, provider.getId())) {
+                    for (CredentialHistoryEntity h : scopeData.allHistory()) {
                         EvidenceMatch match = findObjectKeyMatch(h.getDocumentsJson(), objectKey);
                         if (match.matched()) {
-                            return match;
+                            return new EvidenceMatch(
+                                    true,
+                                    match.bucket(),
+                                    h.getOwnerType() == CredentialTargetScope.TECHNICIAN);
                         }
                     }
                     return EvidenceMatch.NONE;
@@ -482,56 +489,90 @@ public class OrganizationDomainService {
                 .orElse(EvidenceMatch.NONE);
     }
 
-    private boolean matchesCredentialEvidence(UUID orgId, String targetMediaId) {
+    private EvidenceMatch matchesCredentialEvidence(UUID orgId, String targetMediaId) {
         return providerRepository.findByOrganizationId(orgId)
                 .map(provider -> {
-                    List<UUID> credIds = credentialRepository
-                            .findByOwnerTypeAndOwnerIdOrderByUpdatedAtDescCreatedAtDesc(
-                                    CredentialTargetScope.ORGANIZATION, provider.getId())
-                            .stream()
-                            .map(CredentialEntity::getId)
-                            .toList();
-                    boolean inCurrent = !credIds.isEmpty() && credentialDocumentRepository
-                            .findByCredentialIdInOrderByCreatedAtAsc(credIds)
-                            .stream()
-                            .anyMatch(d -> targetMediaId.equals(d.getMediaId() != null ? d.getMediaId().toString() : null));
-                    if (inCurrent) {
-                        return true;
+                    EvidenceScopeData scopeData = loadEvidenceScopeData(provider);
+                    for (CredentialEntity cred : scopeData.allCreds()) {
+                        for (CredentialDocumentEntity doc : scopeData.docsByCred().getOrDefault(cred.getId(), List.of())) {
+                            if (targetMediaId.equals(doc.getMediaId() != null ? doc.getMediaId().toString() : null)) {
+                                return new EvidenceMatch(
+                                        true,
+                                        trimToNull(doc.getBucket()),
+                                        cred.getOwnerType() == CredentialTargetScope.TECHNICIAN);
+                            }
+                        }
                     }
-                    return credentialHistoryRepository
-                            .findByOwnerTypeAndOwnerIdOrderByOccurredAtDesc(
-                                    CredentialTargetScope.ORGANIZATION, provider.getId())
-                            .stream()
-                            .anyMatch(h -> containsMediaId(h.getDocumentsJson(), targetMediaId));
+                    for (CredentialHistoryEntity h : scopeData.allHistory()) {
+                        if (containsMediaId(h.getDocumentsJson(), targetMediaId)) {
+                            return new EvidenceMatch(
+                                    true,
+                                    null,
+                                    h.getOwnerType() == CredentialTargetScope.TECHNICIAN);
+                        }
+                    }
+                    return EvidenceMatch.NONE;
                 })
-                .orElse(false);
+                .orElse(EvidenceMatch.NONE);
     }
 
     private boolean isImmutableCredentialEvidence(UUID orgId, String objectKey) {
         return providerRepository.findByOrganizationId(orgId)
                 .map(provider -> {
-                    List<UUID> auditedCredIds = credentialRepository
-                            .findByOwnerTypeAndOwnerIdOrderByUpdatedAtDescCreatedAtDesc(
-                                    CredentialTargetScope.ORGANIZATION, provider.getId())
-                            .stream()
-                            .filter(c -> c.getStatus() != CredentialStatus.PENDING || c.getVerifiedAt() != null)
-                            .map(CredentialEntity::getId)
-                            .toList();
-                    boolean inAuditedCurrent = !auditedCredIds.isEmpty() && credentialDocumentRepository
-                            .findByCredentialIdInOrderByCreatedAtAsc(auditedCredIds)
-                            .stream()
-                            .anyMatch(d -> objectKey.equals(d.getObjectKey()));
-                    if (inAuditedCurrent) {
-                        return true;
+                    EvidenceScopeData scopeData = loadEvidenceScopeData(provider);
+                    for (CredentialEntity cred : scopeData.allCreds()) {
+                        if (cred.getStatus() != CredentialStatus.PENDING || cred.getVerifiedAt() != null) {
+                            for (CredentialDocumentEntity doc : scopeData.docsByCred().getOrDefault(cred.getId(), List.of())) {
+                                if (objectKey.equals(doc.getObjectKey())) {
+                                    return true;
+                                }
+                            }
+                        }
                     }
-                    return credentialHistoryRepository
-                            .findByOwnerTypeAndOwnerIdOrderByOccurredAtDesc(
-                                    CredentialTargetScope.ORGANIZATION, provider.getId())
-                            .stream()
+                    return scopeData.allHistory().stream()
                             .filter(h -> Set.of("VERIFIED", "REJECTED", "REVOKED").contains(h.getEventType()))
                             .anyMatch(h -> findObjectKeyMatch(h.getDocumentsJson(), objectKey).matched());
                 })
                 .orElse(false);
+    }
+
+    private record EvidenceScopeData(
+            List<CredentialEntity> allCreds,
+            Map<UUID, List<CredentialDocumentEntity>> docsByCred,
+            List<CredentialHistoryEntity> allHistory) {}
+
+    private EvidenceScopeData loadEvidenceScopeData(ProviderEntity provider) {
+        List<CredentialEntity> orgCreds = credentialRepository
+                .findByOwnerTypeAndOwnerIdOrderByUpdatedAtDescCreatedAtDesc(
+                        CredentialTargetScope.ORGANIZATION, provider.getId());
+        List<UUID> techIds = technicianRepository.findByProviderIdOrderByCreatedAtAsc(provider.getId()).stream()
+                .map(Technician::getId)
+                .toList();
+        List<CredentialEntity> techCreds = techIds.isEmpty()
+                ? List.of()
+                : credentialRepository.findByOwnerTypeAndOwnerIdInOrderByUpdatedAtDescCreatedAtDesc(
+                        CredentialTargetScope.TECHNICIAN, techIds);
+
+        List<CredentialEntity> allCreds = new java.util.ArrayList<>(orgCreds.size() + techCreds.size());
+        allCreds.addAll(orgCreds);
+        allCreds.addAll(techCreds);
+
+        List<UUID> credIds = allCreds.stream().map(CredentialEntity::getId).toList();
+        Map<UUID, List<CredentialDocumentEntity>> docsByCred = credIds.isEmpty()
+                ? Map.of()
+                : credentialDocumentRepository.findByCredentialIdInOrderByCreatedAtAsc(credIds).stream()
+                        .collect(java.util.stream.Collectors.groupingBy(CredentialDocumentEntity::getCredentialId));
+
+        List<CredentialHistoryEntity> orgHistory = credentialHistoryRepository
+                .findByOwnerTypeAndOwnerIdOrderByOccurredAtDesc(CredentialTargetScope.ORGANIZATION, provider.getId());
+        List<CredentialHistoryEntity> techHistory = techIds.isEmpty()
+                ? List.of()
+                : credentialHistoryRepository.findByOwnerTypeAndOwnerIdInOrderByOccurredAtDesc(
+                        CredentialTargetScope.TECHNICIAN, techIds);
+        List<CredentialHistoryEntity> allHistory = new java.util.ArrayList<>(orgHistory.size() + techHistory.size());
+        allHistory.addAll(orgHistory);
+        allHistory.addAll(techHistory);
+        return new EvidenceScopeData(allCreds, docsByCred, allHistory);
     }
 
     private OrganizationEntity loadAuthorizedOrganization(UUID orgId, String userId, boolean isAdmin) {
@@ -560,6 +601,11 @@ public class OrganizationDomainService {
         boolean canManageServices() {
             return isAdmin || (role != null
                     && OrgRolePermissionMapper.permissionsFor(role.name()).contains(RbacConstants.PERM_SERVICE_MANAGE));
+        }
+
+        boolean canManageTechnicians() {
+            return isAdmin || (role != null
+                    && OrgRolePermissionMapper.permissionsFor(role.name()).contains(RbacConstants.PERM_TECHNICIAN_MANAGE));
         }
 
         boolean canManageOrganization() {
@@ -668,8 +714,12 @@ public class OrganizationDomainService {
         return trimmed.isEmpty() ? null : trimmed;
     }
 
-    private record EvidenceMatch(boolean matched, String bucket) {
-        private static final EvidenceMatch NONE = new EvidenceMatch(false, null);
+    private record EvidenceMatch(boolean matched, String bucket, boolean technicianScoped) {
+        private static final EvidenceMatch NONE = new EvidenceMatch(false, null, false);
+
+        EvidenceMatch(boolean matched, String bucket) {
+            this(matched, bucket, false);
+        }
     }
 
     private static String sanitizeUserPrefix(String userId) {

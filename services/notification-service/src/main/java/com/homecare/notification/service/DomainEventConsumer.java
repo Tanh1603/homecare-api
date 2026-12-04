@@ -576,8 +576,16 @@ public class DomainEventConsumer {
                     String credTypeName = firstNonBlank(stringField(data, "credentialTypeName"), "Chứng chỉ chuyên môn");
                     String formattedExpiry = formatVietnamDate(stringField(data, "expiresAt"));
                     String expiryClause = formattedExpiry.isBlank() ? "" : " vào ngày " + formattedExpiry;
-                    Map<String, String> meta = lifecycleData("credentialId", stringField(data, "credentialId"),
-                            "/org/services?tab=qualifications#qualifications");
+                    boolean techScoped = "TECHNICIAN".equalsIgnoreCase(stringField(data, "ownerType"));
+                    String techName = stringField(data, "technicianName");
+                    String techClause = techScoped && techName != null && !techName.isBlank()
+                            ? " của kỹ thuật viên " + techName
+                            : (techScoped ? " của kỹ thuật viên" : "");
+                    String technicianId = stringField(data, "technicianId");
+                    String deeplink = techScoped && technicianId != null && !technicianId.isBlank()
+                            ? "/org/workforce?techId=" + technicianId
+                            : "/org/services?tab=qualifications#qualifications";
+                    Map<String, String> meta = lifecycleData("credentialId", stringField(data, "credentialId"), deeplink);
                     recordForRecipients(
                             eventId,
                             eventType,
@@ -585,14 +593,22 @@ public class DomainEventConsumer {
                             "recipientProfileIds",
                             null,
                             "Chứng chỉ sắp hết hạn",
-                            "Chứng chỉ " + credTypeName + " sẽ hết hạn" + expiryClause
+                            "Chứng chỉ " + credTypeName + techClause + " sẽ hết hạn" + expiryClause
                                     + ". Vui lòng nộp bản gia hạn để không gián đoạn dịch vụ.",
                             meta);
                 }
                 case DomainEventContracts.CREDENTIAL_EXPIRED -> {
                     String credTypeName = firstNonBlank(stringField(data, "credentialTypeName"), "Chứng chỉ chuyên môn");
-                    Map<String, String> meta = lifecycleData("credentialId", stringField(data, "credentialId"),
-                            "/org/services?tab=qualifications#qualifications");
+                    boolean techScoped = "TECHNICIAN".equalsIgnoreCase(stringField(data, "ownerType"));
+                    String techName = stringField(data, "technicianName");
+                    String techClause = techScoped && techName != null && !techName.isBlank()
+                            ? " của kỹ thuật viên " + techName
+                            : (techScoped ? " của kỹ thuật viên" : "");
+                    String technicianId = stringField(data, "technicianId");
+                    String deeplink = techScoped && technicianId != null && !technicianId.isBlank()
+                            ? "/org/workforce?techId=" + technicianId
+                            : "/org/services?tab=qualifications#qualifications";
+                    Map<String, String> meta = lifecycleData("credentialId", stringField(data, "credentialId"), deeplink);
                     recordForRecipients(
                             eventId,
                             eventType,
@@ -600,8 +616,8 @@ public class DomainEventConsumer {
                             "recipientProfileIds",
                             null,
                             "Chứng chỉ đã hết hạn hiệu lực",
-                            "Chứng chỉ " + credTypeName
-                                    + " đã hết hạn. Các dịch vụ liên quan đã tạm ngưng hiển thị cho tới khi được gia hạn và duyệt lại.",
+                            "Chứng chỉ " + credTypeName + techClause
+                                    + " đã hết hạn. Các dịch vụ hoặc điều phối liên quan sẽ bị hạn chế cho tới khi được gia hạn và duyệt lại.",
                             meta);
                 }
                 case DomainEventContracts.OFFERING_DEACTIVATED -> {
@@ -609,6 +625,10 @@ public class DomainEventConsumer {
                     String reasonCode = stringField(data, "reason");
                     String reasonText = switch (reasonCode) {
                         case "CREDENTIAL_EXPIRED" -> "do chứng chỉ chuyên môn đã hết hạn.";
+                        case "TECHNICIAN_CREDENTIAL_EXPIRED" -> "do chứng chỉ kỹ thuật viên phụ trách đã hết hạn.";
+                        case "TECHNICIAN_CREDENTIAL_REVOKED" -> "do chứng chỉ kỹ thuật viên phụ trách đã bị thu hồi.";
+                        case "TECHNICIAN_CREDENTIAL_REJECTED" -> "do chứng chỉ kỹ thuật viên phụ trách bị từ chối.";
+                        case "TECHNICIAN_UPDATED", "TECHNICIAN_DEACTIVATED" -> "do thay đổi trạng thái hoặc chuyên môn kỹ thuật viên phụ trách.";
                         case "CATEGORY_POLICY_UPDATED" -> "do chính sách chứng chỉ của danh mục vừa được cập nhật.";
                         case "CREDENTIAL_REVOKED" -> "do chứng chỉ liên quan đã bị thu hồi.";
                         case "CREDENTIAL_REJECTED" -> "do chứng chỉ liên quan bị từ chối.";

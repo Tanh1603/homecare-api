@@ -43,6 +43,7 @@ import com.homecare.provider.repository.CredentialRepository;
 import com.homecare.provider.repository.CredentialTypeRepository;
 import com.homecare.provider.repository.ProviderRepository;
 import com.homecare.provider.repository.ServiceOfferingRepository;
+import com.homecare.provider.repository.TechnicianRepository;
 import com.homecare.provider.service.CredentialExpiryWorker.ExpirySweepSummary;
 import com.homecare.provider.service.CredentialService.CredentialDocumentInput;
 import com.homecare.provider.service.CredentialService.UpsertCredentialRequest;
@@ -438,6 +439,7 @@ class CredentialExpiryWorkerTest {
         CredentialRepository repoMock = mock(CredentialRepository.class);
         CredentialDocumentRepository docMock = mock(CredentialDocumentRepository.class);
         CredentialHistoryRepository historyMock = mock(CredentialHistoryRepository.class);
+        TechnicianRepository techRepoMock = mock(TechnicianRepository.class);
         ProviderOutboxPublisher failingOutbox = mock(ProviderOutboxPublisher.class);
         ProviderCredentialProperties props = new ProviderCredentialProperties();
         props.setReminderThresholdsDays(List.of(30, 7));
@@ -465,6 +467,7 @@ class CredentialExpiryWorkerTest {
                 repoMock,
                 docMock,
                 historyMock,
+                techRepoMock,
                 reconciliationService,
                 failingOutbox,
                 props,

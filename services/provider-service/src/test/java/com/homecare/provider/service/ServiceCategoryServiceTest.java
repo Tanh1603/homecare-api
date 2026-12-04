@@ -115,7 +115,7 @@ class ServiceCategoryServiceTest {
     }
 
     @Test
-    void createSyncsInlineRequirementsAndBlocksActiveRequiredTechnicianScopeUntil033() {
+    void createAndActivateCategoryWithRequiredTechnicianScopeSucceedsAndReconcilesIn033() {
         UUID orgCertId = UUID.randomUUID();
         UUID techCertId = UUID.randomUUID();
         CredentialTypeEntity orgCert = CredentialTypeEntity.builder()
@@ -139,50 +139,34 @@ class ServiceCategoryServiceTest {
         when(categoryRepository.save(any(ServiceCategoryEntity.class))).thenAnswer(inv -> inv.getArgument(0));
         when(requirementRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        // Active publish with required TECHNICIAN requirement is blocked in 03.1
-        assertThatThrownBy(() -> service.createCategory(
+        // Active publish with required TECHNICIAN requirement is enabled in MVP-03.03
+        AdminServiceCategoryResponse activeCat = service.createCategory(
                 new CreateServiceCategoryRequest(
                         "SOLAR_PANEL_CARE", "Lắp đặt & bảo trì điện mặt trời", null, null, null, "sun",
                         8, true, null, 7, 90, 30, CategoryRiskLevel.MEDIUM,
                         List.of(
                                 new CategoryRequirementInput(orgCertId, CredentialTargetScope.ORGANIZATION, true, true, 1),
                                 new CategoryRequirementInput(techCertId, CredentialTargetScope.TECHNICIAN, true, true, 2))),
-                "admin-1"))
-                .isInstanceOf(DomainException.class)
-                .extracting("errorCode")
-                .isEqualTo(CommonErrorCode.CONFLICT.name());
-
-        // Saving as INACTIVE draft with required TECHNICIAN requirement is permitted for preview
-        AdminServiceCategoryResponse draft = service.createCategory(
-                new CreateServiceCategoryRequest(
-                        "SOLAR_PANEL_CARE", "Lắp đặt & bảo trì điện mặt trời", null, null, null, "sun",
-                        8, false, null, 7, 90, 30, CategoryRiskLevel.MEDIUM,
-                        List.of(
-                                new CategoryRequirementInput(orgCertId, CredentialTargetScope.ORGANIZATION, true, true, 1),
-                                new CategoryRequirementInput(techCertId, CredentialTargetScope.TECHNICIAN, true, true, 2))),
                 "admin-1");
-        assertThat(draft.active()).isFalse();
-        assertThat(draft.requiresQualification()).isTrue();
-        assertThat(draft.riskLevel()).isEqualTo(CategoryRiskLevel.MEDIUM);
-        assertThat(draft.requirements()).hasSize(2);
+        assertThat(activeCat.active()).isTrue();
+        assertThat(activeCat.requiresQualification()).isTrue();
+        assertThat(activeCat.riskLevel()).isEqualTo(CategoryRiskLevel.MEDIUM);
+        assertThat(activeCat.requirements()).hasSize(2);
 
-        // Activating later via status toggle is still blocked while required TECHNICIAN requirement exists
         ServiceCategoryEntity storedDraft = ServiceCategoryEntity.builder()
-                .id(draft.id())
+                .id(activeCat.id())
                 .code("SOLAR_PANEL_CARE")
                 .name("Lắp đặt & bảo trì điện mặt trời")
                 .active(false)
                 .requiresQualification(true)
                 .riskLevel(CategoryRiskLevel.MEDIUM)
                 .build();
-        when(categoryRepository.findById(draft.id())).thenReturn(Optional.of(storedDraft));
-        when(requirementRepository.existsByCategoryIdAndTargetScopeAndRequiredTrue(
-                draft.id(), CredentialTargetScope.TECHNICIAN)).thenReturn(true);
+        when(categoryRepository.findById(activeCat.id())).thenReturn(Optional.of(storedDraft));
+        when(categoryRepository.saveAndFlush(any(ServiceCategoryEntity.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        assertThatThrownBy(() -> service.updateCategoryStatus(draft.id(), true, null, "admin-1"))
-                .isInstanceOf(DomainException.class)
-                .extracting("errorCode")
-                .isEqualTo(CommonErrorCode.CONFLICT.name());
+        AdminServiceCategoryResponse activated = service.updateCategoryStatus(activeCat.id(), true, null, "admin-1");
+        assertThat(activated.active()).isTrue();
+        verify(reconciliationService).reconcileCategoryOfferings(eq("SOLAR_PANEL_CARE"), eq("CATEGORY_POLICY_UPDATED"), eq(1), any());
     }
 
     @Test

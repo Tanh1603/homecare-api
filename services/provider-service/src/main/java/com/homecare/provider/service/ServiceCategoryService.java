@@ -45,8 +45,6 @@ public class ServiceCategoryService {
     private static final int MAX_DESCRIPTION_LENGTH = 500;
     private static final int MAX_ICON_NAME_LENGTH = 60;
     private static final int MAX_THUMBNAIL_URL_LENGTH = 500;
-    private static final String TECH_SCOPE_PUBLISH_ERROR =
-            "Chưa thể kích hoạt danh mục có hồ sơ bắt buộc dành cho Kỹ thuật viên trong MVP-03.1 (tính năng thuộc MVP-03.3). Vui lòng để danh mục ở trạng thái Tạm ngưng hoặc chuyển sang phạm vi Doanh nghiệp.";
 
     private final ServiceCategoryRepository categoryRepository;
     private final ServiceOfferingRepository offeringRepository;
@@ -486,10 +484,6 @@ public class ServiceCategoryService {
         if (expectedVersion != null && existing.getVersion() != null && !expectedVersion.equals(existing.getVersion())) {
             throw new ObjectOptimisticLockingFailureException(ServiceCategoryEntity.class, id);
         }
-        if (active && requirementRepository.existsByCategoryIdAndTargetScopeAndRequiredTrue(
-                existing.getId(), CredentialTargetScope.TECHNICIAN)) {
-            throw new DomainException(CommonErrorCode.CONFLICT, TECH_SCOPE_PUBLISH_ERROR);
-        }
         Instant now = clock.instant();
         existing.setActive(active);
         existing.setUpdatedAt(now);
@@ -568,9 +562,6 @@ public class ServiceCategoryService {
             boolean requiresExpiry = input.requiresExpiry() != null
                     ? input.requiresExpiry()
                     : type.isDefaultRequiresExpiry();
-            if (targetActive && scope == CredentialTargetScope.TECHNICIAN && required) {
-                throw new DomainException(CommonErrorCode.CONFLICT, TECH_SCOPE_PUBLISH_ERROR);
-            }
             String key = type.getId() + ":" + scope.name();
             if (!dedupKeys.add(key)) {
                 throw new DomainException(
