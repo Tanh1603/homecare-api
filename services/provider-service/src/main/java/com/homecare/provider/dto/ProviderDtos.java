@@ -1,5 +1,8 @@
 package com.homecare.provider.dto;
 
+import com.homecare.provider.entity.CompatibilityEvaluationStatus;
+import com.homecare.provider.entity.CompatibilityMode;
+import com.homecare.provider.entity.DeviceCompatibilitySpec;
 import com.homecare.provider.entity.InspectionFeePolicy;
 import com.homecare.provider.entity.PublicationStatus;
 import com.homecare.provider.entity.ServiceCategoryFieldType;
@@ -17,6 +20,17 @@ import java.util.Map;
 import java.util.UUID;
 
 public final class ProviderDtos {
+
+    public record DeviceCompatibilityCheckRequest(
+            String deviceType,
+            String brand,
+            String model,
+            Map<String, Object> specs) {}
+
+    public record DeviceCompatibilityCheckResponse(
+            CompatibilityEvaluationStatus status,
+            List<String> reasons,
+            List<String> missingSpecKeys) {}
 
     public record OfferingAttributeDetailDto(
             String code,
@@ -53,7 +67,35 @@ public final class ProviderDtos {
             UUID thumbnailMediaId,
             Boolean clearThumbnail,
             List<UUID> galleryMediaIds,
-            Map<String, Object> attributes) {
+            Map<String, Object> attributes,
+            CompatibilityMode compatibilityMode,
+            DeviceCompatibilitySpec deviceCompatibility) {
+        public OfferingInput(UUID providerId,
+                String name,
+                String category,
+                String description,
+                Long basePrice,
+                Integer estimatedDurationMinutes,
+                Boolean active,
+                ServicePriceType priceType,
+                Long inspectionFee,
+                InspectionFeePolicy inspectionFeePolicy,
+                Integer workmanshipDurationDays,
+                PublicationStatus publicationStatus,
+                String shortDescription,
+                String includedWork,
+                String excludedWork,
+                String preparationNotes,
+                UUID thumbnailMediaId,
+                Boolean clearThumbnail,
+                List<UUID> galleryMediaIds,
+                Map<String, Object> attributes) {
+            this(providerId, name, category, description, basePrice, estimatedDurationMinutes, active,
+                    priceType, inspectionFee, inspectionFeePolicy, workmanshipDurationDays,
+                    publicationStatus, shortDescription, includedWork, excludedWork, preparationNotes,
+                    thumbnailMediaId, clearThumbnail, galleryMediaIds, attributes, null, null);
+        }
+
         public OfferingInput(UUID providerId,
                 String name,
                 String category,
@@ -188,7 +230,45 @@ public final class ProviderDtos {
             String thumbnailUrl,
             List<OfferingMediaItemDto> galleryMedia,
             Map<String, Object> attributes,
-            List<OfferingAttributeDetailDto> attributeDetails) {
+            List<OfferingAttributeDetailDto> attributeDetails,
+            CompatibilityMode compatibilityMode,
+            DeviceCompatibilitySpec deviceCompatibility) {
+        public ServiceOfferingResponse(
+                UUID id,
+                UUID providerId,
+                String providerName,
+                String name,
+                String category,
+                String description,
+                long basePrice,
+                int estimatedDurationMinutes,
+                boolean active,
+                ServicePriceType priceType,
+                Long inspectionFee,
+                InspectionFeePolicy inspectionFeePolicy,
+                boolean inspectionFeeAuditFlag,
+                String inspectionFeeWarning,
+                int workmanshipDurationDays,
+                int priceVersion,
+                List<CoverageAreaItem> coverageAreas,
+                PublicationStatus publicationStatus,
+                String shortDescription,
+                String includedWork,
+                String excludedWork,
+                String preparationNotes,
+                UUID thumbnailMediaId,
+                String thumbnailUrl,
+                List<OfferingMediaItemDto> galleryMedia,
+                Map<String, Object> attributes,
+                List<OfferingAttributeDetailDto> attributeDetails) {
+            this(id, providerId, providerName, name, category, description, basePrice, estimatedDurationMinutes, active,
+                    priceType, inspectionFee, inspectionFeePolicy, inspectionFeeAuditFlag, inspectionFeeWarning,
+                    workmanshipDurationDays, priceVersion, coverageAreas, publicationStatus,
+                    shortDescription, includedWork, excludedWork, preparationNotes,
+                    thumbnailMediaId, thumbnailUrl, galleryMedia, attributes, attributeDetails,
+                    CompatibilityMode.NOT_APPLICABLE, DeviceCompatibilitySpec.empty());
+        }
+
         public ServiceOfferingResponse(
                 UUID id,
                 UUID providerId,

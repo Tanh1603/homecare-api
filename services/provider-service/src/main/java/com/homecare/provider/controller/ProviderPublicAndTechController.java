@@ -12,6 +12,8 @@ import com.homecare.common.web.PageResponse;
 import com.homecare.common.web.servlet.ServletApiResponseFactory;
 import com.homecare.provider.dto.ProviderDtos.CoverageAreaItem;
 import com.homecare.provider.dto.ProviderDtos.CreateScheduleWindowRequest;
+import com.homecare.provider.dto.ProviderDtos.DeviceCompatibilityCheckRequest;
+import com.homecare.provider.dto.ProviderDtos.DeviceCompatibilityCheckResponse;
 import com.homecare.provider.dto.ProviderDtos.ProviderResponse;
 import com.homecare.provider.dto.ProviderDtos.ScheduleWindowResponse;
 import com.homecare.provider.dto.ProviderDtos.ServiceOfferingResponse;
@@ -104,6 +106,22 @@ public class ProviderPublicAndTechController {
         return ResponseEntity.ok(responseFactory.ok(
                 ApiMessages.RETRIEVED,
                 service.getPublicOrOwnedOffering(serviceId, optionalActor),
+                httpRequest));
+    }
+
+    @PostMapping("/services/{serviceId}/compatibility-check")
+    public ResponseEntity<ApiResponse<DeviceCompatibilityCheckResponse>> checkServiceCompatibility(
+            @PathVariable UUID serviceId,
+            @RequestBody DeviceCompatibilityCheckRequest body,
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
+            HttpServletRequest httpRequest) {
+        ActorContext optionalActor = jwt != null
+                ? ActorContextResolver.resolve(jwt, ActorContextResolver.parseOrganizationId(rawOrgId), accessPolicy)
+                : null;
+        return ResponseEntity.ok(responseFactory.ok(
+                ApiMessages.RETRIEVED,
+                service.checkOfferingCompatibility(serviceId, body, optionalActor),
                 httpRequest));
     }
 

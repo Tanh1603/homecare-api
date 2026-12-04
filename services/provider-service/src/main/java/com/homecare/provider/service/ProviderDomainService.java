@@ -15,6 +15,8 @@ import com.homecare.provider.config.ProviderScheduleProperties;
 import com.homecare.provider.security.ProviderAccessPolicy;
 import com.homecare.provider.dto.ProviderDtos.CoverageAreaItem;
 import com.homecare.provider.dto.ProviderDtos.CreateScheduleWindowRequest;
+import com.homecare.provider.dto.ProviderDtos.DeviceCompatibilityCheckRequest;
+import com.homecare.provider.dto.ProviderDtos.DeviceCompatibilityCheckResponse;
 import com.homecare.provider.dto.ProviderDtos.OfferingAttributeDetailDto;
 import com.homecare.provider.dto.ProviderDtos.OfferingInput;
 import com.homecare.provider.dto.ProviderDtos.OfferingMediaItemDto;
@@ -30,6 +32,8 @@ import com.homecare.provider.dto.ProviderDtos.TechnicianResponse;
 import com.homecare.provider.dto.ProviderDtos.UpdateScheduleWindowRequest;
 import com.homecare.provider.dto.ProviderDtos.UpsertServiceCoverageRequest;
 import com.homecare.provider.dto.RecurringScheduleDtos.ScheduleConflictItem;
+import com.homecare.provider.entity.CompatibilityMode;
+import com.homecare.provider.entity.DeviceCompatibilitySpec;
 import com.homecare.provider.entity.InspectionFeePolicy;
 import com.homecare.provider.entity.OfferingMediaItem;
 import com.homecare.provider.entity.ProviderAllocationOperation;
@@ -428,6 +432,18 @@ public class ProviderDomainService {
                     categoryChanged));
         }
 
+        if (id == null || input.compatibilityMode() != null || input.deviceCompatibility() != null || categoryChanged) {
+            CompatibilityMode nextMode = input.compatibilityMode() != null
+                    ? input.compatibilityMode()
+                    : (categoryChanged ? CompatibilityMode.NOT_APPLICABLE : item.getCompatibilityMode());
+            DeviceCompatibilitySpec rawSpec = input.deviceCompatibility() != null
+                    ? input.deviceCompatibility()
+                    : (categoryChanged ? DeviceCompatibilitySpec.empty() : item.getDeviceCompatibility());
+            item.setCompatibilityMode(nextMode != null ? nextMode : CompatibilityMode.NOT_APPLICABLE);
+            item.setDeviceCompatibility(compatibilityEvaluator.validateAndNormalize(
+                    category.getId(), item.getCompatibilityMode(), rawSpec));
+        }
+
         item.transitionTo(targetStatus);
         if (item.getPublicationStatus() == PublicationStatus.PUBLISHED) {
             assertOfferingPublishable(item, providerEntity, category);
@@ -569,6 +585,7 @@ public class ProviderDomainService {
         if (category != null) {
             reasons.addAll(attributeValidator.evaluateRequiredForPublish(category.getId(), item.getAttributes()));
         }
+        reasons.addAll(compatibilityEvaluator.evaluatePublishReadiness(item));
         return reasons;
     }
 
@@ -1059,6 +1076,7 @@ public class ProviderDomainService {
     private final ServiceCategoryRepository categoryRepository;
     private final ServiceCategoryFieldRepository categoryFieldRepository;
     private final DynamicOfferingAttributeValidator attributeValidator;
+    private final DeviceCompatibilityEvaluator compatibilityEvaluator;
     private final ProviderScheduleProperties scheduleProperties;
     private final Clock clock;
 
@@ -1082,15 +1100,26 @@ public class ProviderDomainService {
 
     @Transactional(readOnly = true)
     public ServiceOfferingResponse getPublicOrOwnedOffering(UUID serviceId, ActorContext optionalActor) {
+        return toOfferingResponse(resolvePublicOrOwnedOfferingEntity(serviceId, optionalActor));
+    }
+
+    @Transactional(readOnly = true)
+    public DeviceCompatibilityCheckResponse checkOfferingCompatibility(
+            UUID serviceId, DeviceCompatibilityCheckRequest request, ActorContext optionalActor) {
+        ServiceOffering offering = resolvePublicOrOwnedOfferingEntity(serviceId, optionalActor);
+        return compatibilityEvaluator.evaluate(offering, request);
+    }
+
+    private ServiceOffering resolvePublicOrOwnedOfferingEntity(UUID serviceId, ActorContext optionalActor) {
         ServiceOffering offering = offeringRepository.findById(serviceId)
                 .orElseThrow(() -> new DomainException(ProviderErrorCode.SERVICE_NOT_FOUND));
         if (isPubliclyDiscoverable(offering)) {
-            return toOfferingResponse(offering);
+            return offering;
         }
         if (optionalActor != null) {
             try {
                 requireProviderManager(offering.getProviderId(), optionalActor);
-                return toOfferingResponse(offering);
+                return offering;
             } catch (DomainException ignored) {
                 // Hide unpublished/ineligible offering details from non-owners
             }
@@ -2259,7 +2288,9 @@ public class ProviderDomainService {
                 o.getThumbnailUrl(),
                 galleryDtos,
                 rawAttrs,
-                attrDetails);
+                attrDetails,
+                o.getCompatibilityMode() != null ? o.getCompatibilityMode() : CompatibilityMode.NOT_APPLICABLE,
+                o.getDeviceCompatibility() != null ? o.getDeviceCompatibility() : DeviceCompatibilitySpec.empty());
     }
 
     private ProviderManageProfileResponse toManageProfileResponse(ProviderEntity p) {

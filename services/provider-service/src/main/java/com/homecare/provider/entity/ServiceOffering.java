@@ -75,6 +75,16 @@ public class ServiceOffering {
     @Builder.Default
     private Map<String, Object> attributes = new LinkedHashMap<>();
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "compatibility_mode", nullable = false, length = 30)
+    @Builder.Default
+    private CompatibilityMode compatibilityMode = CompatibilityMode.NOT_APPLICABLE;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "device_compatibility", nullable = false, columnDefinition = "jsonb")
+    @Builder.Default
+    private DeviceCompatibilitySpec deviceCompatibility = DeviceCompatibilitySpec.empty();
+
     @Column(name = "base_price", nullable = false)
     private long basePrice;
 
@@ -137,6 +147,12 @@ public class ServiceOffering {
         if (this.attributes == null) {
             this.attributes = new LinkedHashMap<>();
         }
+        if (this.compatibilityMode == null) {
+            this.compatibilityMode = CompatibilityMode.NOT_APPLICABLE;
+        }
+        if (this.deviceCompatibility == null) {
+            this.deviceCompatibility = DeviceCompatibilitySpec.empty();
+        }
     }
 
     @PreUpdate
@@ -150,6 +166,12 @@ public class ServiceOffering {
         }
         if (this.attributes == null) {
             this.attributes = new LinkedHashMap<>();
+        }
+        if (this.compatibilityMode == null) {
+            this.compatibilityMode = CompatibilityMode.NOT_APPLICABLE;
+        }
+        if (this.deviceCompatibility == null) {
+            this.deviceCompatibility = DeviceCompatibilitySpec.empty();
         }
     }
 }

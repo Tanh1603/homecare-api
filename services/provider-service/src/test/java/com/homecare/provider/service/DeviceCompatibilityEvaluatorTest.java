@@ -1,0 +1,139 @@
+package com.homecare.provider.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.homecare.common.error.CommonErrorCode;
+import com.homecare.common.error.DomainException;
+import com.homecare.common.security.AccessMode;
+import com.homecare.common.security.ActorContext;
+import com.homecare.common.security.RbacConstants;
+import com.homecare.provider.dto.ProviderDtos.CoverageAreaItem;
+import com.homecare.provider.dto.ProviderDtos.DeviceCompatibilityCheckRequest;
+import com.homecare.provider.dto.ProviderDtos.OfferingInput;
+import com.homecare.provider.dto.ProviderDtos.ServiceOfferingResponse;
+import com.homecare.provider.dto.ProviderDtos.UpsertServiceCoverageRequest;
+import com.homecare.provider.entity.CompatibilityEvaluationStatus;
+import com.homecare.provider.entity.CompatibilityMode;
+import com.homecare.provider.entity.DeviceCompatibilitySpec;
+import com.homecare.provider.entity.DeviceCompatibilitySpec.DeviceAttributeRule;
+import com.homecare.provider.entity.InspectionFeePolicy;
+import com.homecare.provider.entity.PublicationStatus;
+import com.homecare.provider.entity.ServicePriceType;
+import com.homecare.provider.media.ProviderMediaAdapter;
+import com.homecare.provider.organization.service.SupabaseRoleClient;
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
+@SpringBootTest
+@ActiveProfiles("test")
+class DeviceCompatibilityEvaluatorTest {
+
+    @Autowired
+    private ProviderDomainService providerDomainService;
+
+    @MockitoBean
+    private ProviderMediaAdapter mediaAdapter;
+
+    @MockitoBean
+    private SupabaseRoleClient supabaseRoleClient;
+
+    @AfterEach
+    void tearDown() {
+        SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    void restrictedCompatibilityReusesDynamicFieldLinksAndDistinguishesCompatibleIncompatibleUnknown() {
+        ActorContext orgActor = new ActorContext(
+                "demo-organization", AccessMode.ORGANIZATION, ProviderDataInitializer.PROVIDER_1_ID,
+                Set.of(RbacConstants.ROLE_ORGANIZATION), Set.of(),
+                Set.of(RbacConstants.ORG_ROLE_OWNER), Set.of(RbacConstants.PERM_SERVICE_MANAGE));
+
+        // Linked field code that does not exist in category must be rejected
+        assertThatThrownBy(() -> providerDomainService.saveOffering(null, new OfferingInput(
+                ProviderDataInitializer.PROVIDER_1_ID, "Vệ sinh AC chuyên sâu", "AC_CLEANING_MAINTENANCE",
+                "Chi tiết", 280_000L, 60, false, ServicePriceType.FIXED, null,
+                InspectionFeePolicy.NO_FEE, 14, PublicationStatus.DRAFT,
+                "Vệ sinh AC công suất lớn", null, null, null, null, false, List.of(),
+                Map.of("capacity_btu", 18000),
+                CompatibilityMode.RESTRICTED,
+                new DeviceCompatibilitySpec(
+                        List.of("AIR_CONDITIONER"),
+                        List.of("Daikin", "Panasonic"),
+                        List.of(new DeviceAttributeRule(
+                                "cooling_capacity_btu", "nonexistent_field", "LTE_LINKED",
+                                null, null, null, null)))), orgActor))
+                .isInstanceOf(DomainException.class)
+                .satisfies(ex -> assertThat(((DomainException) ex).errorCode()).isEqualTo(CommonErrorCode.VALIDATION_FAILED.name()));
+
+        // Valid restricted configuration linking dynamic field 'capacity_btu' and 'inverter_supported'
+        ServiceOfferingResponse draft = providerDomainService.saveOffering(null, new OfferingInput(
+                ProviderDataInitializer.PROVIDER_1_ID, "Vệ sinh AC Inverter ≤ 18000 BTU", "AC_CLEANING_MAINTENANCE",
+                "Chi tiết vệ sinh dàn lạnh/dàn nóng", 280_000L, 60, false, ServicePriceType.FIXED, null,
+                InspectionFeePolicy.NO_FEE, 14, PublicationStatus.DRAFT,
+                "Vệ sinh AC Inverter chuyên dụng", null, null, null, null, false, List.of(),
+                Map.of("capacity_btu", 18000, "inverter_supported", false),
+                CompatibilityMode.RESTRICTED,
+                new DeviceCompatibilitySpec(
+                        List.of("AIR_CONDITIONER"),
+                        List.of("Daikin", "Panasonic"),
+                        List.of(
+                                new DeviceAttributeRule("cooling_capacity_btu", "capacity_btu", null, null, null, null, null),
+                                new DeviceAttributeRule("inverter", "inverter_supported", null, null, null, null, null)))), orgActor);
+
+        providerDomainService.replaceOfferingCoverage(
+                draft.id(),
+                new UpsertServiceCoverageRequest(List.of(new CoverageAreaItem("79", "PROVINCE", true))),
+                orgActor);
+        ServiceOfferingResponse published = providerDomainService.publishOffering(draft.id(), orgActor);
+        assertThat(published.compatibilityMode()).isEqualTo(CompatibilityMode.RESTRICTED);
+
+        // 1. Compatible device (Daikin, 12000 BTU <= 18000, inverter=false)
+        var compatible = providerDomainService.checkOfferingCompatibility(published.id(),
+                new DeviceCompatibilityCheckRequest(
+                        "AIR_CONDITIONER", "Daikin", "FTC35",
+                        Map.of("cooling_capacity_btu", 12000, "inverter", false)), null);
+        assertThat(compatible.status()).isEqualTo(CompatibilityEvaluationStatus.COMPATIBLE);
+
+        // 2. Wrong brand -> INCOMPATIBLE even if other specs are missing (mismatch takes precedence over unknown)
+        var wrongBrand = providerDomainService.checkOfferingCompatibility(published.id(),
+                new DeviceCompatibilityCheckRequest("AIR_CONDITIONER", "Casper", null, null), null);
+        assertThat(wrongBrand.status()).isEqualTo(CompatibilityEvaluationStatus.INCOMPATIBLE);
+
+        // 3. Capacity > 18000 BTU -> INCOMPATIBLE
+        var overCapacity = providerDomainService.checkOfferingCompatibility(published.id(),
+                new DeviceCompatibilityCheckRequest(
+                        "AIR_CONDITIONER", "Daikin", "FTKY",
+                        Map.of("cooling_capacity_btu", 24000, "inverter", false)), null);
+        assertThat(overCapacity.status()).isEqualTo(CompatibilityEvaluationStatus.INCOMPATIBLE);
+
+        // 4. Missing device specs on compatible type + brand -> UNKNOWN (not falsely COMPATIBLE)
+        var missingSpecs = providerDomainService.checkOfferingCompatibility(published.id(),
+                new DeviceCompatibilityCheckRequest("AIR_CONDITIONER", "Panasonic", null, null), null);
+        assertThat(missingSpecs.status()).isEqualTo(CompatibilityEvaluationStatus.UNKNOWN);
+        assertThat(missingSpecs.missingSpecKeys()).containsExactlyInAnyOrder("cooling_capacity_btu", "inverter");
+
+        // 5. Offering with ALL_OF_SUPPORTED_TYPES matches deviceType without extra specs
+        ServiceOfferingResponse broad = providerDomainService.saveOffering(null, new OfferingInput(
+                ProviderDataInitializer.PROVIDER_1_ID, "Vệ sinh mọi máy lạnh", "AC_CLEANING_MAINTENANCE",
+                "Chi tiết", 220_000L, 45, false, ServicePriceType.FIXED, null,
+                InspectionFeePolicy.NO_FEE, 14, PublicationStatus.DRAFT,
+                "Áp dụng mọi hãng điều hòa", null, null, null, null, false, List.of(),
+                Map.of(),
+                CompatibilityMode.ALL_OF_SUPPORTED_TYPES,
+                new DeviceCompatibilitySpec(List.of("AIR_CONDITIONER"), List.of(), List.of())), orgActor);
+        var matchBroad = providerDomainService.checkOfferingCompatibility(broad.id(),
+                new DeviceCompatibilityCheckRequest("AIR_CONDITIONER", "Casper", null, null), orgActor);
+        assertThat(matchBroad.status()).isEqualTo(CompatibilityEvaluationStatus.COMPATIBLE);
+    }
+}
