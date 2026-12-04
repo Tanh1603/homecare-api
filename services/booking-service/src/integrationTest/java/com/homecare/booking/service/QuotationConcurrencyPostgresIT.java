@@ -2,6 +2,7 @@ package com.homecare.booking.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -18,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -61,6 +63,9 @@ class QuotationConcurrencyPostgresIT {
     @Autowired
     private BookingRepository bookingRepository;
 
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
     @Test
     void concurrentAcceptOnSameQuotationCreatesExactlyOneRepairBooking() throws Exception {
         String customer = "cust-concurrent-" + UUID.randomUUID();
@@ -96,6 +101,9 @@ class QuotationConcurrencyPostgresIT {
                         List.of(new QuotationItemInput("LABOR", "Sửa bo mạch inverter", 1, 450_000L)),
                         Instant.now().plus(2, ChronoUnit.DAYS),
                         true));
+        Instant quoteCreatedAt = jdbcTemplate.queryForObject(
+                "SELECT created_at FROM quotations WHERE id = ?", Timestamp.class, quote.id()).toInstant();
+        assertThat(quote.createdAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(quoteCreatedAt);
 
         CountDownLatch ready = new CountDownLatch(2);
         CountDownLatch start = new CountDownLatch(1);
@@ -136,5 +144,9 @@ class QuotationConcurrencyPostgresIT {
         assertThat(finalReq.status()).isEqualTo("BOOKED");
         assertThat(finalReq.repairBookingId()).isNotNull();
         assertThat(bookingRepository.findById(finalReq.repairBookingId())).isPresent();
+        assertThat(jdbcTemplate.queryForObject("SELECT created_at FROM quotations WHERE id = ?",
+                Timestamp.class, quote.id()).toInstant()).isEqualTo(quoteCreatedAt);
+        assertThat(jdbcTemplate.queryForObject("SELECT accepted_at FROM quotations WHERE id = ?",
+                Timestamp.class, quote.id())).isNotNull();
     }
 }

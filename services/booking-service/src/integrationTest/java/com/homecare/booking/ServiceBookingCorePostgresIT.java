@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.sql.Connection;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -87,6 +88,12 @@ class ServiceBookingCorePostgresIT {
                         true, 700_000L, null, null, null, providerId, null, "100 Nguyễn Huệ", "Kêu to",
                         null, null, "CREDIT_FULL"));
         assertThat(sr.inspectionFeeWarningFlag()).isTrue();
+        Instant createdAt = jdbcTemplate.queryForObject(
+                "SELECT created_at FROM service_requests WHERE id = ?", Timestamp.class, sr.id()).toInstant();
+        assertThat(sr.createdAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(createdAt);
+        assertThat(sr.updatedAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(
+                jdbcTemplate.queryForObject("SELECT updated_at FROM service_requests WHERE id = ?",
+                        Timestamp.class, sr.id()).toInstant());
 
         // DB CHECK constraints reject invalid policy & fallback_count > 3
         assertThatThrownBy(() -> jdbcTemplate.update(
@@ -140,5 +147,9 @@ class ServiceBookingCorePostgresIT {
         var expireSummary = ttlWorker.processTimeouts(future25h.plus(7, ChronoUnit.DAYS).plus(1, ChronoUnit.HOURS));
         assertThat(expireSummary.expiredRequests()).isGreaterThanOrEqualTo(1);
         assertThat(serviceRequestRepository.findById(sr.id()).orElseThrow().getStatus()).isEqualTo("EXPIRED");
+        assertThat(jdbcTemplate.queryForObject("SELECT created_at FROM service_requests WHERE id = ?",
+                Timestamp.class, sr.id()).toInstant()).isEqualTo(createdAt);
+        assertThat(jdbcTemplate.queryForObject("SELECT updated_at FROM service_requests WHERE id = ?",
+                Timestamp.class, sr.id())).isNotNull();
     }
 }

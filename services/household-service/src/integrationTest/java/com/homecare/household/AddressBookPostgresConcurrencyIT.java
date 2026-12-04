@@ -3,6 +3,9 @@ package com.homecare.household;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -87,6 +90,12 @@ class AddressBookPostgresConcurrencyIT {
 
         UserAddressResponse addr1 = addressBookService.createAddress("conc-user",
                 new CreateUserAddressRequest("Home", "An", "0901", "10 Hai Ba Trung", wardCode, 10.78, 106.69, true));
+        Instant addressCreatedAt = jdbcTemplate.queryForObject(
+                "SELECT created_at FROM user_addresses WHERE id = ?", Timestamp.class, addr1.id()).toInstant();
+        assertThat(addr1.createdAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(addressCreatedAt);
+        assertThat(addr1.updatedAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(
+                jdbcTemplate.queryForObject("SELECT updated_at FROM user_addresses WHERE id = ?",
+                        Timestamp.class, addr1.id()).toInstant());
 
         // Concurrent first-default createAddress for a brand-new user returns DomainException(409) instead of HTTP 500
         ExecutorService firstPool = Executors.newFixedThreadPool(2);
@@ -154,13 +163,30 @@ class AddressBookPostgresConcurrencyIT {
         // Household lifecycle + update sync + soft delete cleanup on real Postgres
         HouseholdResponse h = householdDomainService.createHousehold("conc-user",
                 new CreateHouseholdRequest("Nha chinh", null, null, addr1.id()));
+        Instant householdCreatedAt = jdbcTemplate.queryForObject(
+                "SELECT created_at FROM households WHERE id = ?", Timestamp.class, h.id()).toInstant();
+        assertThat(h.createdAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(householdCreatedAt);
+        assertThat(h.updatedAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(
+                jdbcTemplate.queryForObject("SELECT updated_at FROM households WHERE id = ?",
+                        Timestamp.class, h.id()).toInstant());
         assertThatThrownBy(() -> householdDomainService.assignHouseholdServiceAddress("other-user", h.id(), addr1.id()))
                 .isInstanceOf(DomainException.class);
 
-        addressBookService.updateAddress("conc-user", addr1.id(),
+        UserAddressResponse updatedAddress = addressBookService.updateAddress("conc-user", addr1.id(),
                 new UpdateUserAddressRequest(null, null, null, "99 Nguyen Trai", null, null, null));
+        assertThat(jdbcTemplate.queryForObject("SELECT created_at FROM user_addresses WHERE id = ?",
+                Timestamp.class, addr1.id()).toInstant()).isEqualTo(addressCreatedAt);
+        assertThat(updatedAddress.updatedAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(
+                jdbcTemplate.queryForObject("SELECT updated_at FROM user_addresses WHERE id = ?",
+                        Timestamp.class, addr1.id()).toInstant());
         String expectedFormatted = addressBookService.getAddress("conc-user", addr1.id()).formattedAddress();
-        assertThat(householdDomainService.getHousehold("conc-user", h.id()).address()).isEqualTo(expectedFormatted);
+        HouseholdResponse syncedHousehold = householdDomainService.getHousehold("conc-user", h.id());
+        assertThat(syncedHousehold.address()).isEqualTo(expectedFormatted);
+        assertThat(jdbcTemplate.queryForObject("SELECT created_at FROM households WHERE id = ?",
+                Timestamp.class, h.id()).toInstant()).isEqualTo(householdCreatedAt);
+        assertThat(syncedHousehold.updatedAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(
+                jdbcTemplate.queryForObject("SELECT updated_at FROM households WHERE id = ?",
+                        Timestamp.class, h.id()).toInstant());
 
         addressBookService.deleteAddress("conc-user", addr1.id());
         HouseholdResponse afterDelete = householdDomainService.getHousehold("conc-user", h.id());

@@ -11,7 +11,9 @@ import com.homecare.media.repository.MediaProcessedEventRepository;
 import com.homecare.media.service.MediaLifecycleService;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
+import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -26,6 +28,7 @@ import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -66,6 +69,9 @@ class MediaLifecyclePostgresIT {
     @Autowired
     private DataSource dataSource;
 
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
     @BeforeAll
     static void migrate(@Autowired DataSource dataSource) {
         Flyway.configure()
@@ -87,7 +93,13 @@ class MediaLifecyclePostgresIT {
         InitUploadResponse init = lifecycleService.initUpload("user-it", new InitUploadRequest(
                 "PRIVATE_IMAGE", "it.png", "image/png", (long) png.length, null));
         lifecycleService.storeLocalFallbackObject(init.bucket(), init.objectKey(), png);
-        lifecycleService.confirmUpload(init.mediaId(), "user-it");
+        var confirmed = lifecycleService.confirmUpload(init.mediaId(), "user-it");
+        Instant createdAt = jdbcTemplate.queryForObject(
+                "SELECT created_at FROM media_assets WHERE id = ?", Timestamp.class, init.mediaId()).toInstant();
+        assertThat(confirmed.createdAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(createdAt);
+        assertThat(confirmed.updatedAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(
+                jdbcTemplate.queryForObject("SELECT updated_at FROM media_assets WHERE id = ?",
+                        Timestamp.class, init.mediaId()).toInstant());
 
         UUID reservationId = UUID.randomUUID();
         lifecycleService.reserveMedia(reservationId, List.of(init.mediaId()), "user-it", null,
@@ -115,6 +127,11 @@ class MediaLifecyclePostgresIT {
                     .isEqualTo(MediaStatus.ATTACHED);
             assertThat(processedEventRepository.existsById(eventId)).isTrue();
         });
+        var attached = lifecycleService.getMetadata(init.mediaId(), "user-it", false);
+        assertThat(attached.createdAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(createdAt);
+        assertThat(attached.updatedAt().truncatedTo(ChronoUnit.MICROS)).isEqualTo(
+                jdbcTemplate.queryForObject("SELECT updated_at FROM media_assets WHERE id = ?",
+                        Timestamp.class, init.mediaId()).toInstant());
     }
 
     @Test
