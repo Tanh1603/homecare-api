@@ -1,5 +1,6 @@
 package com.homecare.provider.entity;
 
+import com.homecare.persistence.audit.AuditedTimestampEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -10,13 +11,13 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
-import java.time.Instant;
 import java.util.UUID;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import lombok.experimental.SuperBuilder;
 
 @Entity
 @Table(
@@ -26,10 +27,10 @@ import lombok.Setter;
                 columnNames = { "category_id", "credential_type_id", "target_scope" }))
 @Getter
 @Setter
-@Builder
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class CategoryRequirementEntity {
+public class CategoryRequirementEntity extends AuditedTimestampEntity {
 
     @Id
     private UUID id;
@@ -57,10 +58,4 @@ public class CategoryRequirementEntity {
     @Column(name = "display_order", nullable = false)
     @Builder.Default
     private int displayOrder = 0;
-
-    @Column(name = "created_at", nullable = false)
-    private Instant createdAt;
-
-    @Column(name = "updated_at", nullable = false)
-    private Instant updatedAt;
 }

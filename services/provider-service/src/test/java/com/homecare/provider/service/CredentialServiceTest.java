@@ -135,14 +135,12 @@ class CredentialServiceTest {
         var created = service.createCredentialType(
                 new SaveCredentialTypeRequest(
                         " solar_safe_cert ", "Chứng chỉ an toàn điện mặt trời", "Mô tả",
-                        CredentialTargetScope.ORGANIZATION, true, true),
-                "admin-1");
+                        CredentialTargetScope.ORGANIZATION, true, true));
         assertThat(created.code()).isEqualTo("SOLAR_SAFE_CERT");
 
         when(credentialTypeRepository.existsByCodeIgnoreCase("SOLAR_SAFE_CERT")).thenReturn(true);
         assertThatThrownBy(() -> service.createCredentialType(
-                new SaveCredentialTypeRequest("SOLAR_SAFE_CERT", "Dup", null, null, null, null),
-                "admin-1"))
+                new SaveCredentialTypeRequest("SOLAR_SAFE_CERT", "Dup", null, null, null, null)))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo(CommonErrorCode.CONFLICT.name());

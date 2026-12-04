@@ -12,6 +12,7 @@ rootProject.name = 'homecare-api'
 
 include(
     'libs:common-web',
+    'libs:common-persistence',
     'libs:grpc-contracts',
     'services:gateway-service',
     'services:household-service',

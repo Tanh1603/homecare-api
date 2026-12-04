@@ -192,7 +192,7 @@ public class CredentialService {
     }
 
     @Transactional
-    public CredentialTypeResponse createCredentialType(SaveCredentialTypeRequest req, String adminUserId) {
+    public CredentialTypeResponse createCredentialType(SaveCredentialTypeRequest req) {
         if (req == null) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Request body is required.");
         }
@@ -207,7 +207,6 @@ public class CredentialService {
         }
         String name = validateRequiredText(req.name(), 150, "name");
         String description = validateOptionalText(req.description(), 500, "description");
-        Instant now = clock.instant();
         CredentialTypeEntity saved = credentialTypeRepository.save(CredentialTypeEntity.builder()
                 .id(UUID.randomUUID())
                 .code(code)
@@ -218,16 +217,13 @@ public class CredentialService {
                         : CredentialTargetScope.ORGANIZATION)
                 .defaultRequiresExpiry(req.defaultRequiresExpiry() == null || req.defaultRequiresExpiry())
                 .active(req.active() == null || req.active())
-                .createdAt(now)
-                .updatedAt(now)
-                .createdBy(adminUserId)
-                .updatedBy(adminUserId)
                 .build());
+        credentialTypeRepository.flush();
         return toTypeResponse(saved, 0L);
     }
 
     @Transactional
-    public CredentialTypeResponse updateCredentialType(UUID id, SaveCredentialTypeRequest req, String adminUserId) {
+    public CredentialTypeResponse updateCredentialType(UUID id, SaveCredentialTypeRequest req) {
         if (req == null) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Request body is required.");
         }
@@ -252,9 +248,8 @@ public class CredentialService {
         if (req.active() != null) {
             existing.setActive(req.active());
         }
-        existing.setUpdatedAt(clock.instant());
-        existing.setUpdatedBy(adminUserId);
         CredentialTypeEntity saved = credentialTypeRepository.save(existing);
+        credentialTypeRepository.flush();
         long linkedCount = requirementRepository.findByCredentialTypeId(saved.getId()).size();
         return toTypeResponse(saved, linkedCount);
     }
@@ -412,7 +407,7 @@ public class CredentialService {
         }
 
         List<CredentialDocumentEntity> preparedDocs = buildCredentialDocumentEntities(
-                credId, actorUserId, now, resolvedSubmission.plannedDocs(), reservedByMediaId);
+                credId, actorUserId, resolvedSubmission.plannedDocs(), reservedByMediaId);
 
         CredentialEntity entity = existing != null
                 ? existing
@@ -421,8 +416,6 @@ public class CredentialService {
                         .ownerType(ownerType)
                         .ownerId(ownerId)
                         .credentialType(type)
-                        .createdAt(now)
-                        .createdBy(actorUserId)
                         .build();
 
         boolean resetReminderCycle = existing == null
@@ -445,10 +438,9 @@ public class CredentialService {
             entity.setRenewalReminderStage(0);
             entity.setExpiredNotifiedAt(null);
         }
-        entity.setUpdatedAt(now);
-        entity.setUpdatedBy(actorUserId);
 
         CredentialEntity saved = credentialRepository.save(entity);
+        credentialRepository.flush();
 
         if (existing != null) {
             documentRepository.deleteByCredentialId(saved.getId());
@@ -654,9 +646,8 @@ public class CredentialService {
             cred.setRenewalReminderStage(0);
             cred.setExpiredNotifiedAt(null);
         }
-        cred.setUpdatedAt(now);
-        cred.setUpdatedBy(adminUserId);
         CredentialEntity saved = credentialRepository.save(cred);
+        credentialRepository.flush();
 
         CredentialHistorySupport.appendHistory(
                 historyRepository, objectMapper, saved, decision.name(), saved.getRejectionReason(), adminUserId, docs, now);
@@ -1206,7 +1197,6 @@ public class CredentialService {
     private List<CredentialDocumentEntity> buildCredentialDocumentEntities(
             UUID credId,
             String actorUserId,
-            Instant now,
             List<ResolvedDocPlan> plans,
             Map<UUID, AuthoritativeMediaItem> reservedByMediaId) {
         List<CredentialDocumentEntity> result = new ArrayList<>(plans.size());
@@ -1214,8 +1204,7 @@ public class CredentialService {
             CredentialDocumentEntity.CredentialDocumentEntityBuilder builder = CredentialDocumentEntity.builder()
                     .id(UUID.randomUUID())
                     .credentialId(credId)
-                    .uploadedBy(actorUserId)
-                    .createdAt(now);
+                    .uploadedBy(actorUserId);
             if (plan.newMediaIdToReserve() != null) {
                 AuthoritativeMediaItem media = reservedByMediaId.get(plan.newMediaIdToReserve());
                 builder.mediaId(media.mediaId())

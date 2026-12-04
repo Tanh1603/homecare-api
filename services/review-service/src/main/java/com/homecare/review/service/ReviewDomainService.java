@@ -454,7 +454,7 @@ public class ReviewDomainService {
             review.setComment(input.comment().trim());
         }
         review.setUpdatedAt(Instant.now());
-        return toResponse(reviewRepository.save(review));
+        return toResponse(reviewRepository.saveAndFlush(review));
     }
 
     @Transactional

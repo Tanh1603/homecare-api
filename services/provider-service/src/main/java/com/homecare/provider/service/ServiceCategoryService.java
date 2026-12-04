@@ -312,7 +312,7 @@ public class ServiceCategoryService {
         Instant now = clock.instant();
         UUID id = UUID.randomUUID();
         List<CategoryRequirementEntity> preparedReqs = req.requirements() != null
-                ? buildAndValidateRequirements(id, req.requirements(), active, now)
+                ? buildAndValidateRequirements(id, req.requirements())
                 : List.of();
         boolean requiresQual = preparedReqs.stream().anyMatch(CategoryRequirementEntity::isRequired);
         if (req.requiresQualification() != null && req.requiresQualification() != requiresQual) {
@@ -339,13 +339,10 @@ public class ServiceCategoryService {
                 .minWorkmanshipDays(minDays)
                 .maxWorkmanshipDays(maxDays)
                 .defaultWorkmanshipDays(defaultDays)
-                .createdAt(now)
-                .updatedAt(now)
-                .createdBy(adminUserId)
-                .updatedBy(adminUserId)
                 .build();
 
         ServiceCategoryEntity saved = categoryRepository.save(entity);
+        categoryRepository.flush();
         List<CategoryRequirementEntity> savedReqs = List.of();
         if (!preparedReqs.isEmpty()) {
             savedReqs = requirementRepository.saveAll(preparedReqs);
@@ -402,7 +399,7 @@ public class ServiceCategoryService {
         List<CategoryRequirementEntity> finalReqs;
         if (req.requirements() != null) {
             List<CategoryRequirementEntity> nextReqs = buildAndValidateRequirements(
-                    existing.getId(), req.requirements(), existing.isActive(), now);
+                    existing.getId(), req.requirements());
             entityManager.lock(existing, LockModeType.OPTIMISTIC_FORCE_INCREMENT);
             requirementRepository.deleteByCategoryId(existing.getId());
             requirementRepository.flush();
@@ -453,8 +450,6 @@ public class ServiceCategoryService {
             }
         }
 
-        existing.setUpdatedAt(now);
-        existing.setUpdatedBy(adminUserId);
         ServiceCategoryEntity saved = categoryRepository.saveAndFlush(existing);
 
         if (clearThumbnail && previousMediaId != null) {
@@ -478,7 +473,7 @@ public class ServiceCategoryService {
 
     @Transactional
     public AdminServiceCategoryResponse updateCategoryStatus(
-            UUID id, boolean active, Long expectedVersion, String adminUserId) {
+            UUID id, boolean active, Long expectedVersion) {
         ServiceCategoryEntity existing = categoryRepository.findById(id)
                 .orElseThrow(() -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "Service category not found."));
         if (expectedVersion != null && existing.getVersion() != null && !expectedVersion.equals(existing.getVersion())) {
@@ -486,8 +481,6 @@ public class ServiceCategoryService {
         }
         Instant now = clock.instant();
         existing.setActive(active);
-        existing.setUpdatedAt(now);
-        existing.setUpdatedBy(adminUserId);
         ServiceCategoryEntity saved = categoryRepository.saveAndFlush(existing);
         List<CategoryRequirementResponse> reqs = requirementRepository
                 .findByCategoryIdOrderByDisplayOrderAscCreatedAtAsc(saved.getId()).stream()
@@ -529,9 +522,7 @@ public class ServiceCategoryService {
 
     private List<CategoryRequirementEntity> buildAndValidateRequirements(
             UUID categoryId,
-            List<CategoryRequirementInput> inputs,
-            boolean targetActive,
-            Instant now) {
+            List<CategoryRequirementInput> inputs) {
         if (inputs.isEmpty()) {
             return List.of();
         }
@@ -576,8 +567,6 @@ public class ServiceCategoryService {
                     .required(required)
                     .requiresExpiry(requiresExpiry)
                     .displayOrder(input.displayOrder() != null ? input.displayOrder() : idx)
-                    .createdAt(now)
-                    .updatedAt(now)
                     .build());
             idx++;
         }

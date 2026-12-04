@@ -9,9 +9,14 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.test.context.ActiveProfiles;
 
 import com.homecare.common.error.DomainException;
@@ -62,6 +67,18 @@ class ProviderDomainServiceTest {
 
     @Autowired
     private CredentialTypeRepository credentialTypeRepository;
+
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
+
+    private static void authenticateAs(String subject, String role) {
+        Jwt jwt = new Jwt("test-token", Instant.now(), Instant.now().plusSeconds(3600),
+                java.util.Map.of("alg", "HS256"), java.util.Map.of("sub", subject));
+        SecurityContextHolder.getContext().setAuthentication(
+                new JwtAuthenticationToken(jwt, List.of(new SimpleGrantedAuthority("ROLE_" + role))));
+    }
 
     @Test
     void seedsCatalogRanksHighestScoreTechnicianAndEnforcesIdempotentIntentAndOverlapGuard() {
@@ -401,6 +418,7 @@ class ProviderDomainServiceTest {
                 Set.of(),
                 Set.of(RbacConstants.PERM_SERVICE_MANAGE, RbacConstants.PERM_TECHNICIAN_MANAGE));
 
+        authenticateAs("admin-1", RbacConstants.ROLE_ADMIN);
         String catCode = "CUSTOM_CAT_" + UUID.randomUUID().toString().substring(0, 6).toUpperCase();
         var cat = categoryService.createCategory(
                 new CreateServiceCategoryRequest(
@@ -445,7 +463,7 @@ class ProviderDomainServiceTest {
                 adminActor);
 
         // Admin deactivates category
-        categoryService.updateCategoryStatus(cat.id(), false, null, "admin-1");
+        categoryService.updateCategoryStatus(cat.id(), false, null);
 
         // Public catalog hides existing active offering in deactivated category
         assertThat(service.listEligibleOfferings(catCode, "79", null)).isEmpty();

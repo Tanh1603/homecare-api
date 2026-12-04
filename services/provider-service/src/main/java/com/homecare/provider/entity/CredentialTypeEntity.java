@@ -1,5 +1,6 @@
 package com.homecare.provider.entity;
 
+import com.homecare.persistence.audit.AuditedEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -7,7 +8,6 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
-import java.time.Instant;
 import java.util.Locale;
 import java.util.UUID;
 import lombok.AllArgsConstructor;
@@ -15,6 +15,7 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import lombok.experimental.SuperBuilder;
 
 @Entity
 @Table(
@@ -22,10 +23,10 @@ import lombok.Setter;
         uniqueConstraints = @UniqueConstraint(name = "uk_credential_types_code", columnNames = "code"))
 @Getter
 @Setter
-@Builder
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class CredentialTypeEntity {
+public class CredentialTypeEntity extends AuditedEntity {
 
     @Id
     private UUID id;
@@ -51,18 +52,6 @@ public class CredentialTypeEntity {
     @Column(nullable = false)
     @Builder.Default
     private boolean active = true;
-
-    @Column(name = "created_at", nullable = false)
-    private Instant createdAt;
-
-    @Column(name = "updated_at", nullable = false)
-    private Instant updatedAt;
-
-    @Column(name = "created_by", length = 255)
-    private String createdBy;
-
-    @Column(name = "updated_by", length = 255)
-    private String updatedBy;
 
     public static String normalizeCode(String rawCode) {
         return rawCode == null ? "" : rawCode.trim().toUpperCase(Locale.ROOT);

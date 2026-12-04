@@ -81,11 +81,10 @@ public class AdminServiceCategoryController {
     public ResponseEntity<ApiResponse<AdminServiceCategoryResponse>> updateCategoryStatus(
             @PathVariable UUID id,
             @Valid @RequestBody UpdateCategoryStatusRequest body,
-            @AuthenticationPrincipal Jwt jwt,
             HttpServletRequest request) {
         return ResponseEntity.ok(responseFactory.ok(
                 ApiMessages.UPDATED,
-                categoryService.updateCategoryStatus(id, body.active(), body.version(), jwt.getSubject()),
+                categoryService.updateCategoryStatus(id, body.active(), body.version()),
                 request));
     }
 }

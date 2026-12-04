@@ -10,6 +10,7 @@ import static org.mockito.Mockito.reset;
 
 import com.homecare.common.domain.EntityStatus;
 import com.homecare.common.event.DomainEventContracts;
+import com.homecare.persistence.audit.SystemAuditScope;
 import com.homecare.provider.config.ProviderCredentialProperties;
 import com.homecare.provider.entity.CredentialEntity;
 import com.homecare.provider.entity.CredentialStatus;
@@ -26,6 +27,7 @@ import com.homecare.provider.organization.entity.ProviderOutboxEventEntity;
 import com.homecare.provider.organization.repository.OrganizationMemberRepository;
 import com.homecare.provider.organization.repository.OrganizationRepository;
 import com.homecare.provider.organization.repository.ProviderOutboxEventRepository;
+import com.homecare.provider.repository.CredentialHistoryRepository;
 import com.homecare.provider.repository.CredentialRepository;
 import com.homecare.provider.repository.CredentialTypeRepository;
 import com.homecare.provider.repository.ProviderRepository;
@@ -50,6 +52,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -72,6 +75,9 @@ class CredentialExpiryPostgresIT {
 
     @Autowired
     private CredentialRepository credentialRepository;
+
+    @Autowired
+    private CredentialHistoryRepository credentialHistoryRepository;
 
     @Autowired
     private CredentialTypeRepository credentialTypeRepository;
@@ -139,14 +145,20 @@ class CredentialExpiryPostgresIT {
 
             CredentialEntity rolledBack = credentialRepository.findById(rollbackCred.getId()).orElseThrow();
             assertThat(rolledBack.getRenewalReminderStage()).isZero();
+            assertThat(rolledBack.getUpdatedBy()).isNull();
+            assertThat(rolledBack.getUpdatedAt()).isEqualTo(rolledBack.getCreatedAt());
+            assertThat(SystemAuditScope.currentActor()).isEmpty();
             assertThat(outboxEventsFor(Set.of(rollbackCred.getId()))).isEmpty();
 
-            // Recovery run succeeds atomically
+            // Recovery run succeeds atomically and persists JPA audit updatedBy=SYSTEM & updatedAt
             reset(outboxPublisher);
             credentialExpiryWorker.scheduledRun();
 
             CredentialEntity recovered = credentialRepository.findById(rollbackCred.getId()).orElseThrow();
             assertThat(recovered.getRenewalReminderStage()).isEqualTo(30);
+            assertThat(recovered.getUpdatedBy()).isEqualTo("SYSTEM");
+            assertThat(recovered.getUpdatedAt()).isAfter(recovered.getCreatedAt());
+            assertThat(SystemAuditScope.currentActor()).isEmpty();
             assertThat(outboxEventsFor(Set.of(rollbackCred.getId()))).hasSize(1);
 
             // 2. Concurrent SKIP LOCKED proof: Worker 1 pauses inside scheduledRun()'s transaction;
@@ -159,6 +171,8 @@ class CredentialExpiryPostgresIT {
             doAnswer(invocation -> {
                 UUID aggregateId = invocation.getArgument(1, UUID.class);
                 if (concurrentCred.getId().equals(aggregateId)) {
+                    assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
+                    assertThat(SystemAuditScope.currentActor()).contains("SYSTEM");
                     worker1Locked.countDown();
                     releaseWorker1.await(10, TimeUnit.SECONDS);
                 }
@@ -181,9 +195,32 @@ class CredentialExpiryPostgresIT {
 
             CredentialEntity finishedConcurrent = credentialRepository.findById(concurrentCred.getId()).orElseThrow();
             assertThat(finishedConcurrent.getRenewalReminderStage()).isEqualTo(7);
+            assertThat(finishedConcurrent.getUpdatedBy()).isEqualTo("SYSTEM");
+            assertThat(finishedConcurrent.getUpdatedAt()).isAfter(finishedConcurrent.getCreatedAt());
             assertThat(outboxEventsFor(Set.of(concurrentCred.getId())))
                     .hasSize(1)
                     .allSatisfy(event -> assertThat(event.getPayloadJson()).contains("\"7_DAYS\""));
+
+            // 3. Expired sweep via scheduledRun() owns a real transaction, sets updatedBy=SYSTEM,
+            //    preserves business EXPIRED history actorId=SYSTEM, and leaves no leaked thread scope.
+            CredentialEntity expiredCred = createVerifiedCredential(
+                    credType, now.minus(2, ChronoUnit.HOURS), 0, now, createdProviderIds, createdCredIds);
+            reset(outboxPublisher);
+            credentialExpiryWorker.scheduledRun();
+
+            CredentialEntity expiredAfter = credentialRepository.findById(expiredCred.getId()).orElseThrow();
+            assertThat(expiredAfter.getExpiredNotifiedAt()).isNotNull();
+            assertThat(expiredAfter.getUpdatedBy()).isEqualTo("SYSTEM");
+            assertThat(expiredAfter.getUpdatedAt()).isAfter(expiredAfter.getCreatedAt());
+            assertThat(credentialHistoryRepository.findByCredentialIdOrderByOccurredAtDesc(expiredCred.getId()))
+                    .singleElement()
+                    .satisfies(h -> {
+                        assertThat(h.getEventType()).isEqualTo("EXPIRED");
+                        assertThat(h.getActorId()).isEqualTo("SYSTEM");
+                        assertThat(h.getOccurredAt()).isNotNull();
+                    });
+            assertThat(SystemAuditScope.currentActor()).isEmpty();
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
         } finally {
             reset(outboxPublisher);
             cleanupTestData(createdCredIds, createdProviderIds);

@@ -164,7 +164,7 @@ class ServiceCategoryServiceTest {
         when(categoryRepository.findById(activeCat.id())).thenReturn(Optional.of(storedDraft));
         when(categoryRepository.saveAndFlush(any(ServiceCategoryEntity.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        AdminServiceCategoryResponse activated = service.updateCategoryStatus(activeCat.id(), true, null, "admin-1");
+        AdminServiceCategoryResponse activated = service.updateCategoryStatus(activeCat.id(), true, null);
         assertThat(activated.active()).isTrue();
         verify(reconciliationService).reconcileCategoryOfferings(eq("SOLAR_PANEL_CARE"), eq("CATEGORY_POLICY_UPDATED"), eq(1), any());
     }
@@ -269,13 +269,13 @@ class ServiceCategoryServiceTest {
         verify(mediaAdapter).enqueueDetached(
                 eq("SERVICE_CATEGORY"), eq(id), eq(List.of(newMediaId)), any(Instant.class));
 
-        AdminServiceCategoryResponse deactivated = service.updateCategoryStatus(id, false, null, "admin-1");
+        AdminServiceCategoryResponse deactivated = service.updateCategoryStatus(id, false, null);
         assertThat(deactivated.active()).isFalse();
         assertThat(deactivated.id()).isEqualTo(id);
         assertThat(deactivated.code()).isEqualTo("ELECTRICAL_REPAIR");
 
         existing.setVersion(5L);
-        assertThatThrownBy(() -> service.updateCategoryStatus(id, true, 4L, "admin-1"))
+        assertThatThrownBy(() -> service.updateCategoryStatus(id, true, 4L))
                 .isInstanceOf(ObjectOptimisticLockingFailureException.class);
     }
 

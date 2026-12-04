@@ -1,5 +1,6 @@
 package com.homecare.provider.entity;
 
+import com.homecare.persistence.audit.AuditedEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -17,6 +18,7 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import lombok.experimental.SuperBuilder;
 
 @Entity
 @Table(
@@ -26,10 +28,10 @@ import lombok.Setter;
                 columnNames = { "owner_type", "owner_id", "credential_type_id" }))
 @Getter
 @Setter
-@Builder
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class CredentialEntity {
+public class CredentialEntity extends AuditedEntity {
 
     @Id
     private UUID id;
@@ -78,16 +80,4 @@ public class CredentialEntity {
 
     @Column(name = "expired_notified_at")
     private Instant expiredNotifiedAt;
-
-    @Column(name = "created_at", nullable = false)
-    private Instant createdAt;
-
-    @Column(name = "updated_at", nullable = false)
-    private Instant updatedAt;
-
-    @Column(name = "created_by", length = 255)
-    private String createdBy;
-
-    @Column(name = "updated_by", length = 255)
-    private String updatedBy;
 }

@@ -196,7 +196,7 @@ public class NotificationInboxService {
             d.setActive(true);
             return toDeviceResponse(deviceRegistrationRepository.save(d));
         }
-        DeviceRegistrationEntity saved = deviceRegistrationRepository.save(DeviceRegistrationEntity.builder()
+        DeviceRegistrationEntity saved = deviceRegistrationRepository.saveAndFlush(DeviceRegistrationEntity.builder()
                 .id(UUID.randomUUID())
                 .recipientId(recipientId)
                 .platform(platform)
