@@ -50,6 +50,12 @@ public class ServiceRequestEntity {
     @Column(name = "service_offering_id")
     private UUID serviceOfferingId;
 
+    @Column(name = "provider_name_snapshot", length = 255)
+    private String providerNameSnapshot;
+
+    @Column(name = "service_category_name_snapshot", length = 255)
+    private String serviceCategoryNameSnapshot;
+
     @Column(name = "price_type", nullable = false, length = 30)
     @Builder.Default
     private String priceType = "FIXED";

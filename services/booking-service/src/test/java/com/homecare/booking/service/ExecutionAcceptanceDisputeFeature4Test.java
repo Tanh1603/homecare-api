@@ -617,6 +617,9 @@ class ExecutionAcceptanceDisputeFeature4Test {
 
     @Test
     void customerRescheduleEventsPopulateProviderRecipientProfileIds() {
+        // Keep the 50-event relay batch independent of pending events left by other Spring test contexts.
+        outboxRepository.deleteAll(outboxRepository.findByStatusOrderByCreatedAtAsc(EntityStatus.PENDING.name()));
+
         String customer = "cust-resched-notif-" + UUID.randomUUID();
         UUID providerId = UUID.randomUUID();
         String tech = "tech-resched-" + UUID.randomUUID();

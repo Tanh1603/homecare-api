@@ -51,6 +51,25 @@ public class CareRecord {
     @Column(name = "booking_id")
     private UUID bookingId;
 
+    @Column(nullable = false, length = 32)
+    @Builder.Default
+    private String source = "SELF_REPORTED";
+
+    @Column(name = "provider_name_snapshot", length = 255)
+    private String providerNameSnapshot;
+
+    @Column(name = "service_category_code_snapshot", length = 100)
+    private String serviceCategoryCodeSnapshot;
+
+    @Column(name = "service_category_name_snapshot", length = 255)
+    private String serviceCategoryNameSnapshot;
+
+    @Column(name = "maintenance_schedule_id")
+    private UUID maintenanceScheduleId;
+
+    @Column(name = "schedule_occurrence_due_on")
+    private java.time.LocalDate scheduleOccurrenceDueOn;
+
     @CreatedDate
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;

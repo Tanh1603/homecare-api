@@ -26,6 +26,8 @@ import com.homecare.household.dto.HouseholdDtos.DeviceLifecycleResponse;
 import com.homecare.household.dto.HouseholdDtos.HouseholdResponse;
 import com.homecare.household.dto.HouseholdDtos.MaintenancePolicyResponse;
 import com.homecare.household.dto.HouseholdDtos.MaintenanceScheduleResponse;
+import com.homecare.household.dto.HouseholdDtos.MaintenanceCompletionResponse;
+import com.homecare.household.dto.HouseholdDtos.CompleteMaintenanceScheduleRequest;
 import com.homecare.household.dto.HouseholdDtos.UpdateCareRecordRequest;
 import com.homecare.household.dto.HouseholdDtos.UpdateDeviceRequest;
 import com.homecare.household.dto.HouseholdDtos.UpdateHouseholdRequest;
@@ -58,6 +60,7 @@ import com.homecare.household.repository.UserAddressRepository;
 import com.homecare.household.repository.WarrantyRepository;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -102,6 +105,7 @@ public class HouseholdDomainService {
     private final HouseholdAccessPolicy accessPolicy;
     private final com.homecare.household.client.HouseholdMediaAdapter householdMediaAdapter;
     private final ObjectMapper objectMapper;
+    private final Clock clock;
 
     @Transactional
     public HouseholdResponse createHousehold(String ownerProfileId, CreateHouseholdRequest request) {
@@ -640,10 +644,11 @@ public class HouseholdDomainService {
                         .deviceId(device.getId())
                         .ownerProfileId(device.getOwnerProfileId())
                         .kind("INSTALLATION")
-                        .occurredAt(completedAt != null ? completedAt : Instant.now())
+                        .occurredAt(completedAt != null ? completedAt : clock.instant())
                         .title("Installation completed")
                         .notes(evidenceRefs == null ? null : String.join(",", evidenceRefs))
                         .bookingId(bookingId)
+                        .source("BOOKING_VERIFIED")
                         .build());
             }
         }
@@ -689,15 +694,17 @@ public class HouseholdDomainService {
     }
 
     @Transactional
-    public CareRecordResponse recordCareHistoryFromBookingCompleted(
+    public CareRecordResponse recordCareHistoryFromBookingAccepted(
             UUID bookingId,
             UUID deviceId,
             String requesterProfileId,
             String bookingType,
             String serviceName,
+            Instant acceptedAt,
             String notes) {
         return recordCareHistoryFromBookingAccepted(
-                bookingId, deviceId, requesterProfileId, bookingType, serviceName, Instant.now(), notes);
+                bookingId, deviceId, requesterProfileId, bookingType, serviceName, acceptedAt, notes,
+                null, null, null);
     }
 
     @Transactional
@@ -708,7 +715,10 @@ public class HouseholdDomainService {
             String bookingType,
             String serviceName,
             Instant acceptedAt,
-            String notes) {
+            String notes,
+            String providerName,
+            String serviceCategoryCode,
+            String serviceCategoryName) {
         if (bookingId == null || deviceId == null) {
             return null;
         }
@@ -716,18 +726,33 @@ public class HouseholdDomainService {
         if (deviceOpt.isEmpty()) {
             return null;
         }
+        String kind = acceptedKind(bookingType);
         try {
-            Optional<CareRecord> existing = careRecordRepository.findByBookingId(bookingId);
-            if (existing.isPresent()) {
-                return toCareRecordResponse(existing.get());
-            }
             Device device = deviceOpt.get();
-            String kind = "WARRANTY_CLAIM".equalsIgnoreCase(bookingType) ? "WARRANTY_REPAIR"
-                    : ("INSTALLATION".equalsIgnoreCase(bookingType) ? "INSTALLATION"
-                    : ("MAINTENANCE".equalsIgnoreCase(bookingType)
-                            || "MAINTENANCE_SERVICE".equalsIgnoreCase(bookingType)
-                                    ? "MAINTENANCE" : "PAID_REPAIR"));
-            Instant occurredAt = acceptedAt != null ? acceptedAt : Instant.now();
+            Instant occurredAt = acceptedAt != null ? acceptedAt : clock.instant();
+            Optional<CareRecord> existing = careRecordRepository.findByBookingIdAndKind(bookingId, kind);
+            if (existing.isPresent()) {
+                CareRecord record = existing.get();
+                if (record.getMaintenanceScheduleId() != null) {
+                    scheduleRepository.findLockedById(record.getMaintenanceScheduleId());
+                }
+                record = careRecordRepository.findLockedByBookingIdAndKind(bookingId, kind).orElse(record);
+                if ("SELF_REPORTED".equals(record.getSource())) {
+                    record.setSource("BOOKING_VERIFIED");
+                    record.setOccurredAt(occurredAt);
+                    if (serviceName != null && !serviceName.isBlank()) record.setTitle(serviceName);
+                    if (providerName != null && !providerName.isBlank()) record.setProviderNameSnapshot(providerName);
+                    if (serviceCategoryCode != null && !serviceCategoryCode.isBlank())
+                        record.setServiceCategoryCodeSnapshot(serviceCategoryCode);
+                    if (serviceCategoryName != null && !serviceCategoryName.isBlank())
+                        record.setServiceCategoryNameSnapshot(serviceCategoryName);
+                    careRecordRepository.save(record);
+                    if (record.getMaintenanceScheduleId() != null) {
+                        rebaseCompletedOccurrence(record, occurredAt);
+                    }
+                }
+                return toCareRecordResponse(record);
+            }
             CareRecord saved = careRecordRepository.saveAndFlush(CareRecord.builder()
                     .id(UUID.randomUUID())
                     .deviceId(device.getId())
@@ -738,33 +763,147 @@ public class HouseholdDomainService {
                     .title(serviceName != null && !serviceName.isBlank() ? serviceName : kind)
                     .notes(notes)
                     .bookingId(bookingId)
+                    .source("BOOKING_VERIFIED")
+                    .providerNameSnapshot(blankToNull(providerName))
+                    .serviceCategoryCodeSnapshot(blankToNull(serviceCategoryCode))
+                    .serviceCategoryNameSnapshot(blankToNull(serviceCategoryName))
                     .build());
-            if ("MAINTENANCE".equals(kind)) {
-                advanceMaintenanceSchedule(deviceId, occurredAt);
-            }
             return toCareRecordResponse(saved);
         } catch (org.springframework.dao.DataIntegrityViolationException duplicate) {
-            return careRecordRepository.findByBookingId(bookingId)
-                    .map(this::toCareRecordResponse)
-                    .orElseThrow(() -> duplicate);
+            // PostgreSQL marks the transaction failed after a constraint violation; let the event retry
+            // outside this transaction, where the winning idempotent CareRecord can be read safely.
+            throw duplicate;
         }
     }
 
-    private void advanceMaintenanceSchedule(UUID deviceId, Instant acceptedAt) {
-        LocalDate acceptedDateVn = acceptedAt.atZone(VIETNAM_ZONE).toLocalDate();
-        scheduleRepository.findByDeviceIdOrderByDueOnAsc(deviceId).stream()
-                .filter(s -> "SCHEDULED".equalsIgnoreCase(s.getStatus()))
-                .filter(s -> s.getLastServicedAt() == null || acceptedAt.isAfter(s.getLastServicedAt()))
-                .findFirst()
-                .ifPresent(schedule -> {
-                    int cadence = schedule.getCadenceMonths() == null ? 6 : schedule.getCadenceMonths();
-                    schedule.setDueOn(acceptedDateVn.plusMonths(cadence));
-                    schedule.setStatus("SCHEDULED");
-                    schedule.setNotifiedAt(null);
-                    schedule.setCompletedAt(acceptedAt);
-                    schedule.setLastServicedAt(acceptedAt);
-                    scheduleRepository.save(schedule);
-                });
+    private String acceptedKind(String bookingType) {
+        return "WARRANTY_CLAIM".equalsIgnoreCase(bookingType) ? "WARRANTY_REPAIR"
+                : ("INSTALLATION".equalsIgnoreCase(bookingType) ? "INSTALLATION"
+                : ("MAINTENANCE".equalsIgnoreCase(bookingType)
+                        || "MAINTENANCE_SERVICE".equalsIgnoreCase(bookingType)
+                                ? "MAINTENANCE" : "PAID_REPAIR"));
+    }
+
+    private void rebaseCompletedOccurrence(CareRecord record, Instant acceptedAt) {
+        MaintenanceSchedule schedule = scheduleRepository.findLockedById(record.getMaintenanceScheduleId()).orElse(null);
+        if (schedule == null || record.getScheduleOccurrenceDueOn() == null
+                || !"SCHEDULED".equalsIgnoreCase(schedule.getStatus())
+                || !record.getScheduleOccurrenceDueOn().equals(schedule.getLastCompletedOccurrenceDueOn())) {
+            return;
+        }
+        int cadence = schedule.getCadenceMonths() == null ? 6 : schedule.getCadenceMonths();
+        schedule.setDueOn(acceptedAt.atZone(VIETNAM_ZONE).toLocalDate().plusMonths(cadence));
+        schedule.setCompletedAt(acceptedAt);
+        schedule.setLastServicedAt(acceptedAt);
+        schedule.setNotifiedAt(null);
+        scheduleRepository.save(schedule);
+    }
+
+    @Transactional(readOnly = true)
+    public UUID requireScheduleDeviceForCompletion(String ownerProfileId, UUID scheduleId) {
+        MaintenanceSchedule schedule = scheduleRepository.findById(scheduleId)
+                .orElseThrow(() -> new DomainException(HouseholdErrorCode.SCHEDULE_NOT_FOUND));
+        if (!schedule.getOwnerProfileId().equals(ownerProfileId)) {
+            throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN, "Not the owner of this schedule.");
+        }
+        requireActiveDevice(requireOwnedDevice(ownerProfileId, schedule.getDeviceId()));
+        return schedule.getDeviceId();
+    }
+
+    @Transactional
+    public MaintenanceCompletionResponse completeMaintenanceSchedule(
+            String ownerProfileId,
+            UUID scheduleId,
+            CompleteMaintenanceScheduleRequest request,
+            BookingUsageGrpcClient.CareHistoryBooking booking,
+            Instant confirmedAt) {
+        MaintenanceSchedule schedule = scheduleRepository.findLockedById(scheduleId)
+                .orElseThrow(() -> new DomainException(HouseholdErrorCode.SCHEDULE_NOT_FOUND));
+        if (!schedule.getOwnerProfileId().equals(ownerProfileId)) {
+            throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN, "Not the owner of this schedule.");
+        }
+        requireActiveDevice(requireOwnedDevice(ownerProfileId, schedule.getDeviceId()));
+        String mode = request.mode().trim().toUpperCase(Locale.ROOT);
+        if (!Set.of("SELF_REPORTED", "BOOKING_VERIFIED").contains(mode)) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Unsupported completion mode.");
+        }
+        LocalDate occurrenceDueOn = request.occurrenceDueOn();
+        Optional<CareRecord> alreadyCompleted = careRecordRepository
+                .findByMaintenanceScheduleIdAndScheduleOccurrenceDueOn(scheduleId, occurrenceDueOn);
+        if (alreadyCompleted.isPresent()) {
+            return new MaintenanceCompletionResponse(
+                    toScheduleResponse(schedule), toCareRecordResponse(alreadyCompleted.get()));
+        }
+        if (!schedule.getDueOn().equals(occurrenceDueOn)
+                || !"SCHEDULED".equalsIgnoreCase(schedule.getStatus())) {
+            throw new DomainException(CommonErrorCode.CONFLICT,
+                    "The selected maintenance occurrence changed. Refresh the schedule and try again.");
+        }
+        if ("SELF_REPORTED".equals(mode) && !request.confirmed()) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "Customer confirmation is required for self-reported maintenance.");
+        }
+        if ("BOOKING_VERIFIED".equals(mode)
+                && (booking == null || !booking.accepted() || booking.acceptedAt() == null)) {
+            throw new DomainException(CommonErrorCode.CONFLICT,
+                    "The accepted Booking history is not available yet. Retry after it is synchronized.");
+        }
+        String kind = booking == null ? "MAINTENANCE" : acceptedKind(booking.bookingType());
+        CareRecord record = booking == null ? null
+                : careRecordRepository.findLockedByBookingIdAndKind(
+                        request.bookingId(), kind).orElse(null);
+        if ("BOOKING_VERIFIED".equals(mode) && record == null) {
+            throw new DomainException(CommonErrorCode.CONFLICT,
+                    "The accepted Booking history is still synchronizing. Retry shortly.");
+        }
+        if (record != null && (!record.getDeviceId().equals(schedule.getDeviceId())
+                || !record.getOwnerProfileId().equals(ownerProfileId))) {
+            throw new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "Booking history is unavailable.");
+        }
+        if (record != null && record.getMaintenanceScheduleId() != null
+                && (!record.getMaintenanceScheduleId().equals(scheduleId)
+                        || !occurrenceDueOn.equals(record.getScheduleOccurrenceDueOn()))) {
+            throw new DomainException(CommonErrorCode.CONFLICT,
+                    "This Booking is already linked to another maintenance occurrence.");
+        }
+        Instant occurredAt = "BOOKING_VERIFIED".equals(mode) ? booking.acceptedAt() : confirmedAt;
+        if (record == null) {
+            record = CareRecord.builder()
+                    .id(UUID.randomUUID())
+                    .deviceId(schedule.getDeviceId())
+                    .ownerProfileId(ownerProfileId)
+                    .kind(kind)
+                    .occurredAt(occurredAt)
+                    .title(booking != null && !booking.serviceName().isBlank() ? booking.serviceName() : schedule.getTitle())
+                    .bookingId(request.bookingId())
+                    .source(mode)
+                    .providerNameSnapshot(booking != null ? blankToNull(booking.providerName()) : null)
+                    .serviceCategoryCodeSnapshot(booking != null ? blankToNull(booking.serviceCategoryCode()) : null)
+                    .serviceCategoryNameSnapshot(booking != null ? blankToNull(booking.serviceCategoryName()) : null)
+                    .maintenanceScheduleId(scheduleId)
+                    .scheduleOccurrenceDueOn(occurrenceDueOn)
+                    .build();
+        } else {
+            record.setSource("BOOKING_VERIFIED".equals(mode) ? "BOOKING_VERIFIED" : record.getSource());
+            if ("BOOKING_VERIFIED".equals(mode)) record.setOccurredAt(occurredAt);
+            record.setMaintenanceScheduleId(scheduleId);
+            record.setScheduleOccurrenceDueOn(occurrenceDueOn);
+        }
+        if (booking != null) {
+            if (booking.serviceName() != null && !booking.serviceName().isBlank()) record.setTitle(booking.serviceName());
+            record.setProviderNameSnapshot(blankToNull(booking.providerName()));
+            record.setServiceCategoryCodeSnapshot(blankToNull(booking.serviceCategoryCode()));
+            record.setServiceCategoryNameSnapshot(blankToNull(booking.serviceCategoryName()));
+        }
+        CareRecord savedRecord = careRecordRepository.saveAndFlush(record);
+        int cadence = schedule.getCadenceMonths() == null ? 6 : schedule.getCadenceMonths();
+        schedule.setLastCompletedOccurrenceDueOn(occurrenceDueOn);
+        schedule.setDueOn(occurredAt.atZone(VIETNAM_ZONE).toLocalDate().plusMonths(cadence));
+        schedule.setCompletedAt(occurredAt);
+        schedule.setLastServicedAt(occurredAt);
+        schedule.setNotifiedAt(null);
+        MaintenanceSchedule savedSchedule = scheduleRepository.saveAndFlush(schedule);
+        return new MaintenanceCompletionResponse(toScheduleResponse(savedSchedule), toCareRecordResponse(savedRecord));
     }
 
     @Transactional
@@ -960,6 +1099,7 @@ public class HouseholdDomainService {
                 .dueOn(request.dueOn())
                 .status("SCHEDULED")
                 .reminderEnabled(request.reminderEnabled() == null || request.reminderEnabled())
+                .reminderLeadTimeDays(validatedReminderLeadTime(request.reminderLeadTimeDays()))
                 .build());
         return toScheduleResponse(saved);
     }
@@ -1013,15 +1153,19 @@ public class HouseholdDomainService {
         if (request.reminderEnabled() != null) {
             s.setReminderEnabled(request.reminderEnabled());
         }
+        if (request.reminderLeadTimeDays() != null) {
+            s.setReminderLeadTimeDays(validatedReminderLeadTime(request.reminderLeadTimeDays()));
+        }
         if (request.status() != null && !request.status().isBlank()) {
             String nextStatus = request.status().trim().toUpperCase();
             if (!ALLOWED_SCHEDULE_STATUSES.contains(nextStatus)) {
                 throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Unsupported maintenance schedule status.");
             }
-            s.setStatus(nextStatus);
             if ("COMPLETED".equals(nextStatus)) {
-                s.setCompletedAt(Instant.now());
+                throw new DomainException(CommonErrorCode.OPERATION_FORBIDDEN,
+                        "Complete a specific maintenance occurrence through the completion endpoint.");
             }
+            s.setStatus(nextStatus);
         }
         return toScheduleResponse(scheduleRepository.save(s));
     }
@@ -1069,7 +1213,11 @@ public class HouseholdDomainService {
                     CommonErrorCode.VALIDATION_FAILED,
                     "Manual care records cannot reference a bookingId; link the accepted booking instead.");
         }
-        Instant occurredAt = request.occurredAt() != null ? request.occurredAt() : Instant.now();
+        if (request.occurredAt() != null) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "occurredAt is server-owned for customer-reported care history.");
+        }
+        Instant occurredAt = clock.instant();
         CareRecord saved = careRecordRepository.saveAndFlush(CareRecord.builder()
                 .id(UUID.randomUUID())
                 .deviceId(device.getId())
@@ -1079,6 +1227,7 @@ public class HouseholdDomainService {
                 .title(request.title() != null ? request.title().trim() : request.kind().trim())
                 .notes(request.notes())
                 .bookingId(null)
+                .source("SELF_REPORTED")
                 .build());
         return toCareRecordResponse(saved);
     }
@@ -1121,11 +1270,12 @@ public class HouseholdDomainService {
             throw new DomainException(CommonErrorCode.OPERATION_FORBIDDEN,
                     "Booking-backed and installation care history is append-only and immutable.");
         }
+        if (request.occurredAt() != null) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "occurredAt is a protected care-history timestamp.");
+        }
         if (request.kind() != null && !request.kind().isBlank()) {
             r.setKind(request.kind().trim().toUpperCase());
-        }
-        if (request.occurredAt() != null) {
-            r.setOccurredAt(request.occurredAt());
         }
         if (request.title() != null) {
             r.setTitle(request.title().trim());
@@ -1143,7 +1293,8 @@ public class HouseholdDomainService {
         if (!r.getOwnerProfileId().equals(ownerProfileId)) {
             throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN, "Not the owner of this care record.");
         }
-        if (r.getBookingId() != null || "INSTALLATION".equalsIgnoreCase(r.getKind())) {
+        if (r.getBookingId() != null || r.getMaintenanceScheduleId() != null
+                || "INSTALLATION".equalsIgnoreCase(r.getKind())) {
             throw new DomainException(CommonErrorCode.OPERATION_FORBIDDEN,
                     "Booking-backed and installation care history is append-only and immutable.");
         }
@@ -1244,7 +1395,10 @@ public class HouseholdDomainService {
     public int enqueueDueMaintenanceReminders(LocalDate referenceDate) {
         LocalDate effectiveDate = referenceDate != null ? referenceDate : LocalDate.now(VIETNAM_ZONE);
         List<MaintenanceSchedule> due = scheduleRepository.findDueActiveSchedulesForUpdateSkipLocked(effectiveDate);
-        Instant now = Instant.now();
+        Instant now = clock.instant();
+        Map<UUID, String> deviceNames = deviceRepository.findAllById(
+                due.stream().map(MaintenanceSchedule::getDeviceId).distinct().toList())
+                .stream().collect(java.util.stream.Collectors.toMap(Device::getId, Device::getName));
         for (MaintenanceSchedule schedule : due) {
             schedule.setNotifiedAt(now);
             scheduleRepository.save(schedule);
@@ -1256,6 +1410,7 @@ public class HouseholdDomainService {
             Map<String, Object> data = new LinkedHashMap<>();
             data.put("scheduleId", schedule.getId());
             data.put("deviceId", schedule.getDeviceId());
+            data.put("deviceName", deviceNames.getOrDefault(schedule.getDeviceId(), "Thiết bị"));
             data.put("ownerProfileId", schedule.getOwnerProfileId());
             data.put("title", schedule.getTitle());
             data.put("dueOn", schedule.getDueOn().toString());
@@ -1360,6 +1515,19 @@ public class HouseholdDomainService {
         if (cadenceMonths == null || cadenceMonths < 1 || cadenceMonths > 60) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "cadenceMonths must be between 1 and 60.");
         }
+    }
+
+    private short validatedReminderLeadTime(Integer days) {
+        int value = days == null ? 7 : days;
+        if (value < 1 || value > 365) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "reminderLeadTimeDays must be between 1 and 365.");
+        }
+        return (short) value;
+    }
+
+    private String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 
     private void requireGlobalAdmin(ActorContext actor) {
@@ -1590,7 +1758,9 @@ public class HouseholdDomainService {
                 s.getCompletedAt(),
                 s.getLastServicedAt(),
                 s.getLastSkippedAt(),
-                s.getCreatedAt());
+                s.getCreatedAt(),
+                s.getReminderLeadTimeDays(),
+                s.getLastCompletedOccurrenceDueOn());
     }
 
     private MaintenancePolicyResponse toPolicyResponse(MaintenancePolicyEntity p) {
@@ -1618,6 +1788,12 @@ public class HouseholdDomainService {
                 r.getTitle(),
                 r.getNotes(),
                 r.getBookingId(),
-                r.getCreatedAt());
+                r.getCreatedAt(),
+                r.getSource(),
+                r.getProviderNameSnapshot(),
+                r.getServiceCategoryCodeSnapshot(),
+                r.getServiceCategoryNameSnapshot(),
+                r.getMaintenanceScheduleId(),
+                r.getScheduleOccurrenceDueOn());
     }
 }

@@ -95,13 +95,15 @@ public class WarrantyClaimController {
             @RequestParam(required = false) String claimStatus,
             @RequestParam(required = false) String warrantyCategory,
             @RequestParam(required = false) Boolean providerNoResponse,
+            @RequestParam(required = false) UUID bookingId,
             @RequestParam(defaultValue = PageResponse.DEFAULT_PAGE_STRING) int page,
             @RequestParam(defaultValue = PageResponse.DEFAULT_SIZE_STRING) int size,
             HttpServletRequest httpRequest) {
         return ResponseEntity.ok(responseFactory.ok(
                 ApiMessages.RETRIEVED,
                 warrantyClaimService.listClaims(
-                        resolveActor(jwt, rawOrgId), claimStatus, warrantyCategory, providerNoResponse, page, size),
+                        resolveActor(jwt, rawOrgId), claimStatus, warrantyCategory, providerNoResponse, page, size,
+                        bookingId),
                 httpRequest));
     }
 

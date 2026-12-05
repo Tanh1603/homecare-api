@@ -12,6 +12,7 @@ import com.homecare.common.web.servlet.ServletApiResponseFactory;
 import com.homecare.household.client.ProviderOrgClient;
 import com.homecare.household.dto.AddressDtos.AssignHouseholdServiceAddressRequest;
 import com.homecare.household.dto.HouseholdDtos.CareRecordResponse;
+import com.homecare.household.dto.HouseholdDtos.CompleteMaintenanceScheduleRequest;
 import com.homecare.household.dto.HouseholdDtos.CreateCareRecordRequest;
 import com.homecare.household.dto.HouseholdDtos.CreateDeviceRequest;
 import com.homecare.household.dto.HouseholdDtos.CreateHouseholdRequest;
@@ -23,6 +24,7 @@ import com.homecare.household.dto.HouseholdDtos.DeviceLifecycleResponse;
 import com.homecare.household.dto.HouseholdDtos.RegisterSerialRequest;
 import com.homecare.household.dto.HouseholdDtos.HouseholdResponse;
 import com.homecare.household.dto.HouseholdDtos.MaintenanceScheduleResponse;
+import com.homecare.household.dto.HouseholdDtos.MaintenanceCompletionResponse;
 import com.homecare.household.dto.HouseholdDtos.UpdateCareRecordRequest;
 import com.homecare.household.dto.HouseholdDtos.UpdateDeviceRequest;
 import com.homecare.household.dto.HouseholdDtos.UpdateHouseholdRequest;
@@ -31,6 +33,7 @@ import com.homecare.household.dto.HouseholdDtos.UpdateWarrantyRequest;
 import com.homecare.household.dto.HouseholdDtos.AttachWarrantyEvidenceRequest;
 import com.homecare.household.dto.HouseholdDtos.WarrantyResponse;
 import com.homecare.household.service.HouseholdDomainService;
+import com.homecare.household.service.MaintenanceCompletionService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.UUID;
@@ -60,6 +63,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class HouseholdController {
 
     private final HouseholdDomainService service;
+    private final MaintenanceCompletionService maintenanceCompletionService;
     private final ProviderOrgClient providerOrgClient;
     private final ServletApiResponseFactory responseFactory;
 
@@ -385,6 +389,20 @@ public class HouseholdController {
         return ResponseEntity.ok(responseFactory.ok(
                 ApiMessages.UPDATED,
                 service.skipSchedule(resolvePersonal(jwt, rawOrgId).userId(), scheduleId),
+                httpRequest));
+    }
+
+    @PostMapping("/maintenance-schedules/{scheduleId}/complete")
+    public ResponseEntity<ApiResponse<MaintenanceCompletionResponse>> completeSchedule(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
+            @PathVariable UUID scheduleId,
+            @Valid @RequestBody CompleteMaintenanceScheduleRequest request,
+            HttpServletRequest httpRequest) {
+        return ResponseEntity.ok(responseFactory.ok(
+                ApiMessages.UPDATED,
+                maintenanceCompletionService.complete(
+                        resolvePersonal(jwt, rawOrgId).userId(), scheduleId, request),
                 httpRequest));
     }
 

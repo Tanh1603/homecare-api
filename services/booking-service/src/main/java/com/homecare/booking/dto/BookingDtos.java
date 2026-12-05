@@ -227,7 +227,10 @@ public final class BookingDtos {
             String pendingRescheduleReason,
             String inspectionFeePolicy,
             String completionSummary,
-            List<UUID> issueMediaIds) {
+            List<UUID> issueMediaIds,
+            String providerName,
+            String serviceCategoryCode,
+            String serviceCategoryName) {
         public BookingResponse(
                 UUID id, String requesterProfileId, String requesterName, UUID serviceId, String serviceName,
                 UUID providerId, String bookingType, UUID orderId, UUID orderLineId, String purpose,
@@ -245,7 +248,7 @@ public final class BookingDtos {
                     preferredStart, preferredEnd, address, notes, status, allocationStatus, quotedPrice, version,
                     createdAt, updatedAt, history, workUpdates, addressSnapshot, rescheduleCount,
                     pendingRescheduleStart, pendingRescheduleEnd, pendingRescheduleBy, pendingRescheduleReason,
-                    inspectionFeePolicy, completionSummary, List.of());
+                    inspectionFeePolicy, completionSummary, List.of(), null, null, null);
         }
         public BookingResponse(
                 UUID id, String requesterProfileId, String requesterName, UUID serviceId, String serviceName,
@@ -261,7 +264,7 @@ public final class BookingDtos {
                     assignedTechnicianProfileId, assignedTechnicianName,
                     preferredStart, preferredEnd, address, notes, status, allocationStatus, quotedPrice, version,
                     createdAt, updatedAt, history, workUpdates, addressSnapshot,
-                    0, null, null, null, null, null, null);
+                    0, null, null, null, null, null, null, List.of(), null, null, null);
         }
 
         public BookingResponse(
@@ -276,7 +279,7 @@ public final class BookingDtos {
                     assignedTechnicianProfileId, assignedTechnicianName,
                     preferredStart, preferredEnd, address, notes, status, allocationStatus, quotedPrice, version,
                     createdAt, updatedAt, history, workUpdates, null,
-                    0, null, null, null, null, null, null);
+                    0, null, null, null, null, null, null, List.of(), null, null, null);
         }
 
         public BookingResponse(

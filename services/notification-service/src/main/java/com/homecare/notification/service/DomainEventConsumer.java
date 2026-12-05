@@ -389,7 +389,7 @@ public class DomainEventConsumer {
                         stringField(data, "ownerProfileId"),
                         eventType,
                         "Nhắc lịch bảo dưỡng thiết bị định kỳ",
-                        "Thiết bị của bạn đã đến hạn bảo dưỡng: " + stringField(data, "title"),
+                        stringField(data, "deviceName") + " đã đến lịch bảo dưỡng: " + stringField(data, "title"),
                         lifecycleData("scheduleId", stringField(data, "scheduleId"),
                                 "homecare://devices/" + stringField(data, "deviceId")));
                 case DomainEventContracts.PROVIDER_SCHEDULE_UPDATED -> {

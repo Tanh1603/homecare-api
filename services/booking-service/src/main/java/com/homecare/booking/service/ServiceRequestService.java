@@ -308,22 +308,23 @@ public class ServiceRequestService {
                     "preferredProviderId is required for directed 1-to-1 ServiceRequest (D-22).");
         }
         String compatibilityMode = null;
+        VerifiedOfferingSnapshot serviceSnapshot = null;
         if (assignedProviderId != null) {
             if (grpc != null && grpc.isUserMemberOfProvider(assignedProviderId, requesterProfileId)) {
                 throw new DomainException(CommonErrorCode.OPERATION_FORBIDDEN,
                         "Active organization members cannot create a personal service request for their own organization (D-29).");
             }
             if (input.serviceOfferingId() != null) {
-                VerifiedOfferingSnapshot verified = verifyOfferingAuthoritatively(
+                serviceSnapshot = verifyOfferingAuthoritatively(
                         grpc, input.serviceOfferingId(), assignedProviderId, isWarranty, input.serviceCategory(),
                         resolvedAddress != null ? resolvedAddress.provinceCode() : null,
                         resolvedAddress != null ? resolvedAddress.wardCode() : null);
-                priceType = verified.priceType();
-                agreedFixedPrice = verified.agreedFixedPrice();
-                fee = verified.inspectionFee();
-                feePolicy = verified.inspectionFeePolicy();
+                priceType = serviceSnapshot.priceType();
+                agreedFixedPrice = serviceSnapshot.agreedFixedPrice();
+                fee = serviceSnapshot.inspectionFee();
+                feePolicy = serviceSnapshot.inspectionFeePolicy();
                 feeWarningFlag = fee > policyProperties.getInspectionFeeWarningVnd();
-                compatibilityMode = verified.compatibilityMode();
+                compatibilityMode = serviceSnapshot.compatibilityMode();
             }
         }
         String initialStatus = "AWAITING_PROVIDER";
@@ -367,6 +368,8 @@ public class ServiceRequestService {
                 .requestType(reqType)
                 .serviceCategory(input.serviceCategory().trim())
                 .serviceOfferingId(input.serviceOfferingId())
+                .providerNameSnapshot(serviceSnapshot != null ? serviceSnapshot.providerName() : null)
+                .serviceCategoryNameSnapshot(serviceSnapshot != null ? serviceSnapshot.categoryName() : null)
                 .priceType(priceType)
                 .agreedFixedPrice(agreedFixedPrice)
                 .requiresOnsiteSurvey(onsite)
@@ -550,6 +553,7 @@ public class ServiceRequestService {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "providerId is required.");
         }
         Long fallbackFixedPrice = null;
+        VerifiedOfferingSnapshot fallbackSnapshot = null;
         String fallbackPriceType = input.priceType();
         long fee = input.inspectionFee() != null ? input.inspectionFee() : req.getInspectionFee();
         if (fee < 0) {
@@ -571,13 +575,13 @@ public class ServiceRequestService {
             requireActiveCategoryIfVerified(grpc, req.getServiceCategory());
         }
         if (input.serviceOfferingId() != null) {
-            VerifiedOfferingSnapshot verified = verifyOfferingAuthoritatively(
+            fallbackSnapshot = verifyOfferingAuthoritatively(
                     grpc, input.serviceOfferingId(), input.providerId(), isWarranty, req.getServiceCategory(),
                     req.getProvinceCode(), req.getWardCode());
-            fallbackPriceType = verified.priceType();
-            fallbackFixedPrice = verified.agreedFixedPrice();
-            fee = verified.inspectionFee();
-            feePolicy = verified.inspectionFeePolicy();
+            fallbackPriceType = fallbackSnapshot.priceType();
+            fallbackFixedPrice = fallbackSnapshot.agreedFixedPrice();
+            fee = fallbackSnapshot.inspectionFee();
+            feePolicy = fallbackSnapshot.inspectionFeePolicy();
             boolean allowUnknownForQuoteOrDiagnostic = "QUOTE_REQUIRED".equalsIgnoreCase(fallbackPriceType)
                     || Boolean.TRUE.equals(input.requiresOnsiteSurvey())
                     || req.isRequiresOnsiteSurvey();
@@ -586,7 +590,7 @@ public class ServiceRequestService {
                     : null;
             DeviceCompatibilityEnforcer.enforce(
                     grpc,
-                    verified.compatibilityMode(),
+                    fallbackSnapshot.compatibilityMode(),
                     input.serviceOfferingId(),
                     verifiedDevice,
                     isWarranty,
@@ -596,11 +600,21 @@ public class ServiceRequestService {
             req.setRequestType("PAID_REPAIR");
         }
         Instant now = Instant.now();
+        boolean serviceSelectionChanged = !java.util.Objects.equals(input.providerId(), req.getAssignedProviderId())
+                || (input.serviceOfferingId() != null
+                        && !input.serviceOfferingId().equals(req.getServiceOfferingId()));
         if (input.serviceOfferingId() != null || !input.providerId().equals(req.getAssignedProviderId())) {
             req.setServiceOfferingId(input.serviceOfferingId());
             req.setAgreedFixedPrice(fallbackFixedPrice);
         }
         req.setAssignedProviderId(input.providerId());
+        if (fallbackSnapshot != null) {
+            req.setProviderNameSnapshot(fallbackSnapshot.providerName());
+            req.setServiceCategoryNameSnapshot(fallbackSnapshot.categoryName());
+        } else if (serviceSelectionChanged) {
+            req.setProviderNameSnapshot(null);
+            req.setServiceCategoryNameSnapshot(null);
+        }
         if (fallbackPriceType != null && !fallbackPriceType.isBlank()) {
             req.setPriceType(fallbackPriceType.trim().toUpperCase());
             if (!"FIXED".equals(req.getPriceType()))
@@ -755,7 +769,9 @@ public class ServiceRequestService {
             Long agreedFixedPrice,
             long inspectionFee,
             InspectionFeePolicy inspectionFeePolicy,
-            String compatibilityMode) {
+            String compatibilityMode,
+            String providerName,
+            String categoryName) {
     }
 
     private void requireActiveCategoryIfVerified(ProviderGrpcClientAdapter grpc, String serviceCategory) {
@@ -855,7 +871,7 @@ public class ServiceRequestService {
         if ("FIXED".equals(resolvedPriceType)) {
             return new VerifiedOfferingSnapshot(
                     resolvedPriceType, resolvedFixedPrice, 0L, InspectionFeePolicy.NO_FEE,
-                    offering.getCompatibilityMode());
+                    offering.getCompatibilityMode(), offering.getProviderName(), offering.getCategoryName());
         }
         long resolvedFee = offering.getInspectionFee();
         String rawPolicy = offering.getInspectionFeePolicy();
@@ -866,7 +882,8 @@ public class ServiceRequestService {
             resolvedFee = 0L;
         }
         return new VerifiedOfferingSnapshot(
-                resolvedPriceType, null, resolvedFee, resolvedPolicy, offering.getCompatibilityMode());
+                resolvedPriceType, null, resolvedFee, resolvedPolicy, offering.getCompatibilityMode(),
+                offering.getProviderName(), offering.getCategoryName());
     }
 
     void lockServiceRequest(UUID serviceRequestId) {
@@ -1002,6 +1019,9 @@ public class ServiceRequestService {
                 .requesterName(req.getRequesterName())
                 .serviceId(serviceId)
                 .serviceName(req.getServiceCategory() + " (" + purpose.name() + ")")
+                .providerName(req.getProviderNameSnapshot())
+                .serviceCategoryCode(req.getServiceCategory())
+                .serviceCategoryName(req.getServiceCategoryNameSnapshot())
                 .providerId(providerId)
                 .preferredProviderId(providerId)
                 .bookingType("WARRANTY_CLAIM".equals(req.getRequestType()) ? "WARRANTY_CLAIM" : "STANDARD")

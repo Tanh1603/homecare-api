@@ -117,6 +117,7 @@ public class ProviderAllocationGrpcService extends ProviderAllocationServiceGrpc
                     .setBasePrice(offering.basePrice())
                     .setActive(warrantyEligible && categoryActive)
                     .setCategory(offering.category())
+                    .setCategoryName(cat != null ? cat.getName() : "")
                     .setEstimatedDurationMinutes(offering.estimatedDurationMinutes())
                     .setProviderName(offering.providerName())
                     .setRequiresQualification(requiresQual)

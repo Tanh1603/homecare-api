@@ -52,6 +52,7 @@ message VerifyOfferingResponse {
   string compatibility_mode = 22;
   bool coverage_checked = 23;
   bool coverage_matched = 24;
+  string category_name = 25;
 }
 
 message CheckDeviceCompatibilityRequest {

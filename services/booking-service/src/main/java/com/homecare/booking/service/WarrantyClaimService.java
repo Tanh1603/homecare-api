@@ -218,17 +218,29 @@ public class WarrantyClaimService {
             Boolean providerNoResponse,
             int page,
             int size) {
+        return listClaims(actor, claimStatus, warrantyCategory, providerNoResponse, page, size, null);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<WarrantyClaimResponse> listClaims(
+            ActorContext actor,
+            String claimStatus,
+            String warrantyCategory,
+            Boolean providerNoResponse,
+            int page,
+            int size,
+            UUID bookingId) {
         PageResponse.validate(page, size);
         var pageable = PageRequest.of(page - 1, size, Sort.by(Sort.Direction.DESC, "createdAt"));
         String statusFilter = trimUpperOrNull(claimStatus);
         String catFilter = trimUpperOrNull(warrantyCategory);
         Page<WarrantyClaimEntity> result;
         if (actor.isGlobalAdmin() && actor.mode() == AccessMode.PERSONAL) {
-            result = claimRepository.findFiltered(null, null, statusFilter, catFilter, providerNoResponse, pageable);
+            result = claimRepository.findFiltered(null, null, statusFilter, catFilter, providerNoResponse, bookingId, pageable);
         } else if (actor.mode() == AccessMode.ORGANIZATION && actor.organizationId() != null) {
-            result = claimRepository.findFiltered(null, actor.organizationId(), statusFilter, catFilter, providerNoResponse, pageable);
+            result = claimRepository.findFiltered(null, actor.organizationId(), statusFilter, catFilter, providerNoResponse, bookingId, pageable);
         } else {
-            result = claimRepository.findFiltered(actor.userId(), null, statusFilter, catFilter, providerNoResponse, pageable);
+            result = claimRepository.findFiltered(actor.userId(), null, statusFilter, catFilter, providerNoResponse, bookingId, pageable);
         }
         return PageResponse.of(result.map(this::toResponse).getContent(), page, size, result.getTotalElements());
     }
@@ -255,6 +267,7 @@ public class WarrantyClaimService {
                 trimUpperOrNull(claimStatus),
                 trimUpperOrNull(warrantyCategory),
                 providerNoResponse,
+                null,
                 pageable);
         return PageResponse.of(result.map(this::toResponse).getContent(), page, size, result.getTotalElements());
     }
@@ -445,6 +458,9 @@ public class WarrantyClaimService {
                 .requesterName(original.getRequesterName())
                 .serviceId(original.getServiceId())
                 .serviceName("[Bảo hành tay nghề] " + original.getServiceName())
+                .providerName(original.getProviderName())
+                .serviceCategoryCode(original.getServiceCategoryCode())
+                .serviceCategoryName(original.getServiceCategoryName())
                 .providerId(original.getProviderId())
                 .preferredProviderId(original.getProviderId())
                 .bookingType("WARRANTY_REWORK")
