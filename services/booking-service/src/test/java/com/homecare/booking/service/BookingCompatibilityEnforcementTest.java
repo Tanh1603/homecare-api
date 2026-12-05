@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
@@ -53,6 +54,12 @@ import java.util.Set;
 @SpringBootTest
 @ActiveProfiles("test")
 class BookingCompatibilityEnforcementTest {
+
+    @BeforeEach
+    void configureMarketplaceFixtures() {
+        MarketplaceBookingTestFixtures.stubSavedAddressAndCoverage(
+                householdVerificationClient, providerGrpcClient);
+    }
 
     @Autowired
     private BookingLifecycleService bookingLifecycleService;
@@ -105,9 +112,9 @@ class BookingCompatibilityEnforcementTest {
 
         assertThatThrownBy(() -> bookingLifecycleService.createBooking(
                 "cust-compat-1",
-                new CreateBookingRequest(
+                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(
                         serviceId, deviceId, "AIR_CONDITIONER",
-                        Instant.now().plus(3, ChronoUnit.HOURS), null, "123 Lê Lợi", "Bảo dưỡng")))
+                        Instant.now().plus(3, ChronoUnit.HOURS), null, "123 Lê Lợi", "Bảo dưỡng"))))
                 .isInstanceOf(DomainException.class)
                 .satisfies(ex -> assertThat(((DomainException) ex).errorCode()).isEqualTo("DEVICE_INCOMPATIBLE"));
 
@@ -119,9 +126,9 @@ class BookingCompatibilityEnforcementTest {
 
         assertThatThrownBy(() -> bookingLifecycleService.createBooking(
                 "cust-compat-1",
-                new CreateBookingRequest(
+                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(
                         serviceId, deviceId, "AIR_CONDITIONER",
-                        Instant.now().plus(3, ChronoUnit.HOURS), null, "123 Lê Lợi", "Bảo dưỡng")))
+                        Instant.now().plus(3, ChronoUnit.HOURS), null, "123 Lê Lợi", "Bảo dưỡng"))))
                 .isInstanceOf(DomainException.class)
                 .satisfies(ex -> assertThat(((DomainException) ex).errorCode()).isEqualTo("DEVICE_COMPATIBILITY_UNKNOWN"));
 
@@ -140,9 +147,9 @@ class BookingCompatibilityEnforcementTest {
 
         BookingResponse ok = bookingLifecycleService.createBooking(
                 "cust-compat-1",
-                new CreateBookingRequest(
+                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(
                         serviceId, deviceId, "AIR_CONDITIONER",
-                        Instant.now().plus(3, ChronoUnit.HOURS), null, "123 Lê Lợi", "Bảo dưỡng"));
+                        Instant.now().plus(3, ChronoUnit.HOURS), null, "123 Lê Lợi", "Bảo dưỡng")));
         assertThat(ok.id()).isNotNull();
 
         // 4. WARRANTY_CLAIM bypasses paid offering compatibility restriction
@@ -164,10 +171,10 @@ class BookingCompatibilityEnforcementTest {
 
         BookingResponse warrantyBooking = bookingLifecycleService.createBooking(
                 "cust-compat-warranty",
-                new CreateBookingRequest(
+                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(
                         serviceId, null, "AIR_CONDITIONER",
                         Instant.now().plus(4, ChronoUnit.HOURS), null, "123 Lê Lợi", "Bảo hành",
-                        "WARRANTY_CLAIM", warrantyId, providerId));
+                        "WARRANTY_CLAIM", warrantyId, providerId)));
         assertThat(warrantyBooking.id()).isNotNull();
     }
 
@@ -215,7 +222,7 @@ class BookingCompatibilityEnforcementTest {
                         null,
                         null,
                         providerId,
-                        null,
+                        UUID.randomUUID(),
                         "123 Lê Lợi",
                         "Khảo sát điều hòa",
                         Instant.now().plus(2, ChronoUnit.HOURS),
@@ -244,7 +251,7 @@ class BookingCompatibilityEnforcementTest {
                         null,
                         null,
                         providerId,
-                        null,
+                        UUID.randomUUID(),
                         "123 Lê Lợi",
                         "Khảo sát điều hòa",
                         Instant.now().plus(2, ChronoUnit.HOURS),
@@ -263,7 +270,7 @@ class BookingCompatibilityEnforcementTest {
                 "cust-req-err", "Khách hàng",
                 new CreateServiceRequestInput(
                         "PAID_REPAIR", "AC_CLEANING_MAINTENANCE", serviceOfferingId,
-                        "QUOTE_REQUIRED", false, 0L, deviceId, null, null, providerId, null,
+                        "QUOTE_REQUIRED", false, 0L, deviceId, null, null, providerId, UUID.randomUUID(),
                         "123 Lê Lợi", "Khảo sát điều hòa",
                         Instant.now().plus(2, ChronoUnit.HOURS), null, "NO_FEE")))
                 .isInstanceOf(DomainException.class)
@@ -277,7 +284,7 @@ class BookingCompatibilityEnforcementTest {
                 "cust-req-bad-json", "Khách hàng",
                 new CreateServiceRequestInput(
                         "PAID_REPAIR", "AC_CLEANING_MAINTENANCE", serviceOfferingId,
-                        "QUOTE_REQUIRED", false, 0L, deviceId, null, null, providerId, null,
+                        "QUOTE_REQUIRED", false, 0L, deviceId, null, null, providerId, UUID.randomUUID(),
                         "123 Lê Lợi", "Khảo sát điều hòa",
                         Instant.now().plus(2, ChronoUnit.HOURS), null, "NO_FEE")))
                 .isInstanceOf(DomainException.class)
@@ -384,9 +391,9 @@ class BookingCompatibilityEnforcementTest {
                 .thenReturn(new CompatibilityCheckResult(
                         "INCOMPATIBLE", List.of("Cấu hình tương thích đã thay đổi."), List.of()));
 
-        CreateBookingRequest bookingReq = new CreateBookingRequest(
+        CreateBookingRequest bookingReq = MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(
                 serviceId, deviceId, "AIR_CONDITIONER", start, null, "123 Lê Lợi", "Máy chảy nước",
-                "STANDARD", null, null, null, null, null, "REPAIR", List.of(issueMediaId));
+                "STANDARD", null, null, null, null, null, "REPAIR", List.of(issueMediaId)));
 
         assertThatThrownBy(() -> bookingLifecycleService.createBooking("cust-mvp05", bookingReq))
                 .isInstanceOf(DomainException.class)
@@ -399,8 +406,8 @@ class BookingCompatibilityEnforcementTest {
                         "UNKNOWN", List.of("Thiếu thông số thiết bị xác thực."), List.of()));
         assertThatThrownBy(() -> bookingLifecycleService.createBooking(
                 "cust-mvp05",
-                new CreateBookingRequest(
-                        serviceId, null, "AIR_CONDITIONER", start, null, "123 Lê Lợi", "Không chọn thiết bị")))
+                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(
+                        serviceId, null, "AIR_CONDITIONER", start, null, "123 Lê Lợi", "Không chọn thiết bị"))))
                 .isInstanceOf(DomainException.class)
                 .satisfies(ex -> assertThat(((DomainException) ex).errorCode()).isEqualTo("DEVICE_COMPATIBILITY_UNKNOWN"));
 

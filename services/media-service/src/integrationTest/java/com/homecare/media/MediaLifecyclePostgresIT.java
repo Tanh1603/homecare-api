@@ -142,6 +142,48 @@ class MediaLifecyclePostgresIT {
     }
 
     @Test
+    void reservationEnforcesUploaderAndPurposeAndRollbackRestoresVerifiedMedia() throws Exception {
+        BufferedImage img = new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ImageIO.write(img, "png", out);
+        byte[] png = out.toByteArray();
+
+        InitUploadResponse init = lifecycleService.initUpload("media-owner-it", new InitUploadRequest(
+                "PRIVATE_IMAGE", "booking-issue.png", "image/png", (long) png.length, null));
+        lifecycleService.storeLocalFallbackObject(init.bucket(), init.objectKey(), png);
+        lifecycleService.confirmUpload(init.mediaId(), "media-owner-it");
+
+        assertThatThrownBy(() -> lifecycleService.reserveMedia(UUID.randomUUID(), List.of(init.mediaId()),
+                "different-user-it", null, "PRIVATE_IMAGE", "booking-service", "BOOKING", "booking-owner-it"))
+                .isInstanceOf(DomainException.class)
+                .satisfies(ex -> assertThat(((DomainException) ex).errorCode())
+                        .isEqualTo(CommonErrorCode.RESOURCE_FORBIDDEN.name()));
+        assertThatThrownBy(() -> lifecycleService.reserveMedia(UUID.randomUUID(), List.of(init.mediaId()),
+                "media-owner-it", null, "PRIVATE_EVIDENCE", "booking-service", "BOOKING", "booking-owner-it"))
+                .isInstanceOf(DomainException.class)
+                .satisfies(ex -> assertThat(((DomainException) ex).errorCode())
+                        .isEqualTo(CommonErrorCode.VALIDATION_FAILED.name()));
+
+        var verified = assetRepository.findById(init.mediaId()).orElseThrow();
+        assertThat(verified.getStatus()).isEqualTo(MediaStatus.VERIFIED);
+        assertThat(verified.getReservationId()).isNull();
+        assertThat(verified.getOwnerService()).isNull();
+
+        UUID reservationId = UUID.randomUUID();
+        lifecycleService.reserveMedia(reservationId, List.of(init.mediaId()), "media-owner-it", null,
+                "PRIVATE_IMAGE", "booking-service", "BOOKING", "booking-owner-it");
+        assertThat(assetRepository.findById(init.mediaId()).orElseThrow().getStatus())
+                .isEqualTo(MediaStatus.RESERVED);
+
+        assertThat(lifecycleService.abortReservation(null, null, reservationId, List.of(init.mediaId()))).isEqualTo(1);
+        var rolledBack = assetRepository.findById(init.mediaId()).orElseThrow();
+        assertThat(rolledBack.getStatus()).isEqualTo(MediaStatus.VERIFIED);
+        assertThat(rolledBack.getReservationId()).isNull();
+        assertThat(rolledBack.getOwnerService()).isNull();
+        assertThat(rolledBack.getOwnerEntityId()).isNull();
+    }
+
+    @Test
     void upgradesLegacyV2DatabaseWithHistoricalMediaToV3PreservingIdsOwnershipAndStates() throws Exception {
         String schema = "legacy_upgrade_test";
         Flyway.configure()

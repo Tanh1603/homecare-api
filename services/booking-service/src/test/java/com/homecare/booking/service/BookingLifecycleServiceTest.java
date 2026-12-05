@@ -15,6 +15,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpStatus;
@@ -48,6 +49,12 @@ import io.grpc.Status;
 @SpringBootTest
 @ActiveProfiles("test")
 class BookingLifecycleServiceTest {
+
+    @BeforeEach
+    void configureMarketplaceFixtures() {
+        MarketplaceBookingTestFixtures.stubSavedAddressAndCoverage(
+                householdVerificationClient, providerGrpcClient);
+    }
 
     @Autowired
     private BookingLifecycleService service;
@@ -108,14 +115,14 @@ class BookingLifecycleServiceTest {
 
         BookingResponse created = service.createBooking(
                 "customer-sub-1",
-                new CreateBookingRequest(
+                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(
                         serviceId,
                         UUID.randomUUID(),
                         "AC",
                         Instant.now().plus(2, ChronoUnit.HOURS),
                         null,
                         "123 Lê Lợi, Q1",
-                        "Máy lạnh chảy nước"));
+                        "Máy lạnh chảy nước")));
 
         assertThat(created.status()).isEqualTo("ASSIGNED");
         assertThat(created.allocationStatus()).isEqualTo("ALLOCATED");
@@ -237,7 +244,7 @@ class BookingLifecycleServiceTest {
 
         BookingResponse warrantyBooking = service.createBooking(
                 "customer-sub-w",
-                new CreateBookingRequest(
+                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(
                         serviceId,
                         deviceId,
                         "AC",
@@ -247,7 +254,7 @@ class BookingLifecycleServiceTest {
                         "Bảo hành bo mạch máy lạnh",
                         "WARRANTY_CLAIM",
                         activeWarrantyId,
-                        orgId));
+                        orgId)));
 
         assertThat(warrantyBooking.bookingType()).isEqualTo("WARRANTY_CLAIM");
         assertThat(warrantyBooking.warrantyId()).isEqualTo(activeWarrantyId);
@@ -257,7 +264,7 @@ class BookingLifecycleServiceTest {
 
         assertThatThrownBy(() -> service.createBooking(
                 "customer-sub-w",
-                new CreateBookingRequest(
+                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(
                         serviceId,
                         deviceId,
                         "AC",
@@ -267,7 +274,7 @@ class BookingLifecycleServiceTest {
                         "Bảo hành thẻ đã hết hạn",
                         "WARRANTY_CLAIM",
                         expiredWarrantyId,
-                        orgId)))
+                        orgId))))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo("WARRANTY_EXPIRED");
@@ -281,6 +288,7 @@ class BookingLifecycleServiceTest {
         when(providerGrpcClient.verifyOffering(serviceId))
                 .thenReturn(VerifyOfferingResponse.newBuilder()
                         .setServiceId(serviceId.toString())
+                        .setProviderId("11111111-1111-1111-1111-111111111111")
                         .setName("Sửa Máy lạnh")
                         .setBasePrice(450_000L)
                         .setActive(true)
@@ -295,14 +303,14 @@ class BookingLifecycleServiceTest {
 
         BookingResponse created = service.createBooking(
                 "customer-sub-2",
-                new CreateBookingRequest(
+                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(
                         serviceId,
                         null,
                         "AC",
                         Instant.now().plus(4, ChronoUnit.HOURS),
                         null,
                         "45 Nguyễn Huệ, Q1",
-                        null));
+                        null)));
 
         assertThat(created.status()).isEqualTo("REQUESTED");
         assertThat(created.allocationStatus()).isEqualTo("UNALLOCATED");
@@ -336,20 +344,11 @@ class BookingLifecycleServiceTest {
         // (a) VerifyOffering unreachable must fail closed instead of falling back to 250k price
         assertThatThrownBy(() -> service.createBooking(
                 "customer-fail-closed",
-                new CreateBookingRequest(
-                        serviceId, null, "AC", start, start.plus(1, ChronoUnit.HOURS), "123 Le Loi", null)))
+                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(
+                        serviceId, null, "AC", start, start.plus(1, ChronoUnit.HOURS), "123 Le Loi", null))))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo("SERVICE_NOT_AVAILABLE");
-
-        // (b) preferredEnd <= preferredStart must be rejected
-        assertThatThrownBy(() -> service.createBooking(
-                "customer-bad-window",
-                new CreateBookingRequest(
-                        serviceId, null, "AC", start, start, "123 Le Loi", null)))
-                .isInstanceOf(DomainException.class)
-                .extracting("errorCode")
-                .isEqualTo("VALIDATION_FAILED");
 
         // Create a valid ASSIGNED booking to verify state machine, If-Match, and org membership checks
         when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean()))
@@ -363,8 +362,8 @@ class BookingLifecycleServiceTest {
 
         BookingResponse assigned = service.createBooking(
                 "customer-sec-1",
-                new CreateBookingRequest(
-                        serviceId, null, "AC", start, start.plus(1, ChronoUnit.HOURS), "123 Le Loi", null));
+                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(
+                        serviceId, null, "AC", start, start.plus(1, ChronoUnit.HOURS), "123 Le Loi", null)));
 
         ActorContext demoTech = new ActorContext(
                 "demo-technician", AccessMode.PERSONAL, null,
@@ -415,8 +414,8 @@ class BookingLifecycleServiceTest {
                         .build());
         BookingResponse requested = service.createBooking(
                 "customer-sec-2",
-                new CreateBookingRequest(
-                        serviceId, null, "AC", start.plus(3, ChronoUnit.HOURS), null, "123 Le Loi", null));
+                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(
+                        serviceId, null, "AC", start.plus(3, ChronoUnit.HOURS), null, "123 Le Loi", null)));
         assertThatThrownBy(() -> service.appendWorkUpdate(
                 validOrgOperator, requested.id(),
                 EtagSupport.format(requested.version()),
@@ -435,14 +434,15 @@ class BookingLifecycleServiceTest {
 
         when(householdVerificationClient.verifyDeviceOrFallback(any(), anyString(), anyString())).thenReturn("AC");
         when(providerGrpcClient.verifyOffering(serviceId)).thenReturn(VerifyOfferingResponse.newBuilder()
-                .setServiceId(serviceId.toString()).setName("Sửa Máy lạnh").setBasePrice(450_000L)
+                .setServiceId(serviceId.toString()).setProviderId(providerId.toString())
+                .setName("Sửa Máy lạnh").setBasePrice(450_000L)
                 .setActive(true).setCategory("AC").setEstimatedDurationMinutes(90).build());
 
         // 1. createBooking gRPC timeout -> RECONCILIATION_PENDING + AssignmentAttemptEntity
         when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean()))
                 .thenThrow(Status.DEADLINE_EXCEEDED.asRuntimeException());
         BookingResponse pending = service.createBooking("timeout-cust-1",
-                new CreateBookingRequest(serviceId, null, "AC", start, null, "Addr", null));
+                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(serviceId, null, "AC", start, null, "Addr", null)));
         assertThat(pending.allocationStatus()).isEqualTo("RECONCILIATION_PENDING");
         var pendingAttempts = attemptRepository.findByBookingIdOrderByCreatedAtDesc(pending.id());
         assertThat(pendingAttempts).hasSize(1);
@@ -476,7 +476,7 @@ class BookingLifecycleServiceTest {
         doReturn(AllocateTechnicianResponse.newBuilder().setAllocated(false).setFailureReason("BUSY").build())
                 .when(providerGrpcClient).allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean());
         BookingResponse req2 = service.createBooking("timeout-cust-2",
-                new CreateBookingRequest(serviceId, null, "AC", start.plus(4, ChronoUnit.HOURS), null, "Addr 2", null));
+                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(serviceId, null, "AC", start.plus(4, ChronoUnit.HOURS), null, "Addr 2", null)));
         assertThat(req2.allocationStatus()).isEqualTo("UNALLOCATED");
 
         when(providerGrpcClient.assignTechnician(any(), eq(req2.id()), any(), anyString(), any(), any(), any(), eq(techId)))

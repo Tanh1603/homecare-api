@@ -191,7 +191,11 @@ public class BookingLifecycleService {
         if (!available) {
             throw new DomainException(BookingErrorCode.SERVICE_NOT_AVAILABLE);
         }
-        if (!isWarrantyClaim && offering.getCoverageChecked() && !offering.getCoverageMatched()) {
+        if (!isWarrantyClaim && !offering.getCoverageChecked()) {
+            throw new DomainException(BookingErrorCode.SERVICE_NOT_AVAILABLE,
+                    "Unable to verify offering coverage for the selected address.");
+        }
+        if (!isWarrantyClaim && !offering.getCoverageMatched()) {
             throw new DomainException(HttpStatus.CONFLICT, "OUTSIDE_COVERAGE",
                     "Địa chỉ đã chọn nằm ngoài khu vực phục vụ của dịch vụ này.");
         }
@@ -233,12 +237,18 @@ public class BookingLifecycleService {
             strictProviderMatch = true;
             quotedPrice = 0L;
         } else {
-            // Flow 2 & 3: Standard Paid Booking -> Prioritize preferredProviderId /
-            // offeringProviderId, allow fallback
-            targetProviderId = request.preferredProviderId() != null
-                    ? request.preferredProviderId()
-                    : offeringProviderId;
-            strictProviderMatch = false;
+            // A Marketplace booking is bound to the provider whose offering was verified.
+            // Cross-provider technician fallback would bypass that provider's coverage and pricing.
+            if (offeringProviderId == null) {
+                throw new DomainException(BookingErrorCode.SERVICE_NOT_AVAILABLE,
+                        "Selected service offering has no valid provider.");
+            }
+            if (request.preferredProviderId() != null && !request.preferredProviderId().equals(offeringProviderId)) {
+                throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                        "preferredProviderId must own the selected service offering.");
+            }
+            targetProviderId = offeringProviderId;
+            strictProviderMatch = true;
             quotedPrice = offering.getBasePrice();
         }
 
@@ -407,6 +417,15 @@ public class BookingLifecycleService {
                     return toBookingResponse(booking);
                 }
 
+                UUID allocatedProviderId = finalAlloc == null
+                        ? null
+                        : parseUuidOrNull(finalAlloc.getProviderId());
+                boolean providerScopeMatches = !strictProviderMatch
+                        || (targetProviderId != null && targetProviderId.equals(allocatedProviderId));
+                if (finalAlloc != null && finalAlloc.getAllocated() && !providerScopeMatches) {
+                    throw new DomainException(BookingErrorCode.SERVICE_NOT_AVAILABLE,
+                            "Provider allocation did not match the verified offering provider.");
+                }
                 if (finalAlloc != null && finalAlloc.getAllocated()) {
                     int fenced = attemptRepository.transitionWithFence(
                             operationId, claimToken, "ALLOCATING", "ALLOCATED", null, finishTime);
@@ -414,7 +433,7 @@ public class BookingLifecycleService {
                         throw new DomainException(CommonErrorCode.CONFLICT);
                     }
                     UUID assignedTechId = parseUuidOrNull(finalAlloc.getTechnicianId());
-                    UUID actualProviderId = parseUuidOrNull(finalAlloc.getProviderId());
+                    UUID actualProviderId = allocatedProviderId;
                     booking.setStatus("ASSIGNED");
                     booking.setAllocationStatus("ALLOCATED");
                     booking.setActiveAllocationOperationId(operationId);

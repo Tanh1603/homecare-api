@@ -824,7 +824,11 @@ public class ServiceRequestService {
                     : "Selected service offering is not active.";
             throw new DomainException(CommonErrorCode.CONFLICT, message);
         }
-        if (!isWarranty && offering.getCoverageChecked() && !offering.getCoverageMatched()) {
+        if (!isWarranty && !offering.getCoverageChecked()) {
+            throw new DomainException(BookingErrorCode.SERVICE_NOT_AVAILABLE,
+                    "Unable to verify offering coverage for the selected address.");
+        }
+        if (!isWarranty && !offering.getCoverageMatched()) {
             throw new DomainException(HttpStatus.CONFLICT, "OUTSIDE_COVERAGE",
                     "Địa chỉ đã chọn nằm ngoài khu vực phục vụ của dịch vụ này.");
         }

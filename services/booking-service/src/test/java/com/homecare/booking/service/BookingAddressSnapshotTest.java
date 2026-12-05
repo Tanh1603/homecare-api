@@ -74,6 +74,7 @@ class BookingAddressSnapshotTest {
         when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean()))
                 .thenReturn(AllocateTechnicianResponse.newBuilder()
                         .setAllocated(true)
+                        .setProviderId(providerId.toString())
                         .setTechnicianId(UUID.randomUUID().toString())
                         .setTechnicianProfileId("tech-1")
                         .setTechnicianName("Tho A")
@@ -219,6 +220,34 @@ class BookingAddressSnapshotTest {
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo("OUTSIDE_COVERAGE");
+
+        assertThat(bookingRepository.count()).isEqualTo(countBefore);
+    }
+
+    @Test
+    void rejectsMarketplaceBookingWhenCoverageWasNotChecked() {
+        UUID serviceId = stubOfferingAndAllocation();
+        UUID addressId = UUID.randomUUID();
+        when(householdVerificationClient.resolveUserAddress(addressId, "cust-1"))
+                .thenReturn(new ResolvedServiceAddress(
+                        addressId, "Nguyen Van A", "0901234567", "10 Hai Ba Trung",
+                        "26734", "Phường Tân Định", "79", "Thành phố Hồ Chí Minh",
+                        "10 Hai Ba Trung, Phường Tân Định, Thành phố Hồ Chí Minh", 10.78, 106.69));
+        when(providerGrpcClient.verifyOffering(eq(serviceId), any(), any()))
+                .thenReturn(VerifyOfferingResponse.newBuilder()
+                        .setActive(true)
+                        .setServiceId(serviceId.toString())
+                        .setProviderId(UUID.randomUUID().toString())
+                        .setCoverageMatched(true)
+                        .build());
+        long countBefore = bookingRepository.count();
+
+        assertThatThrownBy(() -> service.createBooking("cust-1", new CreateBookingRequest(
+                serviceId, null, "AC", Instant.now().plus(3, ChronoUnit.HOURS), null,
+                "Client address", "note", "STANDARD", null, null, addressId)))
+                .isInstanceOf(DomainException.class)
+                .extracting(e -> ((DomainException) e).errorCode())
+                .isEqualTo(BookingErrorCode.SERVICE_NOT_AVAILABLE.name());
 
         assertThat(bookingRepository.count()).isEqualTo(countBefore);
     }

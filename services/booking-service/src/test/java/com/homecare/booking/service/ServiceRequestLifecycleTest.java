@@ -222,6 +222,34 @@ class ServiceRequestLifecycleTest {
     }
 
     @Test
+    void offeringSpecificServiceRequestFailsClosedWhenCoverageWasNotChecked() {
+        UUID provider = UUID.randomUUID();
+        UUID offering = UUID.randomUUID();
+        UUID addressId = UUID.randomUUID();
+        when(householdClient.resolveUserAddress(addressId, "coverage-unchecked-customer"))
+                .thenReturn(new ResolvedServiceAddress(
+                        addressId, "Khách hàng", "0900000000", "10 Hai Ba Trung", "26734",
+                        "Phường Tân Định", "79", "Thành phố Hồ Chí Minh", "Địa chỉ", 10.78, 106.69));
+        when(providerGrpcClient.verifyOffering(offering, "79", "26734"))
+                .thenReturn(VerifyOfferingResponse.newBuilder()
+                        .setActive(true)
+                        .setProviderId(provider.toString())
+                        .setPriceType("FIXED")
+                        .setCoverageMatched(true)
+                        .build());
+        long before = serviceRequestRepository.count();
+
+        assertThatThrownBy(() -> serviceRequestService.createRequest("coverage-unchecked-customer", "Khách hàng",
+                new CreateServiceRequestInput("PAID_REPAIR", "AC", offering, "FIXED", false, 0L,
+                        null, null, null, provider, addressId, "Địa chỉ", "Sửa máy lạnh", null, null)))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("SERVICE_NOT_AVAILABLE");
+
+        assertThat(serviceRequestRepository.count()).isEqualTo(before);
+    }
+
+    @Test
     void fallbackOfferingIsRecheckedAgainstSavedAddressCoverage() {
         String customer = "fallback-coverage-customer";
         UUID originalProvider = UUID.randomUUID();
