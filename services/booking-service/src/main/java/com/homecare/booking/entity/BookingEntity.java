@@ -42,6 +42,15 @@ public class BookingEntity {
     @Column(name = "service_name", nullable = false)
     private String serviceName;
 
+    @Column(name = "provider_name", length = 255)
+    private String providerName;
+
+    @Column(name = "service_category_code", length = 100)
+    private String serviceCategoryCode;
+
+    @Column(name = "service_category_name", length = 255)
+    private String serviceCategoryName;
+
     @Column(name = "provider_id")
     private UUID providerId;
 

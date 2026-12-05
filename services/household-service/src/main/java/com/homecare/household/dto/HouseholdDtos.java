@@ -316,9 +316,14 @@ public final class HouseholdDtos {
             @NotBlank String title,
             Integer cadenceMonths,
             @NotNull LocalDate dueOn,
-            Boolean reminderEnabled) {
+            Boolean reminderEnabled,
+            Integer reminderLeadTimeDays) {
         public CreateMaintenanceScheduleRequest(String title, Integer cadenceMonths, LocalDate dueOn) {
-            this(title, cadenceMonths, dueOn, true);
+            this(title, cadenceMonths, dueOn, true, null);
+        }
+        public CreateMaintenanceScheduleRequest(
+                String title, Integer cadenceMonths, LocalDate dueOn, Boolean reminderEnabled) {
+            this(title, cadenceMonths, dueOn, reminderEnabled, null);
         }
     }
 
@@ -327,9 +332,14 @@ public final class HouseholdDtos {
             Integer cadenceMonths,
             LocalDate dueOn,
             String status,
-            Boolean reminderEnabled) {
+            Boolean reminderEnabled,
+            Integer reminderLeadTimeDays) {
         public UpdateMaintenanceScheduleRequest(String title, Integer cadenceMonths, LocalDate dueOn, String status) {
-            this(title, cadenceMonths, dueOn, status, null);
+            this(title, cadenceMonths, dueOn, status, null, null);
+        }
+        public UpdateMaintenanceScheduleRequest(
+                String title, Integer cadenceMonths, LocalDate dueOn, String status, Boolean reminderEnabled) {
+            this(title, cadenceMonths, dueOn, status, reminderEnabled, null);
         }
     }
 
@@ -345,7 +355,9 @@ public final class HouseholdDtos {
             Instant completedAt,
             Instant lastServicedAt,
             Instant lastSkippedAt,
-            Instant createdAt) {
+            Instant createdAt,
+            short reminderLeadTimeDays,
+            LocalDate lastCompletedOccurrenceDueOn) {
         public MaintenanceScheduleResponse(
                 UUID id,
                 UUID deviceId,
@@ -356,7 +368,8 @@ public final class HouseholdDtos {
                 Instant notifiedAt,
                 Instant completedAt,
                 Instant createdAt) {
-            this(id, deviceId, title, cadenceMonths, dueOn, status, true, notifiedAt, completedAt, null, null, createdAt);
+            this(id, deviceId, title, cadenceMonths, dueOn, status, true, notifiedAt, completedAt, null, null,
+                    createdAt, (short) 7, null);
         }
     }
 
@@ -414,7 +427,32 @@ public final class HouseholdDtos {
             String title,
             String notes,
             UUID bookingId,
-            Instant createdAt) {
+            Instant createdAt,
+            String source,
+            String providerName,
+            String serviceCategoryCode,
+            String serviceCategoryName,
+            UUID maintenanceScheduleId,
+            LocalDate scheduleOccurrenceDueOn,
+            Instant selfReportedAt) {
+        public CareRecordResponse(
+                UUID id, UUID deviceId, String kind, String careType, Instant occurredAt, Instant performedAt,
+                String title, String notes, UUID bookingId, Instant createdAt) {
+            this(id, deviceId, kind, careType, occurredAt, performedAt, title, notes, bookingId, createdAt,
+                    bookingId == null ? "SELF_REPORTED" : "BOOKING_VERIFIED", null, null, null, null, null, null);
+        }
+    }
+
+    public record CompleteMaintenanceScheduleRequest(
+            @NotBlank String mode,
+            boolean confirmed,
+            UUID bookingId,
+            @NotNull LocalDate occurrenceDueOn) {
+    }
+
+    public record MaintenanceCompletionResponse(
+            MaintenanceScheduleResponse schedule,
+            CareRecordResponse careRecord) {
     }
 
     public record VerifyDeviceReferenceResponse(

@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -91,7 +92,20 @@ class MaintenanceLoopTest {
 
         LocalDate todayVn = LocalDate.now(HouseholdDomainService.VIETNAM_ZONE);
         var activeSchedule = schedules.save(MaintenanceSchedule.builder().id(UUID.randomUUID()).deviceId(activeDevice.id())
-                .ownerProfileId(owner).title("Filter").cadenceMonths(6).dueOn(todayVn.minusDays(1))
+                .ownerProfileId(owner).title("Filter").cadenceMonths(6).dueOn(todayVn.plusDays(1))
+                .status("SCHEDULED").reminderEnabled(true).createdAt(Instant.now()).build());
+        var defaultLeadSchedule = schedules.save(MaintenanceSchedule.builder().id(UUID.randomUUID()).deviceId(activeDevice.id())
+                .ownerProfileId(owner).title("Default lead").cadenceMonths(6).dueOn(todayVn.plusDays(6))
+                .status("SCHEDULED").reminderEnabled(true).createdAt(Instant.now()).build());
+        var oneDayLeadSchedule = schedules.save(MaintenanceSchedule.builder().id(UUID.randomUUID()).deviceId(activeDevice.id())
+                .ownerProfileId(owner).title("One day lead").cadenceMonths(6).dueOn(todayVn.plusDays(2))
+                .status("SCHEDULED").reminderEnabled(true).reminderLeadTimeDays((short) 1)
+                .createdAt(Instant.now()).build());
+        var overdueSchedule = schedules.save(MaintenanceSchedule.builder().id(UUID.randomUUID()).deviceId(activeDevice.id())
+                .ownerProfileId(owner).title("Overdue").cadenceMonths(6).dueOn(todayVn.minusDays(1))
+                .status("SCHEDULED").reminderEnabled(true).createdAt(Instant.now()).build());
+        var dueTodaySchedule = schedules.save(MaintenanceSchedule.builder().id(UUID.randomUUID()).deviceId(activeDevice.id())
+                .ownerProfileId(owner).title("Due today").cadenceMonths(6).dueOn(todayVn)
                 .status("SCHEDULED").reminderEnabled(true).createdAt(Instant.now()).build());
         // Disabled reminder consent must be skipped
         schedules.save(MaintenanceSchedule.builder().id(UUID.randomUUID()).deviceId(activeDevice.id())
@@ -102,17 +116,25 @@ class MaintenanceLoopTest {
                 .ownerProfileId(owner).title("Archived").cadenceMonths(6).dueOn(todayVn.minusDays(1))
                 .status("SCHEDULED").reminderEnabled(true).createdAt(Instant.now()).build());
 
-        assertThat(service.enqueueDueMaintenanceReminders(todayVn)).isEqualTo(1);
+        assertThat(service.enqueueDueMaintenanceReminders(todayVn)).isEqualTo(2);
         assertThat(service.enqueueDueMaintenanceReminders(todayVn)).isZero();
         var events = outbox.findAll();
-        assertThat(events).hasSize(1);
+        assertThat(events).hasSize(2);
         assertThat(events.getFirst().getEventType()).isEqualTo(DomainEventContracts.MAINTENANCE_REMINDER_DUE);
         assertThat(events.getFirst().getRoutingKey()).isEqualTo(DomainEventContracts.MAINTENANCE_REMINDER_DUE);
         assertThat(schedules.findById(activeSchedule.getId()).orElseThrow().getNotifiedAt()).isNotNull();
+        assertThat(schedules.findById(defaultLeadSchedule.getId()).orElseThrow().getNotifiedAt()).isNotNull();
+        assertThat(schedules.findById(oneDayLeadSchedule.getId()).orElseThrow().getNotifiedAt()).isNull();
+        assertThat(schedules.findById(overdueSchedule.getId()).orElseThrow().getNotifiedAt()).isNull();
+        assertThat(schedules.findById(dueTodaySchedule.getId()).orElseThrow().getNotifiedAt()).isNull();
+        assertThat(service.enqueueDueMaintenanceReminders(todayVn.plusDays(1))).isEqualTo(1);
+        assertThat(service.enqueueDueMaintenanceReminders(todayVn.plusDays(1))).isZero();
+        assertThat(outbox.findAll()).hasSize(3);
+        assertThat(schedules.findById(oneDayLeadSchedule.getId()).orElseThrow().getNotifiedAt()).isNotNull();
     }
 
     @Test
-    void onlyAcceptedMaintenanceAdvancesDueDateInVietnamTimezoneAndSkipCreatesZeroCareRecords() throws Exception {
+    void acceptedMaintenanceHistoryDoesNotAdvanceAnUnselectedScheduleAndSkipCreatesZeroCareRecords() throws Exception {
         String owner = "maintenance-" + UUID.randomUUID();
         var household = service.createHousehold(owner, new CreateHouseholdRequest("Home", "Address", null));
         var device = service.createDevice(owner,
@@ -129,14 +151,17 @@ class MaintenanceLoopTest {
         assertThat(careRecords.findByDeviceIdOrderByOccurredAtDesc(device.id())).isEmpty();
         assertThat(schedules.findById(schedule.getId()).orElseThrow().getDueOn()).isEqualTo(due);
 
-        // D-11.5 & D-31: 2026-11-24T18:30:00Z is 2026-11-25 01:30 in Asia/Ho_Chi_Minh -> +6m = 2027-05-25
+        // Accepted history must not choose and advance an arbitrary schedule for the Device.
         eventConsumer.onDomainEvent(mapper.writeValueAsString(event(DomainEventContracts.BOOKING_ACCEPTED,
                 booking, device.id(), owner, "MAINTENANCE", "2026-11-24T18:30:00Z")));
         eventConsumer.onDomainEvent(mapper.writeValueAsString(event(DomainEventContracts.BOOKING_ACCEPTED,
                 booking, device.id(), owner, "MAINTENANCE", "2026-11-24T18:30:00Z")));
 
         assertThat(careRecords.findByDeviceIdOrderByOccurredAtDesc(device.id())).hasSize(1);
-        assertThat(schedules.findById(schedule.getId()).orElseThrow().getDueOn()).isEqualTo(LocalDate.of(2027, 5, 25));
+        var unchangedSchedule = schedules.findById(schedule.getId()).orElseThrow();
+        assertThat(unchangedSchedule.getDueOn()).isEqualTo(due);
+        assertThat(unchangedSchedule.getLastServicedAt()).isNull();
+        assertThat(unchangedSchedule.getCompletedAt()).isNull();
 
         // D-31: SKIP advances dueOn = today(VN) + cadenceMonths and creates ZERO CareRecords
         var skipped = service.skipSchedule(owner, schedule.getId());
@@ -151,7 +176,7 @@ class MaintenanceLoopTest {
     }
 
     @Test
-    void concurrentAcceptanceReplayCreatesOneRecordAndAdvancesOnce() throws Exception {
+    void concurrentAcceptanceReplayCreatesOneRecordWithoutAdvancingUnselectedSchedule() throws Exception {
         String owner = "maintenance-" + UUID.randomUUID();
         var household = service.createHousehold(owner, new CreateHouseholdRequest("Home", "Address", null));
         var device = service.createDevice(owner,
@@ -163,15 +188,27 @@ class MaintenanceLoopTest {
         UUID booking = UUID.randomUUID();
         String payload = mapper.writeValueAsString(event(DomainEventContracts.BOOKING_ACCEPTED,
                 booking, device.id(), owner, "MAINTENANCE", "2026-11-24T18:30:00Z"));
-        var first = new Thread(() -> eventConsumer.onDomainEvent(payload));
-        var second = new Thread(() -> eventConsumer.onDomainEvent(payload));
+        AtomicReference<Throwable> deliveryFailure = new AtomicReference<>();
+        Runnable replay = () -> {
+            try {
+                eventConsumer.onDomainEvent(payload);
+            } catch (Throwable failure) {
+                deliveryFailure.compareAndSet(null, failure);
+            }
+        };
+        var first = new Thread(replay);
+        var second = new Thread(replay);
         first.start();
         second.start();
         first.join();
         second.join();
 
+        assertThat(deliveryFailure.get()).isNull();
         assertThat(careRecords.findByDeviceIdOrderByOccurredAtDesc(device.id())).hasSize(1);
-        assertThat(schedules.findById(schedule.getId()).orElseThrow().getDueOn()).isEqualTo(LocalDate.of(2027, 5, 25));
+        var unchangedSchedule = schedules.findById(schedule.getId()).orElseThrow();
+        assertThat(unchangedSchedule.getDueOn()).isEqualTo(due);
+        assertThat(unchangedSchedule.getLastServicedAt()).isNull();
+        assertThat(unchangedSchedule.getCompletedAt()).isNull();
     }
 
     private Map<String, Object> event(

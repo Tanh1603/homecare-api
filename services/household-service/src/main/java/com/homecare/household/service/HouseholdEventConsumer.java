@@ -86,7 +86,10 @@ public class HouseholdEventConsumer {
                                 stringField(data, "bookingType"),
                                 stringField(data, "serviceName"),
                                 instantField(data, "acceptedAt"),
-                                "Nghiệm thu dịch vụ tự động ghi nhận từ Booking #" + stringField(data, "bookingId"));
+                                "Nghiệm thu dịch vụ tự động ghi nhận từ Booking #" + stringField(data, "bookingId"),
+                                stringField(data, "providerName"),
+                                stringField(data, "serviceCategoryCode"),
+                                stringField(data, "serviceCategoryName"));
                     }
                 }
                 case DomainEventContracts.INSTALLATION_COMPLETED -> domainService.recordInstallationCompleted(

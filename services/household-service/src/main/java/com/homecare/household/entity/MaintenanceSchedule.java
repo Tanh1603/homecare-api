@@ -55,6 +55,13 @@ public class MaintenanceSchedule {
     @Builder.Default
     private boolean reminderEnabled = true;
 
+    @Column(name = "reminder_lead_time_days", nullable = false)
+    @Builder.Default
+    private short reminderLeadTimeDays = 7;
+
+    @Column(name = "last_completed_occurrence_due_on")
+    private LocalDate lastCompletedOccurrenceDueOn;
+
     @Column(name = "last_skipped_at")
     private Instant lastSkippedAt;
 

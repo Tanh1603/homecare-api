@@ -182,7 +182,7 @@ class HouseholdDomainServiceTest {
                 new CreateMaintenanceScheduleRequest(
                         "Vệ sinh lưới lọc định kỳ",
                         6,
-                        LocalDate.now().minusDays(1)));
+                        LocalDate.now().plusDays(6)));
 
         int count = service.enqueueDueMaintenanceReminders(LocalDate.now());
         assertThat(count).isGreaterThanOrEqualTo(1);
@@ -243,7 +243,7 @@ class HouseholdDomainServiceTest {
         assertThat(service.listCareRecords(buyer, autoDevice.id())).isEmpty();
 
         String acceptedBookingJson = """
-                {"eventId":"%s","eventType":"booking.accepted.v1","data":{"bookingId":"%s","deviceId":"%s","requesterProfileId":"%s","bookingType":"WARRANTY_CLAIM","serviceName":"Bảo hành Màng lọc RO","acceptedAt":"2026-11-24T10:00:00Z"}}
+                {"eventId":"%s","eventType":"booking.accepted.v1","data":{"bookingId":"%s","deviceId":"%s","requesterProfileId":"%s","bookingType":"WARRANTY_CLAIM","serviceName":"Bảo hành Màng lọc RO","providerName":"HomeCare Provider","serviceCategoryCode":"APPLIANCE_REPAIR","serviceCategoryName":"Sửa chữa thiết bị","acceptedAt":"2026-11-24T10:00:00Z"}}
                 """.formatted(UUID.randomUUID(), bookingId, autoDevice.id(), buyer).strip();
         eventConsumer.onDomainEvent(acceptedBookingJson);
 
@@ -251,6 +251,10 @@ class HouseholdDomainServiceTest {
         assertThat(careRecords).hasSize(1);
         assertThat(careRecords.getFirst().kind()).isEqualTo("WARRANTY_REPAIR");
         assertThat(careRecords.getFirst().bookingId()).isEqualTo(bookingId);
+        assertThat(careRecords.getFirst().source()).isEqualTo("BOOKING_VERIFIED");
+        assertThat(careRecords.getFirst().providerName()).isEqualTo("HomeCare Provider");
+        assertThat(careRecords.getFirst().serviceCategoryCode()).isEqualTo("APPLIANCE_REPAIR");
+        assertThat(careRecords.getFirst().serviceCategoryName()).isEqualTo("Sửa chữa thiết bị");
 
         assertThatThrownBy(() -> service.warrantiesPage("spoofing-org-user", orgId, false, true, 1, 20))
                 .isInstanceOf(DomainException.class)
@@ -392,11 +396,15 @@ class HouseholdDomainServiceTest {
                 .createdAt(Instant.now())
                 .build());
         UUID executorOrgId = UUID.randomUUID();
-        service.recordInstallationCompleted(UUID.randomUUID(), activeDevice.id(), null, executorOrgId, Instant.now(), List.of("ev-1"));
+        UUID installationBookingId = UUID.randomUUID();
+        service.recordInstallationCompleted(installationBookingId, activeDevice.id(), null, executorOrgId, Instant.now(), List.of("ev-1"));
         Warranty reloaded = warranties.findById(pendingInstallWarranty.getId()).orElseThrow();
         assertThat(reloaded.getStatus()).isEqualTo("ACTIVE");
         assertThat(reloaded.getWarrantyResponsibleOrgId()).isEqualTo(executorOrgId);
         assertThat(reloaded.getTriggerEvidenceRef()).isEqualTo("ev-1");
+        assertThat(service.listCareRecords(owner, activeDevice.id()).stream()
+                .filter(record -> installationBookingId.equals(record.bookingId()))
+                .findFirst().orElseThrow().source()).isEqualTo("BOOKING_VERIFIED");
     }
 
     @Test

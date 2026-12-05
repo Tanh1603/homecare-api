@@ -43,6 +43,7 @@ public interface WarrantyClaimRepository extends JpaRepository<WarrantyClaimEnti
               AND (:claimStatus IS NULL OR c.claimStatus = :claimStatus)
               AND (:warrantyCategory IS NULL OR c.warrantyCategory = :warrantyCategory)
               AND (:providerNoResponse IS NULL OR c.providerNoResponse = :providerNoResponse)
+              AND (:bookingId IS NULL OR c.bookingId = :bookingId)
             ORDER BY c.createdAt DESC
             """)
     Page<WarrantyClaimEntity> findFiltered(
@@ -51,6 +52,7 @@ public interface WarrantyClaimRepository extends JpaRepository<WarrantyClaimEnti
             @Param("claimStatus") String claimStatus,
             @Param("warrantyCategory") String warrantyCategory,
             @Param("providerNoResponse") Boolean providerNoResponse,
+            @Param("bookingId") UUID bookingId,
             Pageable pageable);
 
     @Query(value = """

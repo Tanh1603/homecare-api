@@ -8,7 +8,25 @@ option java_outer_classname = "BookingServiceProto";
 
 service BookingVerificationService {
   rpc VerifyBookingEligibility (VerifyBookingEligibilityRequest) returns (VerifyBookingEligibilityResponse);
+  rpc VerifyBookingForCareHistory (VerifyBookingForCareHistoryRequest) returns (VerifyBookingForCareHistoryResponse);
   rpc HasDeviceBookings (HasDeviceBookingsRequest) returns (HasDeviceBookingsResponse);
+}
+
+message VerifyBookingForCareHistoryRequest {
+  string booking_id = 1;
+  string requester_profile_id = 2;
+  string device_id = 3;
+}
+
+message VerifyBookingForCareHistoryResponse {
+  bool valid = 1;
+  string status = 2;
+  string accepted_at = 3;
+  string booking_type = 4;
+  string service_name = 5;
+  string provider_name = 6;
+  string service_category_code = 7;
+  string service_category_name = 8;
 }
 
 message HasDeviceBookingsRequest {

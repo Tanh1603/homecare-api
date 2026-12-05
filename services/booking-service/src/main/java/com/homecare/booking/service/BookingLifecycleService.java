@@ -281,6 +281,9 @@ public class BookingLifecycleService {
                     .requesterName(requesterName)
                     .serviceId(request.serviceId())
                     .serviceName(serviceName)
+                    .providerName(offering.getProviderName())
+                    .serviceCategoryCode(offering.getCategory())
+                    .serviceCategoryName(offering.getCategoryName())
                     .providerId(providerId)
                     .preferredProviderId(request.preferredProviderId())
                     .bookingType(bookingType)
@@ -1696,6 +1699,9 @@ public class BookingLifecycleService {
         data.put("requesterProfileId", booking.getRequesterProfileId());
         data.put("technicianProfileId", booking.getAssignedTechnicianProfileId());
         data.put("serviceName", booking.getServiceName());
+        data.put("providerName", booking.getProviderName());
+        data.put("serviceCategoryCode", booking.getServiceCategoryCode());
+        data.put("serviceCategoryName", booking.getServiceCategoryName());
         data.put("status", booking.getStatus());
         data.put("bookingType", booking.getBookingType());
         data.put("deviceId", booking.getDeviceId());
