@@ -36,18 +36,7 @@ public class BookingAvailabilityPreviewService {
     @Transactional(readOnly = true)
     public AvailabilityPreviewResponse preview(String requesterProfileId, AvailabilityPreviewRequest request) {
         if (request.serviceAddressId() == null) {
-            return new AvailabilityPreviewResponse(
-                    "MISSING_REQUIRED_INFO",
-                    List.of("MISSING_ADDRESS"),
-                    List.of("Vui lòng chọn địa chỉ dịch vụ để kiểm tra khu vực phục vụ."),
-                    List.of(),
-                    60,
-                    "FIXED",
-                    0L,
-                    0L,
-                    "NO_FEE",
-                    "UNKNOWN",
-                    "NOT_APPLICABLE");
+            return missingAddress();
         }
 
         String provinceCode;
@@ -62,6 +51,9 @@ public class BookingAvailabilityPreviewService {
                 return dependencyUnavailable("Không thể xác minh địa chỉ dịch vụ lúc này. Vui lòng thử lại.");
             }
             throw ex;
+        }
+        if (provinceCode == null || provinceCode.isBlank() || wardCode == null || wardCode.isBlank()) {
+            return missingAddress();
         }
 
         // Never trust client-supplied deviceType/attributes; resolve exclusively from Household when deviceId is provided.
@@ -138,6 +130,21 @@ public class BookingAvailabilityPreviewService {
                 "DEPENDENCY_UNAVAILABLE",
                 List.of("DEPENDENCY_UNAVAILABLE"),
                 List.of(message),
+                List.of(),
+                60,
+                "FIXED",
+                0L,
+                0L,
+                "NO_FEE",
+                "UNKNOWN",
+                "NOT_APPLICABLE");
+    }
+
+    private static AvailabilityPreviewResponse missingAddress() {
+        return new AvailabilityPreviewResponse(
+                "MISSING_REQUIRED_INFO",
+                List.of("MISSING_ADDRESS"),
+                List.of("Vui lòng chọn địa chỉ dịch vụ có đầy đủ mã tỉnh/thành và phường/xã."),
                 List.of(),
                 60,
                 "FIXED",

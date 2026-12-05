@@ -2,6 +2,9 @@ package com.homecare.booking.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
@@ -17,6 +20,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import com.homecare.booking.client.HouseholdVerificationClient;
+import com.homecare.booking.client.HouseholdVerificationClient.ResolvedServiceAddress;
 import com.homecare.booking.client.HouseholdVerificationClient.WarrantyCheckStatus;
 import com.homecare.booking.client.ProviderGrpcClientAdapter;
 import com.homecare.booking.entity.BookingEntity;
@@ -42,6 +46,8 @@ import com.homecare.common.security.ActorContext;
 @SpringBootTest
 @ActiveProfiles("test")
 class ServiceRequestLifecycleTest {
+    private static final UUID TEST_SERVICE_ADDRESS_ID = UUID.fromString("00000000-0000-0000-0000-000000000079");
+
     @Autowired
     private BookingLifecycleService bookingLifecycleService;
 
@@ -68,6 +74,48 @@ class ServiceRequestLifecycleTest {
     @MockitoBean
     private ProviderGrpcClientAdapter providerGrpcClient;
 
+    private ServiceRequestResponse createRequestWithSavedAddress(
+            String requesterProfileId,
+            String requesterName,
+            CreateServiceRequestInput input) {
+        boolean isWarranty = "WARRANTY_CLAIM".equalsIgnoreCase(input.requestType()) || input.warrantyId() != null;
+        if (isWarranty || input.serviceAddressId() != null) {
+            return serviceRequestService.createRequest(requesterProfileId, requesterName, input);
+        }
+
+        when(householdClient.resolveUserAddress(TEST_SERVICE_ADDRESS_ID, requesterProfileId))
+                .thenReturn(new ResolvedServiceAddress(
+                        TEST_SERVICE_ADDRESS_ID,
+                        requesterName,
+                        "0900000000",
+                        "10 Hai Ba Trung",
+                        "26734",
+                        "Phường Tân Định",
+                        "79",
+                        "Thành phố Hồ Chí Minh",
+                        "10 Hai Bà Trưng, Phường Tân Định, Thành phố Hồ Chí Minh",
+                        10.78,
+                        106.69));
+        if (input.serviceOfferingId() != null) {
+            when(providerGrpcClient.verifyOffering(any(UUID.class), anyString(), anyString()))
+                    .thenAnswer(invocation -> {
+                        VerifyOfferingResponse response = providerGrpcClient.verifyOffering(invocation.getArgument(0));
+                        return response == null ? null : response.toBuilder()
+                                .setCoverageChecked(true)
+                                .setCoverageMatched(true)
+                                .build();
+                    });
+        }
+
+        CreateServiceRequestInput addressed = new CreateServiceRequestInput(
+                input.requestType(), input.serviceCategory(), input.serviceOfferingId(), input.priceType(),
+                input.requiresOnsiteSurvey(), input.inspectionFee(), input.deviceId(), input.orderLineId(),
+                input.warrantyId(), input.preferredProviderId(), TEST_SERVICE_ADDRESS_ID, input.address(),
+                input.issueDescription(), input.preferredStart(), input.preferredEnd(), input.inspectionFeePolicy(),
+                input.issueMediaIds());
+        return serviceRequestService.createRequest(requesterProfileId, requesterName, addressed);
+    }
+
     @Test
     void fixedBookingUsesCatalogPriceAtRequestTime() {
         UUID provider = UUID.randomUUID();
@@ -75,7 +123,7 @@ class ServiceRequestLifecycleTest {
         when(providerGrpcClient.verifyOffering(offering)).thenReturn(com.homecare.provider.v1.VerifyOfferingResponse
                 .newBuilder().setActive(true).setProviderId(provider.toString()).setPriceType("FIXED")
                 .setBasePrice(225_000L).build());
-        var request = serviceRequestService.createRequest("fixed-customer", "Khách hàng",
+        var request = createRequestWithSavedAddress("fixed-customer", "Khách hàng",
                 new CreateServiceRequestInput("PAID_REPAIR", "AC", offering, "FIXED", false, 0L,
                         null, null, null, provider, null, "Địa chỉ", "Sửa máy lạnh", null, null));
         assertThat(request.agreedFixedPrice()).isEqualTo(225_000L);
@@ -86,6 +134,126 @@ class ServiceRequestLifecycleTest {
         assertThat(accepted.acceptedQuotationId()).isNull();
         assertThat(accepted.payments().expected()).isEqualTo(225_000L);
         assertThat(accepted.payments().outstanding()).isEqualTo(225_000L);
+    }
+
+    @Test
+    void offeringSpecificServiceRequestRequiresSavedAddress() {
+        UUID provider = UUID.randomUUID();
+        UUID offering = UUID.randomUUID();
+        when(providerGrpcClient.verifyOffering(offering)).thenReturn(
+                VerifyOfferingResponse.newBuilder()
+                        .setActive(true)
+                        .setProviderId(provider.toString())
+                        .setPriceType("FIXED")
+                        .setBasePrice(225_000L)
+                        .build());
+        long before = serviceRequestRepository.count();
+
+        assertThatThrownBy(() -> serviceRequestService.createRequest("fixed-customer", "Khách hàng",
+                new CreateServiceRequestInput("PAID_REPAIR", "AC", offering, "FIXED", false, 0L,
+                        null, null, null, provider, null, "Địa chỉ chuỗi", "Sửa máy lạnh", null, null)))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("VALIDATION_FAILED");
+
+        assertThat(serviceRequestRepository.count()).isEqualTo(before);
+    }
+
+    @Test
+    void categoryOnlyDiagnosticRequestKeepsLegacyAddressPolicy() {
+        ServiceRequestResponse request = serviceRequestService.createRequest(
+                "diagnostic-customer", "Khách hàng",
+                new CreateServiceRequestInput("PAID_REPAIR", "AC", null, "QUOTE_REQUIRED", true, 0L,
+                        null, null, null, UUID.randomUUID(), null, "Địa chỉ chuỗi", "Cần khảo sát", null, null));
+
+        assertThat(request.serviceOfferingId()).isNull();
+        assertThat(request.serviceAddressId()).isNull();
+        assertThat(request.address()).isEqualTo("Địa chỉ chuỗi");
+    }
+
+    @Test
+    void offeringSpecificServiceRequestRejectsSavedAddressWithoutCanonicalCodes() {
+        UUID provider = UUID.randomUUID();
+        UUID offering = UUID.randomUUID();
+        UUID addressId = UUID.randomUUID();
+        when(householdClient.resolveUserAddress(addressId, "fixed-customer"))
+                .thenReturn(new ResolvedServiceAddress(
+                        addressId, "Khách hàng", "0900000000", "10 Hai Ba Trung", "",
+                        "Phường Tân Định", "", "Thành phố Hồ Chí Minh", "Địa chỉ", null, null));
+        long before = serviceRequestRepository.count();
+
+        assertThatThrownBy(() -> serviceRequestService.createRequest("fixed-customer", "Khách hàng",
+                new CreateServiceRequestInput("PAID_REPAIR", "AC", offering, "FIXED", false, 0L,
+                        null, null, null, provider, addressId, "Địa chỉ", "Sửa máy lạnh", null, null)))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("VALIDATION_FAILED");
+
+        assertThat(serviceRequestRepository.count()).isEqualTo(before);
+    }
+
+    @Test
+    void offeringSpecificServiceRequestRejectsAddressOutsideCoverage() {
+        UUID provider = UUID.randomUUID();
+        UUID offering = UUID.randomUUID();
+        UUID addressId = UUID.randomUUID();
+        when(householdClient.resolveUserAddress(addressId, "coverage-customer"))
+                .thenReturn(new ResolvedServiceAddress(
+                        addressId, "Khách hàng", "0900000000", "10 Hai Ba Trung", "26734",
+                        "Phường Tân Định", "79", "Thành phố Hồ Chí Minh", "Địa chỉ", 10.78, 106.69));
+        when(providerGrpcClient.verifyOffering(offering, "79", "26734"))
+                .thenReturn(VerifyOfferingResponse.newBuilder()
+                        .setActive(true)
+                        .setProviderId(provider.toString())
+                        .setPriceType("FIXED")
+                        .setCoverageChecked(true)
+                        .setCoverageMatched(false)
+                        .build());
+        long before = serviceRequestRepository.count();
+
+        assertThatThrownBy(() -> serviceRequestService.createRequest("coverage-customer", "Khách hàng",
+                new CreateServiceRequestInput("PAID_REPAIR", "AC", offering, "FIXED", false, 0L,
+                        null, null, null, provider, addressId, "Địa chỉ", "Sửa máy lạnh", null, null)))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("OUTSIDE_COVERAGE");
+
+        assertThat(serviceRequestRepository.count()).isEqualTo(before);
+    }
+
+    @Test
+    void fallbackOfferingIsRecheckedAgainstSavedAddressCoverage() {
+        String customer = "fallback-coverage-customer";
+        UUID originalProvider = UUID.randomUUID();
+        UUID fallbackProvider = UUID.randomUUID();
+        UUID originalOffering = UUID.randomUUID();
+        UUID fallbackOffering = UUID.randomUUID();
+        when(providerGrpcClient.verifyOffering(originalOffering)).thenReturn(VerifyOfferingResponse.newBuilder()
+                .setActive(true)
+                .setProviderId(originalProvider.toString())
+                .setPriceType("FIXED")
+                .setBasePrice(200_000L)
+                .build());
+        ServiceRequestResponse request = createRequestWithSavedAddress(customer, "Khách hàng",
+                new CreateServiceRequestInput("PAID_REPAIR", "AC", originalOffering, "FIXED", false, 0L,
+                        null, null, null, originalProvider, null, "Địa chỉ", "Sửa máy lạnh", null, null));
+        serviceRequestService.providerReject(orgActor("original-provider", originalProvider), request.id(), "Hết thợ");
+        doReturn(VerifyOfferingResponse.newBuilder()
+                .setActive(true)
+                .setProviderId(fallbackProvider.toString())
+                .setPriceType("FIXED")
+                .setBasePrice(225_000L)
+                .setCoverageChecked(true)
+                .setCoverageMatched(false)
+                .build())
+                .when(providerGrpcClient).verifyOffering(fallbackOffering, "79", "26734");
+
+        assertThatThrownBy(() -> serviceRequestService.customerSelectFallbackProvider(
+                customer, request.id(),
+                new SelectFallbackProviderInput(fallbackProvider, fallbackOffering, "FIXED", false, 0L)))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("OUTSIDE_COVERAGE");
     }
 
     @Test
@@ -106,7 +274,7 @@ class ServiceRequestLifecycleTest {
                         .setInspectionFeePolicy("NO_FEE")
                         .build());
 
-        ServiceRequestResponse request = serviceRequestService.createRequest(
+        ServiceRequestResponse request = createRequestWithSavedAddress(
                 "replacement-customer",
                 "Replacement Customer",
                 new CreateServiceRequestInput(
@@ -149,7 +317,7 @@ class ServiceRequestLifecycleTest {
                         .build());
 
         // 1. High inspectionFee (> 500,000 VND) allowed with soft warning flag (D-04 / D-22)
-        ServiceRequestResponse highFeeReq = serviceRequestService.createRequest(
+        ServiceRequestResponse highFeeReq = createRequestWithSavedAddress(
                 customer,
                 "Nguyễn Văn A",
                 new CreateServiceRequestInput(
@@ -171,7 +339,7 @@ class ServiceRequestLifecycleTest {
         assertThat(highFeeReq.inspectionFeeWarningFlag()).isTrue();
 
         // 2. Service-only QUOTE_REQUIRED with onsite survey (150,000 VND) and no deviceId
-        ServiceRequestResponse created = serviceRequestService.createRequest(
+        ServiceRequestResponse created = createRequestWithSavedAddress(
                 customer,
                 "Nguyễn Văn A",
                 new CreateServiceRequestInput(
@@ -339,7 +507,7 @@ class ServiceRequestLifecycleTest {
                 .thenReturn(new WarrantyCheckStatus(
                         true, false, warrantyId, deviceId, "AC", originalOrgId, "Original Store", "ACTIVE"));
 
-        ServiceRequestResponse warrantyReq = serviceRequestService.createRequest(
+        ServiceRequestResponse warrantyReq = createRequestWithSavedAddress(
                 customer,
                 "Trần Thị B",
                 new CreateServiceRequestInput(
@@ -395,7 +563,7 @@ class ServiceRequestLifecycleTest {
                 .thenReturn(new WarrantyCheckStatus(
                         false, true, expiredWarrantyId, deviceId, "AC", originalOrgId, "Original Store", "EXPIRED"));
 
-        ServiceRequestResponse expiredReq = serviceRequestService.createRequest(
+        ServiceRequestResponse expiredReq = createRequestWithSavedAddress(
                 customer,
                 "Trần Thị B",
                 new CreateServiceRequestInput(
@@ -431,7 +599,7 @@ class ServiceRequestLifecycleTest {
         String memberUserId = "org-member-user";
         when(providerGrpcClient.isUserMemberOfProvider(providerId, memberUserId)).thenReturn(true);
 
-        assertThatThrownBy(() -> serviceRequestService.createRequest(
+        assertThatThrownBy(() -> createRequestWithSavedAddress(
                 memberUserId,
                 "Member User",
                 new CreateServiceRequestInput(
@@ -481,7 +649,7 @@ class ServiceRequestLifecycleTest {
                         .build());
 
         // Client tries to spoof inspectionFee=0 / NON_CREDITABLE -> backend overrides with offering catalog
-        ServiceRequestResponse created = serviceRequestService.createRequest(
+        ServiceRequestResponse created = createRequestWithSavedAddress(
                 customer,
                 "Khách Đồng Bộ",
                 new CreateServiceRequestInput(
@@ -508,7 +676,7 @@ class ServiceRequestLifecycleTest {
         assertThat(diag1After.getAllocationStatus()).isEqualTo("UNALLOCATED");
 
         // 2. Cancelling ServiceRequest after diagnostic technician arrived/in-progress is blocked
-        ServiceRequestResponse created2 = serviceRequestService.createRequest(
+        ServiceRequestResponse created2 = createRequestWithSavedAddress(
                 customer,
                 "Khách Đồng Bộ 2",
                 new CreateServiceRequestInput(
@@ -527,7 +695,7 @@ class ServiceRequestLifecycleTest {
                 .isEqualTo("CONFLICT");
 
         // 3. Provider cancels diagnostic booking -> ServiceRequest opens AWAITING_ALTERNATIVE -> fallback snapshot overrides client fee
-        ServiceRequestResponse created3 = serviceRequestService.createRequest(
+        ServiceRequestResponse created3 = createRequestWithSavedAddress(
                 customer,
                 "Khách Đồng Bộ 3",
                 new CreateServiceRequestInput(
@@ -571,7 +739,7 @@ class ServiceRequestLifecycleTest {
                         .setInspectionFeePolicy("CREDIT_FULL")
                         .build());
 
-        ServiceRequestResponse created = serviceRequestService.createRequest(
+        ServiceRequestResponse created = createRequestWithSavedAddress(
                 customer,
                 "Khách Race",
                 new CreateServiceRequestInput(
@@ -660,14 +828,14 @@ class ServiceRequestLifecycleTest {
                         .setPriceType("QUOTE_REQUIRED").setInspectionFee(90_000L).setInspectionFeePolicy("CREDIT_FULL").build());
 
         // 1. Zero-fee offering overrides spoofed client inspectionFee
-        var noFeeRes = serviceRequestService.createRequest(customer, "Khách",
+        var noFeeRes = createRequestWithSavedAddress(customer, "Khách",
                 new CreateServiceRequestInput("PAID_REPAIR", "AC", noFeeQuoteOffering, "QUOTE_REQUIRED",
                         true, 500_000L, null, null, null, providerId, null, "Địa chỉ", "Sửa", null, null, "CREDIT_FULL"));
         assertThat(noFeeRes.inspectionFee()).isZero();
         assertThat(noFeeRes.inspectionFeePolicy()).isEqualTo("NO_FEE");
 
         // 2. FIXED offering clears spoofed inspectionFee
-        var fixedRes = serviceRequestService.createRequest(customer, "Khách",
+        var fixedRes = createRequestWithSavedAddress(customer, "Khách",
                 new CreateServiceRequestInput("PAID_REPAIR", "AC", fixedOffering, "QUOTE_REQUIRED",
                         false, 250_000L, null, null, null, providerId, null, "Địa chỉ", "Sửa", null, null, "CREDIT_FULL"));
         assertThat(fixedRes.priceType()).isEqualTo("FIXED");
@@ -676,15 +844,15 @@ class ServiceRequestLifecycleTest {
         assertThat(fixedRes.inspectionFeePolicy()).isEqualTo("NO_FEE");
 
         // 3. Reject inactive, provider mismatch, and RPC failure (fail-closed)
-        assertThatThrownBy(() -> serviceRequestService.createRequest(customer, "Khách",
+        assertThatThrownBy(() -> createRequestWithSavedAddress(customer, "Khách",
                 new CreateServiceRequestInput("PAID_REPAIR", "AC", inactiveOffering, "FIXED",
                         false, 0L, null, null, null, providerId, null, "Địa chỉ", "Sửa", null, null)))
                 .isInstanceOf(DomainException.class).extracting("errorCode").isEqualTo("CONFLICT");
-        assertThatThrownBy(() -> serviceRequestService.createRequest(customer, "Khách",
+        assertThatThrownBy(() -> createRequestWithSavedAddress(customer, "Khách",
                 new CreateServiceRequestInput("PAID_REPAIR", "AC", mismatchOffering, "FIXED",
                         false, 0L, null, null, null, providerId, null, "Địa chỉ", "Sửa", null, null)))
                 .isInstanceOf(DomainException.class).extracting("errorCode").isEqualTo("VALIDATION_FAILED");
-        assertThatThrownBy(() -> serviceRequestService.createRequest(customer, "Khách",
+        assertThatThrownBy(() -> createRequestWithSavedAddress(customer, "Khách",
                 new CreateServiceRequestInput("PAID_REPAIR", "AC", downOffering, "FIXED",
                         false, 0L, null, null, null, providerId, null, "Địa chỉ", "Sửa", null, null)))
                 .isInstanceOf(DomainException.class).extracting("errorCode").isEqualTo("SERVICE_NOT_AVAILABLE");
@@ -695,7 +863,8 @@ class ServiceRequestLifecycleTest {
                 new SelectFallbackProviderInput(otherProviderId, fallbackOffering, "FIXED", true, 0L, "NO_FEE"));
         assertThat(fb.inspectionFee()).isEqualTo(90_000L);
         assertThat(fb.inspectionFeePolicy()).isEqualTo("CREDIT_FULL");
-        org.mockito.Mockito.verify(providerGrpcClient, org.mockito.Mockito.times(1)).verifyOffering(fallbackOffering);
+        org.mockito.Mockito.verify(providerGrpcClient, org.mockito.Mockito.times(1))
+                .verifyOffering(fallbackOffering, "79", "26734");
     }
 
     @Test
@@ -712,7 +881,7 @@ class ServiceRequestLifecycleTest {
                         .setInspectionFeePolicy("CREDIT_FULL")
                         .build());
 
-        var created = serviceRequestService.createRequest(
+        var created = createRequestWithSavedAddress(
                 customer,
                 "Khách",
                 new CreateServiceRequestInput(
@@ -776,7 +945,7 @@ class ServiceRequestLifecycleTest {
                         .setDefaultWorkmanshipDays(14)
                         .build());
 
-        assertThatThrownBy(() -> serviceRequestService.createRequest(
+        assertThatThrownBy(() -> createRequestWithSavedAddress(
                 "cat-cust-1",
                 "Customer",
                 new CreateServiceRequestInput(
@@ -790,7 +959,7 @@ class ServiceRequestLifecycleTest {
         when(householdClient.checkWarrantyStatus(warrantyId, "cat-cust-w"))
                 .thenReturn(new WarrantyCheckStatus(
                         true, false, warrantyId, UUID.randomUUID(), "INACTIVE_CAT", providerId, "Org", "ACTIVE"));
-        ServiceRequestResponse warrantyReq = serviceRequestService.createRequest(
+        ServiceRequestResponse warrantyReq = createRequestWithSavedAddress(
                 "cat-cust-w",
                 "Customer",
                 new CreateServiceRequestInput(
@@ -822,7 +991,7 @@ class ServiceRequestLifecycleTest {
                         .setDefaultWorkmanshipDays(0)
                         .build());
 
-        ServiceRequestResponse sr = serviceRequestService.createRequest(
+        ServiceRequestResponse sr = createRequestWithSavedAddress(
                 "cat-cust-2",
                 "Customer 2",
                 new CreateServiceRequestInput(
@@ -870,7 +1039,7 @@ class ServiceRequestLifecycleTest {
         // Fallback selection for an open request rejects inactive category offering
         UUID fallbackProvider = UUID.randomUUID();
         UUID fallbackOffering = UUID.randomUUID();
-        ServiceRequestResponse openReq = serviceRequestService.createRequest(
+        ServiceRequestResponse openReq = createRequestWithSavedAddress(
                 "cat-cust-3",
                 "Customer 3",
                 new CreateServiceRequestInput(
@@ -976,7 +1145,7 @@ class ServiceRequestLifecycleTest {
                         .setInspectionFeePolicy("CREDIT_FULL")
                         .build());
 
-        assertThatThrownBy(() -> serviceRequestService.createRequest(
+        assertThatThrownBy(() -> createRequestWithSavedAddress(
                 customer,
                 "Customer Mismatch",
                 new CreateServiceRequestInput(
@@ -987,7 +1156,7 @@ class ServiceRequestLifecycleTest {
                 .extracting("errorCode")
                 .isEqualTo("VALIDATION_FAILED");
 
-        ServiceRequestResponse openReq = serviceRequestService.createRequest(
+        ServiceRequestResponse openReq = createRequestWithSavedAddress(
                 customer,
                 "Customer Mismatch",
                 new CreateServiceRequestInput(
@@ -1037,7 +1206,7 @@ class ServiceRequestLifecycleTest {
                         .setFound(false)
                         .build());
 
-        ServiceRequestResponse req = serviceRequestService.createRequest(
+        ServiceRequestResponse req = createRequestWithSavedAddress(
                 customer,
                 "Customer Revise",
                 new CreateServiceRequestInput(

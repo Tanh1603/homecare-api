@@ -108,6 +108,12 @@ public class BookingLifecycleService {
     }
 
     public BookingResponse createBooking(String requesterProfileId, String requesterName, CreateBookingRequest request) {
+        boolean isWarrantyClaim = request.warrantyId() != null
+                || "WARRANTY_CLAIM".equalsIgnoreCase(request.bookingType());
+        if (!isWarrantyClaim && request.serviceAddressId() == null) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "serviceAddressId is required for marketplace bookings.");
+        }
         if (request.serviceAddressId() == null && (request.address() == null || request.address().isBlank())) {
             throw new DomainException(
                     CommonErrorCode.VALIDATION_FAILED,
@@ -116,6 +122,16 @@ public class BookingLifecycleService {
         HouseholdVerificationClient.ResolvedServiceAddress resolvedAddress = request.serviceAddressId() != null
                 ? householdVerificationClient.resolveUserAddress(request.serviceAddressId(), requesterProfileId)
                 : null;
+        if (request.serviceAddressId() != null && resolvedAddress == null) {
+            throw new DomainException(BookingErrorCode.HOUSEHOLD_SERVICE_UNAVAILABLE,
+                    "Unable to verify selected service address.");
+        }
+        if (!isWarrantyClaim && (resolvedAddress == null || resolvedAddress.provinceCode() == null
+                || resolvedAddress.provinceCode().isBlank()
+                || resolvedAddress.wardCode() == null || resolvedAddress.wardCode().isBlank())) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "The selected service address is missing verified province or ward codes.");
+        }
         String canonicalAddress = resolvedAddress != null
                 ? resolvedAddress.formattedAddress()
                 : request.address().trim();
@@ -124,13 +140,11 @@ public class BookingLifecycleService {
         Instant preferredStart = request.preferredStart() != null
                 ? request.preferredStart()
                 : now.plus(2, ChronoUnit.HOURS);
-        if (request.preferredEnd() != null && !request.preferredEnd().isAfter(preferredStart)) {
+        if (isWarrantyClaim && request.preferredEnd() != null && !request.preferredEnd().isAfter(preferredStart)) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
                     "preferredEnd must be after preferredStart.");
         }
 
-        boolean isWarrantyClaim = request.warrantyId() != null
-                || "WARRANTY_CLAIM".equalsIgnoreCase(request.bookingType());
         String bookingType = isWarrantyClaim ? "WARRANTY_CLAIM" : "STANDARD";
 
         UUID resolvedDeviceId = request.deviceId();
@@ -196,7 +210,7 @@ public class BookingLifecycleService {
         int durationMins = offering.getEstimatedDurationMinutes() > 0
                 ? offering.getEstimatedDurationMinutes()
                 : 60;
-        Instant preferredEnd = request.preferredEnd() != null
+        Instant preferredEnd = isWarrantyClaim && request.preferredEnd() != null
                 ? request.preferredEnd()
                 : preferredStart.plus(durationMins, ChronoUnit.MINUTES);
         if (!preferredEnd.isAfter(preferredStart)) {

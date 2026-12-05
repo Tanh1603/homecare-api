@@ -2266,7 +2266,9 @@ public class ProviderDomainService {
             reasonCodes.add("INVALID_INTERVAL");
             messages.add("Vui lòng chọn thời gian hẹn mong muốn.");
         } else {
-            effectiveEnd = preferredEnd != null ? preferredEnd : preferredStart.plus(durationMins, ChronoUnit.MINUTES);
+            effectiveEnd = ServicePriceType.QUOTE_REQUIRED.name().equalsIgnoreCase(priceType) && preferredEnd != null
+                    ? preferredEnd
+                    : preferredStart.plus(durationMins, ChronoUnit.MINUTES);
             if (!effectiveEnd.isAfter(preferredStart) || preferredStart.isBefore(now.minusSeconds(60))) {
                 unavailable = true;
                 reasonCodes.add("INVALID_INTERVAL");
@@ -2318,8 +2320,9 @@ public class ProviderDomainService {
                 && !preferredStart.isBefore(now.minusSeconds(60))) {
             List<TechnicianAvailability> candidates = listBookingTechnicianAvailability(
                     null, offering.getId(), offering.getProviderId(), deviceType, preferredStart, effectiveEnd, false);
-            long availableCount = candidates.stream().filter(t -> t.unavailableReason() == null).count();
-            if (availableCount == 0) {
+            boolean anyAvailable = candidates.stream().anyMatch(t ->
+                    t.unavailableReason() == null || t.unavailableReason().isBlank());
+            if (!anyAvailable) {
                 boolean anyQualified = candidates.stream().anyMatch(t ->
                         !"SPECIALTY_MISMATCH".equals(t.unavailableReason())
                                 && !"TECHNICIAN_QUALIFICATION_REQUIRED".equals(t.unavailableReason())

@@ -68,6 +68,8 @@ class BookingAddressSnapshotTest {
                 .setCategory("AC")
                 .setBasePrice(300000L)
                 .setEstimatedDurationMinutes(60)
+                .setCoverageChecked(true)
+                .setCoverageMatched(true)
                 .build());
         when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean()))
                 .thenReturn(AllocateTechnicianResponse.newBuilder()
@@ -139,14 +141,85 @@ class BookingAddressSnapshotTest {
     }
 
     @Test
-    void legacyStringRequestStillWorks() {
+    void rejectsNewMarketplaceBookingWithoutSavedAddress() {
         UUID serviceId = stubOfferingAndAllocation();
         Instant start = Instant.now().plus(3, ChronoUnit.HOURS);
-        BookingResponse created = service.createBooking("cust-1", new CreateBookingRequest(
+        assertThatThrownBy(() -> service.createBooking("cust-1", new CreateBookingRequest(
                 serviceId, null, "AC", start, start.plus(1, ChronoUnit.HOURS),
-                "Legacy 123 Le Loi", "note"));
+                "Legacy 123 Le Loi", "note")))
+                .isInstanceOf(DomainException.class)
+                .extracting(e -> ((DomainException) e).errorCode())
+                .isEqualTo(CommonErrorCode.VALIDATION_FAILED.name());
+    }
 
-        assertThat(created.address()).isEqualTo("Legacy 123 Le Loi");
-        assertThat(created.addressSnapshot()).isNull();
+    @Test
+    void directBookingUsesOfferingDurationInsteadOfClientPreferredEnd() {
+        UUID serviceId = stubOfferingAndAllocation();
+        UUID addressId = UUID.randomUUID();
+        when(householdVerificationClient.resolveUserAddress(addressId, "cust-1"))
+                .thenReturn(new ResolvedServiceAddress(
+                        addressId, "Nguyen Van A", "0901234567", "10 Hai Ba Trung",
+                        "26734", "Phường Tân Định", "79", "Thành phố Hồ Chí Minh",
+                        "10 Hai Ba Trung, Phường Tân Định, Thành phố Hồ Chí Minh", 10.78, 106.69));
+
+        Instant start = Instant.now().plus(3, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MICROS);
+        BookingResponse created = service.createBooking("cust-1", new CreateBookingRequest(
+                serviceId, null, "AC", start, start.plus(10, ChronoUnit.MINUTES),
+                "Client address", "note", "STANDARD", null, null, addressId));
+
+        assertThat(created.preferredStart()).isEqualTo(start);
+        assertThat(created.preferredEnd()).isEqualTo(start.plus(60, ChronoUnit.MINUTES));
+        assertThat(bookingRepository.findById(created.id()).orElseThrow().getPreferredEnd())
+                .isEqualTo(start.plus(60, ChronoUnit.MINUTES));
+    }
+
+    @Test
+    void rejectsSavedMarketplaceAddressWithoutCanonicalLocationCodes() {
+        UUID serviceId = stubOfferingAndAllocation();
+        UUID addressId = UUID.randomUUID();
+        when(householdVerificationClient.resolveUserAddress(addressId, "cust-1"))
+                .thenReturn(new ResolvedServiceAddress(
+                        addressId, "Nguyen Van A", "0901234567", "10 Hai Ba Trung",
+                        "", "Phường Tân Định", "", "Thành phố Hồ Chí Minh",
+                        "10 Hai Ba Trung, Phường Tân Định, Thành phố Hồ Chí Minh", 10.78, 106.69));
+        long countBefore = bookingRepository.count();
+
+        assertThatThrownBy(() -> service.createBooking("cust-1", new CreateBookingRequest(
+                serviceId, null, "AC", Instant.now().plus(3, ChronoUnit.HOURS), null,
+                "Client address", "note", "STANDARD", null, null, addressId)))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo(CommonErrorCode.VALIDATION_FAILED.name());
+
+        assertThat(bookingRepository.count()).isEqualTo(countBefore);
+    }
+
+    @Test
+    void rejectsMarketplaceBookingOutsideOfferingCoverage() {
+        UUID serviceId = stubOfferingAndAllocation();
+        UUID addressId = UUID.randomUUID();
+        when(householdVerificationClient.resolveUserAddress(addressId, "cust-1"))
+                .thenReturn(new ResolvedServiceAddress(
+                        addressId, "Nguyen Van A", "0901234567", "10 Hai Ba Trung",
+                        "26734", "Phường Tân Định", "79", "Thành phố Hồ Chí Minh",
+                        "10 Hai Ba Trung, Phường Tân Định, Thành phố Hồ Chí Minh", 10.78, 106.69));
+        when(providerGrpcClient.verifyOffering(eq(serviceId), any(), any()))
+                .thenReturn(VerifyOfferingResponse.newBuilder()
+                        .setActive(true)
+                        .setServiceId(serviceId.toString())
+                        .setProviderId(UUID.randomUUID().toString())
+                        .setCoverageChecked(true)
+                        .setCoverageMatched(false)
+                        .build());
+        long countBefore = bookingRepository.count();
+
+        assertThatThrownBy(() -> service.createBooking("cust-1", new CreateBookingRequest(
+                serviceId, null, "AC", Instant.now().plus(3, ChronoUnit.HOURS), null,
+                "Client address", "note", "STANDARD", null, null, addressId)))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("OUTSIDE_COVERAGE");
+
+        assertThat(bookingRepository.count()).isEqualTo(countBefore);
     }
 }

@@ -128,6 +128,25 @@ class BookingAvailabilityAndIntakeTest {
     }
 
     @Test
+    void previewFailsClosedWhenSavedAddressHasNoCanonicalLocationCodes() {
+        UUID serviceId = UUID.randomUUID();
+        UUID addressId = UUID.randomUUID();
+        when(householdClient.resolveUserAddress(addressId, "cust-1"))
+                .thenReturn(new ResolvedServiceAddress(
+                        addressId, "Nguyễn An", "0909123456", "123 Lê Lợi",
+                        "", "Phường Bến Nghé", "", "TP. Hồ Chí Minh",
+                        "123 Lê Lợi, Phường Bến Nghé, TP. Hồ Chí Minh", 10.77, 106.70));
+
+        AvailabilityPreviewResponse response = previewService.preview(
+                "cust-1", new AvailabilityPreviewRequest(
+                        serviceId, addressId, null, null, Instant.now().plus(3, ChronoUnit.HOURS), null));
+
+        assertThat(response.status()).isEqualTo("MISSING_REQUIRED_INFO");
+        assertThat(response.reasonCodes()).containsExactly("MISSING_ADDRESS");
+        verifyNoInteractions(providerGrpcClient);
+    }
+
+    @Test
     void previewMapsTransientProviderOrHouseholdFailureToDependencyUnavailable() {
         UUID serviceId = UUID.randomUUID();
         UUID addressId = UUID.randomUUID();

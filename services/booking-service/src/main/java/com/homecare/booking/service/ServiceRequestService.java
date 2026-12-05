@@ -246,20 +246,36 @@ public class ServiceRequestService {
     @Transactional
     public ServiceRequestResponse createRequest(String requesterProfileId, String requesterName,
             CreateServiceRequestInput input) {
-        if (input.serviceAddressId() == null && (input.address() == null || input.address().isBlank())) {
-            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
-                    "Either serviceAddressId or address is required.");
-        }
         long fee = input.inspectionFee() != null ? input.inspectionFee() : 0L;
         if (fee < 0) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "inspectionFee must be >= 0.");
         }
         InspectionFeePolicy feePolicy = resolveFeePolicy(input.inspectionFeePolicy(), fee);
         boolean feeWarningFlag = fee > policyProperties.getInspectionFeeWarningVnd();
+        String reqType = input.requestType().trim().toUpperCase();
+        boolean isWarranty = "WARRANTY_CLAIM".equals(reqType) || input.warrantyId() != null;
+        if (!isWarranty && input.serviceOfferingId() != null && input.serviceAddressId() == null) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "serviceAddressId is required for offering-specific service requests.");
+        }
+        if (input.serviceAddressId() == null && (input.address() == null || input.address().isBlank())) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "Either serviceAddressId or address is required.");
+        }
 
         ResolvedServiceAddress resolvedAddress = input.serviceAddressId() != null
                 ? householdClient.resolveUserAddress(input.serviceAddressId(), requesterProfileId)
                 : null;
+        if (input.serviceAddressId() != null && resolvedAddress == null) {
+            throw new DomainException(BookingErrorCode.SERVICE_NOT_AVAILABLE,
+                    "Unable to verify selected service address.");
+        }
+        if (!isWarranty && input.serviceOfferingId() != null
+                && (resolvedAddress.provinceCode() == null || resolvedAddress.provinceCode().isBlank()
+                        || resolvedAddress.wardCode() == null || resolvedAddress.wardCode().isBlank())) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "The selected service address is missing verified province or ward codes.");
+        }
         String canonicalAddress = resolvedAddress != null
                 ? resolvedAddress.formattedAddress()
                 : input.address().trim();
@@ -271,7 +287,6 @@ public class ServiceRequestService {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "preferredEnd must be after preferredStart.");
         }
 
-        String reqType = input.requestType().trim().toUpperCase();
         String priceType = (input.priceType() != null && !input.priceType().isBlank())
                 ? input.priceType().trim().toUpperCase()
                 : "FIXED";
@@ -282,7 +297,6 @@ public class ServiceRequestService {
         String warrantyStatus = null;
         UUID warrantyOrgId = null;
         UUID assignedProviderId = input.preferredProviderId();
-        boolean isWarranty = "WARRANTY_CLAIM".equals(reqType) || input.warrantyId() != null;
         ProviderGrpcClientAdapter grpc = providerGrpcClientProvider != null
                 ? providerGrpcClientProvider.getIfAvailable()
                 : null;
@@ -782,11 +796,14 @@ public class ServiceRequestService {
             throw new DomainException(BookingErrorCode.SERVICE_NOT_AVAILABLE,
                     "Unable to verify selected service offering.");
         }
+        if (!isWarranty && (provinceCode == null || provinceCode.isBlank()
+                || wardCode == null || wardCode.isBlank())) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "A verified service address is required to check offering coverage.");
+        }
         VerifyOfferingResponse offering;
         try {
-            boolean hasCoverageLocation = (provinceCode != null && !provinceCode.isBlank())
-                    || (wardCode != null && !wardCode.isBlank());
-            offering = !isWarranty && hasCoverageLocation
+            offering = !isWarranty
                     ? grpc.verifyOffering(serviceOfferingId, provinceCode, wardCode)
                     : grpc.verifyOffering(serviceOfferingId);
         } catch (DomainException ex) {
