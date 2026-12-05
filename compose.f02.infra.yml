@@ -1,0 +1,48 @@
+name: homecare-f02
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${F02_POSTGRES_PASSWORD:?Set F02_POSTGRES_PASSWORD for the isolated target}
+      POSTGRES_DB: postgres
+      POSTGRES_MULTIPLE_DATABASES: household_db,provider_db,booking_db,commerce_db,review_db,notification_db,media_db
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres/init-multiple-dbs.sh:/docker-entrypoint-initdb.d/init-multiple-dbs.sh:ro
+    networks: [private]
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U postgres -d media_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:4.0-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${F02_RABBITMQ_USER:?Set F02_RABBITMQ_USER for the isolated target}
+      RABBITMQ_DEFAULT_PASS: ${F02_RABBITMQ_PASSWORD:?Set F02_RABBITMQ_PASSWORD for the isolated target}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    networks: [private]
+    healthcheck:
+      test: [CMD, rabbitmq-diagnostics, -q, ping]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    command: [redis-server, --appendonly, 'yes']
+    volumes:
+      - redis_data:/data
+    networks: [private]
+
+networks:
+  private: {}
+
+volumes:
+  postgres_data: {}
+  rabbitmq_data: {}
+  redis_data: {}
