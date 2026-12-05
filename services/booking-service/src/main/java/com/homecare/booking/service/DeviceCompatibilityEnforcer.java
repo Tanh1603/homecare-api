@@ -27,7 +27,6 @@ final class DeviceCompatibilityEnforcer {
             String compatibilityMode,
             UUID serviceOfferingId,
             VerifiedDeviceDetails verifiedDevice,
-            String fallbackDeviceType,
             boolean isWarrantyClaim,
             boolean allowUnknownForQuoteOrDiagnostic) {
         if (isWarrantyClaim || serviceOfferingId == null) {
@@ -38,7 +37,8 @@ final class DeviceCompatibilityEnforcer {
             return;
         }
 
-        String deviceType = fallbackDeviceType != null ? fallbackDeviceType : "";
+        // Authoritative Household specs only; never trust client-supplied deviceType or category fallback.
+        String deviceType = "";
         String brand = "";
         String model = "";
         String specsJson = "";

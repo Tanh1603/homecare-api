@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 
@@ -51,6 +52,15 @@ class BookingAddressSnapshotTest {
         UUID providerId = UUID.randomUUID();
         when(householdVerificationClient.verifyDeviceOrFallback(any(), anyString(), anyString())).thenReturn("AC");
         when(providerGrpcClient.verifyOffering(serviceId)).thenReturn(VerifyOfferingResponse.newBuilder()
+                .setActive(true)
+                .setServiceId(serviceId.toString())
+                .setProviderId(providerId.toString())
+                .setName("Sua dieu hoa")
+                .setCategory("AC")
+                .setBasePrice(300000L)
+                .setEstimatedDurationMinutes(60)
+                .build());
+        when(providerGrpcClient.verifyOffering(eq(serviceId), any(), any())).thenReturn(VerifyOfferingResponse.newBuilder()
                 .setActive(true)
                 .setServiceId(serviceId.toString())
                 .setProviderId(providerId.toString())

@@ -28,6 +28,8 @@ import com.homecare.provider.service.ServiceCategoryFieldService.UpdateCategoryF
 import com.homecare.provider.service.ServiceCategoryFieldService.UpdateCategoryFieldStatusRequest;
 import com.homecare.provider.service.ServiceCategoryService.CreateServiceCategoryRequest;
 import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -319,5 +321,30 @@ class DeviceCompatibilityEvaluatorTest {
         assertThat(staleReadiness.blockingReasons()).anyMatch(r -> r.contains("load_capacity_kg"));
         assertThatThrownBy(() -> providerDomainService.publishOffering(draftWithWeight.id(), orgActor))
                 .isInstanceOf(DomainException.class);
+
+        // Availability preview (MVP-05.1): non-mutating coverage, interval, and compatibility checks
+        Instant futureStart = Instant.now().plus(4, ChronoUnit.HOURS);
+        var outsideCoverage = providerDomainService.previewOfferingAvailability(
+                published.id(), "01", null, futureStart, futureStart.plus(1, ChronoUnit.HOURS),
+                "AIR_CONDITIONER", "Daikin", null, "{\"cooling_capacity_btu\":12000}", true);
+        assertThat(outsideCoverage.status()).isEqualTo("UNAVAILABLE");
+        assertThat(outsideCoverage.reasonCodes()).contains("OUTSIDE_COVERAGE");
+
+        var incompatiblePreview = providerDomainService.previewOfferingAvailability(
+                published.id(), "79", null, futureStart, futureStart.plus(1, ChronoUnit.HOURS),
+                "AIR_CONDITIONER", "Daikin", null, "{\"cooling_capacity_btu\":24000}", true);
+        assertThat(incompatiblePreview.status()).isEqualTo("UNAVAILABLE");
+        assertThat(incompatiblePreview.reasonCodes()).contains("DEVICE_INCOMPATIBLE");
+
+        var missingSpecPreview = providerDomainService.previewOfferingAvailability(
+                published.id(), "79", null, futureStart, futureStart.plus(1, ChronoUnit.HOURS),
+                "AIR_CONDITIONER", "Daikin", null, "{}", true);
+        assertThat(missingSpecPreview.reasonCodes()).contains("MISSING_DEVICE_ATTRIBUTES");
+
+        var invalidIntervalPreview = providerDomainService.previewOfferingAvailability(
+                published.id(), "79", null, futureStart, futureStart.minus(1, ChronoUnit.HOURS),
+                "AIR_CONDITIONER", "Daikin", null, "{\"cooling_capacity_btu\":12000}", true);
+        assertThat(invalidIntervalPreview.status()).isEqualTo("UNAVAILABLE");
+        assertThat(invalidIntervalPreview.reasonCodes()).contains("INVALID_INTERVAL");
     }
 }

@@ -24,22 +24,31 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import com.homecare.booking.client.HouseholdVerificationClient;
+import com.homecare.booking.client.HouseholdVerificationClient.ResolvedServiceAddress;
 import com.homecare.booking.client.HouseholdVerificationClient.VerifiedDeviceDetails;
 import com.homecare.booking.client.HouseholdVerificationClient.WarrantyCheckStatus;
 import com.homecare.booking.client.HouseholdVerificationClient.WarrantyVerificationResult;
 import com.homecare.booking.client.ProviderGrpcClientAdapter;
+import com.homecare.booking.client.ProviderGrpcClientAdapter.AvailabilityPreviewResult;
 import com.homecare.booking.client.ProviderGrpcClientAdapter.CompatibilityCheckResult;
+import com.homecare.booking.dto.BookingDtos.AvailabilityPreviewRequest;
 import com.homecare.booking.dto.BookingDtos.BookingResponse;
 import com.homecare.booking.dto.BookingDtos.CreateBookingRequest;
+import com.homecare.booking.dto.BookingDtos.IssueMediaUrlResponse;
 import com.homecare.booking.exception.BookingErrorCode;
 import com.homecare.booking.service.ServiceRequestService.CreateServiceRequestInput;
 import com.homecare.booking.service.ServiceRequestService.ServiceRequestResponse;
 import com.homecare.common.error.CommonErrorCode;
 import com.homecare.common.error.DomainException;
+import com.homecare.common.idempotency.IdempotencyService;
+import com.homecare.common.security.AccessMode;
+import com.homecare.common.security.ActorContext;
+import com.homecare.common.security.RbacConstants;
 import com.homecare.provider.v1.AllocateTechnicianResponse;
 import com.homecare.provider.v1.GetServiceCategoryResponse;
 import com.homecare.provider.v1.VerifyOfferingResponse;
 import io.grpc.Status;
+import java.util.Set;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -49,6 +58,12 @@ class BookingCompatibilityEnforcementTest {
     private BookingLifecycleService bookingLifecycleService;
 
     @Autowired
+    private BookingAvailabilityPreviewService availabilityPreviewService;
+
+    @Autowired
+    private IdempotencyService idempotencyService;
+
+    @Autowired
     private ServiceRequestService serviceRequestService;
 
     @MockitoBean
@@ -56,6 +71,9 @@ class BookingCompatibilityEnforcementTest {
 
     @MockitoBean
     private HouseholdVerificationClient householdVerificationClient;
+
+    @MockitoBean
+    private WorkEvidenceStoragePort workEvidenceStorage;
 
     @Test
     void bookingRejectsIncompatibleAndUnknownDevicesButAllowsCompatibleAndWarrantyClaim() {
@@ -316,5 +334,128 @@ class BookingCompatibilityEnforcementTest {
         assertThat(warrantyReq.id()).isNotNull();
         verify(providerGrpcClient, never()).checkDeviceCompatibility(
                 eq(serviceOfferingId), eq("AIR_CONDITIONER"), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void previewChangeAfterPreviewIdempotencyMediaOwnershipAndCrossOrgIsolationAreEnforced() {
+        UUID serviceId = UUID.randomUUID();
+        UUID addressId = UUID.randomUUID();
+        UUID providerId = UUID.fromString("11111111-1111-1111-1111-111111111111");
+        UUID otherOrgId = UUID.randomUUID();
+        UUID techId = UUID.fromString("44444444-4444-4444-4444-444444444401");
+        UUID deviceId = UUID.randomUUID();
+        UUID issueMediaId = UUID.randomUUID();
+        UUID foreignMediaId = UUID.randomUUID();
+        Instant start = Instant.now().plus(4, ChronoUnit.HOURS);
+
+        when(householdVerificationClient.resolveUserAddress(eq(addressId), eq("cust-mvp05")))
+                .thenReturn(new ResolvedServiceAddress(
+                        addressId, "Khách hàng", "0909123456", "123 Lê Lợi",
+                        "26734", "Phường Bến Nghé", "79", "TP. Hồ Chí Minh",
+                        "123 Lê Lợi, Phường Bến Nghé, TP. Hồ Chí Minh", 10.77, 106.70));
+        when(householdVerificationClient.verifyDeviceDetails(eq(deviceId), anyString()))
+                .thenReturn(new VerifiedDeviceDetails(
+                        deviceId, "AIR_CONDITIONER", "Daikin", "FTC35", "{\"cooling_capacity_btu\":12000}"));
+        when(providerGrpcClient.previewOfferingAvailability(
+                eq(serviceId), eq("79"), eq("26734"), eq(start), any(), anyString(), anyString(), anyString(), anyString(), anyBoolean()))
+                .thenReturn(new AvailabilityPreviewResult(
+                        "AVAILABLE", List.of(), List.of(), List.of(),
+                        60, "FIXED", 280_000L, 0L, "NO_FEE", "COMPATIBLE", "RESTRICTED"));
+
+        // 1. Preview succeeds without mutating booking state
+        var preview = availabilityPreviewService.preview(
+                "cust-mvp05", new AvailabilityPreviewRequest(serviceId, addressId, deviceId, null, start, null));
+        assertThat(preview.status()).isEqualTo("AVAILABLE");
+
+        // 2. Offering compatibility changes after preview -> final createBooking still rejects (never trusts preview)
+        when(providerGrpcClient.verifyOffering(serviceId))
+                .thenReturn(VerifyOfferingResponse.newBuilder()
+                        .setServiceId(serviceId.toString())
+                        .setProviderId(providerId.toString())
+                        .setName("Vệ sinh AC")
+                        .setBasePrice(280_000L)
+                        .setActive(true)
+                        .setCategory("AC_CLEANING_MAINTENANCE")
+                        .setEstimatedDurationMinutes(60)
+                        .setCompatibilityMode("RESTRICTED")
+                        .build());
+        when(providerGrpcClient.checkDeviceCompatibility(
+                eq(serviceId), eq("AIR_CONDITIONER"), eq("Daikin"), eq("FTC35"), anyString()))
+                .thenReturn(new CompatibilityCheckResult(
+                        "INCOMPATIBLE", List.of("Cấu hình tương thích đã thay đổi."), List.of()));
+
+        CreateBookingRequest bookingReq = new CreateBookingRequest(
+                serviceId, deviceId, "AIR_CONDITIONER", start, null, "123 Lê Lợi", "Máy chảy nước",
+                "STANDARD", null, null, null, null, null, "REPAIR", List.of(issueMediaId));
+
+        assertThatThrownBy(() -> bookingLifecycleService.createBooking("cust-mvp05", bookingReq))
+                .isInstanceOf(DomainException.class)
+                .satisfies(ex -> assertThat(((DomainException) ex).errorCode()).isEqualTo("DEVICE_INCOMPATIBLE"));
+
+        // 2b. Client-supplied deviceType without deviceId is NOT trusted on restricted offerings
+        when(providerGrpcClient.checkDeviceCompatibility(
+                eq(serviceId), eq(""), eq(""), eq(""), eq("")))
+                .thenReturn(new CompatibilityCheckResult(
+                        "UNKNOWN", List.of("Thiếu thông số thiết bị xác thực."), List.of()));
+        assertThatThrownBy(() -> bookingLifecycleService.createBooking(
+                "cust-mvp05",
+                new CreateBookingRequest(
+                        serviceId, null, "AIR_CONDITIONER", start, null, "123 Lê Lợi", "Không chọn thiết bị")))
+                .isInstanceOf(DomainException.class)
+                .satisfies(ex -> assertThat(((DomainException) ex).errorCode()).isEqualTo("DEVICE_COMPATIBILITY_UNKNOWN"));
+
+        // 3. Compatible booking with Idempotency-Key deduplicates retry and attaches private issue media
+        when(providerGrpcClient.checkDeviceCompatibility(
+                eq(serviceId), eq("AIR_CONDITIONER"), eq("Daikin"), eq("FTC35"), anyString()))
+                .thenReturn(new CompatibilityCheckResult("COMPATIBLE", List.of(), List.of()));
+        when(providerGrpcClient.allocateTechnician(
+                any(), anyString(), any(), eq(serviceId), anyString(), any(), any(), any(), anyBoolean()))
+                .thenReturn(AllocateTechnicianResponse.newBuilder()
+                        .setAllocated(true)
+                        .setProviderId(providerId.toString())
+                        .setTechnicianId(techId.toString())
+                        .setTechnicianProfileId("tech-assigned-1")
+                        .setTechnicianName("KTV Minh")
+                        .build());
+        when(workEvidenceStorage.createSignedUrlForMedia(issueMediaId, null, null, 300))
+                .thenReturn("https://signed.local/private/" + issueMediaId);
+
+        String idemKey = "idem-mvp05-" + UUID.randomUUID();
+        BookingResponse first = idempotencyService.execute(
+                "cust-mvp05", "POST:/api/v1/bookings", idemKey, bookingReq.toString(),
+                () -> bookingLifecycleService.createBooking("cust-mvp05", bookingReq));
+        BookingResponse retry = idempotencyService.execute(
+                "cust-mvp05", "POST:/api/v1/bookings", idemKey, bookingReq.toString(),
+                () -> bookingLifecycleService.createBooking("cust-mvp05", bookingReq));
+        assertThat(retry.id()).isEqualTo(first.id());
+        assertThat(first.issueMediaIds()).containsExactly(issueMediaId);
+
+        // 4. Private issue media read authorization: Customer, Assigned Org, Assigned Tech allowed; Cross-Org & IDOR rejected
+        ActorContext customerActor = new ActorContext(
+                "cust-mvp05", AccessMode.PERSONAL, null, Set.of(RbacConstants.ROLE_CUSTOMER), Set.of(), Set.of(), Set.of());
+        ActorContext assignedOrgActor = new ActorContext(
+                "org-owner-1", AccessMode.ORGANIZATION, providerId, Set.of(RbacConstants.ROLE_ORGANIZATION),
+                Set.of(), Set.of(RbacConstants.ORG_ROLE_OWNER), Set.of(RbacConstants.PERM_BOOKING_READ));
+        ActorContext assignedTechActor = new ActorContext(
+                "tech-assigned-1", AccessMode.PERSONAL, null, Set.of(RbacConstants.ROLE_TECHNICIAN), Set.of(), Set.of(), Set.of());
+        ActorContext otherOrgActor = new ActorContext(
+                "other-org-owner", AccessMode.ORGANIZATION, otherOrgId, Set.of(RbacConstants.ROLE_ORGANIZATION),
+                Set.of(), Set.of(RbacConstants.ORG_ROLE_OWNER), Set.of(RbacConstants.PERM_BOOKING_READ));
+
+        IssueMediaUrlResponse custUrl = bookingLifecycleService.resolveIssueMediaUrl(first.id(), issueMediaId, customerActor);
+        IssueMediaUrlResponse orgUrl = bookingLifecycleService.resolveIssueMediaUrl(first.id(), issueMediaId, assignedOrgActor);
+        IssueMediaUrlResponse techUrl = bookingLifecycleService.resolveIssueMediaUrl(first.id(), issueMediaId, assignedTechActor);
+        assertThat(custUrl.url()).contains(issueMediaId.toString());
+        assertThat(orgUrl.url()).isEqualTo(custUrl.url());
+        assertThat(techUrl.url()).isEqualTo(custUrl.url());
+
+        assertThatThrownBy(() -> bookingLifecycleService.resolveIssueMediaUrl(first.id(), issueMediaId, otherOrgActor))
+                .isInstanceOf(DomainException.class)
+                .satisfies(ex -> assertThat(((DomainException) ex).errorCode())
+                        .isEqualTo(BookingErrorCode.BOOKING_NOT_FOUND.name()));
+        assertThatThrownBy(() -> bookingLifecycleService.resolveIssueMediaUrl(first.id(), foreignMediaId, customerActor))
+                .isInstanceOf(DomainException.class)
+                .satisfies(ex -> assertThat(((DomainException) ex).errorCode())
+                        .isEqualTo(CommonErrorCode.RESOURCE_NOT_FOUND.name()));
     }
 }

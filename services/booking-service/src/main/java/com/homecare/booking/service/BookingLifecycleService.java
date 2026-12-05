@@ -33,6 +33,7 @@ import com.homecare.booking.dto.BookingDtos.CancelBookingRequest;
 import com.homecare.booking.dto.BookingDtos.ConfirmRescheduleRequest;
 import com.homecare.booking.dto.BookingDtos.CreateBookingRequest;
 import com.homecare.booking.dto.BookingDtos.CreateWorkUpdateRequest;
+import com.homecare.booking.dto.BookingDtos.IssueMediaUrlResponse;
 import com.homecare.booking.dto.BookingDtos.ReportNoShowRequest;
 import com.homecare.booking.dto.BookingDtos.RescheduleBookingRequest;
 import com.homecare.booking.dto.BookingDtos.VerifyBookingReviewEligibilityResponse;
@@ -162,7 +163,10 @@ public class BookingLifecycleService {
 
         VerifyOfferingResponse offering;
         try {
-            offering = providerGrpcClient.verifyOffering(request.serviceId());
+            offering = !isWarrantyClaim && resolvedAddress != null
+                    ? providerGrpcClient.verifyOffering(
+                            request.serviceId(), resolvedAddress.provinceCode(), resolvedAddress.wardCode())
+                    : providerGrpcClient.verifyOffering(request.serviceId());
         } catch (Exception e) {
             log.warn("gRPC VerifyOffering failed for service {}: {}", request.serviceId(), e.getMessage());
             throw new DomainException(BookingErrorCode.SERVICE_NOT_AVAILABLE);
@@ -173,6 +177,10 @@ public class BookingLifecycleService {
         if (!available) {
             throw new DomainException(BookingErrorCode.SERVICE_NOT_AVAILABLE);
         }
+        if (!isWarrantyClaim && offering.getCoverageChecked() && !offering.getCoverageMatched()) {
+            throw new DomainException(HttpStatus.CONFLICT, "OUTSIDE_COVERAGE",
+                    "Địa chỉ đã chọn nằm ngoài khu vực phục vụ của dịch vụ này.");
+        }
         if (!isWarrantyClaim && "QUOTE_REQUIRED".equals(offering.getPriceType())) {
             throw new DomainException(HttpStatus.CONFLICT, "QUOTATION_REQUIRED",
                     "Dịch vụ này cần được báo giá. Vui lòng gửi yêu cầu dịch vụ.");
@@ -182,7 +190,6 @@ public class BookingLifecycleService {
                 offering.getCompatibilityMode(),
                 request.serviceId(),
                 verifiedDevice,
-                resolvedDeviceType,
                 isWarrantyClaim,
                 false);
 
@@ -225,6 +232,7 @@ public class BookingLifecycleService {
         UUID operationId = UUID.randomUUID();
         UUID claimToken = UUID.randomUUID();
         UUID finalDeviceId = resolvedDeviceId;
+        List<UUID> issueMediaIds = normalizeIssueMediaIds(request.issueMediaIds());
         String serviceName = offering.getName().isBlank() ? "Dịch vụ HomeCare" : offering.getName();
 
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
@@ -259,6 +267,7 @@ public class BookingLifecycleService {
                     .warrantyId(request.warrantyId())
                     .deviceId(finalDeviceId)
                     .deviceType(finalDeviceType)
+                    .issueMediaIds(new ArrayList<>(issueMediaIds))
                     .preferredStart(preferredStart)
                     .preferredEnd(preferredEnd)
                     .address(canonicalAddress)
@@ -280,6 +289,15 @@ public class BookingLifecycleService {
                     .createdAt(now)
                     .updatedAt(now)
                     .build());
+
+            workEvidenceStorage.reserveAndEnqueueAttached(
+                    requesterProfileId,
+                    providerId,
+                    MediaPurpose.PRIVATE_IMAGE.name(),
+                    "BOOKING",
+                    bookingId,
+                    issueMediaIds,
+                    now);
 
             attemptRepository.saveAndFlush(AssignmentAttemptEntity.builder()
                     .operationId(operationId)
@@ -507,7 +525,33 @@ public class BookingLifecycleService {
                 .toList();
     }
 
+    static final int MAX_ISSUE_MEDIA = 5;
+
+    static List<UUID> normalizeIssueMediaIds(List<UUID> raw) {
+        if (raw == null || raw.isEmpty()) {
+            return List.of();
+        }
+        List<UUID> distinct = raw.stream().filter(id -> id != null).distinct().toList();
+        if (distinct.size() > MAX_ISSUE_MEDIA) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "Tối đa " + MAX_ISSUE_MEDIA + " ảnh mô tả sự cố.");
+        }
+        return distinct;
+    }
+
     @Transactional(readOnly = true)
+    public IssueMediaUrlResponse resolveIssueMediaUrl(UUID bookingId, UUID mediaId, ActorContext actor) {
+        BookingResponse booking = getBooking(actor, bookingId);
+        if (mediaId == null || booking.issueMediaIds() == null || !booking.issueMediaIds().contains(mediaId)) {
+            throw new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "Issue media not found on this booking.");
+        }
+        String url = workEvidenceStorage.createSignedUrlForMedia(mediaId, null, null, 300);
+        if (url == null || url.isBlank()) {
+            throw new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "Issue media URL unavailable.");
+        }
+        return new IssueMediaUrlResponse(mediaId, url);
+    }
+
     public BookingResponse getBooking(ActorContext actor, UUID bookingId) {
         BookingEntity booking = requireBooking(bookingId);
         if (!accessPolicy.isVisible(actor, booking)) {

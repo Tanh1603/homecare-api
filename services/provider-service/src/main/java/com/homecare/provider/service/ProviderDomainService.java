@@ -32,6 +32,7 @@ import com.homecare.provider.dto.ProviderDtos.TechnicianResponse;
 import com.homecare.provider.dto.ProviderDtos.UpdateScheduleWindowRequest;
 import com.homecare.provider.dto.ProviderDtos.UpsertServiceCoverageRequest;
 import com.homecare.provider.dto.RecurringScheduleDtos.ScheduleConflictItem;
+import com.homecare.provider.entity.CompatibilityEvaluationStatus;
 import com.homecare.provider.entity.CompatibilityMode;
 import com.homecare.provider.entity.DeviceCompatibilitySpec;
 import com.homecare.provider.entity.InspectionFeePolicy;
@@ -82,6 +83,7 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -93,6 +95,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.PessimisticLockingFailureException;
@@ -1114,19 +1117,39 @@ public class ProviderDomainService {
     }
 
     @Transactional(readOnly = true)
+    public boolean isOfferingCoveredAt(UUID offeringId, String provinceCode, String wardCode) {
+        String normProvince = provinceCode != null && !provinceCode.isBlank() ? provinceCode.trim() : null;
+        String normWard = wardCode != null && !wardCode.isBlank() ? wardCode.trim() : null;
+        if (normProvince == null && normWard == null) {
+            return false;
+        }
+        List<ServiceCoverageAreaEntity> areas = coverageAreaRepository
+                .findByServiceOfferingIdAndActiveTrueOrderByLevelAscLocationCodeAsc(offeringId);
+        return areas.stream().anyMatch(area ->
+                ("WARD".equalsIgnoreCase(area.getLevel()) && normWard != null
+                        && area.getLocationCode().equalsIgnoreCase(normWard))
+                || ("PROVINCE".equalsIgnoreCase(area.getLevel()) && normProvince != null
+                        && area.getLocationCode().equalsIgnoreCase(normProvince)));
+    }
+
+    @Transactional(readOnly = true)
     public DeviceCompatibilityCheckResponse checkOfferingCompatibilityInternal(
             UUID serviceId, String deviceType, String brand, String model, String specsJson) {
         ServiceOffering offering = offeringRepository.findById(serviceId)
                 .orElseThrow(() -> new DomainException(ProviderErrorCode.SERVICE_NOT_FOUND));
-        Map<String, Object> specsMap = Map.of();
-        if (specsJson != null && !specsJson.isBlank()) {
-            try {
-                specsMap = objectMapper.readValue(specsJson, new tools.jackson.core.type.TypeReference<Map<String, Object>>() {});
-            } catch (Exception e) {
-                throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Malformed device specs JSON.");
-            }
+        return compatibilityEvaluator.evaluate(
+                offering, new DeviceCompatibilityCheckRequest(deviceType, brand, model, parseDeviceSpecs(specsJson)));
+    }
+
+    private Map<String, Object> parseDeviceSpecs(String specsJson) {
+        if (specsJson == null || specsJson.isBlank()) {
+            return Map.of();
         }
-        return compatibilityEvaluator.evaluate(offering, new DeviceCompatibilityCheckRequest(deviceType, brand, model, specsMap));
+        try {
+            return objectMapper.readValue(specsJson, new TypeReference<Map<String, Object>>() {});
+        } catch (Exception e) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Malformed device specs JSON.");
+        }
     }
 
     private ServiceOffering resolvePublicOrOwnedOfferingEntity(UUID serviceId, ActorContext optionalActor) {
@@ -2133,6 +2156,202 @@ public class ProviderDomainService {
 
     public record TechnicianAvailability(UUID technicianId, String fullName, List<String> specialties,
                                          String unavailableReason) {}
+
+    public record AvailabilityPreviewOutcome(
+            String status,
+            List<String> reasonCodes,
+            List<String> messages,
+            List<String> missingSpecKeys,
+            int estimatedDurationMinutes,
+            String priceType,
+            long basePrice,
+            long inspectionFee,
+            String inspectionFeePolicy,
+            String compatibilityStatus,
+            String compatibilityMode) {}
+
+    @Transactional(readOnly = true)
+    public AvailabilityPreviewOutcome previewOfferingAvailability(
+            UUID serviceId,
+            String provinceCode,
+            String wardCode,
+            Instant preferredStart,
+            Instant preferredEnd,
+            String deviceType,
+            String deviceBrand,
+            String deviceModel,
+            String specsJson,
+            boolean hasDevice) {
+        ServiceOffering offering = offeringRepository.findById(serviceId).orElse(null);
+        if (offering == null
+                || !offering.isActive()
+                || offering.getPublicationStatus() != PublicationStatus.PUBLISHED) {
+            return new AvailabilityPreviewOutcome(
+                    "UNAVAILABLE",
+                    List.of("OFFERING_INACTIVE"),
+                    List.of("Dịch vụ hiện không còn mở bán."),
+                    List.of(),
+                    60,
+                    "FIXED",
+                    0L,
+                    0L,
+                    "NO_FEE",
+                    "UNKNOWN",
+                    "NOT_APPLICABLE");
+        }
+
+        int durationMins = offering.getEstimatedDurationMinutes() > 0 ? offering.getEstimatedDurationMinutes() : 60;
+        String priceType = offering.getPriceType() != null ? offering.getPriceType().name() : ServicePriceType.FIXED.name();
+        long basePrice = offering.getBasePrice();
+        long inspectionFee = offering.getInspectionFee() != null ? offering.getInspectionFee() : 0L;
+        String feePolicy = offering.getInspectionFeePolicy() != null
+                ? offering.getInspectionFeePolicy().name()
+                : InspectionFeePolicy.NO_FEE.name();
+        CompatibilityMode compatMode = offering.getCompatibilityMode() != null
+                ? offering.getCompatibilityMode()
+                : CompatibilityMode.NOT_APPLICABLE;
+
+        if (!isProviderActive(offering.getProviderId())) {
+            return new AvailabilityPreviewOutcome(
+                    "UNAVAILABLE",
+                    List.of("PROVIDER_UNAVAILABLE"),
+                    List.of("Đơn vị cung cấp dịch vụ hiện không hoạt động."),
+                    List.of(),
+                    durationMins,
+                    priceType,
+                    basePrice,
+                    inspectionFee,
+                    feePolicy,
+                    "UNKNOWN",
+                    compatMode.name());
+        }
+
+        Instant now = clock.instant();
+        if (!qualificationEligibilityService.isEligibleAt(offering.getProviderId(), offering.getCategory(), now)) {
+            return new AvailabilityPreviewOutcome(
+                    "UNAVAILABLE",
+                    List.of("NO_QUALIFIED_TECHNICIAN"),
+                    List.of("Đơn vị chưa đáp ứng đầy đủ chứng chỉ hành nghề cho danh mục này."),
+                    List.of(),
+                    durationMins,
+                    priceType,
+                    basePrice,
+                    inspectionFee,
+                    feePolicy,
+                    "UNKNOWN",
+                    compatMode.name());
+        }
+
+        List<String> reasonCodes = new ArrayList<>();
+        List<String> messages = new ArrayList<>();
+        List<String> missingSpecKeys = new ArrayList<>();
+        boolean unavailable = false;
+        boolean missingRequired = false;
+
+        String normProvince = provinceCode != null && !provinceCode.isBlank() ? provinceCode.trim() : null;
+        String normWard = wardCode != null && !wardCode.isBlank() ? wardCode.trim() : null;
+        if (normProvince == null && normWard == null) {
+            missingRequired = true;
+            reasonCodes.add("MISSING_ADDRESS");
+            messages.add("Vui lòng chọn địa chỉ dịch vụ để kiểm tra khu vực phục vụ.");
+        } else if (!isOfferingCoveredAt(offering.getId(), normProvince, normWard)) {
+            unavailable = true;
+            reasonCodes.add("OUTSIDE_COVERAGE");
+            messages.add("Địa chỉ đã chọn nằm ngoài khu vực phục vụ của dịch vụ này.");
+        }
+
+        Instant effectiveEnd = null;
+        if (preferredStart == null) {
+            missingRequired = true;
+            reasonCodes.add("INVALID_INTERVAL");
+            messages.add("Vui lòng chọn thời gian hẹn mong muốn.");
+        } else {
+            effectiveEnd = preferredEnd != null ? preferredEnd : preferredStart.plus(durationMins, ChronoUnit.MINUTES);
+            if (!effectiveEnd.isAfter(preferredStart) || preferredStart.isBefore(now.minusSeconds(60))) {
+                unavailable = true;
+                reasonCodes.add("INVALID_INTERVAL");
+                messages.add("Khung giờ hẹn không hợp lệ hoặc đã qua thời điểm hiện tại.");
+            }
+        }
+
+        String compatStatus = CompatibilityEvaluationStatus.COMPATIBLE.name();
+        if (compatMode == CompatibilityMode.RESTRICTED || compatMode == CompatibilityMode.ALL_OF_SUPPORTED_TYPES) {
+            boolean hasType = deviceType != null && !deviceType.isBlank();
+            if (!hasDevice && !hasType) {
+                compatStatus = CompatibilityEvaluationStatus.UNKNOWN.name();
+                if (!ServicePriceType.QUOTE_REQUIRED.name().equalsIgnoreCase(priceType)) {
+                    missingRequired = true;
+                }
+                reasonCodes.add("MISSING_DEVICE_ATTRIBUTES");
+                messages.add("Vui lòng chọn thiết bị gia đình để kiểm tra tương thích với gói dịch vụ.");
+            } else {
+                var compatResult = compatibilityEvaluator.evaluate(
+                        offering, new DeviceCompatibilityCheckRequest(
+                                deviceType, deviceBrand, deviceModel, parseDeviceSpecs(specsJson)));
+                compatStatus = compatResult.status().name();
+                if (compatResult.missingSpecKeys() != null) {
+                    missingSpecKeys.addAll(compatResult.missingSpecKeys());
+                }
+                if (compatResult.status() == CompatibilityEvaluationStatus.INCOMPATIBLE) {
+                    unavailable = true;
+                    reasonCodes.add("DEVICE_INCOMPATIBLE");
+                    if (compatResult.reasons() != null && !compatResult.reasons().isEmpty()) {
+                        messages.addAll(compatResult.reasons());
+                    } else {
+                        messages.add("Thiết bị đã chọn không tương thích với dịch vụ này.");
+                    }
+                } else if (compatResult.status() == CompatibilityEvaluationStatus.UNKNOWN) {
+                    if (!ServicePriceType.QUOTE_REQUIRED.name().equalsIgnoreCase(priceType)) {
+                        missingRequired = true;
+                    }
+                    reasonCodes.add("MISSING_DEVICE_ATTRIBUTES");
+                    if (compatResult.reasons() != null && !compatResult.reasons().isEmpty()) {
+                        messages.addAll(compatResult.reasons());
+                    } else {
+                        messages.add("Thiết bị chưa có đủ thông số kỹ thuật để xác minh tương thích.");
+                    }
+                }
+            }
+        }
+
+        if (preferredStart != null && effectiveEnd != null && effectiveEnd.isAfter(preferredStart)
+                && !preferredStart.isBefore(now.minusSeconds(60))) {
+            List<TechnicianAvailability> candidates = listBookingTechnicianAvailability(
+                    null, offering.getId(), offering.getProviderId(), deviceType, preferredStart, effectiveEnd, false);
+            long availableCount = candidates.stream().filter(t -> t.unavailableReason() == null).count();
+            if (availableCount == 0) {
+                boolean anyQualified = candidates.stream().anyMatch(t ->
+                        !"SPECIALTY_MISMATCH".equals(t.unavailableReason())
+                                && !"TECHNICIAN_QUALIFICATION_REQUIRED".equals(t.unavailableReason())
+                                && !"PROVIDER_NOT_ACTIVE".equals(t.unavailableReason())
+                                && !"SERVICE_NOT_AVAILABLE".equals(t.unavailableReason()));
+                unavailable = true;
+                if (!anyQualified) {
+                    reasonCodes.add("NO_QUALIFIED_TECHNICIAN");
+                    messages.add("Chưa có kỹ thuật viên đủ chuyên môn và chứng chỉ cho dịch vụ này.");
+                } else {
+                    reasonCodes.add("NO_AVAILABLE_TECHNICIAN");
+                    messages.add("Không có kỹ thuật viên trống lịch trong khung giờ bạn chọn.");
+                }
+            }
+        }
+
+        String finalStatus = unavailable
+                ? "UNAVAILABLE"
+                : (missingRequired ? "MISSING_REQUIRED_INFO" : "AVAILABLE");
+        return new AvailabilityPreviewOutcome(
+                finalStatus,
+                List.copyOf(reasonCodes),
+                List.copyOf(messages),
+                List.copyOf(missingSpecKeys),
+                durationMins,
+                priceType,
+                basePrice,
+                inspectionFee,
+                feePolicy,
+                compatStatus,
+                compatMode.name());
+    }
 
     @Transactional(readOnly = true)
     public List<TechnicianAvailability> listBookingTechnicianAvailability(UUID bookingId, UUID serviceId,

@@ -124,6 +124,7 @@ public class BookingResponseMapper {
                 b.getPendingRescheduleBy(),
                 b.getPendingRescheduleReason(),
                 b.getInspectionFeePolicy(),
-                b.getCompletionSummary());
+                b.getCompletionSummary(),
+                b.getIssueMediaIds() != null ? List.copyOf(b.getIssueMediaIds()) : List.of());
     }
 }

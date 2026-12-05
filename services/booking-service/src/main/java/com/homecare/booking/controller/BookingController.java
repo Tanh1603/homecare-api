@@ -23,14 +23,18 @@ import org.springframework.web.multipart.MultipartFile;
 
 import com.homecare.booking.client.ProviderGrpcClientAdapter;
 import com.homecare.booking.dto.BookingDtos.ApproveExtraCostRequest;
+import com.homecare.booking.dto.BookingDtos.AvailabilityPreviewRequest;
+import com.homecare.booking.dto.BookingDtos.AvailabilityPreviewResponse;
 import com.homecare.booking.dto.BookingDtos.BookingResponse;
 import com.homecare.booking.dto.BookingDtos.CancelBookingRequest;
 import com.homecare.booking.dto.BookingDtos.ConfirmRescheduleRequest;
 import com.homecare.booking.dto.BookingDtos.CreateBookingRequest;
 import com.homecare.booking.dto.BookingDtos.CreateWorkUpdateRequest;
+import com.homecare.booking.dto.BookingDtos.IssueMediaUrlResponse;
 import com.homecare.booking.dto.BookingDtos.ReportNoShowRequest;
 import com.homecare.booking.dto.BookingDtos.RescheduleBookingRequest;
 import com.homecare.booking.dto.BookingDtos.WorkEvidenceResponse;
+import com.homecare.booking.service.BookingAvailabilityPreviewService;
 import com.homecare.booking.service.BookingLifecycleService;
 import com.homecare.booking.service.QuotationService;
 import com.homecare.booking.service.QuotationService.AcceptQuotationInput;
@@ -70,12 +74,29 @@ import lombok.RequiredArgsConstructor;
 public class BookingController {
 
     private final BookingLifecycleService service;
+    private final BookingAvailabilityPreviewService availabilityPreviewService;
     private final BookingExecutionService executionService;
     private final BookingAcceptanceService acceptanceService;
     private final QuotationService quotationService;
     private final ProviderGrpcClientAdapter providerGrpcClient;
     private final IdempotencyService idempotencyService;
     private final ServletApiResponseFactory responseFactory;
+
+    @PostMapping("/availability-preview")
+    public ResponseEntity<ApiResponse<AvailabilityPreviewResponse>> previewAvailability(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
+            @Valid @RequestBody AvailabilityPreviewRequest request,
+            HttpServletRequest httpRequest) {
+        String sub = ActorContextResolver.resolvePersonalOnly(jwt, ActorContextResolver.parseOrganizationId(rawOrgId))
+                .userId();
+        AvailabilityPreviewResponse preview = availabilityPreviewService.preview(sub, request);
+        HttpStatus status = "DEPENDENCY_UNAVAILABLE".equals(preview.status())
+                ? HttpStatus.SERVICE_UNAVAILABLE
+                : HttpStatus.OK;
+        return ResponseEntity.status(status)
+                .body(responseFactory.ok(ApiMessages.RETRIEVED, preview, httpRequest));
+    }
 
     @PostMapping
     public ResponseEntity<ApiResponse<BookingResponse>> createBooking(
@@ -130,6 +151,20 @@ public class BookingController {
             HttpServletRequest httpRequest) {
         var candidates = service.listAssignmentCandidates(resolveActor(jwt, rawOrgId), bookingId);
         return ResponseEntity.ok(responseFactory.ok(ApiMessages.RETRIEVED, candidates, httpRequest));
+    }
+
+    @GetMapping("/{bookingId}/issue-media/{mediaId}/url")
+    public ResponseEntity<ApiResponse<IssueMediaUrlResponse>> getBookingIssueMediaUrl(
+            @PathVariable UUID bookingId,
+            @PathVariable UUID mediaId,
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
+            HttpServletRequest httpRequest) {
+        ActorContext actor = resolveActor(jwt, rawOrgId);
+        return ResponseEntity.ok(responseFactory.ok(
+                ApiMessages.RETRIEVED,
+                service.resolveIssueMediaUrl(bookingId, mediaId, actor),
+                httpRequest));
     }
 
     @GetMapping("/{bookingId}")

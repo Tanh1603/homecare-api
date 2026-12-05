@@ -14,6 +14,8 @@ import com.homecare.provider.v1.BookingTechnicianAvailabilityResponse;
 import com.homecare.provider.v1.AllocateTechnicianResponse;
 import com.homecare.provider.v1.CheckDeviceCompatibilityRequest;
 import com.homecare.provider.v1.CheckDeviceCompatibilityResponse;
+import com.homecare.provider.v1.PreviewOfferingAvailabilityRequest;
+import com.homecare.provider.v1.PreviewOfferingAvailabilityResponse;
 import com.homecare.provider.v1.GetBookingAllocationRequest;
 import com.homecare.provider.v1.GetBookingAllocationResponse;
 import com.homecare.provider.v1.GetServiceCategoryRequest;
@@ -33,6 +35,7 @@ import com.homecare.provider.v1.VerifyOrganizationMembershipResponse;
 import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
@@ -134,6 +137,11 @@ public class ProviderAllocationGrpcService extends ProviderAllocationServiceGrpc
                         .setMaxWorkmanshipDays(cat.getMaxWorkmanshipDays())
                         .setDefaultWorkmanshipDays(cat.getDefaultWorkmanshipDays());
             }
+            if (!request.getProvinceCode().isBlank() || !request.getWardCode().isBlank()) {
+                builder.setCoverageChecked(true)
+                        .setCoverageMatched(domainService.isOfferingCoveredAt(
+                                offering.id(), request.getProvinceCode(), request.getWardCode()));
+            }
             responseObserver.onNext(builder.build());
             responseObserver.onCompleted();
         } catch (Exception e) {
@@ -180,6 +188,60 @@ public class ProviderAllocationGrpcService extends ProviderAllocationServiceGrpc
         } catch (Exception e) {
             responseObserver.onError(Status.INTERNAL
                     .withDescription("Unable to verify device compatibility.")
+                    .withCause(e)
+                    .asRuntimeException());
+        }
+    }
+
+    @Override
+    public void previewOfferingAvailability(
+            PreviewOfferingAvailabilityRequest request,
+            StreamObserver<PreviewOfferingAvailabilityResponse> responseObserver) {
+        try {
+            UUID serviceId = UUID.fromString(request.getServiceId());
+            Instant preferredStart = request.getPreferredStartIso().isBlank()
+                    ? null
+                    : Instant.parse(request.getPreferredStartIso());
+            Instant preferredEnd = request.getPreferredEndIso().isBlank()
+                    ? null
+                    : Instant.parse(request.getPreferredEndIso());
+            var outcome = domainService.previewOfferingAvailability(
+                    serviceId,
+                    request.getProvinceCode(),
+                    request.getWardCode(),
+                    preferredStart,
+                    preferredEnd,
+                    request.getDeviceType(),
+                    request.getDeviceBrand(),
+                    request.getDeviceModel(),
+                    request.getSpecsJson(),
+                    request.getHasDevice());
+            responseObserver.onNext(PreviewOfferingAvailabilityResponse.newBuilder()
+                    .setStatus(outcome.status())
+                    .addAllReasonCodes(outcome.reasonCodes())
+                    .addAllMessages(outcome.messages())
+                    .addAllMissingSpecKeys(outcome.missingSpecKeys())
+                    .setEstimatedDurationMinutes(outcome.estimatedDurationMinutes())
+                    .setPriceType(outcome.priceType())
+                    .setBasePrice(outcome.basePrice())
+                    .setInspectionFee(outcome.inspectionFee())
+                    .setInspectionFeePolicy(outcome.inspectionFeePolicy())
+                    .setCompatibilityStatus(outcome.compatibilityStatus())
+                    .setCompatibilityMode(outcome.compatibilityMode())
+                    .build());
+            responseObserver.onCompleted();
+        } catch (IllegalArgumentException | DateTimeParseException e) {
+            responseObserver.onError(Status.INVALID_ARGUMENT
+                    .withDescription("Invalid availability preview request: " + e.getMessage())
+                    .asRuntimeException());
+        } catch (DomainException e) {
+            Status status = e.status().value() == 404 ? Status.NOT_FOUND : Status.INVALID_ARGUMENT;
+            responseObserver.onError(status
+                    .withDescription(e.getMessage())
+                    .asRuntimeException());
+        } catch (Exception e) {
+            responseObserver.onError(Status.INTERNAL
+                    .withDescription("Unable to preview offering availability.")
                     .withCause(e)
                     .asRuntimeException());
         }

@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.homecare.booking.client.ProviderGrpcClientAdapter;
+import com.homecare.booking.dto.BookingDtos.IssueMediaUrlResponse;
 import com.homecare.booking.service.QuotationService;
 import com.homecare.booking.service.QuotationService.AcceptQuotationInput;
 import com.homecare.booking.service.QuotationService.CreateQuotationInput;
@@ -88,6 +89,19 @@ public class ServiceRequestController {
         return ResponseEntity.ok(responseFactory.ok(
                 ApiMessages.RETRIEVED,
                 serviceRequestService.listRequests(resolveActor(jwt, rawOrgId), page, size),
+                httpRequest));
+    }
+
+    @GetMapping("/{requestId}/issue-media/{mediaId}/url")
+    public ResponseEntity<ApiResponse<IssueMediaUrlResponse>> getServiceRequestIssueMediaUrl(
+            @PathVariable UUID requestId,
+            @PathVariable UUID mediaId,
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
+            HttpServletRequest httpRequest) {
+        return ResponseEntity.ok(responseFactory.ok(
+                ApiMessages.RETRIEVED,
+                serviceRequestService.resolveIssueMediaUrl(requestId, mediaId, resolveActor(jwt, rawOrgId)),
                 httpRequest));
     }
 
