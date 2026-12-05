@@ -433,12 +433,13 @@ public final class HouseholdDtos {
             String serviceCategoryCode,
             String serviceCategoryName,
             UUID maintenanceScheduleId,
-            LocalDate scheduleOccurrenceDueOn) {
+            LocalDate scheduleOccurrenceDueOn,
+            Instant selfReportedAt) {
         public CareRecordResponse(
                 UUID id, UUID deviceId, String kind, String careType, Instant occurredAt, Instant performedAt,
                 String title, String notes, UUID bookingId, Instant createdAt) {
             this(id, deviceId, kind, careType, occurredAt, performedAt, title, notes, bookingId, createdAt,
-                    bookingId == null ? "SELF_REPORTED" : "BOOKING_VERIFIED", null, null, null, null, null);
+                    bookingId == null ? "SELF_REPORTED" : "BOOKING_VERIFIED", null, null, null, null, null, null);
         }
     }
 

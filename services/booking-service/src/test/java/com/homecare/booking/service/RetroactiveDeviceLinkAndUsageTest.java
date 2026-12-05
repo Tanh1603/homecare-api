@@ -26,12 +26,16 @@ import com.homecare.booking.repository.BookingOutboxEventRepository;
 import com.homecare.booking.repository.BookingRepository;
 import com.homecare.booking.v1.HasDeviceBookingsRequest;
 import com.homecare.booking.v1.HasDeviceBookingsResponse;
+import com.homecare.booking.v1.VerifyBookingForCareHistoryRequest;
+import com.homecare.booking.v1.VerifyBookingForCareHistoryResponse;
 import com.homecare.common.error.DomainException;
 import com.homecare.common.event.DomainEventContracts;
 import com.homecare.common.security.AccessMode;
 import com.homecare.common.security.ActorContext;
 
 import io.grpc.stub.StreamObserver;
+import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -94,6 +98,16 @@ class RetroactiveDeviceLinkAndUsageTest {
         var linked = bookingService.linkDeviceToAcceptedBooking(
                 personalActor(owner), unlinkedAccepted.getId(), deviceA);
         assertThat(linked.deviceId()).isEqualTo(deviceA);
+        var verificationRequest = VerifyBookingForCareHistoryRequest.newBuilder()
+                .setBookingId(unlinkedAccepted.getId().toString())
+                .setRequesterProfileId(owner)
+                .setDeviceId(deviceA.toString())
+                .build();
+        assertThat(callVerifyBookingForCareHistory(verificationRequest).getValid()).isTrue();
+        assertBookingVerificationNotFound(verificationRequest.toBuilder()
+                .setRequesterProfileId(outsider).build());
+        assertBookingVerificationNotFound(verificationRequest.toBuilder()
+                .setDeviceId(deviceB.toString()).build());
 
         List<?> acceptedEvents = outboxRepository.findAll().stream()
                 .filter(e -> unlinkedAccepted.getId().equals(e.getAggregateId())
@@ -165,5 +179,28 @@ class RetroactiveDeviceLinkAndUsageTest {
                     @Override public void onCompleted() {}
                 });
         return holder[0];
+    }
+
+    private void assertBookingVerificationNotFound(VerifyBookingForCareHistoryRequest request) {
+        assertThatThrownBy(() -> callVerifyBookingForCareHistory(request))
+                .isInstanceOf(StatusRuntimeException.class)
+                .extracting(error -> ((StatusRuntimeException) error).getStatus().getCode())
+                .isEqualTo(Status.Code.NOT_FOUND);
+    }
+
+    private VerifyBookingForCareHistoryResponse callVerifyBookingForCareHistory(
+            VerifyBookingForCareHistoryRequest request) {
+        final VerifyBookingForCareHistoryResponse[] response = new VerifyBookingForCareHistoryResponse[1];
+        final Throwable[] error = new Throwable[1];
+        bookingGrpcService.verifyBookingForCareHistory(request, new StreamObserver<>() {
+            @Override public void onNext(VerifyBookingForCareHistoryResponse value) { response[0] = value; }
+            @Override public void onError(Throwable value) { error[0] = value; }
+            @Override public void onCompleted() {}
+        });
+        if (error[0] != null) {
+            if (error[0] instanceof RuntimeException runtimeException) throw runtimeException;
+            throw new AssertionError(error[0]);
+        }
+        return response[0];
     }
 }

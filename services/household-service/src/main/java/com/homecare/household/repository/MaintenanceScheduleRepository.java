@@ -35,6 +35,7 @@ public interface MaintenanceScheduleRepository extends JpaRepository<Maintenance
             WHERE s.status = 'SCHEDULED'
               AND s.reminder_enabled = TRUE
               AND s.notified_at IS NULL
+              AND s.due_on > :referenceDate
               AND s.due_on - CAST(s.reminder_lead_time_days AS INTEGER) <= :referenceDate
               AND EXISTS (
                   SELECT 1 FROM devices d

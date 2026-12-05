@@ -727,53 +727,47 @@ public class HouseholdDomainService {
             return null;
         }
         String kind = acceptedKind(bookingType);
-        try {
-            Device device = deviceOpt.get();
-            Instant occurredAt = acceptedAt != null ? acceptedAt : clock.instant();
-            Optional<CareRecord> existing = careRecordRepository.findByBookingIdAndKind(bookingId, kind);
-            if (existing.isPresent()) {
-                CareRecord record = existing.get();
-                if (record.getMaintenanceScheduleId() != null) {
-                    scheduleRepository.findLockedById(record.getMaintenanceScheduleId());
-                }
-                record = careRecordRepository.findLockedByBookingIdAndKind(bookingId, kind).orElse(record);
-                if ("SELF_REPORTED".equals(record.getSource())) {
-                    record.setSource("BOOKING_VERIFIED");
-                    record.setOccurredAt(occurredAt);
-                    if (serviceName != null && !serviceName.isBlank()) record.setTitle(serviceName);
-                    if (providerName != null && !providerName.isBlank()) record.setProviderNameSnapshot(providerName);
-                    if (serviceCategoryCode != null && !serviceCategoryCode.isBlank())
-                        record.setServiceCategoryCodeSnapshot(serviceCategoryCode);
-                    if (serviceCategoryName != null && !serviceCategoryName.isBlank())
-                        record.setServiceCategoryNameSnapshot(serviceCategoryName);
-                    careRecordRepository.save(record);
-                    if (record.getMaintenanceScheduleId() != null) {
-                        rebaseCompletedOccurrence(record, occurredAt);
-                    }
-                }
-                return toCareRecordResponse(record);
+        Device device = deviceOpt.get();
+        Instant occurredAt = acceptedAt != null ? acceptedAt : clock.instant();
+        Optional<CareRecord> existing = careRecordRepository.findByBookingIdAndKind(bookingId, kind);
+        if (existing.isPresent()) {
+            CareRecord record = existing.get();
+            if (record.getMaintenanceScheduleId() != null) {
+                scheduleRepository.findLockedById(record.getMaintenanceScheduleId());
             }
-            CareRecord saved = careRecordRepository.saveAndFlush(CareRecord.builder()
-                    .id(UUID.randomUUID())
-                    .deviceId(device.getId())
-                    .ownerProfileId(requesterProfileId != null && !requesterProfileId.isBlank()
-                            ? requesterProfileId : device.getOwnerProfileId())
-                    .kind(kind)
-                    .occurredAt(occurredAt)
-                    .title(serviceName != null && !serviceName.isBlank() ? serviceName : kind)
-                    .notes(notes)
-                    .bookingId(bookingId)
-                    .source("BOOKING_VERIFIED")
-                    .providerNameSnapshot(blankToNull(providerName))
-                    .serviceCategoryCodeSnapshot(blankToNull(serviceCategoryCode))
-                    .serviceCategoryNameSnapshot(blankToNull(serviceCategoryName))
-                    .build());
-            return toCareRecordResponse(saved);
-        } catch (org.springframework.dao.DataIntegrityViolationException duplicate) {
-            // PostgreSQL marks the transaction failed after a constraint violation; let the event retry
-            // outside this transaction, where the winning idempotent CareRecord can be read safely.
-            throw duplicate;
+            record = careRecordRepository.findLockedByBookingIdAndKind(bookingId, kind).orElse(record);
+            if ("SELF_REPORTED".equals(record.getSource())) {
+                record.setSource("BOOKING_VERIFIED");
+                record.setOccurredAt(occurredAt);
+                if (serviceName != null && !serviceName.isBlank()) record.setTitle(serviceName);
+                if (providerName != null && !providerName.isBlank()) record.setProviderNameSnapshot(providerName);
+                if (serviceCategoryCode != null && !serviceCategoryCode.isBlank())
+                    record.setServiceCategoryCodeSnapshot(serviceCategoryCode);
+                if (serviceCategoryName != null && !serviceCategoryName.isBlank())
+                    record.setServiceCategoryNameSnapshot(serviceCategoryName);
+                careRecordRepository.save(record);
+                if (record.getMaintenanceScheduleId() != null) {
+                    rebaseCompletedOccurrence(record, occurredAt);
+                }
+            }
+            return toCareRecordResponse(record);
         }
+        CareRecord saved = careRecordRepository.saveAndFlush(CareRecord.builder()
+                .id(UUID.randomUUID())
+                .deviceId(device.getId())
+                .ownerProfileId(requesterProfileId != null && !requesterProfileId.isBlank()
+                        ? requesterProfileId : device.getOwnerProfileId())
+                .kind(kind)
+                .occurredAt(occurredAt)
+                .title(serviceName != null && !serviceName.isBlank() ? serviceName : kind)
+                .notes(notes)
+                .bookingId(bookingId)
+                .source("BOOKING_VERIFIED")
+                .providerNameSnapshot(blankToNull(providerName))
+                .serviceCategoryCodeSnapshot(blankToNull(serviceCategoryCode))
+                .serviceCategoryNameSnapshot(blankToNull(serviceCategoryName))
+                .build());
+        return toCareRecordResponse(saved);
     }
 
     private String acceptedKind(String bookingType) {
@@ -817,6 +811,13 @@ public class HouseholdDomainService {
             CompleteMaintenanceScheduleRequest request,
             BookingUsageGrpcClient.CareHistoryBooking booking,
             Instant confirmedAt) {
+        MaintenanceSchedule scheduleReference = scheduleRepository.findById(scheduleId)
+                .orElseThrow(() -> new DomainException(HouseholdErrorCode.SCHEDULE_NOT_FOUND));
+        if (!scheduleReference.getOwnerProfileId().equals(ownerProfileId)) {
+            throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN, "Not the owner of this schedule.");
+        }
+        deviceRepository.findLockedById(scheduleReference.getDeviceId())
+                .orElseThrow(() -> new DomainException(HouseholdErrorCode.DEVICE_NOT_FOUND));
         MaintenanceSchedule schedule = scheduleRepository.findLockedById(scheduleId)
                 .orElseThrow(() -> new DomainException(HouseholdErrorCode.SCHEDULE_NOT_FOUND));
         if (!schedule.getOwnerProfileId().equals(ownerProfileId)) {
@@ -866,7 +867,9 @@ public class HouseholdDomainService {
             throw new DomainException(CommonErrorCode.CONFLICT,
                     "This Booking is already linked to another maintenance occurrence.");
         }
-        Instant occurredAt = "BOOKING_VERIFIED".equals(mode) ? booking.acceptedAt() : confirmedAt;
+        Instant occurredAt = record != null && "BOOKING_VERIFIED".equals(record.getSource())
+                ? record.getOccurredAt()
+                : ("BOOKING_VERIFIED".equals(mode) ? booking.acceptedAt() : confirmedAt);
         if (record == null) {
             record = CareRecord.builder()
                     .id(UUID.randomUUID())
@@ -877,6 +880,7 @@ public class HouseholdDomainService {
                     .title(booking != null && !booking.serviceName().isBlank() ? booking.serviceName() : schedule.getTitle())
                     .bookingId(request.bookingId())
                     .source(mode)
+                    .selfReportedAt("SELF_REPORTED".equals(mode) ? confirmedAt : null)
                     .providerNameSnapshot(booking != null ? blankToNull(booking.providerName()) : null)
                     .serviceCategoryCodeSnapshot(booking != null ? blankToNull(booking.serviceCategoryCode()) : null)
                     .serviceCategoryNameSnapshot(booking != null ? blankToNull(booking.serviceCategoryName()) : null)
@@ -886,6 +890,7 @@ public class HouseholdDomainService {
         } else {
             record.setSource("BOOKING_VERIFIED".equals(mode) ? "BOOKING_VERIFIED" : record.getSource());
             if ("BOOKING_VERIFIED".equals(mode)) record.setOccurredAt(occurredAt);
+            if ("SELF_REPORTED".equals(mode)) record.setSelfReportedAt(confirmedAt);
             record.setMaintenanceScheduleId(scheduleId);
             record.setScheduleOccurrenceDueOn(occurrenceDueOn);
         }
@@ -1228,6 +1233,7 @@ public class HouseholdDomainService {
                 .notes(request.notes())
                 .bookingId(null)
                 .source("SELF_REPORTED")
+                .selfReportedAt(occurredAt)
                 .build());
         return toCareRecordResponse(saved);
     }
@@ -1794,6 +1800,7 @@ public class HouseholdDomainService {
                 r.getServiceCategoryCodeSnapshot(),
                 r.getServiceCategoryNameSnapshot(),
                 r.getMaintenanceScheduleId(),
-                r.getScheduleOccurrenceDueOn());
+                r.getScheduleOccurrenceDueOn(),
+                r.getSelfReportedAt());
     }
 }

@@ -18,7 +18,6 @@ public interface CareRecordRepository extends JpaRepository<CareRecord, UUID> {
     List<CareRecord> findByDeviceIdOrderByOccurredAtDesc(UUID deviceId);
     Page<CareRecord> findByDeviceIdOrderByOccurredAtDesc(UUID deviceId, Pageable pageable);
 
-    @Lock(PESSIMISTIC_WRITE)
     Optional<CareRecord> findByBookingIdAndKind(UUID bookingId, String kind);
     @Lock(PESSIMISTIC_WRITE)
     @Query("select c from CareRecord c where c.bookingId = :bookingId and c.kind = :kind")

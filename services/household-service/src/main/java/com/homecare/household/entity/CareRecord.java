@@ -55,6 +55,9 @@ public class CareRecord {
     @Builder.Default
     private String source = "SELF_REPORTED";
 
+    @Column(name = "self_reported_at")
+    private Instant selfReportedAt;
+
     @Column(name = "provider_name_snapshot", length = 255)
     private String providerNameSnapshot;
 

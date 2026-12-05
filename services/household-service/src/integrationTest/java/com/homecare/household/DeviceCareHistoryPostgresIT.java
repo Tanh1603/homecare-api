@@ -13,6 +13,7 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -30,6 +31,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import com.homecare.household.client.BookingUsageGrpcClient;
 import com.homecare.household.dto.HouseholdDtos.CreateDeviceRequest;
 import com.homecare.household.dto.HouseholdDtos.CreateHouseholdRequest;
+import com.homecare.household.dto.HouseholdDtos.CompleteMaintenanceScheduleRequest;
 import com.homecare.household.entity.CareRecord;
 import com.homecare.household.entity.MaintenanceSchedule;
 import com.homecare.household.repository.CareRecordRepository;
@@ -37,6 +39,7 @@ import com.homecare.household.repository.HouseholdOutboxEventRepository;
 import com.homecare.household.repository.MaintenancePolicyRepository;
 import com.homecare.household.repository.MaintenanceScheduleRepository;
 import com.homecare.household.service.HouseholdDomainService;
+import com.homecare.household.service.MaintenanceCompletionService;
 
 @SpringBootTest
 @Testcontainers
@@ -53,6 +56,7 @@ class DeviceCareHistoryPostgresIT {
     static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:16-alpine");
 
     @Autowired HouseholdDomainService service;
+    @Autowired MaintenanceCompletionService completionService;
     @Autowired MaintenancePolicyRepository policyRepository;
     @Autowired MaintenanceScheduleRepository scheduleRepository;
     @Autowired CareRecordRepository careRecordRepository;
@@ -118,6 +122,10 @@ class DeviceCareHistoryPostgresIT {
         LocalDate todayVn = LocalDate.now(HouseholdDomainService.VIETNAM_ZONE);
         scheduleRepository.saveAndFlush(MaintenanceSchedule.builder()
                 .id(UUID.randomUUID()).deviceId(device.id()).ownerProfileId(owner).title("Due Now")
+                .cadenceMonths(6).dueOn(todayVn.plusDays(1)).status("SCHEDULED").reminderEnabled(true)
+                .createdAt(Instant.now()).build());
+        var overdue = scheduleRepository.saveAndFlush(MaintenanceSchedule.builder()
+                .id(UUID.randomUUID()).deviceId(device.id()).ownerProfileId(owner).title("Overdue")
                 .cadenceMonths(6).dueOn(todayVn.minusDays(1)).status("SCHEDULED").reminderEnabled(true)
                 .createdAt(Instant.now()).build());
 
@@ -137,6 +145,7 @@ class DeviceCareHistoryPostgresIT {
 
         assertThat(totalEnqueued).isEqualTo(1);
         assertThat(outboxEventRepository.count()).isEqualTo(1);
+        assertThat(scheduleRepository.findById(overdue.getId()).orElseThrow().getNotifiedAt()).isNull();
         var archived = service.archiveDevice(owner, device.id());
         assertThat(archived.archivedAt()).isNotNull();
         assertThat(jdbcTemplate.queryForObject("SELECT created_at FROM devices WHERE id = ?",
@@ -144,5 +153,133 @@ class DeviceCareHistoryPostgresIT {
         assertThat(archived.updatedAt().plusNanos(500).truncatedTo(ChronoUnit.MICROS)).isEqualTo(
                 jdbcTemplate.queryForObject("SELECT updated_at FROM devices WHERE id = ?",
                         Timestamp.class, device.id()).toInstant());
+    }
+
+    @Test
+    void bookingAcceptancePromotesSelfReportedCareRecordAndPreservesConfirmationTimestamp() {
+        String owner = "pg-promotion-" + UUID.randomUUID();
+        var household = service.createHousehold(owner, new CreateHouseholdRequest("Promotion Home", "123 Street", null));
+        var device = service.createDevice(owner,
+                new CreateDeviceRequest(household.id(), "Air conditioner", "AIR_CONDITIONER", "Daikin", null, null, LocalDate.now()));
+        var schedule = scheduleRepository.findByDeviceIdOrderByDueOnAsc(device.id()).getFirst();
+        LocalDate occurrenceDueOn = LocalDate.now(HouseholdDomainService.VIETNAM_ZONE).plusDays(2);
+        schedule.setDueOn(occurrenceDueOn);
+        scheduleRepository.saveAndFlush(schedule);
+
+        UUID bookingId = UUID.randomUUID();
+        when(bookingUsageGrpcClient.verifyBookingForCareHistory(bookingId, owner, device.id()))
+                .thenReturn(new BookingUsageGrpcClient.CareHistoryBooking(
+                        "REQUESTED", null, "MAINTENANCE", "Filter cleaning", "Provider", "AC", "Air conditioning"));
+        var request = new CompleteMaintenanceScheduleRequest("SELF_REPORTED", true, bookingId, occurrenceDueOn);
+        var selfReported = completionService.complete(owner, schedule.getId(), request);
+        Instant selfReportedAt = jdbcTemplate.queryForObject(
+                "SELECT self_reported_at FROM care_records WHERE id = ?", Timestamp.class, selfReported.careRecord().id())
+                .toInstant();
+        assertThat(selfReported.careRecord().source()).isEqualTo("SELF_REPORTED");
+        assertThat(selfReported.careRecord().selfReportedAt().plusNanos(500).truncatedTo(ChronoUnit.MICROS))
+                .isEqualTo(selfReportedAt.plusNanos(500).truncatedTo(ChronoUnit.MICROS));
+
+        Instant acceptedAt = Instant.parse("2026-12-05T03:00:00Z");
+        var promoted = service.recordCareHistoryFromBookingAccepted(
+                bookingId, device.id(), owner, "MAINTENANCE", "Filter cleaning", acceptedAt, null);
+        var promotedAt = jdbcTemplate.queryForObject(
+                "SELECT self_reported_at FROM care_records WHERE id = ?", Timestamp.class, selfReported.careRecord().id())
+                .toInstant();
+
+        assertThat(promoted.id()).isEqualTo(selfReported.careRecord().id());
+        assertThat(promoted.source()).isEqualTo("BOOKING_VERIFIED");
+        assertThat(promoted.occurredAt()).isEqualTo(acceptedAt);
+        assertThat(promoted.scheduleOccurrenceDueOn()).isEqualTo(occurrenceDueOn);
+        assertThat(promoted.selfReportedAt().plusNanos(500).truncatedTo(ChronoUnit.MICROS))
+                .isEqualTo(selfReportedAt.plusNanos(500).truncatedTo(ChronoUnit.MICROS));
+        assertThat(promotedAt).isEqualTo(selfReportedAt);
+        assertThat(scheduleRepository.findById(schedule.getId()).orElseThrow().getDueOn())
+                .isEqualTo(acceptedAt.atZone(HouseholdDomainService.VIETNAM_ZONE).toLocalDate().plusMonths(6));
+
+        service.recordCareHistoryFromBookingAccepted(
+                bookingId, device.id(), owner, "MAINTENANCE", "Filter cleaning", acceptedAt, null);
+        assertThat(careRecordRepository.findByBookingIdAndKind(bookingId, "MAINTENANCE")).hasValueSatisfying(record ->
+                assertThat(record.getId()).isEqualTo(selfReported.careRecord().id()));
+        assertThat(scheduleRepository.findById(schedule.getId()).orElseThrow().getDueOn())
+                .isEqualTo(acceptedAt.atZone(HouseholdDomainService.VIETNAM_ZONE).toLocalDate().plusMonths(6));
+    }
+
+    @Test
+    void concurrentSelfReportAndBookingAcceptanceKeepOneRecordAndOneOccurrenceAdvance() throws Exception {
+        String owner = "pg-concurrent-promotion-" + UUID.randomUUID();
+        var household = service.createHousehold(owner, new CreateHouseholdRequest("Concurrent Home", "123 Street", null));
+        var device = service.createDevice(owner,
+                new CreateDeviceRequest(household.id(), "Air conditioner", "AIR_CONDITIONER", "Daikin", null, null, LocalDate.now()));
+        var schedule = scheduleRepository.findByDeviceIdOrderByDueOnAsc(device.id()).getFirst();
+        LocalDate occurrenceDueOn = LocalDate.now(HouseholdDomainService.VIETNAM_ZONE).plusDays(2);
+        schedule.setDueOn(occurrenceDueOn);
+        scheduleRepository.saveAndFlush(schedule);
+
+        UUID bookingId = UUID.randomUUID();
+        when(bookingUsageGrpcClient.verifyBookingForCareHistory(bookingId, owner, device.id()))
+                .thenReturn(new BookingUsageGrpcClient.CareHistoryBooking(
+                        "REQUESTED", null, "MAINTENANCE", "Filter cleaning", "Provider", "AC", "Air conditioning"));
+        Instant acceptedAt = Instant.parse("2026-12-05T03:00:00Z");
+        var request = new CompleteMaintenanceScheduleRequest("SELF_REPORTED", true, bookingId, occurrenceDueOn);
+        var pool = Executors.newFixedThreadPool(2);
+        var ready = new CountDownLatch(2);
+        var start = new CountDownLatch(1);
+        Future<?> customerCompletion = pool.submit(() -> {
+            ready.countDown();
+            start.await();
+            completionService.complete(owner, schedule.getId(), request);
+            return null;
+        });
+        Future<?> acceptedEvent = pool.submit(() -> {
+            ready.countDown();
+            start.await();
+            service.recordCareHistoryFromBookingAccepted(
+                    bookingId, device.id(), owner, "MAINTENANCE", "Filter cleaning", acceptedAt, null);
+            return null;
+        });
+        assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+        start.countDown();
+        try {
+            customerCompletion.get(15, TimeUnit.SECONDS);
+            acceptedEvent.get(15, TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+
+        var record = careRecordRepository.findByBookingIdAndKind(bookingId, "MAINTENANCE").orElseThrow();
+        assertThat(record.getSource()).isEqualTo("BOOKING_VERIFIED");
+        assertThat(record.getMaintenanceScheduleId()).isEqualTo(schedule.getId());
+        assertThat(record.getScheduleOccurrenceDueOn()).isEqualTo(occurrenceDueOn);
+        assertThat(record.getSelfReportedAt()).isNotNull();
+        assertThat(careRecordRepository.findByDeviceIdOrderByOccurredAtDesc(device.id())).hasSize(1);
+        assertThat(scheduleRepository.findById(schedule.getId()).orElseThrow().getDueOn())
+                .isEqualTo(acceptedAt.atZone(HouseholdDomainService.VIETNAM_ZONE).toLocalDate().plusMonths(6));
+    }
+
+    @Test
+    void completionDoesNotMutateScheduleWhenBookingVerificationRejectsOwnerOrDevice() {
+        String owner = "pg-invalid-booking-" + UUID.randomUUID();
+        var household = service.createHousehold(owner, new CreateHouseholdRequest("Secure Home", "123 Street", null));
+        var device = service.createDevice(owner,
+                new CreateDeviceRequest(household.id(), "Air conditioner", "AIR_CONDITIONER", "Daikin", null, null, LocalDate.now()));
+        var schedule = scheduleRepository.findByDeviceIdOrderByDueOnAsc(device.id()).getFirst();
+        UUID wrongOwnerBooking = UUID.randomUUID();
+        UUID wrongDeviceBooking = UUID.randomUUID();
+        when(bookingUsageGrpcClient.verifyBookingForCareHistory(wrongOwnerBooking, owner, device.id()))
+                .thenThrow(new com.homecare.common.error.DomainException(
+                        com.homecare.common.error.CommonErrorCode.RESOURCE_NOT_FOUND, "Booking unavailable"));
+        when(bookingUsageGrpcClient.verifyBookingForCareHistory(wrongDeviceBooking, owner, device.id()))
+                .thenThrow(new com.homecare.common.error.DomainException(
+                        com.homecare.common.error.CommonErrorCode.RESOURCE_NOT_FOUND, "Booking unavailable"));
+        LocalDate originalDueOn = schedule.getDueOn();
+
+        for (UUID bookingId : new UUID[] {wrongOwnerBooking, wrongDeviceBooking}) {
+            assertThatThrownBy(() -> completionService.complete(owner, schedule.getId(),
+                    new CompleteMaintenanceScheduleRequest("SELF_REPORTED", true, bookingId, originalDueOn)))
+                    .isInstanceOf(com.homecare.common.error.DomainException.class);
+        }
+
+        assertThat(careRecordRepository.findByDeviceIdOrderByOccurredAtDesc(device.id())).isEmpty();
+        assertThat(scheduleRepository.findById(schedule.getId()).orElseThrow().getDueOn()).isEqualTo(originalDueOn);
     }
 }

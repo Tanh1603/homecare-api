@@ -92,7 +92,7 @@ class MaintenanceLoopTest {
 
         LocalDate todayVn = LocalDate.now(HouseholdDomainService.VIETNAM_ZONE);
         var activeSchedule = schedules.save(MaintenanceSchedule.builder().id(UUID.randomUUID()).deviceId(activeDevice.id())
-                .ownerProfileId(owner).title("Filter").cadenceMonths(6).dueOn(todayVn.minusDays(1))
+                .ownerProfileId(owner).title("Filter").cadenceMonths(6).dueOn(todayVn.plusDays(1))
                 .status("SCHEDULED").reminderEnabled(true).createdAt(Instant.now()).build());
         var defaultLeadSchedule = schedules.save(MaintenanceSchedule.builder().id(UUID.randomUUID()).deviceId(activeDevice.id())
                 .ownerProfileId(owner).title("Default lead").cadenceMonths(6).dueOn(todayVn.plusDays(6))
@@ -101,6 +101,12 @@ class MaintenanceLoopTest {
                 .ownerProfileId(owner).title("One day lead").cadenceMonths(6).dueOn(todayVn.plusDays(2))
                 .status("SCHEDULED").reminderEnabled(true).reminderLeadTimeDays((short) 1)
                 .createdAt(Instant.now()).build());
+        var overdueSchedule = schedules.save(MaintenanceSchedule.builder().id(UUID.randomUUID()).deviceId(activeDevice.id())
+                .ownerProfileId(owner).title("Overdue").cadenceMonths(6).dueOn(todayVn.minusDays(1))
+                .status("SCHEDULED").reminderEnabled(true).createdAt(Instant.now()).build());
+        var dueTodaySchedule = schedules.save(MaintenanceSchedule.builder().id(UUID.randomUUID()).deviceId(activeDevice.id())
+                .ownerProfileId(owner).title("Due today").cadenceMonths(6).dueOn(todayVn)
+                .status("SCHEDULED").reminderEnabled(true).createdAt(Instant.now()).build());
         // Disabled reminder consent must be skipped
         schedules.save(MaintenanceSchedule.builder().id(UUID.randomUUID()).deviceId(activeDevice.id())
                 .ownerProfileId(owner).title("Muted").cadenceMonths(6).dueOn(todayVn.minusDays(1))
@@ -119,6 +125,8 @@ class MaintenanceLoopTest {
         assertThat(schedules.findById(activeSchedule.getId()).orElseThrow().getNotifiedAt()).isNotNull();
         assertThat(schedules.findById(defaultLeadSchedule.getId()).orElseThrow().getNotifiedAt()).isNotNull();
         assertThat(schedules.findById(oneDayLeadSchedule.getId()).orElseThrow().getNotifiedAt()).isNull();
+        assertThat(schedules.findById(overdueSchedule.getId()).orElseThrow().getNotifiedAt()).isNull();
+        assertThat(schedules.findById(dueTodaySchedule.getId()).orElseThrow().getNotifiedAt()).isNull();
         assertThat(service.enqueueDueMaintenanceReminders(todayVn.plusDays(1))).isEqualTo(1);
         assertThat(service.enqueueDueMaintenanceReminders(todayVn.plusDays(1))).isZero();
         assertThat(outbox.findAll()).hasSize(3);

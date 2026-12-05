@@ -182,7 +182,7 @@ class HouseholdDomainServiceTest {
                 new CreateMaintenanceScheduleRequest(
                         "Vệ sinh lưới lọc định kỳ",
                         6,
-                        LocalDate.now().minusDays(1)));
+                        LocalDate.now().plusDays(6)));
 
         int count = service.enqueueDueMaintenanceReminders(LocalDate.now());
         assertThat(count).isGreaterThanOrEqualTo(1);
