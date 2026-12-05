@@ -781,8 +781,14 @@ public class HouseholdDomainService {
     private void rebaseCompletedOccurrence(CareRecord record, Instant acceptedAt) {
         MaintenanceSchedule schedule = scheduleRepository.findLockedById(record.getMaintenanceScheduleId()).orElse(null);
         if (schedule == null || record.getScheduleOccurrenceDueOn() == null
+                || record.getSelfReportedAt() == null || record.getSelfReportedNextDueOn() == null
                 || !"SCHEDULED".equalsIgnoreCase(schedule.getStatus())
-                || !record.getScheduleOccurrenceDueOn().equals(schedule.getLastCompletedOccurrenceDueOn())) {
+                || !record.getScheduleOccurrenceDueOn().equals(schedule.getLastCompletedOccurrenceDueOn())
+                || !record.getSelfReportedNextDueOn().equals(schedule.getDueOn())
+                || (schedule.getLastSkippedAt() != null
+                        && schedule.getLastSkippedAt().isAfter(record.getSelfReportedAt()))
+                || (schedule.getNotifiedAt() != null
+                        && schedule.getNotifiedAt().isAfter(record.getSelfReportedAt()))) {
             return;
         }
         int cadence = schedule.getCadenceMonths() == null ? 6 : schedule.getCadenceMonths();
@@ -870,6 +876,8 @@ public class HouseholdDomainService {
         Instant occurredAt = record != null && "BOOKING_VERIFIED".equals(record.getSource())
                 ? record.getOccurredAt()
                 : ("BOOKING_VERIFIED".equals(mode) ? booking.acceptedAt() : confirmedAt);
+        int cadence = schedule.getCadenceMonths() == null ? 6 : schedule.getCadenceMonths();
+        LocalDate nextDueOn = occurredAt.atZone(VIETNAM_ZONE).toLocalDate().plusMonths(cadence);
         if (record == null) {
             record = CareRecord.builder()
                     .id(UUID.randomUUID())
@@ -881,16 +889,17 @@ public class HouseholdDomainService {
                     .bookingId(request.bookingId())
                     .source(mode)
                     .selfReportedAt("SELF_REPORTED".equals(mode) ? confirmedAt : null)
-                    .providerNameSnapshot(booking != null ? blankToNull(booking.providerName()) : null)
-                    .serviceCategoryCodeSnapshot(booking != null ? blankToNull(booking.serviceCategoryCode()) : null)
-                    .serviceCategoryNameSnapshot(booking != null ? blankToNull(booking.serviceCategoryName()) : null)
+                    .selfReportedNextDueOn("SELF_REPORTED".equals(mode) ? nextDueOn : null)
                     .maintenanceScheduleId(scheduleId)
                     .scheduleOccurrenceDueOn(occurrenceDueOn)
                     .build();
         } else {
             record.setSource("BOOKING_VERIFIED".equals(mode) ? "BOOKING_VERIFIED" : record.getSource());
             if ("BOOKING_VERIFIED".equals(mode)) record.setOccurredAt(occurredAt);
-            if ("SELF_REPORTED".equals(mode)) record.setSelfReportedAt(confirmedAt);
+            if ("SELF_REPORTED".equals(mode)) {
+                record.setSelfReportedAt(confirmedAt);
+                record.setSelfReportedNextDueOn(nextDueOn);
+            }
             record.setMaintenanceScheduleId(scheduleId);
             record.setScheduleOccurrenceDueOn(occurrenceDueOn);
         }
@@ -901,9 +910,8 @@ public class HouseholdDomainService {
             record.setServiceCategoryNameSnapshot(blankToNull(booking.serviceCategoryName()));
         }
         CareRecord savedRecord = careRecordRepository.saveAndFlush(record);
-        int cadence = schedule.getCadenceMonths() == null ? 6 : schedule.getCadenceMonths();
         schedule.setLastCompletedOccurrenceDueOn(occurrenceDueOn);
-        schedule.setDueOn(occurredAt.atZone(VIETNAM_ZONE).toLocalDate().plusMonths(cadence));
+        schedule.setDueOn(nextDueOn);
         schedule.setCompletedAt(occurredAt);
         schedule.setLastServicedAt(occurredAt);
         schedule.setNotifiedAt(null);

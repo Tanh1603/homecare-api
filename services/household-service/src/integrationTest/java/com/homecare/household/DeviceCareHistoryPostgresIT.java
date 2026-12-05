@@ -9,6 +9,7 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -32,6 +33,7 @@ import com.homecare.household.client.BookingUsageGrpcClient;
 import com.homecare.household.dto.HouseholdDtos.CreateDeviceRequest;
 import com.homecare.household.dto.HouseholdDtos.CreateHouseholdRequest;
 import com.homecare.household.dto.HouseholdDtos.CompleteMaintenanceScheduleRequest;
+import com.homecare.household.dto.HouseholdDtos.UpdateMaintenanceScheduleRequest;
 import com.homecare.household.entity.CareRecord;
 import com.homecare.household.entity.MaintenanceSchedule;
 import com.homecare.household.repository.CareRecordRepository;
@@ -257,6 +259,43 @@ class DeviceCareHistoryPostgresIT {
     }
 
     @Test
+    void promotionPreservesNextScheduleAfterEditSkipOrReminder() {
+        PromotionFixture edited = createSelfReportedPromotionFixture("edited");
+        PromotionFixture skipped = createSelfReportedPromotionFixture("skipped");
+        PromotionFixture reminded = createSelfReportedPromotionFixture("reminded");
+
+        LocalDate editedDueOn = edited.nextDueOn().plusDays(10);
+        service.updateSchedule(edited.owner(), edited.scheduleId(),
+                new UpdateMaintenanceScheduleRequest(null, null, editedDueOn, null));
+
+        var skippedSchedule = service.skipSchedule(skipped.owner(), skipped.scheduleId());
+        Instant skippedAt = scheduleRepository.findById(skipped.scheduleId()).orElseThrow().getLastSkippedAt();
+
+        assertThat(service.enqueueDueMaintenanceReminders(reminded.nextDueOn().minusDays(1))).isGreaterThan(0);
+        Instant notifiedAt = scheduleRepository.findById(reminded.scheduleId()).orElseThrow().getNotifiedAt();
+        assertThat(notifiedAt).isNotNull();
+
+        Instant acceptedAt = Instant.now().plusSeconds(3 * 24 * 60 * 60);
+        for (PromotionFixture fixture : List.of(edited, skipped, reminded)) {
+            var promoted = service.recordCareHistoryFromBookingAccepted(
+                    fixture.bookingId(), fixture.deviceId(), fixture.owner(), "MAINTENANCE",
+                    "Filter cleaning", acceptedAt, null);
+            assertThat(promoted.id()).isEqualTo(fixture.careRecordId());
+            assertThat(promoted.source()).isEqualTo("BOOKING_VERIFIED");
+        }
+
+        assertThat(scheduleRepository.findById(edited.scheduleId()).orElseThrow().getDueOn()).isEqualTo(editedDueOn);
+        assertThat(scheduleRepository.findById(skipped.scheduleId()).orElseThrow().getDueOn())
+                .isEqualTo(skippedSchedule.dueOn());
+        assertThat(scheduleRepository.findById(skipped.scheduleId()).orElseThrow().getLastSkippedAt())
+                .isEqualTo(skippedAt);
+        assertThat(scheduleRepository.findById(reminded.scheduleId()).orElseThrow().getDueOn())
+                .isEqualTo(reminded.nextDueOn());
+        assertThat(scheduleRepository.findById(reminded.scheduleId()).orElseThrow().getNotifiedAt())
+                .isEqualTo(notifiedAt);
+    }
+
+    @Test
     void completionDoesNotMutateScheduleWhenBookingVerificationRejectsOwnerOrDevice() {
         String owner = "pg-invalid-booking-" + UUID.randomUUID();
         var household = service.createHousehold(owner, new CreateHouseholdRequest("Secure Home", "123 Street", null));
@@ -282,4 +321,33 @@ class DeviceCareHistoryPostgresIT {
         assertThat(careRecordRepository.findByDeviceIdOrderByOccurredAtDesc(device.id())).isEmpty();
         assertThat(scheduleRepository.findById(schedule.getId()).orElseThrow().getDueOn()).isEqualTo(originalDueOn);
     }
+
+    private PromotionFixture createSelfReportedPromotionFixture(String label) {
+        String owner = "pg-promotion-" + label + "-" + UUID.randomUUID();
+        var household = service.createHousehold(owner, new CreateHouseholdRequest("Promotion Home", "123 Street", null));
+        var device = service.createDevice(owner,
+                new CreateDeviceRequest(household.id(), "Air conditioner", "AIR_CONDITIONER", "Daikin", null, null,
+                        LocalDate.now()));
+        var schedule = scheduleRepository.findByDeviceIdOrderByDueOnAsc(device.id()).getFirst();
+        LocalDate occurrenceDueOn = LocalDate.now(HouseholdDomainService.VIETNAM_ZONE).plusDays(2);
+        schedule.setDueOn(occurrenceDueOn);
+        scheduleRepository.saveAndFlush(schedule);
+
+        UUID bookingId = UUID.randomUUID();
+        when(bookingUsageGrpcClient.verifyBookingForCareHistory(bookingId, owner, device.id()))
+                .thenReturn(new BookingUsageGrpcClient.CareHistoryBooking(
+                        "REQUESTED", null, "MAINTENANCE", "Filter cleaning", "Provider", "AC", "Air conditioning"));
+        var completion = completionService.complete(owner, schedule.getId(),
+                new CompleteMaintenanceScheduleRequest("SELF_REPORTED", true, bookingId, occurrenceDueOn));
+        return new PromotionFixture(owner, bookingId, device.id(), schedule.getId(),
+                completion.careRecord().id(), completion.schedule().dueOn());
+    }
+
+    private record PromotionFixture(
+            String owner,
+            UUID bookingId,
+            UUID deviceId,
+            UUID scheduleId,
+            UUID careRecordId,
+            LocalDate nextDueOn) {}
 }

@@ -1,6 +1,7 @@
 package com.homecare.household.entity;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.UUID;
 
 import jakarta.persistence.Column;
@@ -57,6 +58,9 @@ public class CareRecord {
 
     @Column(name = "self_reported_at")
     private Instant selfReportedAt;
+
+    @Column(name = "self_reported_next_due_on")
+    private LocalDate selfReportedNextDueOn;
 
     @Column(name = "provider_name_snapshot", length = 255)
     private String providerNameSnapshot;
