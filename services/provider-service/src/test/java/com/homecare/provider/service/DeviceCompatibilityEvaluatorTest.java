@@ -341,10 +341,10 @@ class DeviceCompatibilityEvaluatorTest {
                 "AIR_CONDITIONER", "Daikin", null, "{}", true);
         assertThat(missingSpecPreview.reasonCodes()).contains("MISSING_DEVICE_ATTRIBUTES");
 
-        var invalidIntervalPreview = providerDomainService.previewOfferingAvailability(
-                published.id(), "79", null, futureStart, futureStart.minus(1, ChronoUnit.HOURS),
+        var missingStartPreview = providerDomainService.previewOfferingAvailability(
+                published.id(), "79", null, null, futureStart.minus(1, ChronoUnit.HOURS),
                 "AIR_CONDITIONER", "Daikin", null, "{\"cooling_capacity_btu\":12000}", true);
-        assertThat(invalidIntervalPreview.status()).isEqualTo("UNAVAILABLE");
-        assertThat(invalidIntervalPreview.reasonCodes()).contains("INVALID_INTERVAL");
+        assertThat(missingStartPreview.status()).isEqualTo("MISSING_REQUIRED_INFO");
+        assertThat(missingStartPreview.reasonCodes()).contains("INVALID_INTERVAL");
     }
 }
