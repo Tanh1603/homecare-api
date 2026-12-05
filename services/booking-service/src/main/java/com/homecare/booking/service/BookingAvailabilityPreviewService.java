@@ -126,25 +126,21 @@ public class BookingAvailabilityPreviewService {
     }
 
     private static AvailabilityPreviewResponse dependencyUnavailable(String message) {
-        return new AvailabilityPreviewResponse(
-                "DEPENDENCY_UNAVAILABLE",
-                List.of("DEPENDENCY_UNAVAILABLE"),
-                List.of(message),
-                List.of(),
-                60,
-                "FIXED",
-                0L,
-                0L,
-                "NO_FEE",
-                "UNKNOWN",
-                "NOT_APPLICABLE");
+        return defaultResponse("DEPENDENCY_UNAVAILABLE", "DEPENDENCY_UNAVAILABLE", message);
     }
 
     private static AvailabilityPreviewResponse missingAddress() {
-        return new AvailabilityPreviewResponse(
+        return defaultResponse(
                 "MISSING_REQUIRED_INFO",
-                List.of("MISSING_ADDRESS"),
-                List.of("Vui lòng chọn địa chỉ dịch vụ có đầy đủ mã tỉnh/thành và phường/xã."),
+                "MISSING_ADDRESS",
+                "Vui lòng chọn địa chỉ dịch vụ có đầy đủ mã tỉnh/thành và phường/xã.");
+    }
+
+    private static AvailabilityPreviewResponse defaultResponse(String status, String reasonCode, String message) {
+        return new AvailabilityPreviewResponse(
+                status,
+                List.of(reasonCode),
+                List.of(message),
                 List.of(),
                 60,
                 "FIXED",
