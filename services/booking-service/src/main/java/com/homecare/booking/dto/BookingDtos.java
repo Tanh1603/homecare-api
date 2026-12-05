@@ -28,7 +28,28 @@ public final class BookingDtos {
             UUID serviceAddressId,
             UUID orderId,
             UUID orderLineId,
-            String purpose) {
+            String purpose,
+            List<UUID> issueMediaIds) {
+
+        public CreateBookingRequest(
+                UUID serviceId,
+                UUID deviceId,
+                String deviceType,
+                Instant preferredStart,
+                Instant preferredEnd,
+                String address,
+                String notes,
+                String bookingType,
+                UUID warrantyId,
+                UUID preferredProviderId,
+                UUID serviceAddressId,
+                UUID orderId,
+                UUID orderLineId,
+                String purpose) {
+            this(serviceId, deviceId, deviceType, preferredStart, preferredEnd, address, notes,
+                    bookingType, warrantyId, preferredProviderId, serviceAddressId, orderId, orderLineId, purpose,
+                    List.of());
+        }
 
         public CreateBookingRequest(
                 UUID serviceId,
@@ -205,7 +226,27 @@ public final class BookingDtos {
             String pendingRescheduleBy,
             String pendingRescheduleReason,
             String inspectionFeePolicy,
-            String completionSummary) {
+            String completionSummary,
+            List<UUID> issueMediaIds) {
+        public BookingResponse(
+                UUID id, String requesterProfileId, String requesterName, UUID serviceId, String serviceName,
+                UUID providerId, String bookingType, UUID orderId, UUID orderLineId, String purpose,
+                UUID warrantyId, UUID deviceId, String deviceType,
+                UUID assignedTechnicianId, String assignedTechnicianProfileId, String assignedTechnicianName,
+                Instant preferredStart, Instant preferredEnd, String address, String notes, String status,
+                String allocationStatus, long quotedPrice, Long version, Instant createdAt, Instant updatedAt,
+                List<BookingHistoryResponse> history, List<WorkUpdateResponse> workUpdates,
+                AddressSnapshotResponse addressSnapshot, int rescheduleCount, Instant pendingRescheduleStart,
+                Instant pendingRescheduleEnd, String pendingRescheduleBy, String pendingRescheduleReason,
+                String inspectionFeePolicy, String completionSummary) {
+            this(id, requesterProfileId, requesterName, serviceId, serviceName, providerId, bookingType,
+                    orderId, orderLineId, purpose, warrantyId, deviceId, deviceType, assignedTechnicianId,
+                    assignedTechnicianProfileId, assignedTechnicianName,
+                    preferredStart, preferredEnd, address, notes, status, allocationStatus, quotedPrice, version,
+                    createdAt, updatedAt, history, workUpdates, addressSnapshot, rescheduleCount,
+                    pendingRescheduleStart, pendingRescheduleEnd, pendingRescheduleBy, pendingRescheduleReason,
+                    inspectionFeePolicy, completionSummary, List.of());
+        }
         public BookingResponse(
                 UUID id, String requesterProfileId, String requesterName, UUID serviceId, String serviceName,
                 UUID providerId, String bookingType, UUID orderId, UUID orderLineId, String purpose,
@@ -251,6 +292,34 @@ public final class BookingDtos {
                     preferredStart, preferredEnd, address, notes, status, allocationStatus, quotedPrice, version,
                     createdAt, updatedAt, history, workUpdates, null);
         }
+    }
+
+    public record IssueMediaUrlResponse(
+            UUID mediaId,
+            String url) {
+    }
+
+    public record AvailabilityPreviewRequest(
+            @JsonAlias({"serviceId", "offeringId"}) @NotNull UUID serviceId,
+            UUID serviceAddressId,
+            UUID deviceId,
+            String deviceType,
+            @JsonAlias({"preferredStart", "scheduledAt"}) Instant preferredStart,
+            Instant preferredEnd) {
+    }
+
+    public record AvailabilityPreviewResponse(
+            String status,
+            List<String> reasonCodes,
+            List<String> messages,
+            List<String> missingSpecKeys,
+            int estimatedDurationMinutes,
+            String priceType,
+            long basePrice,
+            long inspectionFee,
+            String inspectionFeePolicy,
+            String compatibilityStatus,
+            String compatibilityMode) {
     }
 
     public record VerifyBookingReviewEligibilityResponse(

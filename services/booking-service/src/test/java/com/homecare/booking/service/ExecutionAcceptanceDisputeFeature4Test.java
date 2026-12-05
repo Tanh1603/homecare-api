@@ -661,6 +661,7 @@ class ExecutionAcceptanceDisputeFeature4Test {
         BookingOutboxRelayWorker worker = new BookingOutboxRelayWorker(
                 outboxRepository, rabbitMock, providerGrpcClient, objectMapper);
         worker.relayPendingEvents();
+        worker.relayPendingEvents();
 
         var allOutbox = outboxRepository.findAll();
         var reqEvent = allOutbox.stream()

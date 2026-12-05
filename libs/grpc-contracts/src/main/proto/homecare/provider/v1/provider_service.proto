@@ -9,6 +9,7 @@ option java_outer_classname = "ProviderServiceProto";
 service ProviderAllocationService {
   rpc VerifyOffering (VerifyOfferingRequest) returns (VerifyOfferingResponse);
   rpc CheckDeviceCompatibility (CheckDeviceCompatibilityRequest) returns (CheckDeviceCompatibilityResponse);
+  rpc PreviewOfferingAvailability (PreviewOfferingAvailabilityRequest) returns (PreviewOfferingAvailabilityResponse);
   rpc GetServiceCategory (GetServiceCategoryRequest) returns (GetServiceCategoryResponse);
   rpc ListBookingTechnicianAvailability (BookingTechnicianAvailabilityRequest) returns (BookingTechnicianAvailabilityResponse);
   rpc AllocateTechnician (AllocateTechnicianRequest) returns (AllocateTechnicianResponse);
@@ -22,6 +23,8 @@ service ProviderAllocationService {
 
 message VerifyOfferingRequest {
   string service_id = 1;
+  string province_code = 2;
+  string ward_code = 3;
 }
 
 message VerifyOfferingResponse {
@@ -47,6 +50,8 @@ message VerifyOfferingResponse {
   int32 max_workmanship_days = 20;
   int32 default_workmanship_days = 21;
   string compatibility_mode = 22;
+  bool coverage_checked = 23;
+  bool coverage_matched = 24;
 }
 
 message CheckDeviceCompatibilityRequest {
@@ -61,6 +66,33 @@ message CheckDeviceCompatibilityResponse {
   string status = 1;
   repeated string reasons = 2;
   repeated string missing_spec_keys = 3;
+}
+
+message PreviewOfferingAvailabilityRequest {
+  string service_id = 1;
+  string province_code = 2;
+  string ward_code = 3;
+  string preferred_start_iso = 4;
+  string preferred_end_iso = 5;
+  string device_type = 6;
+  string device_brand = 7;
+  string device_model = 8;
+  string specs_json = 9;
+  bool has_device = 10;
+}
+
+message PreviewOfferingAvailabilityResponse {
+  string status = 1;
+  repeated string reason_codes = 2;
+  repeated string messages = 3;
+  repeated string missing_spec_keys = 4;
+  int32 estimated_duration_minutes = 5;
+  string price_type = 6;
+  int64 base_price = 7;
+  int64 inspection_fee = 8;
+  string inspection_fee_policy = 9;
+  string compatibility_status = 10;
+  string compatibility_mode = 11;
 }
 
 message GetServiceCategoryRequest {

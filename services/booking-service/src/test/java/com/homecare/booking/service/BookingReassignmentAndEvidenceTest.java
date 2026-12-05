@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpStatus;
@@ -38,6 +39,12 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 @SpringBootTest
 @ActiveProfiles("test")
 class BookingReassignmentAndEvidenceTest {
+
+    @BeforeEach
+    void configureMarketplaceFixtures() {
+        MarketplaceBookingTestFixtures.stubSavedAddressAndCoverage(
+                householdVerificationClient, providerGrpcClient);
+    }
 
     @Autowired
     private BookingLifecycleService service;
@@ -74,7 +81,7 @@ class BookingReassignmentAndEvidenceTest {
                         .setActive(true)
                         .build());
 
-        when(providerGrpcClient.allocateTechnician(any(), any(), any(), eq(serviceId), any(), any(), any(), any(), eq(false)))
+        when(providerGrpcClient.allocateTechnician(any(), any(), any(), eq(serviceId), any(), any(), any(), any(), eq(true)))
                 .thenReturn(AllocateTechnicianResponse.newBuilder()
                         .setAllocated(true)
                         .setTechnicianId(tech1.toString())
@@ -87,7 +94,7 @@ class BookingReassignmentAndEvidenceTest {
         BookingResponse created = service.createBooking(
                 "cust-1",
                 "Khách A",
-                new CreateBookingRequest(serviceId, null, "AC", start, start.plus(1, ChronoUnit.HOURS), "123 Lê Lợi", "Test"));
+                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(serviceId, null, "AC", start, start.plus(1, ChronoUnit.HOURS), "123 Lê Lợi", "Test")));
         assertThat(created.status()).isEqualTo("ASSIGNED");
 
         ActorContext dispatcher = new ActorContext(
@@ -151,7 +158,7 @@ class BookingReassignmentAndEvidenceTest {
                         .setActive(true)
                         .build());
 
-        when(providerGrpcClient.allocateTechnician(any(), any(), any(), eq(serviceId), any(), any(), any(), any(), eq(false)))
+        when(providerGrpcClient.allocateTechnician(any(), any(), any(), eq(serviceId), any(), any(), any(), any(), eq(true)))
                 .thenReturn(AllocateTechnicianResponse.newBuilder()
                         .setAllocated(true)
                         .setTechnicianId(tech1.toString())
@@ -164,7 +171,7 @@ class BookingReassignmentAndEvidenceTest {
         BookingResponse created = service.createBooking(
                 "cust-ev-1",
                 "Khách B",
-                new CreateBookingRequest(serviceId, null, "WASHER", start, start.plus(1, ChronoUnit.HOURS), "456 Nguyễn Huệ", null));
+                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(serviceId, null, "WASHER", start, start.plus(1, ChronoUnit.HOURS), "456 Nguyễn Huệ", null)));
 
         ActorContext techActor = new ActorContext(
                 techProfile, AccessMode.PERSONAL, null, Set.of(RbacConstants.ROLE_TECHNICIAN), Set.of(), Set.of(), Set.of());

@@ -9,6 +9,9 @@ import com.homecare.grpc.interceptor.WorkloadAuthClientInterceptor;
 import com.homecare.provider.v1.AllocateTechnicianRequest;
 import com.homecare.provider.v1.BookingTechnicianAvailabilityRequest;
 import com.homecare.provider.v1.BookingTechnicianAvailabilityResponse;
+import com.homecare.provider.v1.CheckDeviceCompatibilityRequest;
+import com.homecare.provider.v1.PreviewOfferingAvailabilityRequest;
+import com.homecare.provider.v1.PreviewOfferingAvailabilityResponse;
 import com.homecare.provider.v1.AllocateTechnicianResponse;
 import com.homecare.provider.v1.GetBookingAllocationRequest;
 import com.homecare.provider.v1.GetBookingAllocationResponse;
@@ -61,11 +64,21 @@ public class ProviderGrpcClientAdapter implements OrganizationMembershipVerifier
     }
 
     public VerifyOfferingResponse verifyOffering(UUID serviceId) {
+        return verifyOffering(serviceId, null, null);
+    }
+
+    public VerifyOfferingResponse verifyOffering(UUID serviceId, String provinceCode, String wardCode) {
+        VerifyOfferingRequest.Builder builder = VerifyOfferingRequest.newBuilder()
+                .setServiceId(serviceId.toString());
+        if (provinceCode != null && !provinceCode.isBlank()) {
+            builder.setProvinceCode(provinceCode.trim());
+        }
+        if (wardCode != null && !wardCode.isBlank()) {
+            builder.setWardCode(wardCode.trim());
+        }
         return withInternalMetadata(providerStub)
                 .withDeadlineAfter(3, TimeUnit.SECONDS)
-                .verifyOffering(VerifyOfferingRequest.newBuilder()
-                        .setServiceId(serviceId.toString())
-                        .build());
+                .verifyOffering(builder.build());
     }
 
     public record CompatibilityCheckResult(
@@ -85,7 +98,7 @@ public class ProviderGrpcClientAdapter implements OrganizationMembershipVerifier
         }
         var response = withInternalMetadata(providerStub)
                 .withDeadlineAfter(3, TimeUnit.SECONDS)
-                .checkDeviceCompatibility(com.homecare.provider.v1.CheckDeviceCompatibilityRequest.newBuilder()
+                .checkDeviceCompatibility(CheckDeviceCompatibilityRequest.newBuilder()
                         .setServiceId(serviceId.toString())
                         .setDeviceType(deviceType != null ? deviceType : "")
                         .setDeviceBrand(brand != null ? brand : "")
@@ -96,6 +109,62 @@ public class ProviderGrpcClientAdapter implements OrganizationMembershipVerifier
                 response.getStatus(),
                 response.getReasonsList(),
                 response.getMissingSpecKeysList());
+    }
+
+    public record AvailabilityPreviewResult(
+            String status,
+            List<String> reasonCodes,
+            List<String> messages,
+            List<String> missingSpecKeys,
+            int estimatedDurationMinutes,
+            String priceType,
+            long basePrice,
+            long inspectionFee,
+            String inspectionFeePolicy,
+            String compatibilityStatus,
+            String compatibilityMode) {
+    }
+
+    public AvailabilityPreviewResult previewOfferingAvailability(
+            UUID serviceId,
+            String provinceCode,
+            String wardCode,
+            Instant preferredStart,
+            Instant preferredEnd,
+            String deviceType,
+            String deviceBrand,
+            String deviceModel,
+            String specsJson,
+            boolean hasDevice) {
+        if (serviceId == null) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "serviceId is required.");
+        }
+        PreviewOfferingAvailabilityResponse response = withInternalMetadata(providerStub)
+                .withDeadlineAfter(3, TimeUnit.SECONDS)
+                .previewOfferingAvailability(PreviewOfferingAvailabilityRequest.newBuilder()
+                        .setServiceId(serviceId.toString())
+                        .setProvinceCode(provinceCode != null ? provinceCode : "")
+                        .setWardCode(wardCode != null ? wardCode : "")
+                        .setPreferredStartIso(preferredStart != null ? preferredStart.toString() : "")
+                        .setPreferredEndIso(preferredEnd != null ? preferredEnd.toString() : "")
+                        .setDeviceType(deviceType != null ? deviceType : "")
+                        .setDeviceBrand(deviceBrand != null ? deviceBrand : "")
+                        .setDeviceModel(deviceModel != null ? deviceModel : "")
+                        .setSpecsJson(specsJson != null ? specsJson : "")
+                        .setHasDevice(hasDevice)
+                        .build());
+        return new AvailabilityPreviewResult(
+                response.getStatus(),
+                response.getReasonCodesList(),
+                response.getMessagesList(),
+                response.getMissingSpecKeysList(),
+                response.getEstimatedDurationMinutes(),
+                response.getPriceType(),
+                response.getBasePrice(),
+                response.getInspectionFee(),
+                response.getInspectionFeePolicy(),
+                response.getCompatibilityStatus(),
+                response.getCompatibilityMode());
     }
 
     public GetServiceCategoryResponse getServiceCategory(String code) {

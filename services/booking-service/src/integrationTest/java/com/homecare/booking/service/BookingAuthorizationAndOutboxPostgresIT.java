@@ -1,15 +1,22 @@
 package com.homecare.booking.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.homecare.booking.client.HouseholdVerificationClient;
+import com.homecare.booking.client.HouseholdVerificationClient.ResolvedServiceAddress;
 import com.homecare.booking.client.ProviderGrpcClientAdapter;
 import com.homecare.booking.dto.BookingDtos.CreateBookingRequest;
+import com.homecare.booking.dto.BookingDtos.IssueMediaUrlResponse;
 import com.homecare.booking.repository.BookingOutboxEventRepository;
+import com.homecare.booking.service.WorkEvidenceStoragePort;
 import com.homecare.common.security.AccessMode;
 import com.homecare.common.security.ActorContext;
 import com.homecare.common.security.RbacConstants;
@@ -53,20 +60,38 @@ class BookingAuthorizationAndOutboxPostgresIT {
     @MockitoBean
     HouseholdVerificationClient householdVerificationClient;
 
+    @MockitoBean
+    WorkEvidenceStoragePort workEvidenceStorage;
+
     @Test
     void enforcesPaginationIsolationAndSkipLockedOutboxOnPostgres() {
         UUID serviceId = UUID.randomUUID();
         when(householdVerificationClient.verifyDeviceOrFallback(any(), anyString(), anyString())).thenReturn("AC");
         when(providerGrpcClient.verifyOffering(serviceId)).thenReturn(VerifyOfferingResponse.newBuilder()
-                .setServiceId(serviceId.toString()).setName("AC Clean").setBasePrice(300_000L)
+                .setServiceId(serviceId.toString()).setProviderId("11111111-1111-1111-1111-111111111111")
+                .setName("AC Clean").setBasePrice(300_000L)
                 .setActive(true).setCategory("AC").setEstimatedDurationMinutes(60).build());
+        when(providerGrpcClient.verifyOffering(eq(serviceId), anyString(), anyString()))
+                .thenReturn(VerifyOfferingResponse.newBuilder()
+                        .setServiceId(serviceId.toString()).setProviderId("11111111-1111-1111-1111-111111111111")
+                        .setName("AC Clean").setBasePrice(300_000L)
+                        .setActive(true).setCategory("AC").setEstimatedDurationMinutes(60)
+                        .setCoverageChecked(true).setCoverageMatched(true).build());
         when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean()))
                 .thenReturn(AllocateTechnicianResponse.newBuilder().setAllocated(false).setFailureReason("BUSY").build());
 
+        UUID addressA = UUID.randomUUID();
+        UUID addressB = UUID.randomUUID();
+        when(householdVerificationClient.resolveUserAddress(addressA, "pg-buyer-a"))
+                .thenReturn(resolvedAddress(addressA));
+        when(householdVerificationClient.resolveUserAddress(addressB, "pg-buyer-b"))
+                .thenReturn(resolvedAddress(addressB));
         service.createBooking("pg-buyer-a", new CreateBookingRequest(
-                serviceId, null, "AC", Instant.now().plus(2, ChronoUnit.HOURS), null, "Addr A", null));
+                serviceId, null, "AC", Instant.now().plus(2, ChronoUnit.HOURS), null, "Addr A", null,
+                "STANDARD", null, null, addressA));
         service.createBooking("pg-buyer-b", new CreateBookingRequest(
-                serviceId, null, "AC", Instant.now().plus(3, ChronoUnit.HOURS), null, "Addr B", null));
+                serviceId, null, "AC", Instant.now().plus(3, ChronoUnit.HOURS), null, "Addr B", null,
+                "STANDARD", null, null, addressB));
 
         ActorContext buyerA = new ActorContext("pg-buyer-a", AccessMode.PERSONAL, null,
                 Set.of(RbacConstants.ROLE_CUSTOMER), Set.of(), Set.of(), Set.of());
@@ -74,5 +99,50 @@ class BookingAuthorizationAndOutboxPostgresIT {
         assertThat(page.items()).hasSize(1);
         assertThat(page.pagination().totalItems()).isEqualTo(1);
         assertThat(outboxRepository.findPendingDueEvents(Instant.now().plusSeconds(60))).isNotEmpty();
+    }
+
+    @Test
+    void linkedBookingMediaUrlRequiresBookingVisibilityAndMediaMembership() {
+        UUID serviceId = UUID.randomUUID();
+        UUID providerId = UUID.fromString("11111111-1111-1111-1111-111111111111");
+        UUID addressId = UUID.randomUUID();
+        UUID mediaId = UUID.randomUUID();
+        UUID unrelatedMediaId = UUID.randomUUID();
+        when(householdVerificationClient.resolveUserAddress(addressId, "pg-media-owner"))
+                .thenReturn(resolvedAddress(addressId));
+        when(providerGrpcClient.verifyOffering(eq(serviceId), anyString(), anyString()))
+                .thenReturn(VerifyOfferingResponse.newBuilder()
+                        .setServiceId(serviceId.toString()).setProviderId(providerId.toString())
+                        .setName("AC Clean").setBasePrice(300_000L).setActive(true).setCategory("AC")
+                        .setEstimatedDurationMinutes(60).setCoverageChecked(true).setCoverageMatched(true).build());
+        when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean()))
+                .thenReturn(AllocateTechnicianResponse.newBuilder().setAllocated(false)
+                        .setFailureReason("NO_AVAILABLE_TECHNICIAN").build());
+        when(workEvidenceStorage.createSignedUrlForMedia(mediaId, null, null, 300))
+                .thenReturn("https://signed.local/private/" + mediaId);
+
+        Instant start = Instant.now().plus(2, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MICROS);
+        var booking = service.createBooking("pg-media-owner", new CreateBookingRequest(
+                serviceId, null, "AC", start, null, "Address snapshot", "Issue details",
+                "STANDARD", null, null, addressId, null, null, "REPAIR", java.util.List.of(mediaId)));
+        ActorContext owner = new ActorContext("pg-media-owner", AccessMode.PERSONAL, null,
+                Set.of(RbacConstants.ROLE_CUSTOMER), Set.of(), Set.of(), Set.of());
+        ActorContext otherOrganization = new ActorContext("pg-other-org", AccessMode.ORGANIZATION,
+                UUID.randomUUID(), Set.of(RbacConstants.ROLE_ORGANIZATION), Set.of(), Set.of(), Set.of());
+
+        IssueMediaUrlResponse authorized = service.resolveIssueMediaUrl(booking.id(), mediaId, owner);
+        assertThat(authorized.url()).contains(mediaId.toString());
+        assertThatThrownBy(() -> service.resolveIssueMediaUrl(booking.id(), mediaId, otherOrganization))
+                .isInstanceOf(com.homecare.common.error.DomainException.class);
+        assertThatThrownBy(() -> service.resolveIssueMediaUrl(booking.id(), unrelatedMediaId, owner))
+                .isInstanceOf(com.homecare.common.error.DomainException.class);
+        verify(workEvidenceStorage, times(1)).createSignedUrlForMedia(mediaId, null, null, 300);
+    }
+
+    private static ResolvedServiceAddress resolvedAddress(UUID id) {
+        return new ResolvedServiceAddress(
+                id, "PG Customer", "0900000000", "10 Hai Ba Trung", "26734", "Phường Tân Định",
+                "79", "Thành phố Hồ Chí Minh", "10 Hai Bà Trưng, Phường Tân Định, Thành phố Hồ Chí Minh",
+                10.78, 106.69);
     }
 }

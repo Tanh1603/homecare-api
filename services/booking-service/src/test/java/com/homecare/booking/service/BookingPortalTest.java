@@ -19,6 +19,7 @@ import com.homecare.common.security.VerifiedMembership;
 import com.homecare.common.web.EtagSupport;
 import java.util.Set;
 import com.homecare.provider.v1.AllocateTechnicianResponse;
+import com.homecare.provider.v1.ReleaseBookingResponse;
 import com.homecare.provider.v1.VerifyOfferingResponse;
 import java.time.Instant;
 import java.util.List;
@@ -47,7 +48,10 @@ class BookingPortalTest {
     @MockitoBean ProviderGrpcClientAdapter provider;
     @MockitoBean HouseholdVerificationClient household;
     MockMvc mvc;
-    @BeforeEach void setup() { mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build(); }
+    @BeforeEach void setup() {
+        mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        MarketplaceBookingTestFixtures.stubSavedAddressAndCoverage(household, provider);
+    }
     @Test void statusFilterAppliesBeforePaginationAndKeepsOwnerScope() throws Exception {
         String user = UUID.randomUUID().toString();
         save(user, "REQUESTED"); save(user, "COMPLETED"); save("another-user", "COMPLETED");
@@ -81,13 +85,13 @@ class BookingPortalTest {
         UUID serviceId = UUID.randomUUID();
         Mockito.when(provider.verifyOffering(serviceId)).thenReturn(VerifyOfferingResponse.newBuilder()
                 .setActive(true).setPriceType("QUOTE_REQUIRED").build());
-        Assertions.assertThatThrownBy(() -> service.createBooking("quote-customer", new CreateBookingRequest(
-                serviceId, null, "AC", Instant.now().plusSeconds(3600), null, "Address", null)))
+        Assertions.assertThatThrownBy(() -> service.createBooking("quote-customer", MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(
+                serviceId, null, "AC", Instant.now().plusSeconds(3600), null, "Address", null))))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode").isEqualTo("QUOTATION_REQUIRED");
     }
 
-    @Test void automaticFallbackUsesActualProviderForPortalScope() {
+    @Test void rejectsAllocationFromProviderOtherThanVerifiedOfferingProvider() {
         UUID serviceId = UUID.randomUUID(), preferred = UUID.randomUUID(), actual = UUID.randomUUID();
         Mockito.when(provider.verifyOffering(serviceId)).thenReturn(VerifyOfferingResponse.newBuilder()
                 .setActive(true).setServiceId(serviceId.toString()).setProviderId(preferred.toString())
@@ -98,9 +102,14 @@ class BookingPortalTest {
                 .thenReturn(AllocateTechnicianResponse.newBuilder().setAllocated(true)
                         .setTechnicianId(UUID.randomUUID().toString()).setTechnicianProfileId("fallback-tech")
                         .setTechnicianName("Tech").setProviderId(actual.toString()).build());
-        var result = service.createBooking("fallback-customer", new CreateBookingRequest(
-                serviceId, null, "AC", Instant.now().plusSeconds(3600), null, "Address", null));
-        Assertions.assertThat(result.providerId()).isEqualTo(actual);
+        Mockito.when(provider.releaseBooking(ArgumentMatchers.any(), ArgumentMatchers.any(), ArgumentMatchers.anyString()))
+                .thenReturn(ReleaseBookingResponse.newBuilder().setReleased(true).build());
+        Assertions.assertThatThrownBy(() -> service.createBooking("fallback-customer",
+                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(
+                        serviceId, null, "AC", Instant.now().plusSeconds(3600), null, "Address", null))))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode").isEqualTo("SERVICE_NOT_AVAILABLE");
+        Mockito.verify(provider).releaseBooking(ArgumentMatchers.any(), ArgumentMatchers.any(), ArgumentMatchers.anyString());
     }
 
     @Test void cancellationWithoutAssignmentDoesNotNotifyDemoTechnician() {

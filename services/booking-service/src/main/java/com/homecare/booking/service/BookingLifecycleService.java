@@ -33,6 +33,7 @@ import com.homecare.booking.dto.BookingDtos.CancelBookingRequest;
 import com.homecare.booking.dto.BookingDtos.ConfirmRescheduleRequest;
 import com.homecare.booking.dto.BookingDtos.CreateBookingRequest;
 import com.homecare.booking.dto.BookingDtos.CreateWorkUpdateRequest;
+import com.homecare.booking.dto.BookingDtos.IssueMediaUrlResponse;
 import com.homecare.booking.dto.BookingDtos.ReportNoShowRequest;
 import com.homecare.booking.dto.BookingDtos.RescheduleBookingRequest;
 import com.homecare.booking.dto.BookingDtos.VerifyBookingReviewEligibilityResponse;
@@ -107,6 +108,12 @@ public class BookingLifecycleService {
     }
 
     public BookingResponse createBooking(String requesterProfileId, String requesterName, CreateBookingRequest request) {
+        boolean isWarrantyClaim = request.warrantyId() != null
+                || "WARRANTY_CLAIM".equalsIgnoreCase(request.bookingType());
+        if (!isWarrantyClaim && request.serviceAddressId() == null) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "serviceAddressId is required for marketplace bookings.");
+        }
         if (request.serviceAddressId() == null && (request.address() == null || request.address().isBlank())) {
             throw new DomainException(
                     CommonErrorCode.VALIDATION_FAILED,
@@ -115,6 +122,16 @@ public class BookingLifecycleService {
         HouseholdVerificationClient.ResolvedServiceAddress resolvedAddress = request.serviceAddressId() != null
                 ? householdVerificationClient.resolveUserAddress(request.serviceAddressId(), requesterProfileId)
                 : null;
+        if (request.serviceAddressId() != null && resolvedAddress == null) {
+            throw new DomainException(BookingErrorCode.HOUSEHOLD_SERVICE_UNAVAILABLE,
+                    "Unable to verify selected service address.");
+        }
+        if (!isWarrantyClaim && (resolvedAddress == null || resolvedAddress.provinceCode() == null
+                || resolvedAddress.provinceCode().isBlank()
+                || resolvedAddress.wardCode() == null || resolvedAddress.wardCode().isBlank())) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "The selected service address is missing verified province or ward codes.");
+        }
         String canonicalAddress = resolvedAddress != null
                 ? resolvedAddress.formattedAddress()
                 : request.address().trim();
@@ -123,13 +140,11 @@ public class BookingLifecycleService {
         Instant preferredStart = request.preferredStart() != null
                 ? request.preferredStart()
                 : now.plus(2, ChronoUnit.HOURS);
-        if (request.preferredEnd() != null && !request.preferredEnd().isAfter(preferredStart)) {
+        if (isWarrantyClaim && request.preferredEnd() != null && !request.preferredEnd().isAfter(preferredStart)) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
                     "preferredEnd must be after preferredStart.");
         }
 
-        boolean isWarrantyClaim = request.warrantyId() != null
-                || "WARRANTY_CLAIM".equalsIgnoreCase(request.bookingType());
         String bookingType = isWarrantyClaim ? "WARRANTY_CLAIM" : "STANDARD";
 
         UUID resolvedDeviceId = request.deviceId();
@@ -162,7 +177,10 @@ public class BookingLifecycleService {
 
         VerifyOfferingResponse offering;
         try {
-            offering = providerGrpcClient.verifyOffering(request.serviceId());
+            offering = !isWarrantyClaim && resolvedAddress != null
+                    ? providerGrpcClient.verifyOffering(
+                            request.serviceId(), resolvedAddress.provinceCode(), resolvedAddress.wardCode())
+                    : providerGrpcClient.verifyOffering(request.serviceId());
         } catch (Exception e) {
             log.warn("gRPC VerifyOffering failed for service {}: {}", request.serviceId(), e.getMessage());
             throw new DomainException(BookingErrorCode.SERVICE_NOT_AVAILABLE);
@@ -173,6 +191,14 @@ public class BookingLifecycleService {
         if (!available) {
             throw new DomainException(BookingErrorCode.SERVICE_NOT_AVAILABLE);
         }
+        if (!isWarrantyClaim && !offering.getCoverageChecked()) {
+            throw new DomainException(BookingErrorCode.SERVICE_NOT_AVAILABLE,
+                    "Unable to verify offering coverage for the selected address.");
+        }
+        if (!isWarrantyClaim && !offering.getCoverageMatched()) {
+            throw new DomainException(HttpStatus.CONFLICT, "OUTSIDE_COVERAGE",
+                    "Địa chỉ đã chọn nằm ngoài khu vực phục vụ của dịch vụ này.");
+        }
         if (!isWarrantyClaim && "QUOTE_REQUIRED".equals(offering.getPriceType())) {
             throw new DomainException(HttpStatus.CONFLICT, "QUOTATION_REQUIRED",
                     "Dịch vụ này cần được báo giá. Vui lòng gửi yêu cầu dịch vụ.");
@@ -182,14 +208,13 @@ public class BookingLifecycleService {
                 offering.getCompatibilityMode(),
                 request.serviceId(),
                 verifiedDevice,
-                resolvedDeviceType,
                 isWarrantyClaim,
                 false);
 
         int durationMins = offering.getEstimatedDurationMinutes() > 0
                 ? offering.getEstimatedDurationMinutes()
                 : 60;
-        Instant preferredEnd = request.preferredEnd() != null
+        Instant preferredEnd = isWarrantyClaim && request.preferredEnd() != null
                 ? request.preferredEnd()
                 : preferredStart.plus(durationMins, ChronoUnit.MINUTES);
         if (!preferredEnd.isAfter(preferredStart)) {
@@ -212,12 +237,18 @@ public class BookingLifecycleService {
             strictProviderMatch = true;
             quotedPrice = 0L;
         } else {
-            // Flow 2 & 3: Standard Paid Booking -> Prioritize preferredProviderId /
-            // offeringProviderId, allow fallback
-            targetProviderId = request.preferredProviderId() != null
-                    ? request.preferredProviderId()
-                    : offeringProviderId;
-            strictProviderMatch = false;
+            // A Marketplace booking is bound to the provider whose offering was verified.
+            // Cross-provider technician fallback would bypass that provider's coverage and pricing.
+            if (offeringProviderId == null) {
+                throw new DomainException(BookingErrorCode.SERVICE_NOT_AVAILABLE,
+                        "Selected service offering has no valid provider.");
+            }
+            if (request.preferredProviderId() != null && !request.preferredProviderId().equals(offeringProviderId)) {
+                throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                        "preferredProviderId must own the selected service offering.");
+            }
+            targetProviderId = offeringProviderId;
+            strictProviderMatch = true;
             quotedPrice = offering.getBasePrice();
         }
 
@@ -225,6 +256,7 @@ public class BookingLifecycleService {
         UUID operationId = UUID.randomUUID();
         UUID claimToken = UUID.randomUUID();
         UUID finalDeviceId = resolvedDeviceId;
+        List<UUID> issueMediaIds = normalizeIssueMediaIds(request.issueMediaIds());
         String serviceName = offering.getName().isBlank() ? "Dịch vụ HomeCare" : offering.getName();
 
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
@@ -259,6 +291,7 @@ public class BookingLifecycleService {
                     .warrantyId(request.warrantyId())
                     .deviceId(finalDeviceId)
                     .deviceType(finalDeviceType)
+                    .issueMediaIds(new ArrayList<>(issueMediaIds))
                     .preferredStart(preferredStart)
                     .preferredEnd(preferredEnd)
                     .address(canonicalAddress)
@@ -280,6 +313,15 @@ public class BookingLifecycleService {
                     .createdAt(now)
                     .updatedAt(now)
                     .build());
+
+            workEvidenceStorage.reserveAndEnqueueAttached(
+                    requesterProfileId,
+                    providerId,
+                    MediaPurpose.PRIVATE_IMAGE.name(),
+                    "BOOKING",
+                    bookingId,
+                    issueMediaIds,
+                    now);
 
             attemptRepository.saveAndFlush(AssignmentAttemptEntity.builder()
                     .operationId(operationId)
@@ -375,6 +417,15 @@ public class BookingLifecycleService {
                     return toBookingResponse(booking);
                 }
 
+                UUID allocatedProviderId = finalAlloc == null
+                        ? null
+                        : parseUuidOrNull(finalAlloc.getProviderId());
+                boolean providerScopeMatches = !strictProviderMatch
+                        || (targetProviderId != null && targetProviderId.equals(allocatedProviderId));
+                if (finalAlloc != null && finalAlloc.getAllocated() && !providerScopeMatches) {
+                    throw new DomainException(BookingErrorCode.SERVICE_NOT_AVAILABLE,
+                            "Provider allocation did not match the verified offering provider.");
+                }
                 if (finalAlloc != null && finalAlloc.getAllocated()) {
                     int fenced = attemptRepository.transitionWithFence(
                             operationId, claimToken, "ALLOCATING", "ALLOCATED", null, finishTime);
@@ -382,7 +433,7 @@ public class BookingLifecycleService {
                         throw new DomainException(CommonErrorCode.CONFLICT);
                     }
                     UUID assignedTechId = parseUuidOrNull(finalAlloc.getTechnicianId());
-                    UUID actualProviderId = parseUuidOrNull(finalAlloc.getProviderId());
+                    UUID actualProviderId = allocatedProviderId;
                     booking.setStatus("ASSIGNED");
                     booking.setAllocationStatus("ALLOCATED");
                     booking.setActiveAllocationOperationId(operationId);
@@ -507,7 +558,33 @@ public class BookingLifecycleService {
                 .toList();
     }
 
+    static final int MAX_ISSUE_MEDIA = 5;
+
+    static List<UUID> normalizeIssueMediaIds(List<UUID> raw) {
+        if (raw == null || raw.isEmpty()) {
+            return List.of();
+        }
+        List<UUID> distinct = raw.stream().filter(id -> id != null).distinct().toList();
+        if (distinct.size() > MAX_ISSUE_MEDIA) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "Tối đa " + MAX_ISSUE_MEDIA + " ảnh mô tả sự cố.");
+        }
+        return distinct;
+    }
+
     @Transactional(readOnly = true)
+    public IssueMediaUrlResponse resolveIssueMediaUrl(UUID bookingId, UUID mediaId, ActorContext actor) {
+        BookingResponse booking = getBooking(actor, bookingId);
+        if (mediaId == null || booking.issueMediaIds() == null || !booking.issueMediaIds().contains(mediaId)) {
+            throw new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "Issue media not found on this booking.");
+        }
+        String url = workEvidenceStorage.createSignedUrlForMedia(mediaId, null, null, 300);
+        if (url == null || url.isBlank()) {
+            throw new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "Issue media URL unavailable.");
+        }
+        return new IssueMediaUrlResponse(mediaId, url);
+    }
+
     public BookingResponse getBooking(ActorContext actor, UUID bookingId) {
         BookingEntity booking = requireBooking(bookingId);
         if (!accessPolicy.isVisible(actor, booking)) {

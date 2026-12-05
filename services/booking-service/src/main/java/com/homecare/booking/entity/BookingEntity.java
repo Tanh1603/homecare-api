@@ -1,7 +1,11 @@
 package com.homecare.booking.entity;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -228,6 +232,11 @@ public class BookingEntity {
     @Column(name = "warranty_rework", nullable = false)
     @Builder.Default
     private boolean warrantyRework = false;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "issue_media_ids", columnDefinition = "jsonb", nullable = false)
+    @Builder.Default
+    private List<UUID> issueMediaIds = new ArrayList<>();
 
     @Version
     private Long version;

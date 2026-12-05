@@ -12,6 +12,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
@@ -30,6 +31,12 @@ import com.homecare.provider.v1.VerifyOfferingResponse;
 @SpringBootTest
 @ActiveProfiles("test")
 class BookingServiceCategoryTest {
+
+    @BeforeEach
+    void configureMarketplaceFixtures() {
+        MarketplaceBookingTestFixtures.stubSavedAddressAndCoverage(
+                householdVerificationClient, providerGrpcClient);
+    }
 
     @Autowired
     private BookingLifecycleService service;
@@ -78,14 +85,14 @@ class BookingServiceCategoryTest {
 
         BookingResponse created = service.createBooking(
                 "customer-zero-days",
-                new CreateBookingRequest(
+                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(
                         serviceId,
                         UUID.randomUUID(),
                         "AC_CLEANING_MAINTENANCE",
                         Instant.now().plus(2, ChronoUnit.HOURS),
                         null,
                         "123 Lê Lợi, Q1",
-                        "Vệ sinh máy lạnh"));
+                        "Vệ sinh máy lạnh")));
 
         assertThat(commitmentRepository.findTopByBookingIdOrderByQuotationVersionDesc(created.id())
                 .orElseThrow()
@@ -132,21 +139,21 @@ class BookingServiceCategoryTest {
 
         assertThatThrownBy(() -> service.createBooking(
                 "customer-std",
-                new CreateBookingRequest(
+                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(
                         serviceId,
                         UUID.randomUUID(),
                         "LEGACY_CAT",
                         Instant.now().plus(2, ChronoUnit.HOURS),
                         null,
                         "123 Lê Lợi, Q1",
-                        "Không hoạt động")))
+                        "Không hoạt động"))))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo("SERVICE_NOT_AVAILABLE");
 
         BookingResponse claim = service.createBooking(
                 "customer-warranty",
-                new CreateBookingRequest(
+                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(
                         serviceId,
                         null,
                         "LEGACY_CAT",
@@ -160,7 +167,7 @@ class BookingServiceCategoryTest {
                         null,
                         null,
                         null,
-                        "REPAIR"));
+                        "REPAIR")));
 
         assertThat(claim.bookingType()).isEqualTo("WARRANTY_CLAIM");
         assertThat(claim.quotedPrice()).isZero();

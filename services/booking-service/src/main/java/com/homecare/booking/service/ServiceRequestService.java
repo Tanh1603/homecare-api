@@ -2,14 +2,21 @@ package com.homecare.booking.service;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,16 +25,20 @@ import com.homecare.booking.client.HouseholdVerificationClient.ResolvedServiceAd
 import com.homecare.booking.client.HouseholdVerificationClient.VerifiedDeviceDetails;
 import com.homecare.booking.client.HouseholdVerificationClient.WarrantyCheckStatus;
 import com.homecare.booking.client.ProviderGrpcClientAdapter;
-import org.springframework.beans.factory.ObjectProvider;
+import com.homecare.booking.config.BookingPolicyProperties;
+import com.homecare.booking.dto.BookingDtos.IssueMediaUrlResponse;
 import com.homecare.booking.entity.BookingEntity;
 import com.homecare.booking.entity.BookingOutboxEventEntity;
+import com.homecare.booking.entity.BookingPaymentEntity;
 import com.homecare.booking.entity.BookingPurpose;
+import com.homecare.booking.entity.InspectionFeePolicy;
+import com.homecare.booking.entity.QuotationEntity;
 import com.homecare.booking.entity.ServiceRequestEntity;
 import com.homecare.booking.exception.BookingErrorCode;
 import com.homecare.booking.repository.BookingOutboxEventRepository;
-import com.homecare.booking.repository.BookingRepository;
 import com.homecare.booking.repository.BookingPaymentRepository;
-import com.homecare.booking.entity.BookingPaymentEntity;
+import com.homecare.booking.repository.BookingRepository;
+import com.homecare.booking.repository.QuotationRepository;
 import com.homecare.booking.repository.ServiceRequestRepository;
 import com.homecare.common.domain.EntityStatus;
 import com.homecare.common.error.CommonErrorCode;
@@ -35,22 +46,14 @@ import com.homecare.common.error.DomainException;
 import com.homecare.common.event.DomainEventContracts;
 import com.homecare.common.security.AccessMode;
 import com.homecare.common.security.ActorContext;
+import com.homecare.common.storage.MediaPurpose;
 import com.homecare.common.web.PageResponse;
+import com.homecare.provider.v1.VerifyOfferingResponse;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.PositiveOrZero;
 import lombok.RequiredArgsConstructor;
 import tools.jackson.databind.ObjectMapper;
-
-import java.util.Arrays;
-import java.util.LinkedHashSet;
-import java.util.Set;
-import java.util.stream.Collectors;
-
-import com.homecare.booking.config.BookingPolicyProperties;
-import com.homecare.booking.entity.InspectionFeePolicy;
-import com.homecare.booking.entity.QuotationEntity;
-import com.homecare.booking.repository.QuotationRepository;
 
 @Service
 @RequiredArgsConstructor
@@ -67,6 +70,7 @@ public class ServiceRequestService {
     private final HouseholdVerificationClient householdClient;
     private final ObjectProvider<ProviderGrpcClientAdapter> providerGrpcClientProvider;
     private final ObjectProvider<BookingLifecycleService> bookingLifecycleServiceProvider;
+    private final WorkEvidenceStoragePort workEvidenceStorage;
     private final ObjectMapper objectMapper;
 
     public record CreateServiceRequestInput(
@@ -85,7 +89,31 @@ public class ServiceRequestService {
             String issueDescription,
             Instant preferredStart,
             Instant preferredEnd,
-            String inspectionFeePolicy) {
+            String inspectionFeePolicy,
+            List<UUID> issueMediaIds) {
+
+        public CreateServiceRequestInput(
+                String requestType,
+                String serviceCategory,
+                UUID serviceOfferingId,
+                String priceType,
+                Boolean requiresOnsiteSurvey,
+                Long inspectionFee,
+                UUID deviceId,
+                UUID orderLineId,
+                UUID warrantyId,
+                UUID preferredProviderId,
+                UUID serviceAddressId,
+                String address,
+                String issueDescription,
+                Instant preferredStart,
+                Instant preferredEnd,
+                String inspectionFeePolicy) {
+            this(requestType, serviceCategory, serviceOfferingId, priceType, requiresOnsiteSurvey,
+                    inspectionFee, deviceId, orderLineId, warrantyId, preferredProviderId,
+                    serviceAddressId, address, issueDescription, preferredStart, preferredEnd,
+                    inspectionFeePolicy, List.of());
+        }
 
         public CreateServiceRequestInput(
                 String requestType,
@@ -143,7 +171,7 @@ public class ServiceRequestService {
     }
 
     public record AcceptedPricing(long itemsTotal, long inspectionFeePaid, long inspectionFeeCredit,
-                                  long totalDueAfterCredit) {
+            long totalDueAfterCredit) {
     }
 
     public record JourneyPayments(long expected, long collected, long refunded, long outstanding) {
@@ -191,24 +219,63 @@ public class ServiceRequestService {
             String status,
             Long version,
             Instant createdAt,
-            Instant updatedAt) {
+            Instant updatedAt,
+            List<UUID> issueMediaIds) {
+        public ServiceRequestResponse(
+                UUID id, String requesterProfileId, String requesterName, String requestType, String serviceCategory,
+                UUID serviceOfferingId, String priceType, Long agreedFixedPrice, boolean requiresOnsiteSurvey,
+                long inspectionFee, String inspectionFeePolicy, boolean inspectionFeeWarningFlag, int fallbackCount,
+                String cancelReason, String policyVersion, UUID deviceId, UUID orderLineId, UUID warrantyId,
+                String warrantyStatus, UUID warrantyResponsibleOrgId, UUID assignedProviderId, String fallbackReason,
+                Instant fallbackNotifiedAt, UUID diagnosticBookingId, UUID repairBookingId, UUID acceptedQuotationId,
+                AcceptedPricing acceptedPricing, JourneyPayments payments, String issueDescription,
+                Instant preferredStart, Instant preferredEnd, String address, UUID serviceAddressId, String wardCode,
+                String wardName, String provinceCode, String provinceName, String formattedAddress, String status,
+                Long version, Instant createdAt, Instant updatedAt) {
+            this(id, requesterProfileId, requesterName, requestType, serviceCategory, serviceOfferingId, priceType,
+                    agreedFixedPrice, requiresOnsiteSurvey, inspectionFee, inspectionFeePolicy,
+                    inspectionFeeWarningFlag, fallbackCount, cancelReason, policyVersion, deviceId, orderLineId,
+                    warrantyId, warrantyStatus, warrantyResponsibleOrgId, assignedProviderId, fallbackReason,
+                    fallbackNotifiedAt, diagnosticBookingId, repairBookingId, acceptedQuotationId, acceptedPricing,
+                    payments, issueDescription, preferredStart, preferredEnd, address, serviceAddressId, wardCode,
+                    wardName, provinceCode, provinceName, formattedAddress, status, version, createdAt, updatedAt,
+                    List.of());
+        }
     }
 
     @Transactional
-    public ServiceRequestResponse createRequest(String requesterProfileId, String requesterName, CreateServiceRequestInput input) {
-        if (input.serviceAddressId() == null && (input.address() == null || input.address().isBlank())) {
-            throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Either serviceAddressId or address is required.");
-        }
+    public ServiceRequestResponse createRequest(String requesterProfileId, String requesterName,
+            CreateServiceRequestInput input) {
         long fee = input.inspectionFee() != null ? input.inspectionFee() : 0L;
         if (fee < 0) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "inspectionFee must be >= 0.");
         }
         InspectionFeePolicy feePolicy = resolveFeePolicy(input.inspectionFeePolicy(), fee);
         boolean feeWarningFlag = fee > policyProperties.getInspectionFeeWarningVnd();
+        String reqType = input.requestType().trim().toUpperCase();
+        boolean isWarranty = "WARRANTY_CLAIM".equals(reqType) || input.warrantyId() != null;
+        if (!isWarranty && input.serviceOfferingId() != null && input.serviceAddressId() == null) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "serviceAddressId is required for offering-specific service requests.");
+        }
+        if (input.serviceAddressId() == null && (input.address() == null || input.address().isBlank())) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "Either serviceAddressId or address is required.");
+        }
 
         ResolvedServiceAddress resolvedAddress = input.serviceAddressId() != null
                 ? householdClient.resolveUserAddress(input.serviceAddressId(), requesterProfileId)
                 : null;
+        if (input.serviceAddressId() != null && resolvedAddress == null) {
+            throw new DomainException(BookingErrorCode.SERVICE_NOT_AVAILABLE,
+                    "Unable to verify selected service address.");
+        }
+        if (!isWarranty && input.serviceOfferingId() != null
+                && (resolvedAddress.provinceCode() == null || resolvedAddress.provinceCode().isBlank()
+                        || resolvedAddress.wardCode() == null || resolvedAddress.wardCode().isBlank())) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "The selected service address is missing verified province or ward codes.");
+        }
         String canonicalAddress = resolvedAddress != null
                 ? resolvedAddress.formattedAddress()
                 : input.address().trim();
@@ -220,7 +287,6 @@ public class ServiceRequestService {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "preferredEnd must be after preferredStart.");
         }
 
-        String reqType = input.requestType().trim().toUpperCase();
         String priceType = (input.priceType() != null && !input.priceType().isBlank())
                 ? input.priceType().trim().toUpperCase()
                 : "FIXED";
@@ -231,7 +297,6 @@ public class ServiceRequestService {
         String warrantyStatus = null;
         UUID warrantyOrgId = null;
         UUID assignedProviderId = input.preferredProviderId();
-        boolean isWarranty = "WARRANTY_CLAIM".equals(reqType) || input.warrantyId() != null;
         ProviderGrpcClientAdapter grpc = providerGrpcClientProvider != null
                 ? providerGrpcClientProvider.getIfAvailable()
                 : null;
@@ -250,7 +315,9 @@ public class ServiceRequestService {
             }
             if (input.serviceOfferingId() != null) {
                 VerifiedOfferingSnapshot verified = verifyOfferingAuthoritatively(
-                        grpc, input.serviceOfferingId(), assignedProviderId, isWarranty, input.serviceCategory());
+                        grpc, input.serviceOfferingId(), assignedProviderId, isWarranty, input.serviceCategory(),
+                        resolvedAddress != null ? resolvedAddress.provinceCode() : null,
+                        resolvedAddress != null ? resolvedAddress.wardCode() : null);
                 priceType = verified.priceType();
                 agreedFixedPrice = verified.agreedFixedPrice();
                 fee = verified.inspectionFee();
@@ -281,19 +348,18 @@ public class ServiceRequestService {
             verifiedDevice = householdClient.verifyDeviceDetails(resolvedDeviceId, requesterProfileId);
         }
         if (input.serviceOfferingId() != null) {
-            boolean allowUnknownForQuoteOrDiagnostic =
-                    "QUOTE_REQUIRED".equalsIgnoreCase(priceType) || onsite;
+            boolean allowUnknownForQuoteOrDiagnostic = "QUOTE_REQUIRED".equalsIgnoreCase(priceType) || onsite;
             DeviceCompatibilityEnforcer.enforce(
                     grpc,
                     compatibilityMode,
                     input.serviceOfferingId(),
                     verifiedDevice,
-                    input.serviceCategory(),
                     isWarranty,
                     allowUnknownForQuoteOrDiagnostic);
         }
 
         UUID requestId = UUID.randomUUID();
+        List<UUID> issueMediaIds = BookingLifecycleService.normalizeIssueMediaIds(input.issueMediaIds());
         ServiceRequestEntity saved = requestRepository.saveAndFlush(ServiceRequestEntity.builder()
                 .id(requestId)
                 .requesterProfileId(requesterProfileId)
@@ -332,7 +398,17 @@ public class ServiceRequestService {
                 .longitude(resolvedAddress != null ? resolvedAddress.longitude() : null)
                 .status(initialStatus)
                 .statusChangedAt(now)
+                .issueMediaIds(new ArrayList<>(issueMediaIds))
                 .build());
+
+        workEvidenceStorage.reserveAndEnqueueAttached(
+                requesterProfileId,
+                assignedProviderId,
+                MediaPurpose.PRIVATE_IMAGE.name(),
+                "SERVICE_REQUEST",
+                requestId,
+                issueMediaIds,
+                now);
 
         publishEvent("service.request.created.v1", saved, now);
         return toResponse(saved);
@@ -354,12 +430,14 @@ public class ServiceRequestService {
     @Transactional
     public ServiceRequestResponse providerAccept(ActorContext actor, UUID requestId, long fixedPriceIfApplicable) {
         ServiceRequestEntity req = requestRepository.lockById(requestId)
-                .orElseThrow(() -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "ServiceRequest not found."));
+                .orElseThrow(
+                        () -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "ServiceRequest not found."));
         UUID providerId = resolveProviderScope(actor, req.getAssignedProviderId());
         if (!"AWAITING_PROVIDER".equals(req.getStatus())) {
             throw new DomainException(CommonErrorCode.CONFLICT, "ServiceRequest is not in AWAITING_PROVIDER state.");
         }
-        // Rule 1: Warranty request initially strictly scoped to warrantyResponsibleOrgId unless customer already selected fallback
+        // Rule 1: Warranty request initially strictly scoped to
+        // warrantyResponsibleOrgId unless customer already selected fallback
         if ("WARRANTY_CLAIM".equals(req.getRequestType())
                 && req.getAssignedProviderId() != null
                 && !req.getAssignedProviderId().equals(providerId)) {
@@ -378,7 +456,8 @@ public class ServiceRequestService {
                     throw new DomainException(CommonErrorCode.CONFLICT, "Giá xác nhận khác giá đã lưu khi khách đặt.");
                 }
                 if (agreed == null && fixedPriceIfApplicable <= 0) {
-                    throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Cần xác nhận giá cho yêu cầu cũ chưa có giá lưu.");
+                    throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                            "Cần xác nhận giá cho yêu cầu cũ chưa có giá lưu.");
                 }
                 price = agreed != null ? agreed : fixedPriceIfApplicable;
             }
@@ -403,7 +482,8 @@ public class ServiceRequestService {
     @Transactional
     public ServiceRequestResponse providerReject(ActorContext actor, UUID requestId, String reason) {
         ServiceRequestEntity req = requestRepository.lockById(requestId)
-                .orElseThrow(() -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "ServiceRequest not found."));
+                .orElseThrow(
+                        () -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "ServiceRequest not found."));
         resolveProviderScope(actor, req.getAssignedProviderId());
         if (!"AWAITING_PROVIDER".equals(req.getStatus())) {
             throw new DomainException(CommonErrorCode.CONFLICT, "ServiceRequest is not in AWAITING_PROVIDER state.");
@@ -425,7 +505,8 @@ public class ServiceRequestService {
     @Transactional
     public ServiceRequestResponse triggerWarrantyFallback(ActorContext actor, UUID requestId, String reason) {
         ServiceRequestEntity req = requestRepository.lockById(requestId)
-                .orElseThrow(() -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "ServiceRequest not found."));
+                .orElseThrow(
+                        () -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "ServiceRequest not found."));
         resolveProviderScope(actor, req.getAssignedProviderId());
         if (!"AWAITING_PROVIDER".equals(req.getStatus())) {
             throw new DomainException(CommonErrorCode.CONFLICT, "ServiceRequest is not in AWAITING_PROVIDER state.");
@@ -447,7 +528,8 @@ public class ServiceRequestService {
             UUID requestId,
             SelectFallbackProviderInput input) {
         ServiceRequestEntity req = requestRepository.lockById(requestId)
-                .orElseThrow(() -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "ServiceRequest not found."));
+                .orElseThrow(
+                        () -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "ServiceRequest not found."));
         if (!req.getRequesterProfileId().equals(requesterProfileId)) {
             throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN);
         }
@@ -461,7 +543,8 @@ public class ServiceRequestService {
         }
         if (req.getFallbackCount() >= MAX_FALLBACK_ROUNDS) {
             throw new DomainException(CommonErrorCode.CONFLICT,
-                    "Maximum fallback/re-quote limit (" + MAX_FALLBACK_ROUNDS + ") reached for this ServiceRequest (D-24).");
+                    "Maximum fallback/re-quote limit (" + MAX_FALLBACK_ROUNDS
+                            + ") reached for this ServiceRequest (D-24).");
         }
         if (input.providerId() == null) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "providerId is required.");
@@ -489,25 +572,23 @@ public class ServiceRequestService {
         }
         if (input.serviceOfferingId() != null) {
             VerifiedOfferingSnapshot verified = verifyOfferingAuthoritatively(
-                    grpc, input.serviceOfferingId(), input.providerId(), isWarranty, req.getServiceCategory());
+                    grpc, input.serviceOfferingId(), input.providerId(), isWarranty, req.getServiceCategory(),
+                    req.getProvinceCode(), req.getWardCode());
             fallbackPriceType = verified.priceType();
             fallbackFixedPrice = verified.agreedFixedPrice();
             fee = verified.inspectionFee();
             feePolicy = verified.inspectionFeePolicy();
-            boolean allowUnknownForQuoteOrDiagnostic =
-                    "QUOTE_REQUIRED".equalsIgnoreCase(fallbackPriceType)
-                            || Boolean.TRUE.equals(input.requiresOnsiteSurvey())
-                            || req.isRequiresOnsiteSurvey();
-            VerifiedDeviceDetails verifiedDevice =
-                    !isWarranty && req.getDeviceId() != null
-                            ? householdClient.verifyDeviceDetails(req.getDeviceId(), requesterProfileId)
-                            : null;
+            boolean allowUnknownForQuoteOrDiagnostic = "QUOTE_REQUIRED".equalsIgnoreCase(fallbackPriceType)
+                    || Boolean.TRUE.equals(input.requiresOnsiteSurvey())
+                    || req.isRequiresOnsiteSurvey();
+            VerifiedDeviceDetails verifiedDevice = !isWarranty && req.getDeviceId() != null
+                    ? householdClient.verifyDeviceDetails(req.getDeviceId(), requesterProfileId)
+                    : null;
             DeviceCompatibilityEnforcer.enforce(
                     grpc,
                     verified.compatibilityMode(),
                     input.serviceOfferingId(),
                     verifiedDevice,
-                    req.getServiceCategory(),
                     isWarranty,
                     allowUnknownForQuoteOrDiagnostic);
         }
@@ -522,7 +603,8 @@ public class ServiceRequestService {
         req.setAssignedProviderId(input.providerId());
         if (fallbackPriceType != null && !fallbackPriceType.isBlank()) {
             req.setPriceType(fallbackPriceType.trim().toUpperCase());
-            if (!"FIXED".equals(req.getPriceType())) req.setAgreedFixedPrice(null);
+            if (!"FIXED".equals(req.getPriceType()))
+                req.setAgreedFixedPrice(null);
         }
         if (input.requiresOnsiteSurvey() != null) {
             req.setRequiresOnsiteSurvey(input.requiresOnsiteSurvey());
@@ -543,7 +625,8 @@ public class ServiceRequestService {
             UUID requestId,
             AdjustScopeInput input) {
         ServiceRequestEntity req = requestRepository.lockById(requestId)
-                .orElseThrow(() -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "ServiceRequest not found."));
+                .orElseThrow(
+                        () -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "ServiceRequest not found."));
         if (!req.getRequesterProfileId().equals(requesterProfileId)) {
             throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN);
         }
@@ -553,7 +636,8 @@ public class ServiceRequestService {
         }
         if (req.getFallbackCount() >= MAX_FALLBACK_ROUNDS) {
             throw new DomainException(CommonErrorCode.CONFLICT,
-                    "Maximum fallback/re-quote limit (" + MAX_FALLBACK_ROUNDS + ") reached for this ServiceRequest (D-24).");
+                    "Maximum fallback/re-quote limit (" + MAX_FALLBACK_ROUNDS
+                            + ") reached for this ServiceRequest (D-24).");
         }
         if (input != null) {
             if (input.issueDescription() != null && !input.issueDescription().isBlank()) {
@@ -564,7 +648,8 @@ public class ServiceRequestService {
             }
             if (input.preferredEnd() != null) {
                 if (!input.preferredEnd().isAfter(req.getPreferredStart())) {
-                    throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "preferredEnd must be after preferredStart.");
+                    throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                            "preferredEnd must be after preferredStart.");
                 }
                 req.setPreferredEnd(input.preferredEnd());
             }
@@ -601,7 +686,8 @@ public class ServiceRequestService {
             UUID requestId,
             String reason) {
         ServiceRequestEntity req = requestRepository.lockById(requestId)
-                .orElseThrow(() -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "ServiceRequest not found."));
+                .orElseThrow(
+                        () -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "ServiceRequest not found."));
         if (!req.getRequesterProfileId().equals(requesterProfileId)) {
             throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN);
         }
@@ -651,7 +737,8 @@ public class ServiceRequestService {
                 }
             }
         }
-        for (QuotationEntity q : quotationRepository.findByServiceRequestIdAndQuoteKindOrderByVersionDesc(requestId, "INITIAL")) {
+        for (QuotationEntity q : quotationRepository.findByServiceRequestIdAndQuoteKindOrderByVersionDesc(requestId,
+                "INITIAL")) {
             if ("SENT".equals(q.getStatus())) {
                 q.setStatus("EXPIRED");
                 quotationRepository.save(q);
@@ -702,27 +789,48 @@ public class ServiceRequestService {
             UUID serviceOfferingId,
             UUID expectedProviderId,
             boolean isWarranty,
-            String expectedCategory) {
+            String expectedCategory,
+            String provinceCode,
+            String wardCode) {
         if (grpc == null) {
             throw new DomainException(BookingErrorCode.SERVICE_NOT_AVAILABLE,
                     "Unable to verify selected service offering.");
         }
-        com.homecare.provider.v1.VerifyOfferingResponse offering;
+        if (!isWarranty && (provinceCode == null || provinceCode.isBlank()
+                || wardCode == null || wardCode.isBlank())) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "A verified service address is required to check offering coverage.");
+        }
+        VerifyOfferingResponse offering;
         try {
-            offering = grpc.verifyOffering(serviceOfferingId);
+            offering = !isWarranty
+                    ? grpc.verifyOffering(serviceOfferingId, provinceCode, wardCode)
+                    : grpc.verifyOffering(serviceOfferingId);
         } catch (DomainException ex) {
             throw ex;
         } catch (Exception ex) {
             throw new DomainException(BookingErrorCode.SERVICE_NOT_AVAILABLE,
                     "Unable to verify selected service offering.");
         }
-        boolean available = offering != null && (offering.getActive()
-                || (isWarranty && offering.getCategoryInactive() && offering.getWarrantyEligible()));
+        if (offering == null) {
+            throw new DomainException(CommonErrorCode.CONFLICT,
+                    "Selected service offering is not active.");
+        }
+        boolean available = offering.getActive()
+                || (isWarranty && offering.getCategoryInactive() && offering.getWarrantyEligible());
         if (!available) {
             String message = offering != null && offering.getCategoryInactive()
                     ? "Selected service category is inactive."
                     : "Selected service offering is not active.";
             throw new DomainException(CommonErrorCode.CONFLICT, message);
+        }
+        if (!isWarranty && !offering.getCoverageChecked()) {
+            throw new DomainException(BookingErrorCode.SERVICE_NOT_AVAILABLE,
+                    "Unable to verify offering coverage for the selected address.");
+        }
+        if (!isWarranty && !offering.getCoverageMatched()) {
+            throw new DomainException(HttpStatus.CONFLICT, "OUTSIDE_COVERAGE",
+                    "Địa chỉ đã chọn nằm ngoài khu vực phục vụ của dịch vụ này.");
         }
         if (offering.getProviderId().isBlank()
                 || !expectedProviderId.toString().equals(offering.getProviderId())) {
@@ -746,7 +854,8 @@ public class ServiceRequestService {
         Long resolvedFixedPrice = "FIXED".equals(resolvedPriceType) ? offering.getBasePrice() : null;
         if ("FIXED".equals(resolvedPriceType)) {
             return new VerifiedOfferingSnapshot(
-                    resolvedPriceType, resolvedFixedPrice, 0L, InspectionFeePolicy.NO_FEE, offering.getCompatibilityMode());
+                    resolvedPriceType, resolvedFixedPrice, 0L, InspectionFeePolicy.NO_FEE,
+                    offering.getCompatibilityMode());
         }
         long resolvedFee = offering.getInspectionFee();
         String rawPolicy = offering.getInspectionFeePolicy();
@@ -767,7 +876,8 @@ public class ServiceRequestService {
     }
 
     @Transactional
-    void syncAfterDiagnosticBookingCancelled(UUID serviceRequestId, boolean cancelledByProvider, String reason, Instant now) {
+    void syncAfterDiagnosticBookingCancelled(UUID serviceRequestId, boolean cancelledByProvider, String reason,
+            Instant now) {
         if (serviceRequestId == null) {
             return;
         }
@@ -785,7 +895,8 @@ public class ServiceRequestService {
                 publishEvent("service.request.fallback.available.v1", saved, now);
             } else {
                 req.setStatus("CANCELLED");
-                req.setCancelReason(reason != null && !reason.isBlank() ? reason.trim() : "Diagnostic booking cancelled");
+                req.setCancelReason(
+                        reason != null && !reason.isBlank() ? reason.trim() : "Diagnostic booking cancelled");
                 req.setStatusChangedAt(now);
                 requestRepository.saveAndFlush(req);
             }
@@ -852,14 +963,15 @@ public class ServiceRequestService {
                 .collect(Collectors.toMap(QuotationEntity::getId, quote -> quote));
         var summaries = summarizePayments(result.getContent());
         return PageResponse.of(result.map(request -> toResponse(request,
-                        acceptedQuotes.get(request.getAcceptedQuotationId()), summaries.get(request.getId()))).getContent(),
+                acceptedQuotes.get(request.getAcceptedQuotationId()), summaries.get(request.getId()))).getContent(),
                 page, size, result.getTotalElements());
     }
 
     @Transactional(readOnly = true)
     public ServiceRequestResponse getRequest(ActorContext actor, UUID requestId) {
         ServiceRequestEntity req = requestRepository.findById(requestId)
-                .orElseThrow(() -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "ServiceRequest not found."));
+                .orElseThrow(
+                        () -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "ServiceRequest not found."));
         if (actor.mode() == AccessMode.ORGANIZATION) {
             if (req.getAssignedProviderId() == null || !req.getAssignedProviderId().equals(actor.organizationId())) {
                 throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN);
@@ -914,10 +1026,13 @@ public class ServiceRequestService {
                 .latitude(req.getLatitude())
                 .longitude(req.getLongitude())
                 .notes(req.getIssueDescription())
+                .issueMediaIds(
+                        req.getIssueMediaIds() != null ? new ArrayList<>(req.getIssueMediaIds()) : new ArrayList<>())
                 .status("REQUESTED")
                 .allocationStatus("UNALLOCATED")
                 .quotedPrice(quotedPrice)
-                .inspectionFeePolicy(req.getInspectionFeePolicy() != null ? req.getInspectionFeePolicy() : InspectionFeePolicy.NO_FEE.name())
+                .inspectionFeePolicy(req.getInspectionFeePolicy() != null ? req.getInspectionFeePolicy()
+                        : InspectionFeePolicy.NO_FEE.name())
                 .createdAt(now)
                 .updatedAt(now)
                 .build());
@@ -987,9 +1102,11 @@ public class ServiceRequestService {
     }
 
     private Map<UUID, JourneyPayments> summarizePayments(List<ServiceRequestEntity> requests) {
-        var ids = requests.stream().flatMap(r -> java.util.stream.Stream.of(r.getDiagnosticBookingId(), r.getRepairBookingId()))
+        var ids = requests.stream()
+                .flatMap(r -> java.util.stream.Stream.of(r.getDiagnosticBookingId(), r.getRepairBookingId()))
                 .filter(java.util.Objects::nonNull).distinct().toList();
-        if (ids.isEmpty()) return Map.of();
+        if (ids.isEmpty())
+            return Map.of();
         var bookings = bookingRepository.findAllById(ids).stream()
                 .collect(Collectors.toMap(BookingEntity::getId, booking -> booking));
         var payments = bookingPaymentRepository.findByBookingIdIn(ids).stream()
@@ -998,14 +1115,17 @@ public class ServiceRequestService {
         for (var request : requests) {
             long expected = 0, collected = 0, refunded = 0, outstanding = 0;
             boolean hasBooking = false;
-            for (UUID id : new UUID[]{request.getDiagnosticBookingId(), request.getRepairBookingId()}) {
+            for (UUID id : new UUID[] { request.getDiagnosticBookingId(), request.getRepairBookingId() }) {
                 var booking = bookings.get(id);
-                if (booking == null || !request.getId().equals(booking.getServiceRequestId())) continue;
+                if (booking == null || !request.getId().equals(booking.getServiceRequestId()))
+                    continue;
                 hasBooking = true;
                 long bookingCollected = 0, bookingRefunded = 0;
                 for (var payment : payments.getOrDefault(id, List.of())) {
-                    if (payment.getRefundOf() == null) bookingCollected = Math.addExact(bookingCollected, payment.getAmount());
-                    else bookingRefunded = Math.addExact(bookingRefunded, payment.getAmount());
+                    if (payment.getRefundOf() == null)
+                        bookingCollected = Math.addExact(bookingCollected, payment.getAmount());
+                    else
+                        bookingRefunded = Math.addExact(bookingRefunded, payment.getAmount());
                 }
                 long charge = BookingPaymentService.expectedCharge(booking);
                 expected = Math.addExact(expected, charge);
@@ -1013,7 +1133,8 @@ public class ServiceRequestService {
                 refunded = Math.addExact(refunded, bookingRefunded);
                 outstanding = Math.addExact(outstanding, Math.max(0, charge - (bookingCollected - bookingRefunded)));
             }
-            if (hasBooking) result.put(request.getId(), new JourneyPayments(expected, collected, refunded, outstanding));
+            if (hasBooking)
+                result.put(request.getId(), new JourneyPayments(expected, collected, refunded, outstanding));
         }
         return result;
     }
@@ -1021,9 +1142,9 @@ public class ServiceRequestService {
     private ServiceRequestResponse toResponse(ServiceRequestEntity r, QuotationEntity quote, JourneyPayments payments) {
         var pricing = quote != null && "INITIAL".equals(quote.getQuoteKind())
                 && "ACCEPTED".equals(quote.getStatus()) && r.getId().equals(quote.getServiceRequestId())
-                ? new AcceptedPricing(quote.getItemsTotal(), quote.getInspectionFeePaid(),
-                        quote.getInspectionFeeCredit(), quote.getTotalDueAfterCredit())
-                : null;
+                        ? new AcceptedPricing(quote.getItemsTotal(), quote.getInspectionFeePaid(),
+                                quote.getInspectionFeeCredit(), quote.getTotalDueAfterCredit())
+                        : null;
         return new ServiceRequestResponse(
                 r.getId(),
                 r.getRequesterProfileId(),
@@ -1066,6 +1187,21 @@ public class ServiceRequestService {
                 r.getStatus(),
                 r.getVersion(),
                 r.getCreatedAt(),
-                r.getUpdatedAt());
+                r.getUpdatedAt(),
+                r.getIssueMediaIds() != null ? List.copyOf(r.getIssueMediaIds()) : List.of());
+    }
+
+    @Transactional(readOnly = true)
+    public IssueMediaUrlResponse resolveIssueMediaUrl(UUID requestId, UUID mediaId, ActorContext actor) {
+        ServiceRequestResponse req = getRequest(actor, requestId);
+        if (mediaId == null || req.issueMediaIds() == null || !req.issueMediaIds().contains(mediaId)) {
+            throw new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND,
+                    "Issue media not found on this service request.");
+        }
+        String url = workEvidenceStorage.createSignedUrlForMedia(mediaId, null, null, 300);
+        if (url == null || url.isBlank()) {
+            throw new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "Issue media URL unavailable.");
+        }
+        return new IssueMediaUrlResponse(mediaId, url);
     }
 }
