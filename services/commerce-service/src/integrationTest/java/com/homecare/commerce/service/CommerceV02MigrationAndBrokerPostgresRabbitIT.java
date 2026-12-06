@@ -1,0 +1,318 @@
+package com.homecare.commerce.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.when;
+
+import java.sql.DriverManager;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+
+import org.awaitility.Awaitility;
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.Test;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.rabbitmq.RabbitMQContainer;
+
+import com.homecare.commerce.client.HouseholdAddressClient;
+import com.homecare.commerce.client.ProviderOfferingClient;
+import com.homecare.commerce.client.ProviderOrgClient;
+import com.homecare.commerce.dto.CommerceDtos.CreateOrderRequest;
+import com.homecare.commerce.dto.CommerceDtos.OrderLineRequest;
+import com.homecare.commerce.dto.CommerceDtos.OrderResponse;
+import com.homecare.commerce.dto.CommerceDtos.PaymentAttemptResponse;
+import com.homecare.commerce.entity.InventoryEntity;
+import com.homecare.commerce.entity.MerchantEntity;
+import com.homecare.commerce.entity.ProductEntity;
+import com.homecare.commerce.repository.InventoryRepository;
+import com.homecare.commerce.repository.MerchantRepository;
+import com.homecare.commerce.repository.OrderComponentSnapshotRepository;
+import com.homecare.commerce.repository.OrderLineRepository;
+import com.homecare.commerce.repository.ProductRepository;
+import com.homecare.common.domain.EntityStatus;
+import com.homecare.common.event.DomainEventContracts;
+import com.homecare.provider.v1.VerifyOfferingResponse;
+
+import tools.jackson.databind.ObjectMapper;
+
+@SpringBootTest
+@Testcontainers
+class CommerceV02MigrationAndBrokerPostgresRabbitIT {
+
+    @Container
+    @ServiceConnection
+    static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:16-alpine");
+
+    @Container
+    @ServiceConnection
+    static RabbitMQContainer rabbitmq = new RabbitMQContainer("rabbitmq:3.13-alpine");
+
+    @Autowired CommerceDomainService service;
+    @Autowired VnpaySandboxStrategy vnpayStrategy;
+    @Autowired ProductRepository productRepository;
+    @Autowired InventoryRepository inventoryRepository;
+    @Autowired MerchantRepository merchantRepository;
+    @Autowired OrderComponentSnapshotRepository componentSnapshotRepository;
+    @Autowired OrderLineRepository orderLineRepository;
+    @Autowired JdbcTemplate jdbcTemplate;
+    @Autowired RabbitTemplate rabbitTemplate;
+    @Autowired ObjectMapper objectMapper;
+
+    @MockitoBean ProviderOrgClient providerOrgClient;
+    @MockitoBean HouseholdAddressClient householdAddressClient;
+    @MockitoBean ProviderOfferingClient providerOfferingClient;
+
+    @Test
+    void upgradesSeededPreV02PostgresSchemaThroughV02MigrationsAndPreservesV01Rows() throws Exception {
+        try (PostgreSQLContainer upgradeDb = new PostgreSQLContainer("postgres:16-alpine")) {
+            upgradeDb.start();
+            try (var conn = DriverManager.getConnection(
+                    upgradeDb.getJdbcUrl(), upgradeDb.getUsername(), upgradeDb.getPassword());
+                 var stmt = conn.createStatement()) {
+                stmt.execute("""
+                        CREATE TABLE merchants (
+                            id UUID PRIMARY KEY,
+                            organization_id UUID NOT NULL,
+                            name VARCHAR(255) NOT NULL,
+                            status VARCHAR(32) NOT NULL
+                        );
+                        CREATE TABLE orders (
+                            id UUID PRIMARY KEY,
+                            buyer_profile_id VARCHAR(255) NOT NULL,
+                            merchant_id UUID NOT NULL,
+                            shipping_address TEXT NOT NULL,
+                            total_amount BIGINT NOT NULL,
+                            status VARCHAR(32) NOT NULL,
+                            payment_status VARCHAR(32) NOT NULL
+                        );
+                        CREATE TABLE order_lines (
+                            id UUID PRIMARY KEY,
+                            order_id UUID NOT NULL,
+                            product_id UUID NOT NULL,
+                            product_name VARCHAR(255) NOT NULL,
+                            quantity INT NOT NULL,
+                            unit_price BIGINT NOT NULL,
+                            line_total BIGINT NOT NULL,
+                            fulfillment_status VARCHAR(32) NOT NULL
+                        );
+                        CREATE TABLE order_component_snapshots (
+                            id UUID PRIMARY KEY,
+                            order_id UUID NOT NULL,
+                            order_line_id UUID NOT NULL,
+                            component_type VARCHAR(32) NOT NULL,
+                            allocated_gross_amount BIGINT NOT NULL,
+                            refundable_remaining_amount BIGINT NOT NULL
+                        );
+                        CREATE TABLE order_return_requests (
+                            id UUID PRIMARY KEY,
+                            order_id UUID NOT NULL,
+                            order_line_id UUID NOT NULL,
+                            quantity INT NOT NULL,
+                            status VARCHAR(32) NOT NULL
+                        );
+                        INSERT INTO merchants (id, organization_id, name, status)
+                        VALUES ('11111111-1111-1111-1111-111111111111', '11111111-1111-1111-1111-111111111111', 'V01 Shop', 'ACTIVE');
+                        INSERT INTO orders (id, buyer_profile_id, merchant_id, shipping_address, total_amount, status, payment_status)
+                        VALUES ('22222222-2222-2222-2222-222222222222', 'buyer-v01', '11111111-1111-1111-1111-111111111111', '12 Le Loi', 500000, 'DELIVERED', 'PAID');
+                        INSERT INTO order_lines (id, order_id, product_id, product_name, quantity, unit_price, line_total, fulfillment_status)
+                        VALUES ('33333333-3333-3333-3333-333333333333', '22222222-2222-2222-2222-222222222222', '44444444-4444-4444-4444-444444444444', 'V01 Delivered Part', 2, 250000, 500000, 'DELIVERED');
+                        INSERT INTO order_component_snapshots (id, order_id, order_line_id, component_type, allocated_gross_amount, refundable_remaining_amount)
+                        VALUES ('55555555-5555-5555-5555-555555555555', '22222222-2222-2222-2222-222222222222', '33333333-3333-3333-3333-333333333333', 'PRODUCT', 500000, 500000);
+                        INSERT INTO order_return_requests (id, order_id, order_line_id, quantity, status)
+                        VALUES ('66666666-6666-6666-6666-666666666666', '22222222-2222-2222-2222-222222222222', '33333333-3333-3333-3333-333333333333', 1, 'REQUESTED');
+                        """);
+
+                Flyway flyway = Flyway.configure()
+                        .dataSource(upgradeDb.getJdbcUrl(), upgradeDb.getUsername(), upgradeDb.getPassword())
+                        .locations("classpath:db/migration")
+                        .baselineOnMigrate(true)
+                        .baselineVersion("20261205_01")
+                        .load();
+                flyway.migrate();
+                flyway.validate();
+
+                try (var rs = stmt.executeQuery("""
+                        SELECT ol.delivered_quantity, ol.parts_consumed_qty,
+                               ocs.product_ready, ocs.entitlement_status, m.last_lifecycle_event_at
+                        FROM order_lines ol
+                        JOIN order_component_snapshots ocs ON ocs.order_line_id = ol.id
+                        JOIN merchants m ON m.id = '11111111-1111-1111-1111-111111111111'
+                        WHERE ol.id = '33333333-3333-3333-3333-333333333333'
+                        """)) {
+                    assertThat(rs.next()).isTrue();
+                    assertThat(rs.getInt("delivered_quantity")).isEqualTo(2);
+                    assertThat(rs.getInt("parts_consumed_qty")).isZero();
+                    assertThat(rs.getBoolean("product_ready")).isFalse();
+                    assertThat(rs.getString("entitlement_status")).isEqualTo("NOT_APPLICABLE");
+                    assertThat(rs.getTimestamp("last_lifecycle_event_at")).isNull();
+                }
+
+                try (var colRs = stmt.executeQuery("""
+                        SELECT count(*) FROM information_schema.columns
+                        WHERE table_schema = 'public' AND (
+                            (table_name = 'order_lines' AND column_name = 'parts_consumed_qty')
+                            OR (table_name = 'order_component_snapshots' AND column_name IN ('product_ready', 'entitlement_status', 'installation_booking_id'))
+                            OR (table_name = 'order_return_requests' AND column_name = 'returned_unit_keys')
+                            OR (table_name = 'merchants' AND column_name = 'last_lifecycle_event_at')
+                        )
+                        """)) {
+                    assertThat(colRs.next()).isTrue();
+                    assertThat(colRs.getInt(1)).isEqualTo(6);
+                }
+            }
+        }
+    }
+
+    @Test
+    void enforcesConcurrentPostgresRowLocksAndRoutesRealRabbitMqOrganizationEvents() throws Exception {
+        UUID installableId = UUID.randomUUID();
+        UUID partId = UUID.randomUUID();
+        UUID addrId = UUID.randomUUID();
+        UUID providerId = UUID.randomUUID();
+        UUID offeringId = UUID.randomUUID();
+
+        productRepository.saveAndFlush(ProductEntity.builder()
+                .id(installableId).merchantId(CommerceDataInitializer.MERCHANT_1_ID)
+                .sku("IT-AC-" + UUID.randomUUID().toString().substring(0, 6))
+                .name("AC IT").category("AC").brand("Daikin").productType("LARGE_APPLIANCE")
+                .unitPrice(7_000_000L).warrantyMonths(24).returnWindowDays(7)
+                .installable(true).status(EntityStatus.ACTIVE.name()).createdAt(Instant.now()).build());
+        inventoryRepository.saveAndFlush(InventoryEntity.builder()
+                .id(UUID.randomUUID()).productId(installableId).availableQty(10).reservedQty(0).updatedAt(Instant.now()).build());
+
+        productRepository.saveAndFlush(ProductEntity.builder()
+                .id(partId).merchantId(CommerceDataInitializer.MERCHANT_1_ID)
+                .sku("IT-PART-" + UUID.randomUUID().toString().substring(0, 6))
+                .name("Sensor IT").category("OTHER").brand("Daikin").productType("SMALL_PART")
+                .unitPrice(150_000L).warrantyMonths(6).returnWindowDays(7)
+                .installable(false).status(EntityStatus.ACTIVE.name()).createdAt(Instant.now()).build());
+        inventoryRepository.saveAndFlush(InventoryEntity.builder()
+                .id(UUID.randomUUID()).productId(partId).availableQty(10).reservedQty(0).updatedAt(Instant.now()).build());
+
+        when(householdAddressClient.resolveUserAddress(addrId, "it-buyer"))
+                .thenReturn(new HouseholdAddressClient.ResolvedShippingAddress(
+                        addrId, "An", "0900001122", "10 Le Loi", "001", "P1", "79", "HCM",
+                        "10 Le Loi, HCM", 10.7, 106.6));
+        when(providerOfferingClient.verify(offeringId))
+                .thenReturn(VerifyOfferingResponse.newBuilder()
+                        .setServiceId(offeringId.toString()).setProviderId(providerId.toString())
+                        .setName("Install IT").setBasePrice(350_000L).setActive(true).build());
+        when(providerOfferingClient.isInstallProviderAffiliated(CommerceDataInitializer.MERCHANT_1_ID, providerId))
+                .thenReturn(true);
+
+        OrderResponse order = service.createOrder("it-buyer", new CreateOrderRequest(
+                List.of(new OrderLineRequest(installableId, 1), new OrderLineRequest(partId, 2)),
+                "10 Le Loi", addrId, offeringId, addrId, null, providerId, true, "v0.2-d01", null));
+        PaymentAttemptResponse attempt = service.createPaymentAttempt("it-buyer", order.id());
+        Map<String, String> ipn = new HashMap<>();
+        ipn.put("vnp_TxnRef", attempt.txnRef());
+        ipn.put("vnp_Amount", String.valueOf(attempt.amount() * 100L));
+        ipn.put("vnp_ResponseCode", "00");
+        ipn.put("vnp_TmnCode", "HOMECARE01");
+        ipn.put("vnp_SecureHash", vnpayStrategy.signParamsForTest(ipn));
+        service.handleVnpayIpn(ipn);
+
+        UUID installLineId = order.lines().stream().filter(l -> installableId.equals(l.productId())).findFirst().orElseThrow().id();
+        UUID partLineId = order.lines().stream().filter(l -> partId.equals(l.productId())).findFirst().orElseThrow().id();
+        service.fulfillOrderLine("admin-it", order.id(), installLineId);
+        service.fulfillOrderLine("admin-it", order.id(), partLineId);
+
+        // Concurrent installation claim race on PostgreSQL FOR UPDATE lock -> exactly 1 wins
+        var pool = Executors.newFixedThreadPool(4);
+        try {
+            CountDownLatch gate1 = new CountDownLatch(1);
+            List<Callable<Boolean>> installTasks = new ArrayList<>();
+            for (int i = 0; i < 4; i++) {
+                installTasks.add(() -> {
+                    gate1.await();
+                    return service.claimInstallationEntitlement(
+                            installLineId, "it-buyer", UUID.randomUUID(), providerId, offeringId).claimed();
+                });
+            }
+            List<Future<Boolean>> installFutures = new ArrayList<>();
+            for (var t : installTasks) installFutures.add(pool.submit(t));
+            gate1.countDown();
+            int installWins = 0;
+            for (var f : installFutures) if (Boolean.TRUE.equals(f.get(15, TimeUnit.SECONDS))) installWins++;
+            assertThat(installWins).isEqualTo(1);
+
+            // Concurrent parts attribution race on PostgreSQL FOR UPDATE lock -> max 2 units claimed
+            CountDownLatch gate2 = new CountDownLatch(1);
+            List<Callable<Boolean>> partTasks = new ArrayList<>();
+            for (int i = 0; i < 4; i++) {
+                partTasks.add(() -> {
+                    gate2.await();
+                    return service.claimPartsOrderLine(partLineId, "it-buyer", null, 1, UUID.randomUUID()).claimed();
+                });
+            }
+            List<Future<Boolean>> partFutures = new ArrayList<>();
+            for (var t : partTasks) partFutures.add(pool.submit(t));
+            gate2.countDown();
+            int partWins = 0;
+            for (var f : partFutures) if (Boolean.TRUE.equals(f.get(15, TimeUnit.SECONDS))) partWins++;
+            assertThat(partWins).isEqualTo(2);
+            assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(2);
+        } finally {
+            pool.shutdownNow();
+        }
+
+        // Real RabbitMQ broker routing test for organization.banned.v1 -> delayed approve -> appeal restored
+        UUID orgId = UUID.randomUUID();
+        merchantRepository.saveAndFlush(MerchantEntity.builder()
+                .id(orgId).organizationId(orgId).ownerProfileId("owner-it-1")
+                .name("Broker Test Merchant").city("HCM").ratingAvg(5.0).status("ACTIVE").build());
+
+        Instant t1 = Instant.now();
+        rabbitTemplate.convertAndSend(DomainEventContracts.EXCHANGE, DomainEventContracts.ORG_BANNED,
+                objectMapper.writeValueAsString(Map.of(
+                        DomainEventContracts.FIELD_EVENT_ID, UUID.randomUUID().toString(),
+                        DomainEventContracts.FIELD_EVENT_TYPE, DomainEventContracts.ORG_BANNED,
+                        DomainEventContracts.FIELD_OCCURRED_AT, t1.toString(),
+                        DomainEventContracts.FIELD_DATA, Map.of("organizationId", orgId.toString()))));
+
+        Awaitility.await().atMost(10, TimeUnit.SECONDS).untilAsserted(() ->
+                assertThat(merchantRepository.findByOrganizationId(orgId).orElseThrow().getStatus()).isEqualTo("BANNED"));
+
+        // Non-appeal approved event arriving over broker does NOT resurrect BANNED merchant
+        rabbitTemplate.convertAndSend(DomainEventContracts.EXCHANGE, DomainEventContracts.ORG_APPROVED,
+                objectMapper.writeValueAsString(Map.of(
+                        DomainEventContracts.FIELD_EVENT_ID, UUID.randomUUID().toString(),
+                        DomainEventContracts.FIELD_EVENT_TYPE, DomainEventContracts.ORG_APPROVED,
+                        DomainEventContracts.FIELD_OCCURRED_AT, t1.plusSeconds(1).toString(),
+                        DomainEventContracts.FIELD_DATA, Map.of(
+                                "organizationId", orgId.toString(),
+                                "type", "COMMERCE",
+                                "appealRestored", false))));
+        Thread.sleep(400);
+        assertThat(merchantRepository.findByOrganizationId(orgId).orElseThrow().getStatus()).isEqualTo("BANNED");
+
+        // Verified appeal restoration restores merchant over broker
+        rabbitTemplate.convertAndSend(DomainEventContracts.EXCHANGE, DomainEventContracts.ORG_APPROVED,
+                objectMapper.writeValueAsString(Map.of(
+                        DomainEventContracts.FIELD_EVENT_ID, UUID.randomUUID().toString(),
+                        DomainEventContracts.FIELD_EVENT_TYPE, DomainEventContracts.ORG_APPROVED,
+                        DomainEventContracts.FIELD_OCCURRED_AT, t1.plusSeconds(2).toString(),
+                        DomainEventContracts.FIELD_DATA, Map.of(
+                                "organizationId", orgId.toString(),
+                                "type", "COMMERCE",
+                                "appealRestored", true))));
+        Awaitility.await().atMost(10, TimeUnit.SECONDS).untilAsserted(() ->
+                assertThat(merchantRepository.findByOrganizationId(orgId).orElseThrow().getStatus()).isEqualTo("ACTIVE"));
+    }
+}

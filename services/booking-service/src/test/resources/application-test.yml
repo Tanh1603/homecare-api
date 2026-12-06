@@ -25,6 +25,9 @@ grpc:
     mediaService:
       address: in-process:media-test-grpc
       negotiationType: PLAINTEXT
+    commerceService:
+      address: in-process:commerce-test-grpc
+      negotiationType: PLAINTEXT
 
 homecare:
   internal:

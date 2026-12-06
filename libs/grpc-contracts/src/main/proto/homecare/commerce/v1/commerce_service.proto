@@ -8,6 +8,10 @@ option java_outer_classname = "CommerceServiceProto";
 
 service CommerceVerificationService {
   rpc VerifyOrderLineEligibility (VerifyOrderLineEligibilityRequest) returns (VerifyOrderLineEligibilityResponse);
+  rpc ClaimInstallationEntitlement (ClaimInstallationEntitlementRequest) returns (ClaimInstallationEntitlementResponse);
+  rpc ReleaseInstallationEntitlement (ReleaseInstallationEntitlementRequest) returns (ReleaseInstallationEntitlementResponse);
+  rpc MarkInstallationLifecycle (MarkInstallationLifecycleRequest) returns (MarkInstallationLifecycleResponse);
+  rpc ClaimPartsOrderLine (ClaimPartsOrderLineRequest) returns (ClaimPartsOrderLineResponse);
 }
 
 message VerifyOrderLineEligibilityRequest {
@@ -21,4 +25,66 @@ message VerifyOrderLineEligibilityResponse {
   string order_id = 3;
   string product_id = 4;
   string fulfillment_status = 5;
+}
+
+message ClaimInstallationEntitlementRequest {
+  string order_line_id = 1;
+  string customer_profile_id = 2;
+  string booking_id = 3;
+  string provider_id = 4;
+  string service_offering_id = 5;
+}
+
+message ClaimInstallationEntitlementResponse {
+  bool claimed = 1;
+  string reason = 2;
+  string order_id = 3;
+  int64 install_amount = 4;
+  string target_device_id = 5;
+  string service_address_id = 6;
+  bool product_ready = 7;
+  string install_provider_id = 8;
+  string install_offering_id = 9;
+  bool consent_accepted = 10;
+}
+
+message ReleaseInstallationEntitlementRequest {
+  string order_line_id = 1;
+  string booking_id = 2;
+  string reason = 3;
+}
+
+message ReleaseInstallationEntitlementResponse {
+  bool released = 1;
+  string reason = 2;
+  string entitlement_status = 3;
+}
+
+message MarkInstallationLifecycleRequest {
+  string order_line_id = 1;
+  string booking_id = 2;
+  string lifecycle_status = 3;
+  string reason = 4;
+}
+
+message MarkInstallationLifecycleResponse {
+  bool updated = 1;
+  string reason = 2;
+  string entitlement_status = 3;
+}
+
+message ClaimPartsOrderLineRequest {
+  string order_line_id = 1;
+  string customer_profile_id = 2;
+  string target_device_id = 3;
+  int32 quantity = 4;
+  string booking_id = 5;
+}
+
+message ClaimPartsOrderLineResponse {
+  bool claimed = 1;
+  string reason = 2;
+  string product_id = 3;
+  string product_name = 4;
+  int32 remaining_quantity = 5;
 }

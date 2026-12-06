@@ -23,10 +23,13 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.homecare.booking.client.CommerceGrpcClientAdapter;
 import com.homecare.booking.client.HouseholdVerificationClient;
 import com.homecare.booking.client.HouseholdVerificationClient.VerifiedDeviceDetails;
 import com.homecare.booking.client.HouseholdVerificationClient.WarrantyVerificationResult;
 import com.homecare.booking.client.ProviderGrpcClientAdapter;
+import com.homecare.commerce.v1.ClaimInstallationEntitlementResponse;
+import com.homecare.commerce.v1.MarkInstallationLifecycleResponse;
 import com.homecare.booking.dto.BookingDtos.ApproveExtraCostRequest;
 import com.homecare.booking.dto.BookingDtos.BookingResponse;
 import com.homecare.booking.dto.BookingDtos.CancelBookingRequest;
@@ -99,6 +102,7 @@ public class BookingLifecycleService {
     private final HouseholdVerificationClient householdVerificationClient;
     private final BookingAccessPolicy accessPolicy;
     private final ObjectProvider<WarrantySnapshotService> warrantySnapshotServiceProvider;
+    private final ObjectProvider<CommerceGrpcClientAdapter> commerceGrpcClientProvider;
     private final PlatformTransactionManager transactionManager;
     private final ObjectMapper objectMapper;
 
@@ -110,6 +114,20 @@ public class BookingLifecycleService {
     public BookingResponse createBooking(String requesterProfileId, String requesterName, CreateBookingRequest request) {
         boolean isWarrantyClaim = request.warrantyId() != null
                 || "WARRANTY_CLAIM".equalsIgnoreCase(request.bookingType());
+        String normalizedPurpose = request.purpose() == null || request.purpose().isBlank()
+                ? BookingPurpose.REPAIR.name()
+                : request.purpose().trim().toUpperCase();
+        boolean isInstallationBooking = BookingPurpose.INSTALLATION.name().equals(normalizedPurpose);
+        if (isInstallationBooking) {
+            if (isWarrantyClaim) {
+                throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                        "Warranty claim bookings cannot use purpose INSTALLATION.");
+            }
+            if (request.orderLineId() == null) {
+                throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                        "orderLineId is required for INSTALLATION bookings.");
+            }
+        }
         if (!isWarrantyClaim && request.serviceAddressId() == null) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
                     "serviceAddressId is required for marketplace bookings.");
@@ -252,70 +270,118 @@ public class BookingLifecycleService {
             quotedPrice = offering.getBasePrice();
         }
 
+        UUID effectiveOrderId = request.orderId();
+        UUID effectiveDeviceId = resolvedDeviceId;
+        if (isInstallationBooking) {
+            CommerceGrpcClientAdapter commerceClient = commerceGrpcClientProvider != null
+                    ? commerceGrpcClientProvider.getIfAvailable()
+                    : null;
+            if (commerceClient == null) {
+                throw new DomainException(CommonErrorCode.INTERNAL_ERROR,
+                        "Commerce verification client unavailable.");
+            }
+            ClaimInstallationEntitlementResponse claim;
+            try {
+                claim = commerceClient.claimInstallationEntitlement(
+                        request.orderLineId(),
+                        requesterProfileId,
+                        bookingId,
+                        targetProviderId,
+                        request.serviceId());
+            } catch (Exception ex) {
+                log.warn("gRPC ClaimInstallationEntitlement failed for line {}: {}",
+                        request.orderLineId(), ex.getMessage());
+                throw new DomainException(CommonErrorCode.CONFLICT,
+                        "Unable to claim installation entitlement for orderLineId.");
+            }
+            if (!claim.getClaimed()) {
+                throw new DomainException(CommonErrorCode.CONFLICT,
+                        claim.getReason().isBlank()
+                                ? "Installation entitlement cannot be claimed."
+                                : claim.getReason());
+            }
+            UUID claimedOrderId = parseUuidOrNull(claim.getOrderId());
+            if (request.orderId() != null && claimedOrderId != null && !request.orderId().equals(claimedOrderId)) {
+                safeReleaseInstallationEntitlement(request.orderLineId(), bookingId, "ORDER_ID_MISMATCH");
+                throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                        "orderId does not match orderLineId entitlement.");
+            }
+            if (claimedOrderId != null) {
+                effectiveOrderId = claimedOrderId;
+            }
+            if (effectiveDeviceId == null) {
+                effectiveDeviceId = parseUuidOrNull(claim.getTargetDeviceId());
+            }
+            quotedPrice = claim.getInstallAmount();
+        }
+
         UUID providerId = targetProviderId;
         UUID operationId = UUID.randomUUID();
         UUID claimToken = UUID.randomUUID();
-        UUID finalDeviceId = resolvedDeviceId;
+        UUID finalOrderId = effectiveOrderId;
+        UUID finalDeviceId = effectiveDeviceId;
+        long finalQuotedPrice = quotedPrice;
         List<UUID> issueMediaIds = normalizeIssueMediaIds(request.issueMediaIds());
         String serviceName = offering.getName().isBlank() ? "Dịch vụ HomeCare" : offering.getName();
 
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
         tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
 
-        tx.executeWithoutResult(txStatus -> {
-            sagaRepository.save(BookingAllocationSagaEntity.builder()
-                    .id(UUID.randomUUID())
-                    .bookingId(bookingId)
-                    .intentId(intentId)
-                    .sagaStatus("OFFERING_VERIFIED")
-                    .currentStep("ALLOCATE_TECHNICIAN")
-                    .providerId(providerId)
-                    .retryCount(0)
-                    .startedAt(now)
-                    .updatedAt(now)
-                    .build());
+        try {
+            tx.executeWithoutResult(txStatus -> {
+                sagaRepository.save(BookingAllocationSagaEntity.builder()
+                        .id(UUID.randomUUID())
+                        .bookingId(bookingId)
+                        .intentId(intentId)
+                        .sagaStatus("OFFERING_VERIFIED")
+                        .currentStep("ALLOCATE_TECHNICIAN")
+                        .providerId(providerId)
+                        .retryCount(0)
+                        .startedAt(now)
+                        .updatedAt(now)
+                        .build());
 
-            bookingRepository.saveAndFlush(BookingEntity.builder()
-                    .id(bookingId)
-                    .requesterProfileId(requesterProfileId)
-                    .requesterName(requesterName)
-                    .serviceId(request.serviceId())
-                    .serviceName(serviceName)
-                    .providerName(offering.getProviderName())
-                    .serviceCategoryCode(offering.getCategory())
-                    .serviceCategoryName(offering.getCategoryName())
-                    .providerId(providerId)
-                    .preferredProviderId(request.preferredProviderId())
-                    .bookingType(bookingType)
-                    .orderId(request.orderId())
-                    .orderLineId(request.orderLineId())
-                    .purpose(request.purpose() == null || request.purpose().isBlank()
-                            ? "REPAIR" : request.purpose().trim().toUpperCase())
-                    .warrantyId(request.warrantyId())
-                    .deviceId(finalDeviceId)
-                    .deviceType(finalDeviceType)
-                    .issueMediaIds(new ArrayList<>(issueMediaIds))
-                    .preferredStart(preferredStart)
-                    .preferredEnd(preferredEnd)
-                    .address(canonicalAddress)
-                    .serviceAddressId(resolvedAddress != null ? resolvedAddress.addressId() : null)
-                    .recipientName(resolvedAddress != null ? resolvedAddress.recipientName() : null)
-                    .phoneNumber(resolvedAddress != null ? resolvedAddress.phoneNumber() : null)
-                    .addressLine(resolvedAddress != null ? resolvedAddress.addressLine() : null)
-                    .wardCode(resolvedAddress != null ? resolvedAddress.wardCode() : null)
-                    .wardName(resolvedAddress != null ? resolvedAddress.wardName() : null)
-                    .provinceCode(resolvedAddress != null ? resolvedAddress.provinceCode() : null)
-                    .provinceName(resolvedAddress != null ? resolvedAddress.provinceName() : null)
-                    .formattedAddress(resolvedAddress != null ? resolvedAddress.formattedAddress() : null)
-                    .latitude(resolvedAddress != null ? resolvedAddress.latitude() : null)
-                    .longitude(resolvedAddress != null ? resolvedAddress.longitude() : null)
-                    .notes(request.notes())
-                    .status("REQUESTED")
-                    .allocationStatus("ALLOCATING")
-                    .quotedPrice(quotedPrice)
-                    .createdAt(now)
-                    .updatedAt(now)
-                    .build());
+                bookingRepository.saveAndFlush(BookingEntity.builder()
+                        .id(bookingId)
+                        .requesterProfileId(requesterProfileId)
+                        .requesterName(requesterName)
+                        .serviceId(request.serviceId())
+                        .serviceName(serviceName)
+                        .providerName(offering.getProviderName())
+                        .serviceCategoryCode(offering.getCategory())
+                        .serviceCategoryName(offering.getCategoryName())
+                        .providerId(providerId)
+                        .preferredProviderId(request.preferredProviderId())
+                        .bookingType(bookingType)
+                        .orderId(finalOrderId)
+                        .orderLineId(request.orderLineId())
+                        .purpose(normalizedPurpose)
+                        .productReady(isInstallationBooking)
+                        .warrantyId(request.warrantyId())
+                        .deviceId(finalDeviceId)
+                        .deviceType(finalDeviceType)
+                        .issueMediaIds(new ArrayList<>(issueMediaIds))
+                        .preferredStart(preferredStart)
+                        .preferredEnd(preferredEnd)
+                        .address(canonicalAddress)
+                        .serviceAddressId(resolvedAddress != null ? resolvedAddress.addressId() : null)
+                        .recipientName(resolvedAddress != null ? resolvedAddress.recipientName() : null)
+                        .phoneNumber(resolvedAddress != null ? resolvedAddress.phoneNumber() : null)
+                        .addressLine(resolvedAddress != null ? resolvedAddress.addressLine() : null)
+                        .wardCode(resolvedAddress != null ? resolvedAddress.wardCode() : null)
+                        .wardName(resolvedAddress != null ? resolvedAddress.wardName() : null)
+                        .provinceCode(resolvedAddress != null ? resolvedAddress.provinceCode() : null)
+                        .provinceName(resolvedAddress != null ? resolvedAddress.provinceName() : null)
+                        .formattedAddress(resolvedAddress != null ? resolvedAddress.formattedAddress() : null)
+                        .latitude(resolvedAddress != null ? resolvedAddress.latitude() : null)
+                        .longitude(resolvedAddress != null ? resolvedAddress.longitude() : null)
+                        .notes(request.notes())
+                        .status("REQUESTED")
+                        .allocationStatus("ALLOCATING")
+                        .quotedPrice(finalQuotedPrice)
+                        .createdAt(now)
+                        .updatedAt(now)
+                        .build());
 
             workEvidenceStorage.reserveAndEnqueueAttached(
                     requesterProfileId,
@@ -372,7 +438,13 @@ public class BookingLifecycleService {
                             !offering.getHasCategoryBounds());
                 }
             }
-        });
+            });
+        } catch (RuntimeException ex) {
+            if (isInstallationBooking) {
+                safeReleaseInstallationEntitlement(request.orderLineId(), bookingId, "BOOKING_TX_FAILED");
+            }
+            throw ex;
+        }
 
         AllocateTechnicianResponse alloc = null;
         Exception allocError = null;
@@ -628,11 +700,10 @@ public class BookingLifecycleService {
             serviceRequestService.syncAfterDiagnosticBookingCancelled(
                     saved.getServiceRequestId(), actor.mode() == AccessMode.ORGANIZATION, reason, now);
         }
-        publishDomainEvent(
-                BookingPurpose.INSTALLATION.name().equals(saved.getPurpose())
-                        ? "INSTALLATION_CANCELLED"
-                        : DomainEventContracts.BOOKING_CANCELLED,
-                saved);
+        if (BookingPurpose.INSTALLATION.name().equals(saved.getPurpose()) && saved.getOrderLineId() != null) {
+            safeReleaseInstallationEntitlement(saved.getOrderLineId(), saved.getId(), reason);
+        }
+        publishDomainEvent(DomainEventContracts.BOOKING_CANCELLED, saved);
         return toBookingResponse(saved);
     }
 
@@ -803,6 +874,11 @@ public class BookingLifecycleService {
         BookingEntity saved = bookingRepository.saveAndFlush(booking);
         recordHistory(bookingId, previous, saved.getStatus(), actor.userId(),
                 "[PROVIDER_NO_SHOW_STRIKE][" + action + "] " + reason);
+        if ("CANCEL".equals(action)
+                && BookingPurpose.INSTALLATION.name().equals(saved.getPurpose())
+                && saved.getOrderLineId() != null) {
+            safeReleaseInstallationEntitlement(saved.getOrderLineId(), saved.getId(), "TECHNICIAN_NO_SHOW: " + reason);
+        }
         publishDomainEvent(DomainEventContracts.BOOKING_TECHNICIAN_NO_SHOW, saved);
         if ("REOPEN_FALLBACK".equals(action) && saved.getServiceRequestId() != null) {
             serviceRequestService.reopenForFallbackAfterNoShow(saved.getServiceRequestId(), reason, now);
@@ -922,6 +998,18 @@ public class BookingLifecycleService {
                     throw new DomainException(BookingErrorCode.BOOKING_INVALID_STATE,
                             "Installation cannot start before product delivery.");
                 }
+                if (BookingPurpose.INSTALLATION.name().equals(booking.getPurpose())
+                        && booking.getOrderLineId() != null
+                        && !"IN_PROGRESS".equals(previous)) {
+                    MarkInstallationLifecycleResponse lifecycleResp = markInstallationLifecycleStrict(
+                            booking.getOrderLineId(), booking.getId(), "SERVICE_STARTED", kind);
+                    if (lifecycleResp != null && !lifecycleResp.getUpdated()) {
+                        throw new DomainException(BookingErrorCode.BOOKING_INVALID_STATE,
+                                lifecycleResp.getReason().isBlank()
+                                        ? "Installation entitlement is no longer active."
+                                        : lifecycleResp.getReason());
+                    }
+                }
                 booking.setStatus("IN_PROGRESS");
                 clearPendingReschedule(booking);
                 if ("ARRIVED".equals(kind) && booking.getArrivedAt() == null) {
@@ -952,6 +1040,27 @@ public class BookingLifecycleService {
         }
         if (partSource == null && request.partOrderLineId() != null) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
+        }
+        if (request.partOrderLineId() != null) {
+            CommerceGrpcClientAdapter commerceClient = commerceGrpcClientProvider != null
+                    ? commerceGrpcClientProvider.getIfAvailable()
+                    : null;
+            if (commerceClient == null) {
+                throw new DomainException(CommonErrorCode.INTERNAL_ERROR,
+                        "Commerce verification client unavailable.");
+            }
+            var partClaim = commerceClient.claimPartsOrderLine(
+                    request.partOrderLineId(),
+                    booking.getRequesterProfileId(),
+                    booking.getDeviceId(),
+                    1,
+                    bookingId);
+            if (!partClaim.getClaimed()) {
+                throw new DomainException(CommonErrorCode.CONFLICT,
+                        partClaim.getReason().isBlank()
+                                ? "Part order line cannot be attributed to this booking."
+                                : partClaim.getReason());
+            }
         }
 
         Instant now = Instant.now();
@@ -1785,6 +1894,41 @@ public class BookingLifecycleService {
     private BookingEntity requireBooking(UUID bookingId) {
         return bookingRepository.findById(bookingId)
                 .orElseThrow(() -> new DomainException(BookingErrorCode.BOOKING_NOT_FOUND));
+    }
+
+    private void safeReleaseInstallationEntitlement(UUID orderLineId, UUID bookingId, String reason) {
+        if (orderLineId == null || bookingId == null || commerceGrpcClientProvider == null) {
+            return;
+        }
+        CommerceGrpcClientAdapter client = commerceGrpcClientProvider.getIfAvailable();
+        if (client == null) {
+            return;
+        }
+        try {
+            client.releaseInstallationEntitlement(orderLineId, bookingId, reason);
+        } catch (Exception ex) {
+            log.warn("ReleaseInstallationEntitlement failed for line {} booking {}: {}",
+                    orderLineId, bookingId, ex.getMessage());
+        }
+    }
+
+    private MarkInstallationLifecycleResponse markInstallationLifecycleStrict(
+            UUID orderLineId, UUID bookingId, String lifecycleStatus, String reason) {
+        if (orderLineId == null || bookingId == null || commerceGrpcClientProvider == null) {
+            return null;
+        }
+        CommerceGrpcClientAdapter client = commerceGrpcClientProvider.getIfAvailable();
+        if (client == null) {
+            return null;
+        }
+        try {
+            return client.markInstallationLifecycle(orderLineId, bookingId, lifecycleStatus, reason);
+        } catch (Exception ex) {
+            log.warn("MarkInstallationLifecycle({}) failed for line {} booking {}: {}",
+                    lifecycleStatus, orderLineId, bookingId, ex.getMessage());
+            throw new DomainException(BookingErrorCode.BOOKING_INVALID_STATE,
+                    "Unable to verify installation entitlement state with commerce-service.");
+        }
     }
 
     private UUID parseUuidOrNull(String value) {

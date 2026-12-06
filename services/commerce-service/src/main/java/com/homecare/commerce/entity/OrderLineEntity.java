@@ -63,6 +63,10 @@ public class OrderLineEntity {
     @Builder.Default
     private boolean compatibilityAcknowledged = false;
 
+    @Column(name = "parts_consumed_qty", nullable = false)
+    @Builder.Default
+    private int partsConsumedQty = 0;
+
     @Column(name = "delivered_at")
     private Instant deliveredAt;
 }

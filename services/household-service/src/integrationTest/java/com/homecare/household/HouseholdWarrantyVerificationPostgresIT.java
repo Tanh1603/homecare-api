@@ -31,6 +31,7 @@ import com.homecare.household.entity.ManufacturerRegistrationStatus;
 import com.homecare.household.entity.Warranty;
 import com.homecare.household.repository.WarrantyRepository;
 import com.homecare.household.service.HouseholdDomainService;
+import com.homecare.household.service.HouseholdEventConsumer;
 
 /**
  * Verifies 006-warranty-and-claims D-14 Admin-only verification on real PostgreSQL 16 with Flyway validate.
@@ -50,9 +51,58 @@ class HouseholdWarrantyVerificationPostgresIT {
 
     @Autowired WarrantyRepository warrantyRepository;
     @Autowired HouseholdDomainService domainService;
+    @Autowired HouseholdEventConsumer eventConsumer;
 
     @MockitoBean ProviderOrgClient providerOrgClient;
     @MockitoBean BookingUsageGrpcClient bookingUsageGrpcClient;
+
+    @Test
+    void refundEventPersistsRevokedProductWarrantyWithoutViolatingCheckConstraintAndPreservesWorkmanshipOnPostgres() {
+        String buyer = "pg-refund-warr-" + UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        UUID orderLineId = UUID.randomUUID();
+        UUID orgId = UUID.randomUUID();
+        String deliveredJson = """
+                {"eventId":"%s","eventType":"order.line.delivered.v1","data":{"orderId":"%s","orderLineId":"%s","buyerProfileId":"%s","organizationId":"%s","merchantName":"Shop Test","productId":"%s","productName":"Máy lọc nước","category":"WATER_PURIFIER","brand":"Karofi","productType":"LARGE_APPLIANCE","deviceEligibility":"REQUIRED","warrantyStartTrigger":"DELIVERY_DATE","warrantyMonths":12,"quantityDelivered":1,"unitKeys":["%s:1"]}}
+                """.formatted(UUID.randomUUID(), orderId, orderLineId, buyer, orgId, UUID.randomUUID(), orderLineId).strip();
+        eventConsumer.onDomainEvent(deliveredJson);
+
+        var dev = domainService.devicesPage(buyer, null, 1, 20).items().getFirst();
+        Warranty workmanship = warrantyRepository.saveAndFlush(Warranty.builder()
+                .id(UUID.randomUUID())
+                .deviceId(dev.id())
+                .ownerProfileId(buyer)
+                .organizationId(orgId)
+                .warrantyCategory("WORKMANSHIP")
+                .warrantyIssuer("PROVIDER")
+                .source("BOOKING_ACCEPTANCE")
+                .providerName("Thợ A")
+                .startsOn(LocalDate.now())
+                .endsOn(LocalDate.now().plusDays(30))
+                .status("ACTIVE")
+                .validityStatus("ACTIVE")
+                .createdAt(Instant.now())
+                .build());
+
+        String refundJson = """
+                {"eventId":"%s","eventType":"order.refund.succeeded.v1","data":{"orderId":"%s","orderLineId":"%s","quantity":1,"returnedUnitKeys":["%s:1"]}}
+                """.formatted(UUID.randomUUID(), orderId, orderLineId, orderLineId).strip();
+        eventConsumer.onDomainEvent(refundJson);
+
+        var reloaded = warrantyRepository.findByDeviceIdOrderByEndsOnDesc(dev.id());
+        assertThat(reloaded).hasSize(2);
+        assertThat(reloaded).anySatisfy(w -> {
+            assertThat(w.getWarrantyCategory()).isEqualTo("PRODUCT_MANUFACTURER");
+            assertThat(w.getValidityStatus()).isEqualTo("REVOKED");
+            assertThat(w.getStatus()).isEqualTo("CANCELLED");
+            assertThat(w.getVerificationNote()).contains(orderId.toString());
+        });
+        assertThat(warrantyRepository.findById(workmanship.getId())).isPresent().get()
+                .satisfies(w -> {
+                    assertThat(w.getValidityStatus()).isEqualTo("ACTIVE");
+                    assertThat(w.getStatus()).isEqualTo("ACTIVE");
+                });
+    }
 
     @Test
     void enforcesAdminOnlyVerificationWhileAllowingProviderEvidenceSubmission() {

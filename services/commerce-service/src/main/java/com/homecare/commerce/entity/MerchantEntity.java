@@ -47,6 +47,9 @@ public class MerchantEntity {
     @Column(nullable = false)
     private String status;
 
+    @Column(name = "last_lifecycle_event_at")
+    private Instant lastLifecycleEventAt;
+
     @CreatedDate
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;

@@ -464,6 +464,8 @@ class OrganizationDomainServiceTest {
                 new RegisterOrganizationRequest(
                         "Service Then Both", OrganizationType.SERVICE, LegalEntityType.COMPANY,
                         "0318881234", "0901112224", "HCM", "34 Lê Lợi", "Sửa chữa", "[\"gpkd-s.pdf\"]"));
+        OrganizationResponse approvedSvc = organizationService.approveOrganization(svc.id(), "admin-1b");
+        assertThat(approvedSvc.status()).isEqualTo(OrganizationStatus.APPROVED);
         OrganizationResponse pendingUpgrade = organizationService.requestTypeUpgrade(
                 svc.id(), svcOwner, OrganizationType.BOTH, null);
         assertThat(pendingUpgrade.type()).isEqualTo(OrganizationType.SERVICE);
@@ -692,5 +694,52 @@ class OrganizationDomainServiceTest {
                 .anyMatch(e -> org.id().equals(e.getAggregateId())
                         && OrganizationDomainService.EVT_UPDATED.equals(e.getEventType()));
         assertThat(hasUpdatedEvent).isTrue();
+    }
+
+    @Test
+    void installAffiliationRequiresApprovedCommerceOrBothMerchantAndBannedOrgLosesSyncMembership() {
+        String merchOwner = "merch-aff-" + UUID.randomUUID();
+        OrganizationResponse pendingMerch = organizationService.registerOrganization(
+                merchOwner,
+                new RegisterOrganizationRequest(
+                        "Pending Shop", OrganizationType.COMMERCE, LegalEntityType.COMPANY,
+                        "0315551111", "0905551111", "HCM", null, null, "[\"dkkd-m.pdf\"]"));
+        OrganizationResponse servicePartner = organizationService.registerOrganization(
+                "srv-aff-" + UUID.randomUUID(),
+                new RegisterOrganizationRequest(
+                        "Approved Service", OrganizationType.SERVICE, LegalEntityType.COMPANY,
+                        "0315552222", "0905552222", "HCM", null, null, "[\"dkkd-s.pdf\"]"));
+        organizationService.approveOrganization(servicePartner.id(), "admin-1");
+
+        // Unapproved merchant cannot register affiliation
+        assertThatThrownBy(() -> organizationService.createInstallAffiliation(
+                pendingMerch.id(), merchOwner, false, servicePartner.id()))
+                .isInstanceOf(DomainException.class);
+
+        // Approve merchant -> affiliation creation & verification succeed
+        organizationService.approveOrganization(pendingMerch.id(), "admin-1");
+        var createdAff = organizationService.createInstallAffiliation(
+                pendingMerch.id(), merchOwner, false, servicePartner.id());
+        assertThat(createdAff.status()).isEqualTo("ACTIVE");
+        assertThat(organizationService.verifyInstallAffiliation(pendingMerch.id(), servicePartner.id())).isPresent();
+
+        // Ban merchant -> sync membership AND affiliation verification reject immediately
+        assertThat(providerDomainService.resolveMembershipRole(pendingMerch.id(), merchOwner))
+                .contains("ORG_OWNER");
+        organizationService.banOrganization(pendingMerch.id(), "Gian lận nghiêm trọng", null, false, "admin-1");
+        assertThat(providerDomainService.resolveMembershipRole(pendingMerch.id(), merchOwner)).isEmpty();
+        assertThat(organizationService.verifyInstallAffiliation(pendingMerch.id(), servicePartner.id())).isEmpty();
+
+        // Approved appeal by different admin restores APPROVED and emits EVT_APPROVED with appealRestored=true
+        var banEnforcement = enforcementRepository.findByOrganizationIdOrderByIssuedAtDesc(pendingMerch.id()).getFirst();
+        OrganizationAppealEntity appeal = organizationService.submitAppeal(
+                pendingMerch.id(), merchOwner, banEnforcement.getId(), "Đã khắc phục đầy đủ", "[\"fix.pdf\"]");
+        organizationService.resolveAppeal(
+                pendingMerch.id(), appeal.getId(), true, "Xác minh xong", OrganizationStatus.APPROVED, "admin-2");
+        assertThat(outboxRepository.findAll().stream()
+                .filter(e -> pendingMerch.id().equals(e.getAggregateId())
+                        && OrganizationDomainService.EVT_APPROVED.equals(e.getEventType())
+                        && e.getPayloadJson().contains("\"appealRestored\":true"))
+                .count()).isGreaterThanOrEqualTo(1);
     }
 }

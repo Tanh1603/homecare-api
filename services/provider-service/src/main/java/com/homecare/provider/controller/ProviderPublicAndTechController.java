@@ -114,6 +114,16 @@ public class ProviderPublicAndTechController {
                 httpRequest));
     }
 
+    @GetMapping("/services/affiliated")
+    public ResponseEntity<ApiResponse<List<ServiceOfferingResponse>>> listAffiliatedServices(
+            @RequestParam UUID merchantOrgId,
+            HttpServletRequest httpRequest) {
+        return ResponseEntity.ok(responseFactory.ok(
+                ApiMessages.RETRIEVED,
+                service.listAffiliatedInstallationOfferings(merchantOrgId),
+                httpRequest));
+    }
+
     @GetMapping("/services/{serviceId}/coverage")
     public ResponseEntity<ApiResponse<List<CoverageAreaItem>>> getServiceCoverage(
             @PathVariable UUID serviceId,

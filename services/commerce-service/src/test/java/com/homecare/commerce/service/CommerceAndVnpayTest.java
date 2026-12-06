@@ -9,8 +9,10 @@ import static org.mockito.Mockito.when;
 import com.homecare.commerce.client.ProviderOrgClient;
 import com.homecare.commerce.client.ProviderOfferingClient;
 import com.homecare.commerce.client.HouseholdAddressClient;
+import com.homecare.commerce.dto.CommerceDtos.ConfirmManualRefundRequest;
 import com.homecare.commerce.dto.CommerceDtos.CreateOrderRequest;
 import com.homecare.commerce.dto.CommerceDtos.CreateOrderReturnRequest;
+import com.homecare.commerce.dto.CommerceDtos.FulfillOrderLineRequest;
 import com.homecare.commerce.dto.CommerceDtos.OrderLineRequest;
 import com.homecare.commerce.dto.CommerceDtos.OrderResponse;
 import com.homecare.commerce.dto.CommerceDtos.OrderReturnResponse;
@@ -32,9 +34,15 @@ import com.homecare.commerce.repository.PartCompatibilityRepository;
 import com.homecare.commerce.repository.ProductRepository;
 import com.homecare.common.domain.EntityStatus;
 import com.homecare.common.event.DomainEventContracts;
+import com.homecare.common.security.AccessMode;
+import com.homecare.common.security.ActorContext;
+import com.homecare.common.security.RbacConstants;
+import com.homecare.common.web.EtagSupport;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -551,19 +559,341 @@ class CommerceAndVnpayTest {
         payOrderViaVnpay("buyer-install-1", order.id());
 
         UUID lineId = order.lines().getFirst().id();
+        assertThat(outboxEventRepository.findAll().stream()
+                .noneMatch(e -> order.id().equals(e.getAggregateId())
+                        && "ORDER_INSTALLATION_REQUESTED".equals(e.getEventType())))
+                .isTrue();
         var installSnap = componentSnapshotRepository.findByOrderLineIdAndComponentType(lineId, "INSTALLATION")
                 .orElseThrow();
+        assertThat(installSnap.isProductReady()).isFalse();
+        assertThat(installSnap.getEntitlementStatus()).isEqualTo("ACTIVE");
         assertThat(installSnap.getProviderId()).isEqualTo(providerId);
         assertThat(installSnap.isProviderConsentAccepted()).isTrue();
         assertThat(installSnap.getRefundableRemainingAmount()).isEqualTo(350_000L);
+
+        service.fulfillOrderLine("admin-1", order.id(), lineId);
+        var readySnap = componentSnapshotRepository.findByOrderLineIdAndComponentType(lineId, "INSTALLATION")
+                .orElseThrow();
+        assertThat(readySnap.isProductReady()).isTrue();
 
         OrderResponse afterDecline = service.respondInstallationProviderConsent(
                 "buyer-install-1",
                 order.id(),
                 new UpdateInstallationConsentRequest(null, null, false, "v0.2-d01"));
-        assertThat(afterDecline.status()).isEqualTo("CONFIRMED");
+        assertThat(afterDecline.status()).isEqualTo("DELIVERED");
         assertThat(installationRefundRepository.findAll().stream()
                 .anyMatch(r -> r.getOrderLineId().equals(lineId) && r.getAmount() == 350_000L))
                 .isTrue();
+
+        // 5. Claim/Release/Lifecycle guards + zero-price included installation (REV-01/07/08)
+        UUID freeOfferingId = UUID.randomUUID();
+        when(householdAddressClient.resolveUserAddress(addrId, "buyer-install-2"))
+                .thenReturn(new HouseholdAddressClient.ResolvedShippingAddress(
+                        addrId, "Minh 2", "0901234568", "10 Lê Lợi", "001", "P1", "79", "HCM",
+                        "10 Lê Lợi, P1, HCM", 10.7, 106.6));
+        when(providerOfferingClient.verify(freeOfferingId))
+                .thenReturn(com.homecare.provider.v1.VerifyOfferingResponse.newBuilder()
+                        .setServiceId(freeOfferingId.toString())
+                        .setActive(true)
+                        .setCoverageChecked(true)
+                        .setCoverageMatched(true)
+                        .setProviderId(providerId.toString())
+                        .setName("Lắp đặt miễn phí kèm máy")
+                        .setBasePrice(0L)
+                        .build());
+        OrderResponse zeroOrder = service.createOrder(
+                "buyer-install-2",
+                new CreateOrderRequest(
+                        List.of(new OrderLineRequest(installableProductId, 1)),
+                        "10 Lê Lợi", addrId, freeOfferingId, addrId, null, providerId, true, "v0.2-d01", null));
+        payOrderViaVnpay("buyer-install-2", zeroOrder.id());
+        UUID zeroLineId = zeroOrder.lines().getFirst().id();
+        UUID booking1 = UUID.randomUUID();
+
+        // Before delivery -> claim fails
+        var beforeDeliveryClaim = service.claimInstallationEntitlement(
+                zeroLineId, "buyer-install-2", booking1, providerId, freeOfferingId);
+        assertThat(beforeDeliveryClaim.claimed()).isFalse();
+        assertThat(beforeDeliveryClaim.reason()).contains("delivered");
+
+        // After delivery -> claim succeeds (even with 0 VND fee), duplicate fails, release restores ACTIVE
+        service.fulfillOrderLine("admin-1", zeroOrder.id(), zeroLineId);
+        var firstClaim = service.claimInstallationEntitlement(
+                zeroLineId, "buyer-install-2", booking1, providerId, freeOfferingId);
+        assertThat(firstClaim.claimed()).isTrue();
+        assertThat(firstClaim.installAmount()).isZero();
+        assertThat(service.claimInstallationEntitlement(
+                zeroLineId, "buyer-install-2", UUID.randomUUID(), providerId, freeOfferingId).claimed())
+                .isFalse();
+        assertThat(service.releaseInstallationEntitlement(zeroLineId, booking1, "CUSTOMER_CANCELLED").updated())
+                .isTrue();
+
+        // Rebook -> start work -> blocks declining consent
+        UUID booking2 = UUID.randomUUID();
+        assertThat(service.claimInstallationEntitlement(
+                zeroLineId, "buyer-install-2", booking2, providerId, freeOfferingId).claimed())
+                .isTrue();
+        assertThat(service.markInstallationLifecycle(
+                zeroLineId, booking2, "SERVICE_STARTED", "STARTED").updated())
+                .isTrue();
+        assertThatThrownBy(() -> service.respondInstallationProviderConsent(
+                "buyer-install-2", zeroOrder.id(), new UpdateInstallationConsentRequest(null, null, false, "v0.2")))
+                .isInstanceOf(DomainException.class)
+                .hasMessageContaining("started or completed");
+        assertThat(service.markInstallationLifecycle(
+                zeroLineId, booking2, "SERVICE_COMPLETED", "ACCEPTED").entitlementStatus())
+                .isEqualTo("SERVICE_COMPLETED");
+    }
+
+    @Test
+    void partialReturnAllowsRemainingUnitDeliveryAndPropagatesUnitKeys() throws Exception {
+        UUID addrId = UUID.randomUUID();
+        when(householdAddressClient.resolveUserAddress(addrId, "buyer-partial-ret"))
+                .thenReturn(new HouseholdAddressClient.ResolvedShippingAddress(
+                        addrId, "Lan", "0901239999", "12 Nguyễn Trãi", "001", "P1", "79", "HCM",
+                        "12 Nguyễn Trãi, P1, HCM", 10.7, 106.6));
+
+        UUID productId = UUID.randomUUID();
+        productRepository.saveAndFlush(ProductEntity.builder()
+                .id(productId)
+                .merchantId(CommerceDataInitializer.MERCHANT_1_ID)
+                .sku("SKU-PARTIAL-3")
+                .name("Van khóa thông minh")
+                .category("OTHER")
+                .brand("HomeCare")
+                .productType("SMALL_PART")
+                .unitPrice(200_000L)
+                .warrantyMonths(12)
+                .returnWindowDays(15)
+                .status(EntityStatus.ACTIVE.name())
+                .createdAt(Instant.now())
+                .build());
+        inventoryRepository.saveAndFlush(InventoryEntity.builder()
+                .id(UUID.randomUUID())
+                .productId(productId)
+                .availableQty(10)
+                .reservedQty(0)
+                .updatedAt(Instant.now())
+                .build());
+
+        OrderResponse order = service.createOrder(
+                "buyer-partial-ret",
+                new CreateOrderRequest(
+                        List.of(new OrderLineRequest(productId, 3)),
+                        "12 Nguyễn Trãi", addrId));
+        payOrderViaVnpay("buyer-partial-ret", order.id());
+        UUID lineId = order.lines().getFirst().id();
+
+        ActorContext admin = new ActorContext(
+                "admin-1", AccessMode.PERSONAL, null,
+                Set.of(RbacConstants.ROLE_ADMIN), Set.of(), Set.of(), Set.of());
+
+        // Deliver 2 units (:1, :2)
+        OrderResponse partial = service.fulfillOrderLine(
+                admin, order.id(), lineId,
+                new FulfillOrderLineRequest(2, List.of(lineId + ":1", lineId + ":2")));
+        assertThat(partial.lines().getFirst().fulfillmentStatus()).isEqualTo("PARTIALLY_DELIVERED");
+
+        // Buyer returns exact unit :2 -> approve -> line stays PARTIALLY_RETURNED (NOT RETURNED)
+        var ret = service.createOrderReturnRequest(
+                "buyer-partial-ret", order.id(), lineId,
+                new CreateOrderReturnRequest("REFUND", 1, "Hỏng chiếc #2", List.of(lineId + ":2")));
+        assertThat(ret.unitKeys()).containsExactly(lineId + ":2");
+        assertThatThrownBy(() -> service.createOrderReturnRequest(
+                "buyer-partial-ret", order.id(), lineId,
+                new CreateOrderReturnRequest("REFUND", 1, "Trùng unitKey", List.of(lineId + ":2"))))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("RETURN_QUANTITY_EXCEEDED");
+        var resolved = service.resolveOrderReturnRequest(
+                admin, order.id(), ret.id(), new ResolveOrderReturnRequest("APPROVE", "OK"),
+                EtagSupport.format(ret.version()));
+        assertThat(resolved.status()).isEqualTo("APPROVED_PENDING_MANUAL_REFUND");
+        assertThat(service.getOrder("buyer-partial-ret", order.id()).lines().getFirst().fulfillmentStatus())
+                .isEqualTo("PARTIALLY_RETURNED");
+
+        // Remaining 3rd unit can still be fulfilled after partial return approval!
+        OrderResponse after3rdDelivery = service.fulfillOrderLine(
+                admin, order.id(), lineId,
+                new FulfillOrderLineRequest(1, List.of(lineId + ":3")));
+        assertThat(after3rdDelivery.lines().getFirst().deliveredQuantity()).isEqualTo(3);
+
+        var refreshed = returnRequestRepository.findById(ret.id()).orElseThrow();
+        service.confirmManualRefund(
+                admin, order.id(), ret.id(),
+                new ConfirmManualRefundRequest("REF-PARTIAL-1", "Done"),
+                EtagSupport.format(refreshed.getVersion()));
+
+        var refundEvent = outboxEventRepository.findAll().stream()
+                .filter(e -> order.id().equals(e.getAggregateId())
+                        && "order.refund.succeeded.v1".equals(e.getEventType()))
+                .findFirst()
+                .orElseThrow();
+        assertThat(refundEvent.getPayloadJson()).contains("unitKeys");
+        assertThat(refundEvent.getPayloadJson()).contains(lineId + ":2");
+    }
+
+    @Test
+    void multiDeviceCartWithSameSkuValidatesEachDeviceAndPresistsSeparateOrderLines() {
+        UUID addrId = UUID.randomUUID();
+        when(householdAddressClient.resolveUserAddress(addrId, "buyer-multi-dev"))
+                .thenReturn(new HouseholdAddressClient.ResolvedShippingAddress(
+                        addrId, "Minh", "0901237777", "15 Hai Bà Trưng", "001", "P1", "79", "HCM",
+                        "15 Hai Bà Trưng, P1, HCM", 10.7, 106.6));
+
+        UUID deviceA = UUID.randomUUID();
+        UUID deviceB = UUID.randomUUID();
+        when(householdAddressClient.verifyDevice(deviceA, "buyer-multi-dev"))
+                .thenReturn(new HouseholdAddressClient.ResolvedDevice(deviceA, "AC", "Daikin", "FTKF25"));
+        when(householdAddressClient.verifyDevice(deviceB, "buyer-multi-dev"))
+                .thenReturn(new HouseholdAddressClient.ResolvedDevice(deviceB, "AC", "LG", "V10API"));
+
+        UUID partId = UUID.randomUUID();
+        productRepository.saveAndFlush(ProductEntity.builder()
+                .id(partId)
+                .merchantId(CommerceDataInitializer.MERCHANT_1_ID)
+                .sku("SKU-SHARED-FILTER")
+                .name("Lưới lọc bụi điều hòa")
+                .category("OTHER")
+                .brand("Universal")
+                .productType("SMALL_PART")
+                .unitPrice(120_000L)
+                .warrantyMonths(3)
+                .returnWindowDays(7)
+                .status(EntityStatus.ACTIVE.name())
+                .createdAt(Instant.now())
+                .build());
+        inventoryRepository.saveAndFlush(InventoryEntity.builder()
+                .id(UUID.randomUUID())
+                .productId(partId)
+                .availableQty(5)
+                .reservedQty(0)
+                .updatedAt(Instant.now())
+                .build());
+
+        // Second item shares partId but points to deviceB without UNKNOWN ack -> must be rejected!
+        assertThatThrownBy(() -> service.createOrder(
+                "buyer-multi-dev",
+                new CreateOrderRequest(
+                        List.of(
+                                new OrderLineRequest(partId, 1, deviceA, null, true),
+                                new OrderLineRequest(partId, 1, deviceB, null, false)),
+                        "15 Hai Bà Trưng", addrId)))
+                .isInstanceOf(DomainException.class)
+                .hasMessageContaining("acknowledgement");
+
+        // When both items are acknowledged -> both targetDeviceId rows are persisted distinctly!
+        OrderResponse order = service.createOrder(
+                "buyer-multi-dev",
+                new CreateOrderRequest(
+                        List.of(
+                                new OrderLineRequest(partId, 1, deviceA, null, true),
+                                new OrderLineRequest(partId, 1, deviceB, null, true)),
+                        "15 Hai Bà Trưng", addrId));
+        assertThat(order.lines()).hasSize(2);
+        assertThat(order.lines()).extracting(l -> l.targetDeviceId())
+                .containsExactlyInAnyOrder(deviceA, deviceB);
+
+        // Verify claimPartsOrderLine enforces ownership, delivery, device matching & cumulative qty (REV-06)
+        payOrderViaVnpay("buyer-multi-dev", order.id());
+        UUID lineA = order.lines().stream().filter(l -> deviceA.equals(l.targetDeviceId())).findFirst().orElseThrow().id();
+        assertThat(service.claimPartsOrderLine(lineA, "buyer-multi-dev", deviceA, 1, UUID.randomUUID()).claimed()).isFalse();
+        service.fulfillOrderLine("admin-1", order.id(), lineA);
+        assertThat(service.claimPartsOrderLine(lineA, "other-buyer", deviceA, 1, UUID.randomUUID()).claimed()).isFalse();
+        assertThat(service.claimPartsOrderLine(lineA, "buyer-multi-dev", deviceB, 1, UUID.randomUUID()).claimed()).isFalse();
+        assertThat(service.claimPartsOrderLine(lineA, "buyer-multi-dev", deviceA, 1, UUID.randomUUID()).claimed()).isTrue();
+        // Second claim exceeds delivered unconsumed quantity
+        assertThat(service.claimPartsOrderLine(lineA, "buyer-multi-dev", deviceA, 1, UUID.randomUUID()).claimed()).isFalse();
+    }
+
+    @Test
+    void mixedCartSmallPartBeforeInstallableSkuWithInstallationSucceedsAndExposesOrderInstallMetadata() {
+        UUID smallPartId = UUID.fromString("00000000-0000-0000-0000-000000000010");
+        UUID installableId = UUID.fromString("ffffffff-ffff-ffff-ffff-fffffffffff1");
+        UUID addrId = UUID.randomUUID();
+        UUID providerId = UUID.randomUUID();
+        UUID offeringId = UUID.randomUUID();
+
+        productRepository.saveAndFlush(ProductEntity.builder()
+                .id(smallPartId)
+                .merchantId(CommerceDataInitializer.MERCHANT_1_ID)
+                .sku("SKU-MIXED-PART")
+                .name("Ống đồng")
+                .category("OTHER")
+                .brand("HomeCare")
+                .productType("SMALL_PART")
+                .unitPrice(100_000L)
+                .warrantyMonths(3)
+                .returnWindowDays(7)
+                .status(EntityStatus.ACTIVE.name())
+                .createdAt(Instant.now())
+                .build());
+        inventoryRepository.saveAndFlush(InventoryEntity.builder()
+                .id(UUID.randomUUID())
+                .productId(smallPartId)
+                .availableQty(5)
+                .reservedQty(0)
+                .updatedAt(Instant.now())
+                .build());
+        productRepository.saveAndFlush(ProductEntity.builder()
+                .id(installableId)
+                .merchantId(CommerceDataInitializer.MERCHANT_1_ID)
+                .sku("SKU-MIXED-AC")
+                .name("Máy lạnh Mixed")
+                .category("AC")
+                .brand("Daikin")
+                .productType("LARGE_APPLIANCE")
+                .unitPrice(8_000_000L)
+                .warrantyMonths(24)
+                .returnWindowDays(7)
+                .installable(true)
+                .status(EntityStatus.ACTIVE.name())
+                .createdAt(Instant.now())
+                .build());
+        inventoryRepository.saveAndFlush(InventoryEntity.builder()
+                .id(UUID.randomUUID())
+                .productId(installableId)
+                .availableQty(5)
+                .reservedQty(0)
+                .updatedAt(Instant.now())
+                .build());
+
+        when(householdAddressClient.resolveUserAddress(addrId, "buyer-mixed"))
+                .thenReturn(new HouseholdAddressClient.ResolvedShippingAddress(
+                        addrId, "An", "0901112233", "18 Võ Văn Tần", "001", "P1", "79", "HCM",
+                        "18 Võ Văn Tần, P1, HCM", 10.7, 106.6));
+        when(providerOfferingClient.verify(offeringId))
+                .thenReturn(com.homecare.provider.v1.VerifyOfferingResponse.newBuilder()
+                        .setServiceId(offeringId.toString())
+                        .setProviderId(providerId.toString())
+                        .setName("Lắp đặt trọn gói")
+                        .setBasePrice(400_000L)
+                        .setActive(true)
+                        .build());
+        when(providerOfferingClient.isInstallProviderAffiliated(CommerceDataInitializer.MERCHANT_1_ID, providerId))
+                .thenReturn(true);
+
+        OrderResponse order = service.createOrder(
+                "buyer-mixed",
+                new CreateOrderRequest(
+                        List.of(
+                                new OrderLineRequest(smallPartId, 2),
+                                new OrderLineRequest(installableId, 1)),
+                        "18 Võ Văn Tần", addrId, offeringId, addrId, null, providerId, true, "v0.2-d01", null));
+        payOrderViaVnpay("buyer-mixed", order.id());
+
+        OrderResponse fetched = service.getOrder("buyer-mixed", order.id());
+        assertThat(fetched.installOfferingId()).isEqualTo(offeringId);
+        assertThat(fetched.installProviderId()).isEqualTo(providerId);
+        assertThat(fetched.installAmount()).isEqualTo(400_000L);
+        assertThat(fetched.installConsentAccepted()).isTrue();
+        assertThat(fetched.installProductReady()).isFalse();
+        assertThat(fetched.installEntitlementStatus()).isEqualTo("ACTIVE");
+
+        UUID installLineId = fetched.lines().stream()
+                .filter(l -> installableId.equals(l.productId())).findFirst().orElseThrow().id();
+        service.fulfillOrderLine("admin-1", order.id(), installLineId);
+        OrderResponse afterDeliver = service.getOrder("buyer-mixed", order.id());
+        assertThat(afterDeliver.installProductReady()).isTrue();
     }
 }

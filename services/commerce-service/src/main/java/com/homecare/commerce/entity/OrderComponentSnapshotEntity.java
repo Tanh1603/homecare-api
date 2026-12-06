@@ -62,6 +62,17 @@ public class OrderComponentSnapshotEntity {
     @Column(name = "consent_version", length = 64)
     private String consentVersion;
 
+    @Column(name = "product_ready", nullable = false)
+    @Builder.Default
+    private boolean productReady = false;
+
+    @Column(name = "entitlement_status", nullable = false, length = 32)
+    @Builder.Default
+    private String entitlementStatus = "NOT_APPLICABLE";
+
+    @Column(name = "installation_booking_id")
+    private UUID installationBookingId;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 }

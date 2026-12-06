@@ -68,11 +68,14 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
@@ -643,27 +646,64 @@ public class HouseholdDomainService {
 
     @Transactional
     public void voidProductWarrantyOnReturn(UUID orderId, UUID orderLineId, int returnedQuantity) {
+        voidProductWarrantyOnReturn(orderId, orderLineId, returnedQuantity, List.of());
+    }
+
+    @Transactional
+    public void voidProductWarrantyOnReturn(
+            UUID orderId,
+            UUID orderLineId,
+            int returnedQuantity,
+            List<String> returnedUnitKeys) {
         if (orderLineId == null) {
             return;
         }
-        int limit = Math.max(1, returnedQuantity);
+        Set<String> targetKeys = returnedUnitKeys == null
+                ? Set.of()
+                : returnedUnitKeys.stream()
+                        .filter(Objects::nonNull)
+                        .map(String::trim)
+                        .filter(s -> !s.isEmpty())
+                        .collect(Collectors.toCollection(LinkedHashSet::new));
+        int limit = targetKeys.isEmpty() ? Math.max(1, returnedQuantity) : targetKeys.size();
+        List<Warranty> candidates = warrantyRepository.findAllByOrderLineIdForUpdate(orderLineId).stream()
+                .filter(w -> "PRODUCT_MANUFACTURER".equalsIgnoreCase(w.getWarrantyCategory())
+                        || "PARTS".equalsIgnoreCase(w.getWarrantyCategory()))
+                .filter(w -> !"REVOKED".equalsIgnoreCase(w.getValidityStatus()))
+                .toList();
         int voided = 0;
-        for (Warranty w : warrantyRepository.findAllByOrderLineIdForUpdate(orderLineId)) {
+
+        if (!targetKeys.isEmpty()) {
+            for (Warranty w : candidates) {
+                if (w.getUnitKey() != null && targetKeys.contains(w.getUnitKey())) {
+                    revokeWarrantyOnReturn(w, orderId);
+                    voided++;
+                }
+            }
+        }
+        // Fallback only for unmatched quantity when unitKey is legacy-null, :orderline, or linked :part
+        for (Warranty w : candidates) {
             if (voided >= limit) {
                 break;
             }
-            if (!"PRODUCT_MANUFACTURER".equalsIgnoreCase(w.getWarrantyCategory())) {
+            if ("REVOKED".equalsIgnoreCase(w.getValidityStatus())) {
                 continue;
             }
-            if ("VOIDED_RETURN".equalsIgnoreCase(w.getValidityStatus())) {
-                continue;
+            boolean nonNumberedUnitKey = w.getUnitKey() == null
+                    || w.getUnitKey().endsWith(":part")
+                    || w.getUnitKey().endsWith(":orderline");
+            if (targetKeys.isEmpty() || nonNumberedUnitKey) {
+                revokeWarrantyOnReturn(w, orderId);
+                voided++;
             }
-            w.setValidityStatus("VOIDED_RETURN");
-            w.setStatus("CANCELLED");
-            w.setVerificationNote("Chấm dứt quyền lợi bảo hành sản phẩm sau khi hoàn trả đơn hàng #" + orderId);
-            warrantyRepository.save(w);
-            voided++;
         }
+    }
+
+    private void revokeWarrantyOnReturn(Warranty w, UUID orderId) {
+        w.setValidityStatus("REVOKED");
+        w.setStatus("CANCELLED");
+        w.setVerificationNote("Chấm dứt quyền lợi bảo hành sản phẩm sau khi hoàn trả đơn hàng #" + orderId);
+        warrantyRepository.save(w);
     }
 
     @Transactional
@@ -766,7 +806,8 @@ public class HouseholdDomainService {
     @Transactional(readOnly = true)
     public DeviceLifecycleResponse getDeviceLifecycle(String ownerProfileId, UUID deviceId) {
         Device device = requireOwnedDevice(ownerProfileId, deviceId);
-        Warranty warranty = warrantyRepository.findByDeviceIdOrderByEndsOnDesc(deviceId).stream().findFirst().orElse(null);
+        List<Warranty> allWarranties = warrantyRepository.findByDeviceIdOrderByEndsOnDesc(deviceId);
+        Warranty warranty = allWarranties.stream().findFirst().orElse(null);
         return new DeviceLifecycleResponse(
                 device.getId(), device.getHouseholdId(), device.getOwnerProfileId(), device.getName(),
                 device.getDeviceType(), device.getBrand(), device.getModel(), device.getSerialNumber(),
@@ -781,7 +822,8 @@ public class HouseholdDomainService {
                 linkedPartOrderRepository.findByDeviceIdOrderByDeliveredAtDesc(deviceId).stream()
                         .map(DeviceLinkedPartOrderEntity::getOrderId)
                         .distinct()
-                        .toList());
+                        .toList(),
+                allWarranties.stream().map(this::toWarrantyResponse).toList());
     }
 
     @Transactional

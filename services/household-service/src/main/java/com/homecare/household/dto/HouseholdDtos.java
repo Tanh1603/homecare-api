@@ -309,7 +309,20 @@ public final class HouseholdDtos {
             String triggerEvidenceRef,
             List<MaintenanceScheduleResponse> maintenanceSchedule,
             List<CareRecordResponse> careTimeline,
-            List<UUID> linkedPartOrders) {
+            List<UUID> linkedPartOrders,
+            List<WarrantyResponse> warranties) {
+        public DeviceLifecycleResponse(
+                UUID deviceId, UUID householdId, String ownerProfileId, String name, String deviceType,
+                String brand, String model, String serialNumber, String installationStatus,
+                Instant installationCompletedAt, UUID installationBookingId, UUID orderId, UUID orderLineId,
+                String warrantyStatus, String warrantySource, String manufacturerRegistrationStatus,
+                String triggerEvidenceRef, List<MaintenanceScheduleResponse> maintenanceSchedule,
+                List<CareRecordResponse> careTimeline, List<UUID> linkedPartOrders) {
+            this(deviceId, householdId, ownerProfileId, name, deviceType, brand, model, serialNumber,
+                    installationStatus, installationCompletedAt, installationBookingId, orderId, orderLineId,
+                    warrantyStatus, warrantySource, manufacturerRegistrationStatus, triggerEvidenceRef,
+                    maintenanceSchedule, careTimeline, linkedPartOrders, List.of());
+        }
     }
 
     public record CreateMaintenanceScheduleRequest(

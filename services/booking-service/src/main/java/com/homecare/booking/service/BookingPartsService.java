@@ -8,9 +8,11 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.homecare.booking.client.CommerceGrpcClientAdapter;
 import com.homecare.booking.dto.PartsDtos.CreatePartsRequest;
 import com.homecare.booking.dto.PartsDtos.PartsRequestResponse;
 import com.homecare.booking.dto.PartsDtos.PartsUsageResponse;
@@ -62,6 +64,7 @@ public class BookingPartsService {
     private final BookingOutboxEventRepository outboxRepository;
     private final BookingAccessPolicy accessPolicy;
     private final BookingLifecycleService lifecycleService;
+    private final ObjectProvider<CommerceGrpcClientAdapter> commerceGrpcClientProvider;
     private final ObjectMapper objectMapper;
 
     @Transactional
@@ -296,6 +299,28 @@ public class BookingPartsService {
 
         long unitPrice = "CUSTOMER_SUPPLIED".equals(source) ? 0L : (request.unitPrice() != null ? request.unitPrice() : 0L);
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+
+        if (request.orderLineId() != null) {
+            CommerceGrpcClientAdapter commerceClient = commerceGrpcClientProvider != null
+                    ? commerceGrpcClientProvider.getIfAvailable()
+                    : null;
+            if (commerceClient == null) {
+                throw new DomainException(CommonErrorCode.INTERNAL_ERROR,
+                        "Commerce verification client unavailable.");
+            }
+            var claim = commerceClient.claimPartsOrderLine(
+                    request.orderLineId(),
+                    booking.getRequesterProfileId(),
+                    booking.getDeviceId(),
+                    request.quantity(),
+                    bookingId);
+            if (!claim.getClaimed()) {
+                throw new DomainException(CommonErrorCode.CONFLICT,
+                        claim.getReason().isBlank()
+                                ? "Order line cannot be attributed to this parts usage."
+                                : claim.getReason());
+            }
+        }
 
         BookingPartsUsageEntity saved = partsUsageRepository.saveAndFlush(BookingPartsUsageEntity.builder()
                 .id(UUID.randomUUID())

@@ -19,6 +19,7 @@ import com.homecare.provider.entity.ServiceOffering;
 import com.homecare.provider.media.ProviderMediaAdapter;
 import com.homecare.provider.organization.entity.OrganizationEntity;
 import com.homecare.provider.organization.entity.OrganizationStatus;
+import com.homecare.provider.organization.repository.MerchantInstallAffiliationRepository;
 import com.homecare.provider.organization.repository.OrganizationMemberRepository;
 import com.homecare.provider.organization.repository.OrganizationRepository;
 import com.homecare.provider.organization.repository.ProviderOutboxEventRepository;
@@ -88,7 +89,8 @@ class ProviderDomainServiceListOfferingsTest {
                 mock(DynamicOfferingAttributeValidator.class),
                 mock(DeviceCompatibilityEvaluator.class),
                 new ProviderScheduleProperties(),
-                Clock.fixed(fixedNow, ZoneOffset.UTC));
+                Clock.fixed(fixedNow, ZoneOffset.UTC),
+                mock(MerchantInstallAffiliationRepository.class));
 
         UUID orgA = UUID.randomUUID();
         UUID orgB = UUID.randomUUID();

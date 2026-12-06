@@ -77,6 +77,9 @@ public class OrderReturnRequestEntity {
     @Column(nullable = false, columnDefinition = "boolean default false")
     private boolean restocked = false;
 
+    @Column(name = "returned_unit_keys", columnDefinition = "text")
+    private String returnedUnitKeys;
+
     @Version
     @Builder.Default
     @Column(columnDefinition = "bigint default 0")
