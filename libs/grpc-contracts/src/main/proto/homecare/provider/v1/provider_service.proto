@@ -18,6 +18,7 @@ service ProviderAllocationService {
   rpc GetBookingAllocation (GetBookingAllocationRequest) returns (GetBookingAllocationResponse);
   rpc VerifyOrganizationMembership (VerifyOrganizationMembershipRequest) returns (VerifyOrganizationMembershipResponse);
   rpc IsUserMemberOfProvider (IsUserMemberOfProviderRequest) returns (IsUserMemberOfProviderResponse);
+  rpc VerifyInstallProviderAffiliation (VerifyInstallProviderAffiliationRequest) returns (VerifyInstallProviderAffiliationResponse);
   rpc ListProviderNotificationRecipients (ListProviderNotificationRecipientsRequest) returns (ListProviderNotificationRecipientsResponse);
 }
 
@@ -217,4 +218,14 @@ message ListProviderNotificationRecipientsRequest {
 
 message ListProviderNotificationRecipientsResponse {
   repeated string profile_ids = 1;
+}
+
+message VerifyInstallProviderAffiliationRequest {
+  string merchant_org_id = 1;
+  string install_provider_id = 2;
+}
+
+message VerifyInstallProviderAffiliationResponse {
+  bool affiliated = 1;
+  string service_org_id = 2;
 }

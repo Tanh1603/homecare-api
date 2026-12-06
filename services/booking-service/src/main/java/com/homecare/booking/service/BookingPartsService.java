@@ -245,7 +245,6 @@ public class BookingPartsService {
         if ("USED".equals(entity.getStatus()) || "CANCELLED".equals(entity.getStatus())) {
             throw new DomainException(CommonErrorCode.CONFLICT, "Cannot cancel a USED or already CANCELLED parts request.");
         }
-        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         entity.setStatus("CANCELLED");
         if (reason != null && !reason.isBlank()) {
             entity.setRefusalReason(reason.trim());
@@ -302,6 +301,7 @@ public class BookingPartsService {
                 .id(UUID.randomUUID())
                 .bookingId(bookingId)
                 .partsRequestId(linkedRequest != null ? linkedRequest.getId() : null)
+                .orderLineId(request.orderLineId())
                 .partName(request.partName().trim())
                 .partCode(trimOrNull(request.partCode()))
                 .quantity(request.quantity())
@@ -432,7 +432,7 @@ public class BookingPartsService {
 
     private PartsUsageResponse toUsageResponse(BookingPartsUsageEntity e) {
         return new PartsUsageResponse(
-                e.getId(), e.getBookingId(), e.getPartsRequestId(), e.getPartName(), e.getPartCode(),
+                e.getId(), e.getBookingId(), e.getPartsRequestId(), e.getOrderLineId(), e.getPartName(), e.getPartCode(),
                 e.getQuantity(), e.getPartSource(), e.getUnitPrice(), e.getPartsWarrantyStatus(),
                 e.getWarrantyIssuer(), e.getWarrantyDurationDays(), e.getWarrantyTerms(),
                 e.getEvidenceRef(), e.getPurchaseProofRef(), e.getRecordedByProfileId(), e.getCreatedAt());

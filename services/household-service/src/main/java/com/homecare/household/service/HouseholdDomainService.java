@@ -42,6 +42,7 @@ import com.homecare.household.dto.HouseholdDtos.VerifyWarrantyResponse;
 import com.homecare.household.dto.HouseholdDtos.WarrantyResponse;
 import com.homecare.household.entity.CareRecord;
 import com.homecare.household.entity.Device;
+import com.homecare.household.entity.DeviceLinkedPartOrderEntity;
 import com.homecare.household.entity.Household;
 import com.homecare.household.entity.HouseholdOutboxEvent;
 import com.homecare.household.entity.MaintenanceSchedule;
@@ -51,6 +52,7 @@ import com.homecare.household.entity.Warranty;
 import com.homecare.household.entity.ManufacturerRegistrationStatus;
 import com.homecare.household.exception.HouseholdErrorCode;
 import com.homecare.household.repository.CareRecordRepository;
+import com.homecare.household.repository.DeviceLinkedPartOrderRepository;
 import com.homecare.household.repository.DeviceRepository;
 import com.homecare.household.repository.HouseholdOutboxEventRepository;
 import com.homecare.household.repository.HouseholdRepository;
@@ -93,6 +95,7 @@ public class HouseholdDomainService {
 
     private final HouseholdRepository householdRepository;
     private final DeviceRepository deviceRepository;
+    private final DeviceLinkedPartOrderRepository linkedPartOrderRepository;
     private final WarrantyRepository warrantyRepository;
     private final MaintenanceScheduleRepository scheduleRepository;
     private final MaintenancePolicyRepository maintenancePolicyRepository;
@@ -512,7 +515,6 @@ public class HouseholdDomainService {
         }
 
         UUID householdId = createsDevice ? ensureDefaultHouseholdId(buyerProfileId, shippingAddressFallback) : null;
-        Instant now = Instant.now();
         LocalDate today = LocalDate.now();
         List<WarrantyResponse> results = new ArrayList<>();
 
@@ -576,6 +578,92 @@ public class HouseholdDomainService {
             }
         }
         return results;
+    }
+
+    @Transactional
+    public void recordLinkedPartOrderFromDelivery(
+            UUID targetDeviceId,
+            UUID orderId,
+            UUID orderLineId,
+            UUID productId,
+            String productName,
+            String buyerProfileId,
+            String buyerName,
+            UUID organizationId,
+            String merchantName,
+            int warrantyMonths,
+            Instant deliveredAt) {
+        if (targetDeviceId == null || orderId == null || orderLineId == null) {
+            return;
+        }
+        Instant when = deliveredAt != null ? deliveredAt : Instant.now(clock);
+        if (linkedPartOrderRepository.findByDeviceIdAndOrderLineId(targetDeviceId, orderLineId).isEmpty()) {
+            linkedPartOrderRepository.saveAndFlush(DeviceLinkedPartOrderEntity.builder()
+                    .id(UUID.randomUUID())
+                    .deviceId(targetDeviceId)
+                    .orderId(orderId)
+                    .orderLineId(orderLineId)
+                    .productId(productId)
+                    .productName(productName)
+                    .deliveredAt(when)
+                    .build());
+        }
+        if (warrantyMonths > 0 && deviceRepository.existsById(targetDeviceId)) {
+            String partUnitKey = orderLineId + ":part";
+            if (warrantyRepository.findByUnitKey(partUnitKey).isEmpty()) {
+                LocalDate today = LocalDate.now(clock);
+                warrantyRepository.save(Warranty.builder()
+                        .id(UUID.randomUUID())
+                        .deviceId(targetDeviceId)
+                        .ownerProfileId(buyerProfileId != null ? buyerProfileId : "customer")
+                        .ownerName(buyerName)
+                        .organizationId(organizationId)
+                        .warrantyResponsibleOrgId(organizationId)
+                        .orderId(orderId)
+                        .orderLineId(orderLineId)
+                        .productId(productId)
+                        .unitKey(partUnitKey)
+                        .startTrigger("DELIVERY_DATE")
+                        .coverageMonths(warrantyMonths)
+                        .warrantyCategory("PARTS")
+                        .warrantyIssuer("SUPPLIER")
+                        .manufacturerRegistrationStatus(ManufacturerRegistrationStatus.NOT_VERIFIED)
+                        .source("ORDER_PART_WARRANTY")
+                        .providerName(merchantName != null && !merchantName.isBlank()
+                                ? merchantName.trim()
+                                : "Cửa hàng HomeCare")
+                        .startsOn(today)
+                        .endsOn(today.plusMonths(warrantyMonths))
+                        .notes("Bảo hành linh kiện (" + warrantyMonths + " tháng) từ đơn hàng #" + orderId)
+                        .status(EntityStatus.ACTIVE.name())
+                        .build());
+            }
+        }
+    }
+
+    @Transactional
+    public void voidProductWarrantyOnReturn(UUID orderId, UUID orderLineId, int returnedQuantity) {
+        if (orderLineId == null) {
+            return;
+        }
+        int limit = Math.max(1, returnedQuantity);
+        int voided = 0;
+        for (Warranty w : warrantyRepository.findAllByOrderLineIdForUpdate(orderLineId)) {
+            if (voided >= limit) {
+                break;
+            }
+            if (!"PRODUCT_MANUFACTURER".equalsIgnoreCase(w.getWarrantyCategory())) {
+                continue;
+            }
+            if ("VOIDED_RETURN".equalsIgnoreCase(w.getValidityStatus())) {
+                continue;
+            }
+            w.setValidityStatus("VOIDED_RETURN");
+            w.setStatus("CANCELLED");
+            w.setVerificationNote("Chấm dứt quyền lợi bảo hành sản phẩm sau khi hoàn trả đơn hàng #" + orderId);
+            warrantyRepository.save(w);
+            voided++;
+        }
     }
 
     @Transactional
@@ -690,7 +778,10 @@ public class HouseholdDomainService {
                 warranty == null ? null : warranty.getTriggerEvidenceRef(),
                 scheduleRepository.findByDeviceIdOrderByDueOnAsc(deviceId).stream().map(this::toScheduleResponse).toList(),
                 careRecordRepository.findByDeviceIdOrderByOccurredAtDesc(deviceId).stream().map(this::toCareRecordResponse).toList(),
-                List.of());
+                linkedPartOrderRepository.findByDeviceIdOrderByDeliveredAtDesc(deviceId).stream()
+                        .map(DeviceLinkedPartOrderEntity::getOrderId)
+                        .distinct()
+                        .toList());
     }
 
     @Transactional

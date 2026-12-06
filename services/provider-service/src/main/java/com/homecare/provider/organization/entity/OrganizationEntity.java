@@ -68,6 +68,10 @@ public class OrganizationEntity {
     @Column(name = "pending_legal_entity_upgrade", length = 30)
     private LegalEntityType pendingLegalEntityUpgrade;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "pending_type_upgrade", length = 30)
+    private OrganizationType pendingTypeUpgrade;
+
     @Column(name = "tax_code", length = 100)
     private String taxCode;
 

@@ -1,17 +1,28 @@
 package com.homecare.media.service;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
-import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+
+import javax.imageio.ImageIO;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import com.homecare.common.error.DomainException;
 import com.homecare.common.storage.MediaPurpose;
@@ -26,23 +37,6 @@ import com.homecare.media.entity.MediaAssetEntity;
 import com.homecare.media.entity.MediaAssetEntity.MediaStatus;
 import com.homecare.media.repository.MediaAssetRepository;
 import com.homecare.media.repository.MediaProcessedEventRepository;
-import java.awt.image.BufferedImage;
-import java.io.ByteArrayOutputStream;
-import java.nio.charset.StandardCharsets;
-import java.time.Instant;
-import java.util.List;
-import java.util.UUID;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import javax.imageio.ImageIO;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.transaction.PlatformTransactionManager;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -171,7 +165,8 @@ class MediaLifecycleServiceTest {
         assertThat(cancelled.getStatus()).isEqualTo(MediaStatus.CANCELLED);
         assertThat(cancelled.getDeleteAfter()).isAfter(Instant.now().plusSeconds(3600));
 
-        // Cleanup now must NOT delete because the 2-hour signed upload URL is still active
+        // Cleanup now must NOT delete because the 2-hour signed upload URL is still
+        // active
         var batchNow = service.reconcileOrphans(false);
         assertThat(batchNow.deletedSucceeded()).isEqualTo(0);
         verify(remoteStorage, never()).deleteObjectOrThrow(anyString(), eq(pendingCancel.objectKey()));
@@ -215,7 +210,8 @@ class MediaLifecycleServiceTest {
         service.reserveMedia(reservationId, List.of(upload.mediaId()), "tech-1", null,
                 "PRIVATE_IMAGE", "booking-service", "BOOKING", "b-1");
 
-        // Tightened private read: once RESERVED/ATTACHED, uploader cannot bypass domain auth via direct read; admin can
+        // Tightened private read: once RESERVED/ATTACHED, uploader cannot bypass domain
+        // auth via direct read; admin can
         assertThatThrownBy(() -> service.getMetadata(upload.mediaId(), "tech-1", false))
                 .isInstanceOf(DomainException.class)
                 .hasMessageContaining("owning domain service");
@@ -447,7 +443,8 @@ class MediaLifecycleServiceTest {
                 "PRIVATE_EVIDENCE", "booking-service", "DISPUTE", "d-1");
         assertThat(idempotentOk).hasSize(1);
 
-        // Idempotent retry with mismatched uploader, org, policy, or target entity is rejected
+        // Idempotent retry with mismatched uploader, org, policy, or target entity is
+        // rejected
         assertThatThrownBy(() -> service.reserveMedia(
                 resId, List.of(init.mediaId()), "other-user", orgA,
                 "PRIVATE_EVIDENCE", "booking-service", "DISPUTE", "d-1"))

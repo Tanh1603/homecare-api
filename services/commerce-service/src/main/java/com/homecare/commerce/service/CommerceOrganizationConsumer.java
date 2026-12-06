@@ -33,7 +33,6 @@ public class CommerceOrganizationConsumer {
 
     @RabbitListener(queues = QUEUE)
     @Transactional
-    @SuppressWarnings("unchecked")
     public void onOrganizationEvent(String payloadJson) {
         try {
             Map<String, Object> envelope = objectMapper.readValue(payloadJson, Map.class);
@@ -110,7 +109,12 @@ public class CommerceOrganizationConsumer {
         if ("SERVICE".equalsIgnoreCase(type)) {
             return;
         }
-        merchantRepository.findByOrganizationId(orgId).ifPresent(merchant -> {
+        var existing = merchantRepository.findByOrganizationId(orgId);
+        if (existing.isEmpty() && ("COMMERCE".equalsIgnoreCase(type) || "BOTH".equalsIgnoreCase(type))) {
+            handleApproved(orgId, data);
+            return;
+        }
+        existing.ifPresent(merchant -> {
             String name = str(data.get("name"));
             String city = str(data.get("city"));
             if (name != null && !name.isBlank()) merchant.setName(name);

@@ -1,5 +1,20 @@
 package com.homecare.provider.service;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
 import com.homecare.common.domain.EntityStatus;
 import com.homecare.provider.config.ProviderScheduleProperties;
 import com.homecare.provider.dto.RecurringScheduleDtos.ScheduleConflictItem;
@@ -15,26 +30,13 @@ import com.homecare.provider.repository.TechnicianRepository;
 import com.homecare.provider.repository.WeeklyScheduleRuleRepository;
 import com.homecare.provider.service.IntervalMath.LocalTimeRange;
 import com.homecare.provider.service.IntervalMath.TimeRange;
-import java.time.Clock;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneId;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.UUID;
+
 import lombok.RequiredArgsConstructor;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Single authoritative reconciliation engine for recurring weekly schedules,
- * date-specific exceptions, rolling horizon replenishment, and booking release recalculation.
+ * date-specific exceptions, rolling horizon replenishment, and booking release
+ * recalculation.
  */
 @Service
 @RequiredArgsConstructor
@@ -43,8 +45,6 @@ public class ScheduleReconciliationService {
     public static final String DEFAULT_TIMEZONE = "Asia/Ho_Chi_Minh";
     public static final String SOURCE_RECURRING = "RECURRING";
     public static final String SOURCE_MANUAL = "MANUAL";
-
-    private static final Logger log = LoggerFactory.getLogger(ScheduleReconciliationService.class);
 
     private final TechnicianRepository technicianRepository;
     private final WeeklyScheduleRuleRepository weeklyRuleRepository;
@@ -88,8 +88,10 @@ public class ScheduleReconciliationService {
     }
 
     /**
-     * Returns true if [start, end) overlaps any UNAVAILABLE exception for the technician
-     * (used to prevent legacy manual POST/PATCH /schedules APIs from bypassing leave days).
+     * Returns true if [start, end) overlaps any UNAVAILABLE exception for the
+     * technician
+     * (used to prevent legacy manual POST/PATCH /schedules APIs from bypassing
+     * leave days).
      */
     public boolean hasUnavailableExceptionOverlap(UUID technicianId, Instant start, Instant end) {
         if (start == null || end == null || !end.isAfter(start)) {
@@ -121,8 +123,10 @@ public class ScheduleReconciliationService {
     }
 
     /**
-     * Checks whether any BOOKED window on dates in [fromDate, toDate] (ending after now)
-     * would be left uncovered or overlapped by an UNAVAILABLE exception under the candidate rules & exceptions.
+     * Checks whether any BOOKED window on dates in [fromDate, toDate] (ending after
+     * now)
+     * would be left uncovered or overlapped by an UNAVAILABLE exception under the
+     * candidate rules & exceptions.
      */
     public List<ScheduleConflictItem> findBookingConflicts(
             UUID technicianId,
@@ -137,7 +141,8 @@ public class ScheduleReconciliationService {
         Instant effectiveFloor = rangeStart.isAfter(now) ? rangeStart : now;
         Instant rangeEnd = toDate.plusDays(1).atStartOfDay(zone).toInstant();
 
-        List<ScheduleWindow> bookedWindows = scheduleWindowRepository.findBookedEndingAfter(technicianId, effectiveFloor)
+        List<ScheduleWindow> bookedWindows = scheduleWindowRepository
+                .findBookedEndingAfter(technicianId, effectiveFloor)
                 .stream()
                 .filter(w -> w.getStartsAt().isBefore(rangeEnd))
                 .toList();
@@ -175,9 +180,11 @@ public class ScheduleReconciliationService {
                 allowedForBookedDates.addAll(day.desiredWorkingRanges());
             }
 
-            // If this booked window was originally MANUAL and not hit by UNAVAILABLE, don't reject weekly rule edits (BR-SCH-018)
+            // If this booked window was originally MANUAL and not hit by UNAVAILABLE, don't
+            // reject weekly rule edits (BR-SCH-018)
             boolean isManualWindow = SOURCE_MANUAL.equalsIgnoreCase(booked.getSource());
-            boolean uncoveredByNewSchedule = !isManualWindow && !IntervalMath.isCoveredBy(bookedRange, allowedForBookedDates);
+            boolean uncoveredByNewSchedule = !isManualWindow
+                    && !IntervalMath.isCoveredBy(bookedRange, allowedForBookedDates);
 
             if (overlapsUnavailable || uncoveredByNewSchedule) {
                 conflicts.add(new ScheduleConflictItem(
@@ -191,8 +198,10 @@ public class ScheduleReconciliationService {
     }
 
     /**
-     * Reconciles future RECURRING AVAILABLE windows for a technician across the rolling horizon.
-     * Caller may already hold lockById(technicianId); acquires lockById safely inside transaction.
+     * Reconciles future RECURRING AVAILABLE windows for a technician across the
+     * rolling horizon.
+     * Caller may already hold lockById(technicianId); acquires lockById safely
+     * inside transaction.
      */
     @Transactional
     public void reconcileHorizon(UUID technicianId) {
@@ -208,9 +217,12 @@ public class ScheduleReconciliationService {
     }
 
     /**
-     * Reconciles a specific date range [fromDate, toDate] clamped to the current rolling horizon.
-     * When {@code applyUnavailableToManual} is true (e.g., UNAVAILABLE exception upsert),
-     * UNAVAILABLE ranges also subtract/remove overlapping MANUAL AVAILABLE windows per BR-SCH-030.
+     * Reconciles a specific date range [fromDate, toDate] clamped to the current
+     * rolling horizon.
+     * When {@code applyUnavailableToManual} is true (e.g., UNAVAILABLE exception
+     * upsert),
+     * UNAVAILABLE ranges also subtract/remove overlapping MANUAL AVAILABLE windows
+     * per BR-SCH-030.
      */
     @Transactional
     public void reconcileDateRange(
@@ -268,7 +280,8 @@ public class ScheduleReconciliationService {
             }
         }
 
-        List<ScheduleWindow> existing = scheduleWindowRepository.findOverlapping(tech.getId(), reconcileFloor, rangeEnd);
+        List<ScheduleWindow> existing = scheduleWindowRepository.findOverlapping(tech.getId(), reconcileFloor,
+                rangeEnd);
 
         // If UNAVAILABLE exceptions must override MANUAL AVAILABLE windows (BR-SCH-030)
         List<ScheduleWindow> manualToKeep = new ArrayList<>();
@@ -306,7 +319,8 @@ public class ScheduleReconciliationService {
                     manualToKeep.add(w);
                 }
             } else {
-                // Only reconcile RECURRING AVAILABLE windows that start at or after reconcileFloor,
+                // Only reconcile RECURRING AVAILABLE windows that start at or after
+                // reconcileFloor,
                 // or clip any in-progress recurring window cleanly
                 existingRecurringAvailable.add(w);
             }
@@ -322,8 +336,10 @@ public class ScheduleReconciliationService {
         for (ScheduleWindow w : manualToInsert) {
             preservedBlockers.add(new TimeRange(w.getStartsAt(), w.getEndsAt()));
         }
-        // Handle any existing recurring AVAILABLE window spanning reconcileFloor (startsAt < reconcileFloor < endsAt):
-        // clip it to [startsAt, reconcileFloor) so future availability after now is strictly reconciled (e.g., same-day leave).
+        // Handle any existing recurring AVAILABLE window spanning reconcileFloor
+        // (startsAt < reconcileFloor < endsAt):
+        // clip it to [startsAt, reconcileFloor) so future availability after now is
+        // strictly reconciled (e.g., same-day leave).
         List<ScheduleWindow> recurringToDelete = new ArrayList<>();
         List<ScheduleWindow> recurringToClip = new ArrayList<>();
         List<DesiredWindow> finalRecurring = new ArrayList<>();
@@ -395,7 +411,8 @@ public class ScheduleReconciliationService {
     }
 
     /**
-     * Recalculates eligible availability after a BOOKED window [releasedStart, releasedEnd) is released
+     * Recalculates eligible availability after a BOOKED window [releasedStart,
+     * releasedEnd) is released
      * by booking cancellation or reassignment (BR-SCH-034..037).
      * Never blindly flips released windows to AVAILABLE.
      */
@@ -440,11 +457,14 @@ public class ScheduleReconciliationService {
 
         List<TimeRange> toRestore;
         if (SOURCE_MANUAL.equalsIgnoreCase(originalSource)) {
-            // MANUAL booking restores eligible manual availability (whether or not technician has a weekly rule),
-            // while still respecting UNAVAILABLE exceptions, now, and active status (BR-SCH-061).
+            // MANUAL booking restores eligible manual availability (whether or not
+            // technician has a weekly rule),
+            // while still respecting UNAVAILABLE exceptions, now, and active status
+            // (BR-SCH-061).
             toRestore = IntervalMath.subtract(List.of(releasedFuture), unavailableRanges);
         } else {
-            // RECURRING booking intersects released future interval with currently effective schedule + exceptions (BR-SCH-034..037)
+            // RECURRING booking intersects released future interval with currently
+            // effective schedule + exceptions (BR-SCH-034..037)
             toRestore = IntervalMath.intersect(List.of(releasedFuture), eligibleRanges);
         }
 
@@ -452,7 +472,8 @@ public class ScheduleReconciliationService {
             return;
         }
 
-        // Subtract any already-existing overlapping windows (safety against races/manual edits)
+        // Subtract any already-existing overlapping windows (safety against
+        // races/manual edits)
         List<TimeRange> existingOverlaps = scheduleWindowRepository
                 .findOverlapping(tech.getId(), effectiveStart, releasedEnd)
                 .stream()
@@ -478,7 +499,8 @@ public class ScheduleReconciliationService {
         }
         scheduleWindowRepository.flush();
 
-        // Merge adjacent AVAILABLE windows of the same source (preserving existing merge semantics without merging MANUAL with RECURRING)
+        // Merge adjacent AVAILABLE windows of the same source (preserving existing
+        // merge semantics without merging MANUAL with RECURRING)
         mergeAdjacentAvailableSameSource(tech.getId());
     }
 
@@ -564,7 +586,8 @@ public class ScheduleReconciliationService {
         }
 
         if (fullDayUnavailable) {
-            return new DayComputation(List.of(), unavailableInstants, true, activeRule != null ? activeRule.getId() : null);
+            return new DayComputation(List.of(), unavailableInstants, true,
+                    activeRule != null ? activeRule.getId() : null);
         }
 
         List<LocalTimeRange> baseLocal = new ArrayList<>();
@@ -578,7 +601,8 @@ public class ScheduleReconciliationService {
                 }
             }
         }
-        // Deterministic precedence (BR-SCH-063): (CUSTOM_HOURS or weekly base) + EXTRA_HOURS - UNAVAILABLE
+        // Deterministic precedence (BR-SCH-063): (CUSTOM_HOURS or weekly base) +
+        // EXTRA_HOURS - UNAVAILABLE
         baseLocal.addAll(extraHoursLocal);
 
         List<LocalTimeRange> netLocal = IntervalMath.subtractLocal(baseLocal, partialUnavailableLocal);

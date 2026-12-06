@@ -1,14 +1,22 @@
 package com.homecare.provider.media;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.homecare.common.config.HomecareSecurityProperties;
 import com.homecare.common.domain.EntityStatus;
@@ -44,21 +52,9 @@ import com.homecare.provider.repository.CredentialTypeRepository;
 import com.homecare.provider.repository.ProviderRepository;
 import com.homecare.provider.service.CredentialService;
 import com.homecare.provider.service.CredentialService.UpsertCredentialRequest;
-import com.homecare.provider.service.ProviderDomainService;
+
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
-import java.time.Instant;
-import java.util.List;
-import java.util.Set;
-import java.util.UUID;
-import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest
@@ -66,16 +62,10 @@ import tools.jackson.databind.ObjectMapper;
 class ProviderMediaIntegrationTest {
 
     @Autowired
-    private ProviderMediaAdapter mediaAdapter;
-
-    @Autowired
     private OrganizationDomainService organizationService;
 
     @Autowired
     private CredentialService credentialService;
-
-    @Autowired
-    private ProviderDomainService providerService;
 
     @Autowired
     private OrganizationRepository organizationRepository;
@@ -113,7 +103,8 @@ class ProviderMediaIntegrationTest {
     @Test
     void reservesAndEnqueuesMediaAttachedOutboxAndProtectsImmutableEvidence() {
         MediaInternalClient mockClient = mock(MediaInternalClient.class);
-        when(mockClient.reserveMedia(any(), anyList(), anyString(), any(), anyString(), anyString(), anyString(), anyString()))
+        when(mockClient.reserveMedia(any(), anyList(), anyString(), any(), anyString(), anyString(), anyString(),
+                anyString()))
                 .thenAnswer(inv -> ReserveMediaResponse.newBuilder()
                         .setReservationId(inv.getArgument(0).toString())
                         .build());
@@ -124,7 +115,8 @@ class ProviderMediaIntegrationTest {
 
         UUID orgId = UUID.randomUUID();
         UUID mediaId = UUID.randomUUID();
-        String refs = "[{\"mediaId\":\"" + mediaId + "\",\"objectKey\":\"organizations/u1/doc.pdf\",\"bucket\":\"organization-evidence\"}]";
+        String refs = "[{\"mediaId\":\"" + mediaId
+                + "\",\"objectKey\":\"organizations/u1/doc.pdf\",\"bucket\":\"organization-evidence\"}]";
 
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
         tx.executeWithoutResult(status -> isolatedAdapter.reserveAndEnqueueAttached(
@@ -140,7 +132,8 @@ class ProviderMediaIntegrationTest {
         assertThat(outbox.getStatus()).isEqualTo(EntityStatus.PENDING.name());
         assertThat(outbox.getPayloadJson()).contains(mediaId.toString());
 
-        // Transaction rollback triggers best-effort abortReservation and writes no outbox row
+        // Transaction rollback triggers best-effort abortReservation and writes no
+        // outbox row
         UUID failResOrg = UUID.randomUUID();
         UUID media2 = UUID.randomUUID();
         String refs2 = "[{\"mediaId\":\"" + media2 + "\"}]";
@@ -168,14 +161,17 @@ class ProviderMediaIntegrationTest {
                         .build());
 
         isolatedAdapter.reconcileStaleReservations();
-        verify(mockClient).resolveReservation(reservationId, "COMMITTED", "provider-service", "ORGANIZATION", orgId.toString(), List.of());
-        verify(mockClient).resolveReservation(unCommittedRes, "NOT_COMMITTED", "provider-service", "ORGANIZATION", failResOrg.toString(), List.of());
+        verify(mockClient).resolveReservation(reservationId, "COMMITTED", "provider-service", "ORGANIZATION",
+                orgId.toString(), List.of());
+        verify(mockClient).resolveReservation(unCommittedRes, "NOT_COMMITTED", "provider-service", "ORGANIZATION",
+                failResOrg.toString(), List.of());
     }
 
     @Test
     void preservesLegacyRefsAndBlocksCrossOrgReserveAndImmutableDelete() {
         String ownerId = "legacy-owner-" + UUID.randomUUID();
-        String legacyRefs = "[{\"documentType\":\"HOUSEHOLD_BUSINESS\",\"fileName\":\"hkd.pdf\",\"objectKey\":\"organizations/" + ownerId + "/hkd.pdf\"}]";
+        String legacyRefs = "[{\"documentType\":\"HOUSEHOLD_BUSINESS\",\"fileName\":\"hkd.pdf\",\"objectKey\":\"organizations/"
+                + ownerId + "/hkd.pdf\"}]";
         OrganizationResponse org = organizationService.registerOrganization(ownerId, new RegisterOrganizationRequest(
                 "Legacy Elec",
                 OrganizationType.SERVICE,
@@ -194,7 +190,8 @@ class ProviderMediaIntegrationTest {
                 .isInstanceOf(DomainException.class)
                 .hasMessageContaining("immutable");
 
-        // Option A: Credential submission cannot reuse org-level identityEvidenceRefs without mediaId
+        // Option A: Credential submission cannot reuse org-level identityEvidenceRefs
+        // without mediaId
         organizationService.approveOrganization(org.id(), "admin-1");
         ActorContext actor = new ActorContext(
                 ownerId, AccessMode.ORGANIZATION, org.id(),
@@ -211,7 +208,8 @@ class ProviderMediaIntegrationTest {
 
         // Cross-org gRPC error mapping check
         MediaInternalClient forbiddenClient = mock(MediaInternalClient.class);
-        when(forbiddenClient.reserveMedia(any(), anyList(), anyString(), any(), anyString(), anyString(), anyString(), anyString()))
+        when(forbiddenClient.reserveMedia(any(), anyList(), anyString(), any(), anyString(), anyString(), anyString(),
+                anyString()))
                 .thenThrow(new StatusRuntimeException(Status.PERMISSION_DENIED.withDescription("Wrong organization")));
         ProviderMediaAdapter failingAdapter = new ProviderMediaAdapter(
                 outboxRepository, objectMapper, securityProperties);
@@ -241,10 +239,12 @@ class ProviderMediaIntegrationTest {
                 "Hà Nội",
                 "10 Trần Phú",
                 "Dịch vụ A",
-                "[{\"documentType\":\"COMPANY\",\"fileName\":\"license-a.pdf\",\"objectKey\":\"" + keyA + "\",\"bucket\":\"private-docs\"}]"));
+                "[{\"documentType\":\"COMPANY\",\"fileName\":\"license-a.pdf\",\"objectKey\":\"" + keyA
+                        + "\",\"bucket\":\"private-docs\"}]"));
         organizationService.approveOrganization(orgA.id(), "admin-1");
 
-        // Attacker orgB tries to inject ownerA's objectKey into identityEvidenceRefs during registration
+        // Attacker orgB tries to inject ownerA's objectKey into identityEvidenceRefs
+        // during registration
         OrganizationResponse orgB = organizationService.registerOrganization(ownerB, new RegisterOrganizationRequest(
                 "Org B Services",
                 OrganizationType.SERVICE,
@@ -254,11 +254,14 @@ class ProviderMediaIntegrationTest {
                 "Hà Nội",
                 "20 Trần Phú",
                 "Dịch vụ B",
-                "[{\"documentType\":\"COMPANY\",\"fileName\":\"victim-cccd.pdf\",\"objectKey\":\"" + injectedVictimKey + "\",\"bucket\":\"private-docs\"}]"));
+                "[{\"documentType\":\"COMPANY\",\"fileName\":\"victim-cccd.pdf\",\"objectKey\":\"" + injectedVictimKey
+                        + "\",\"bucket\":\"private-docs\"}]"));
         organizationService.approveOrganization(orgB.id(), "admin-1");
 
-        // Org B cannot obtain a signed URL for victim key even though Org B wrote it into identityEvidenceRefs
-        assertThatThrownBy(() -> organizationService.resolveAuthorizedEvidenceBucket(orgB.id(), ownerB, false, injectedVictimKey))
+        // Org B cannot obtain a signed URL for victim key even though Org B wrote it
+        // into identityEvidenceRefs
+        assertThatThrownBy(
+                () -> organizationService.resolveAuthorizedEvidenceBucket(orgB.id(), ownerB, false, injectedVictimKey))
                 .isInstanceOf(DomainException.class)
                 .hasMessageContaining("does not belong");
 
@@ -278,7 +281,8 @@ class ProviderMediaIntegrationTest {
                 .isInstanceOf(DomainException.class)
                 .hasMessageContaining("Media Service");
 
-        // Option A: Org A cannot submit its org-level KYC key without mediaId, but CAN resubmit a legacy key stored on THIS credential
+        // Option A: Org A cannot submit its org-level KYC key without mediaId, but CAN
+        // resubmit a legacy key stored on THIS credential
         ActorContext actorA = new ActorContext(
                 ownerA, AccessMode.ORGANIZATION, orgA.id(),
                 Set.of(RbacConstants.ROLE_ORGANIZATION), Set.of(),
@@ -331,7 +335,8 @@ class ProviderMediaIntegrationTest {
         assertThat(organizationService.resolveAuthorizedEvidenceBucket(orgA.id(), "admin-1", true, migratedCredKeyA))
                 .isEqualTo("private-docs");
 
-        // Persist a credential doc with mediaId on Org A and confirm Org B is blocked from cross-org mediaId read
+        // Persist a credential doc with mediaId on Org A and confirm Org B is blocked
+        // from cross-org mediaId read
         var docWithMedia = credentialDocumentRepository.saveAndFlush(
                 com.homecare.provider.entity.CredentialDocumentEntity.builder()
                         .id(UUID.randomUUID())
@@ -348,7 +353,8 @@ class ProviderMediaIntegrationTest {
                 .isInstanceOf(DomainException.class)
                 .hasMessageContaining("does not belong");
 
-        // Same-org ORG_STAFF and ORG_TECHNICIAN without service:manage cannot sign credential proof media or object keys
+        // Same-org ORG_STAFF and ORG_TECHNICIAN without service:manage cannot sign
+        // credential proof media or object keys
         String staffA = "org-a-staff-" + UUID.randomUUID();
         String techA = "org-a-tech-" + UUID.randomUUID();
         organizationMemberRepository.saveAllAndFlush(List.of(

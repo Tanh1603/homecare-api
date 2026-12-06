@@ -5,7 +5,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 
-import lombok.RequiredArgsConstructor;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -74,8 +73,8 @@ public class ProviderDataInitializer implements CommandLineRunner {
 
     @Override
     public void run(String... args) {
-        SystemAuditScope.runAs("system-seed", () ->
-                new TransactionTemplate(transactionManager).executeWithoutResult(status -> seedInitialData()));
+        SystemAuditScope.runAs("system-seed",
+                () -> new TransactionTemplate(transactionManager).executeWithoutResult(status -> seedInitialData()));
     }
 
     private void seedInitialData() {

@@ -1,15 +1,38 @@
 package com.homecare.commerce.service;
 
-import lombok.RequiredArgsConstructor;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.domain.Sort.Direction;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.homecare.commerce.client.HouseholdAddressClient;
-import com.homecare.commerce.client.ProviderOrgClient;
 import com.homecare.commerce.client.ProviderOfferingClient;
-import com.homecare.common.security.RbacConstants;
-import com.homecare.commerce.dto.CommerceDtos.ShippingAddressSnapshotResponse;
+import com.homecare.commerce.client.ProviderOrgClient;
+import com.homecare.commerce.config.CommerceAppProperties;
 import com.homecare.commerce.dto.CommerceDtos.ConfirmManualRefundRequest;
 import com.homecare.commerce.dto.CommerceDtos.CreateOrderRequest;
 import com.homecare.commerce.dto.CommerceDtos.CreateOrderReturnRequest;
+import com.homecare.commerce.dto.CommerceDtos.FulfillOrderLineRequest;
 import com.homecare.commerce.dto.CommerceDtos.OrderLineRequest;
 import com.homecare.commerce.dto.CommerceDtos.OrderLineResponse;
 import com.homecare.commerce.dto.CommerceDtos.OrderResponse;
@@ -18,14 +41,17 @@ import com.homecare.commerce.dto.CommerceDtos.PaymentAttemptResponse;
 import com.homecare.commerce.dto.CommerceDtos.ProductInput;
 import com.homecare.commerce.dto.CommerceDtos.ProductResponse;
 import com.homecare.commerce.dto.CommerceDtos.ResolveOrderReturnRequest;
+import com.homecare.commerce.dto.CommerceDtos.ShippingAddressSnapshotResponse;
+import com.homecare.commerce.dto.CommerceDtos.UpdateInstallationConsentRequest;
 import com.homecare.commerce.dto.CommerceDtos.VerifyOrderLineReviewEligibilityResponse;
 import com.homecare.commerce.entity.CommerceOutboxEventEntity;
 import com.homecare.commerce.entity.DeviceEligibility;
+import com.homecare.commerce.entity.InstallationRefundEntity;
 import com.homecare.commerce.entity.InventoryEntity;
 import com.homecare.commerce.entity.InventoryReservationEntity;
 import com.homecare.commerce.entity.MerchantEntity;
-import com.homecare.commerce.entity.OrderEntity;
 import com.homecare.commerce.entity.OrderComponentSnapshotEntity;
+import com.homecare.commerce.entity.OrderEntity;
 import com.homecare.commerce.entity.OrderLineEntity;
 import com.homecare.commerce.entity.OrderReturnRequestEntity;
 import com.homecare.commerce.entity.OrderStatus;
@@ -37,59 +63,38 @@ import com.homecare.commerce.entity.RefundOperationEntity;
 import com.homecare.commerce.entity.WarrantyStartTrigger;
 import com.homecare.commerce.exception.CommerceErrorCode;
 import com.homecare.commerce.repository.CommerceOutboxEventRepository;
+import com.homecare.commerce.repository.InstallationRefundRepository;
 import com.homecare.commerce.repository.InventoryRepository;
 import com.homecare.commerce.repository.InventoryReservationRepository;
 import com.homecare.commerce.repository.MerchantRepository;
-import com.homecare.commerce.repository.OrderLineRepository;
 import com.homecare.commerce.repository.OrderComponentSnapshotRepository;
+import com.homecare.commerce.repository.OrderLineRepository;
 import com.homecare.commerce.repository.OrderRepository;
 import com.homecare.commerce.repository.OrderReturnRequestRepository;
 import com.homecare.commerce.repository.PaymentAttemptRepository;
 import com.homecare.commerce.repository.ProductRepository;
-import com.homecare.commerce.config.CommerceAppProperties;
 import com.homecare.commerce.repository.RefundOperationRepository;
-import com.homecare.common.web.EtagSupport;
 import com.homecare.commerce.security.CommerceAccessPolicy;
 import com.homecare.commerce.security.OrderReadScope;
 import com.homecare.commerce.security.OrderSpecifications;
-import com.homecare.common.security.AccessMode;
-import com.homecare.common.security.ActorContext;
 import com.homecare.common.domain.EntityStatus;
 import com.homecare.common.error.CommonErrorCode;
 import com.homecare.common.error.DomainException;
 import com.homecare.common.event.DomainEventContracts;
-import com.homecare.provider.v1.VerifyOfferingResponse;
+import com.homecare.common.security.AccessMode;
+import com.homecare.common.security.ActorContext;
+import com.homecare.common.security.RbacConstants;
+import com.homecare.common.web.EtagSupport;
 import com.homecare.common.web.PageResponse;
-import java.time.Instant;
-import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.TreeMap;
-import java.util.UUID;
-import java.util.stream.Collectors;
-import java.util.stream.IntStream;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
-import org.springframework.data.domain.Sort.Direction;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionTemplate;
+import com.homecare.provider.v1.VerifyOfferingResponse;
+
+import lombok.RequiredArgsConstructor;
 import tools.jackson.databind.ObjectMapper;
 
 @Service
 @RequiredArgsConstructor
 public class CommerceDomainService {
 
-    private static final Logger log = LoggerFactory.getLogger(CommerceDomainService.class);
     public static final String EXCHANGE = DomainEventContracts.EXCHANGE;
 
     private final MerchantRepository merchantRepository;
@@ -113,22 +118,29 @@ public class CommerceDomainService {
     private final CommerceAppProperties appProperties;
     private final PartCompatibilityService partCompatibilityService;
     private final com.homecare.commerce.client.CommerceMediaAdapter commerceMediaAdapter;
+    private final InstallationRefundRepository installationRefundRepository;
 
     private MerchantEntity requireMerchant(UUID merchantId, UUID organizationId, String user, boolean admin) {
-        var merchant = merchantRepository.findById(merchantId).orElseThrow(() -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND));
-        if (!EntityStatus.ACTIVE.name().equals(merchant.getStatus())) throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN);
+        var merchant = merchantRepository.findById(merchantId)
+                .orElseThrow(() -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND));
+        if (!EntityStatus.ACTIVE.name().equals(merchant.getStatus()))
+            throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN);
         if (!admin && (organizationId == null || !organizationId.equals(merchant.getOrganizationId())
-                || !providerOrgClient.canOperate(organizationId, user))) throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN);
+                || !providerOrgClient.canOperate(organizationId, user)))
+            throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN);
         return merchant;
     }
 
     private Pageable pageRequest(int page, int size, String sort, boolean products) {
         PageResponse.validate(page, size);
         String[] parts = (sort == null ? "createdAt,desc" : sort).split(",");
-        var allowed = products ? Set.of("createdAt", "name", "unitPrice", "id") : Set.of("createdAt", "totalAmount", "id");
-        if (parts.length > 2 || !allowed.contains(parts[0])) throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
+        var allowed = products ? Set.of("createdAt", "name", "unitPrice", "id")
+                : Set.of("createdAt", "totalAmount", "id");
+        if (parts.length > 2 || !allowed.contains(parts[0]))
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
         String direction = parts.length == 2 ? parts[1] : "asc";
-        if (!Set.of("asc", "desc").contains(direction)) throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
+        if (!Set.of("asc", "desc").contains(direction))
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
         var order = Sort.by(Direction.fromString(direction), parts[0]);
         return PageRequest.of(page - 1, size, order.and(Sort.by("id")));
     }
@@ -143,21 +155,25 @@ public class CommerceDomainService {
     public PageResponse<ProductResponse> productsPage(String category, String q, UUID merchantId,
             Long minPrice, Long maxPrice, Boolean inStock, String sort, boolean includeInactive, int page, int size) {
         if ((minPrice != null && minPrice < 0) || (maxPrice != null && maxPrice < 0)
-                || (minPrice != null && maxPrice != null && minPrice > maxPrice)) throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
+                || (minPrice != null && maxPrice != null && minPrice > maxPrice))
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
         Pageable pageable = pageRequest(page, size, sort, true);
         var result = includeInactive
-                ? productRepository.searchIncludingInactive(category, q, merchantId, minPrice, maxPrice, inStock, pageable)
+                ? productRepository.searchIncludingInactive(category, q, merchantId, minPrice, maxPrice, inStock,
+                        pageable)
                 : productRepository.search(category, q, merchantId, minPrice, maxPrice, inStock, pageable);
         List<ProductEntity> content = result.getContent();
         if (content.isEmpty()) {
             return PageResponse.of(List.of(), page, size, result.getTotalElements());
         }
-        var merchantNames = merchantRepository.findAllById(content.stream().map(ProductEntity::getMerchantId).collect(Collectors.toSet()))
+        var merchantNames = merchantRepository
+                .findAllById(content.stream().map(ProductEntity::getMerchantId).collect(Collectors.toSet()))
                 .stream().collect(Collectors.toMap(MerchantEntity::getId, MerchantEntity::getName));
         var invByProduct = inventoryRepository.findByProductIdIn(content.stream().map(ProductEntity::getId).toList())
                 .stream().collect(Collectors.toMap(InventoryEntity::getProductId, i -> i));
         var items = content.stream()
-                .map(p -> toProductResponse(p, merchantNames.getOrDefault(p.getMerchantId(), "HomeCare Mall"), invByProduct.get(p.getId())))
+                .map(p -> toProductResponse(p, merchantNames.getOrDefault(p.getMerchantId(), "HomeCare Mall"),
+                        invByProduct.get(p.getId())))
                 .toList();
         return PageResponse.of(items, page, size, result.getTotalElements());
     }
@@ -192,7 +208,8 @@ public class CommerceDomainService {
 
     @Transactional(readOnly = true)
     public OrderResponse getOrderForPortal(ActorContext actor, UUID id) {
-        var order = orderRepository.findById(id).orElseThrow(() -> new DomainException(CommerceErrorCode.ORDER_NOT_FOUND));
+        var order = orderRepository.findById(id)
+                .orElseThrow(() -> new DomainException(CommerceErrorCode.ORDER_NOT_FOUND));
         MerchantEntity merchant = merchantRepository.findById(order.getMerchantId()).orElse(null);
         if (!accessPolicy.isOrderVisible(actor, order, merchant)) {
             throw new DomainException(CommerceErrorCode.ORDER_NOT_FOUND);
@@ -208,12 +225,14 @@ public class CommerceDomainService {
             if (!admin && !operator) {
                 throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN);
             }
-            var m = merchantRepository.findByOrganizationId(organizationId).orElseThrow(() -> new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN));
+            var m = merchantRepository.findByOrganizationId(organizationId)
+                    .orElseThrow(() -> new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN));
             requireMerchant(m.getId(), organizationId, user, admin);
             merchant = m.getId();
         }
         boolean orgOrAdminScope = admin || (operator && merchant != null);
-        var result = orderRepository.search(orgOrAdminScope ? null : user, merchant, status, q, pageRequest(page, size, sort, false));
+        var result = orderRepository.search(orgOrAdminScope ? null : user, merchant, status, q,
+                pageRequest(page, size, sort, false));
         List<OrderEntity> content = result.getContent();
         if (content.isEmpty()) {
             return PageResponse.of(List.of(), page, size, result.getTotalElements());
@@ -233,9 +252,12 @@ public class CommerceDomainService {
 
     @Transactional
     public ProductResponse saveProduct(UUID id, ProductInput input, ActorContext actor) {
-        var item = id == null ? new ProductEntity() : productRepository.findById(id).orElseThrow(() -> new DomainException(CommerceErrorCode.PRODUCT_NOT_FOUND));
+        var item = id == null ? new ProductEntity()
+                : productRepository.findById(id)
+                        .orElseThrow(() -> new DomainException(CommerceErrorCode.PRODUCT_NOT_FOUND));
         UUID merchantId = id == null ? input.merchantId() : item.getMerchantId();
-        if (merchantId == null) throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
+        if (merchantId == null)
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
         MerchantEntity merchant = merchantRepository.findById(merchantId)
                 .orElseThrow(() -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND));
         accessPolicy.assertCanManageCatalog(actor, merchant);
@@ -245,27 +267,45 @@ public class CommerceDomainService {
     private ProductResponse saveProductInternal(
             UUID id, ProductEntity item, MerchantEntity merchantEntity, ProductInput input, ActorContext actor) {
         UUID merchant = merchantEntity.getId();
-        if (input.merchantId() != null && !merchant.equals(input.merchantId())) throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
+        if (input.merchantId() != null && !merchant.equals(input.merchantId()))
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
         if (id == null) {
-            if (input.sku() == null || input.name() == null || input.category() == null || input.brand() == null || input.unitPrice() == null) throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
-            item.setId(UUID.randomUUID()); item.setMerchantId(merchant);
-            item.setStatus(EntityStatus.ACTIVE.name()); item.setProductType(ProductType.SMALL_PART.name()); item.setReturnWindowDays(7);
+            if (input.sku() == null || input.name() == null || input.category() == null || input.brand() == null
+                    || input.unitPrice() == null)
+                throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
+            item.setId(UUID.randomUUID());
+            item.setMerchantId(merchant);
+            item.setStatus(EntityStatus.ACTIVE.name());
+            item.setProductType(ProductType.SMALL_PART.name());
+            item.setReturnWindowDays(7);
             item.setModel(null);
             item.setDeviceEligibility(DeviceEligibility.NONE);
             item.setWarrantyStartTrigger(WarrantyStartTrigger.DELIVERY_DATE);
         }
-        if (input.sku() != null) item.setSku(input.sku());
-        if (input.name() != null) item.setName(input.name());
-        if (input.category() != null) item.setCategory(input.category());
-        if (input.brand() != null) item.setBrand(input.brand());
-        if (input.productType() != null) item.setProductType(input.productType().name());
-        if (input.warrantyMonths() != null) item.setWarrantyMonths(input.warrantyMonths());
-        if (input.returnWindowDays() != null) item.setReturnWindowDays(input.returnWindowDays());
-        if (input.description() != null) item.setDescription(input.description());
-        if (input.imageUrl() != null) item.setImageUrl(input.imageUrl());
-        if (input.unitPrice() != null) item.setUnitPrice(input.unitPrice());
-        if (input.status() != null) item.setStatus(input.status());
-        if (input.model() != null) item.setModel(normalizeOptionalModel(input.model()));
+        if (input.sku() != null)
+            item.setSku(input.sku());
+        if (input.name() != null)
+            item.setName(input.name());
+        if (input.category() != null)
+            item.setCategory(input.category());
+        if (input.brand() != null)
+            item.setBrand(input.brand());
+        if (input.productType() != null)
+            item.setProductType(input.productType().name());
+        if (input.warrantyMonths() != null)
+            item.setWarrantyMonths(input.warrantyMonths());
+        if (input.returnWindowDays() != null)
+            item.setReturnWindowDays(input.returnWindowDays());
+        if (input.description() != null)
+            item.setDescription(input.description());
+        if (input.imageUrl() != null)
+            item.setImageUrl(input.imageUrl());
+        if (input.unitPrice() != null)
+            item.setUnitPrice(input.unitPrice());
+        if (input.status() != null)
+            item.setStatus(input.status());
+        if (input.model() != null)
+            item.setModel(normalizeOptionalModel(input.model()));
         if (input.deviceEligibility() != null) {
             item.setDeviceEligibility(input.deviceEligibility());
         } else if (item.getDeviceEligibility() == null) {
@@ -283,47 +323,60 @@ public class CommerceDomainService {
             item.setDefaultInstallCategory(input.defaultInstallCategory().trim());
         }
         if (input.imageMediaId() != null) {
-            commerceMediaAdapter.attachOrReplaceProductImage(actor, merchantEntity, item, input.imageMediaId(), Instant.now());
+            commerceMediaAdapter.attachOrReplaceProductImage(actor, merchantEntity, item, input.imageMediaId(),
+                    Instant.now());
         }
         productRepository.saveAndFlush(item);
-        if (id == null) inventoryRepository.save(InventoryEntity.builder().id(UUID.randomUUID()).productId(item.getId()).build());
+        if (id == null)
+            inventoryRepository.save(InventoryEntity.builder().id(UUID.randomUUID()).productId(item.getId()).build());
         return toProductResponse(item);
     }
 
     @Transactional
     public void deleteProduct(UUID id, ActorContext actor) {
-        var item = productRepository.findById(id).orElseThrow(() -> new DomainException(CommerceErrorCode.PRODUCT_NOT_FOUND));
+        var item = productRepository.findById(id)
+                .orElseThrow(() -> new DomainException(CommerceErrorCode.PRODUCT_NOT_FOUND));
         MerchantEntity merchant = merchantRepository.findById(item.getMerchantId())
                 .orElseThrow(() -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND));
         accessPolicy.assertCanManageCatalog(actor, merchant);
-        item.setStatus(EntityStatus.INACTIVE.name()); productRepository.save(item);
+        item.setStatus(EntityStatus.INACTIVE.name());
+        productRepository.save(item);
     }
 
     @Transactional
     public ProductResponse updateInventory(UUID id, int quantity, ActorContext actor) {
-        if (quantity < 0) throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
-        var item = productRepository.findById(id).orElseThrow(() -> new DomainException(CommerceErrorCode.PRODUCT_NOT_FOUND));
+        if (quantity < 0)
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
+        var item = productRepository.findById(id)
+                .orElseThrow(() -> new DomainException(CommerceErrorCode.PRODUCT_NOT_FOUND));
         MerchantEntity merchant = merchantRepository.findById(item.getMerchantId())
                 .orElseThrow(() -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND));
         accessPolicy.assertCanManageCatalog(actor, merchant);
-        var inventory = inventoryRepository.lockByProductId(id).orElseThrow(() -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND));
-        inventory.setAvailableQty(quantity); inventoryRepository.save(inventory);
+        var inventory = inventoryRepository.lockByProductId(id)
+                .orElseThrow(() -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND));
+        inventory.setAvailableQty(quantity);
+        inventoryRepository.save(inventory);
         return toProductResponse(item);
     }
 
     @Transactional
     public OrderResponse cancelOrder(UUID id, ActorContext actor) {
-        var order = orderRepository.lockById(id).orElseThrow(() -> new DomainException(CommerceErrorCode.ORDER_NOT_FOUND));
+        var order = orderRepository.lockById(id)
+                .orElseThrow(() -> new DomainException(CommerceErrorCode.ORDER_NOT_FOUND));
         MerchantEntity merchant = merchantRepository.findById(order.getMerchantId()).orElse(null);
         accessPolicy.assertCanCancelOrder(actor, order, merchant);
         return cancelOrderInternal(order);
     }
 
     private OrderResponse cancelOrderInternal(OrderEntity order) {
-        if (OrderStatus.CANCELLED.name().equals(order.getStatus())) return toOrderResponse(order);
-        if (!OrderStatus.AWAITING_PAYMENT.name().equals(order.getStatus())) throw new DomainException(CommerceErrorCode.ORDER_INVALID_STATE);
+        if (OrderStatus.CANCELLED.name().equals(order.getStatus()))
+            return toOrderResponse(order);
+        if (!OrderStatus.AWAITING_PAYMENT.name().equals(order.getStatus()))
+            throw new DomainException(CommerceErrorCode.ORDER_INVALID_STATE);
         releaseReservations(order);
-        order.setStatus(OrderStatus.CANCELLED.name()); order.setUpdatedAt(Instant.now()); orderRepository.save(order);
+        order.setStatus(OrderStatus.CANCELLED.name());
+        order.setUpdatedAt(Instant.now());
+        orderRepository.save(order);
         publishDomainEvent(DomainEventContracts.ORDER_CANCELLED, order);
         return toOrderResponse(order);
     }
@@ -331,9 +384,13 @@ public class CommerceDomainService {
     @Transactional
     public void expireOrder(UUID id, Instant now) {
         var order = orderRepository.lockById(id).orElse(null);
-        if (order == null || !OrderStatus.AWAITING_PAYMENT.name().equals(order.getStatus()) || order.getQuoteExpiresAt().isAfter(now)) return;
+        if (order == null || !OrderStatus.AWAITING_PAYMENT.name().equals(order.getStatus())
+                || order.getQuoteExpiresAt().isAfter(now))
+            return;
         releaseReservations(order);
-        order.setStatus(OrderStatus.CANCELLED.name()); order.setUpdatedAt(now); orderRepository.save(order);
+        order.setStatus(OrderStatus.CANCELLED.name());
+        order.setUpdatedAt(now);
+        orderRepository.save(order);
         publishDomainEvent(DomainEventContracts.ORDER_CANCELLED, order);
     }
 
@@ -343,12 +400,15 @@ public class CommerceDomainService {
                 .sorted(Comparator.comparing(InventoryReservationEntity::getProductId))
                 .toList();
         for (var reservation : reservations) {
-            if (!EntityStatus.ACTIVE.name().equals(reservation.getStatus())) continue;
+            if (!EntityStatus.ACTIVE.name().equals(reservation.getStatus()))
+                continue;
             var inventory = inventoryRepository.lockByProductId(reservation.getProductId()).orElseThrow();
             inventory.setAvailableQty(Math.addExact(inventory.getAvailableQty(), reservation.getQuantity()));
             inventory.setReservedQty(inventory.getReservedQty() - reservation.getQuantity());
             inventoryRepository.save(inventory);
-            reservation.setStatus("RELEASED"); reservation.setResolvedAt(Instant.now()); reservationRepository.save(reservation);
+            reservation.setStatus("RELEASED");
+            reservation.setResolvedAt(Instant.now());
+            reservationRepository.save(reservation);
         }
     }
 
@@ -392,14 +452,31 @@ public class CommerceDomainService {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
                     "Installation is not available for the selected offering.");
         }
+        UUID resolvedInstallProviderId = null;
+        if (installationOffering != null) {
+            if (!Boolean.TRUE.equals(request.installConsentAccepted())) {
+                throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                        "Buyer consent to installation provider and price is required before checkout.");
+            }
+            if (installationOffering.getProviderId() == null || installationOffering.getProviderId().isBlank()) {
+                throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                        "Selected installation offering has no valid provider.");
+            }
+            resolvedInstallProviderId = UUID.fromString(installationOffering.getProviderId());
+            if (request.installProviderId() != null && !request.installProviderId().equals(resolvedInstallProviderId)) {
+                throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                        "Selected installation provider does not match offering provider.");
+            }
+        }
         String canonicalShippingAddress = resolvedAddress != null
                 ? resolvedAddress.formattedAddress()
                 : request.shippingAddress().trim();
 
+        final UUID finalInstallProviderId = resolvedInstallProviderId;
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
         return tx.execute(status -> createOrderInTx(
                 buyerProfileId, buyerName, request, resolvedAddress, resolvedServiceAddress,
-                installationOffering, canonicalShippingAddress));
+                installationOffering, finalInstallProviderId, canonicalShippingAddress));
     }
 
     private OrderResponse createOrderInTx(
@@ -409,6 +486,7 @@ public class CommerceDomainService {
             HouseholdAddressClient.ResolvedShippingAddress resolvedAddress,
             HouseholdAddressClient.ResolvedShippingAddress resolvedServiceAddress,
             VerifyOfferingResponse installationOffering,
+            UUID installProviderId,
             String canonicalShippingAddress) {
         Set<UUID> merchantIds = new HashSet<>();
         long total = 0L;
@@ -430,7 +508,8 @@ public class CommerceDomainService {
             ProductEntity product = productRepository.findById(productId)
                     .orElseThrow(() -> new DomainException(
                             CommerceErrorCode.PRODUCT_NOT_FOUND, "Product not found: " + productId));
-            if (!EntityStatus.ACTIVE.name().equals(product.getStatus())) throw new DomainException(CommerceErrorCode.PRODUCT_NOT_FOUND);
+            if (!EntityStatus.ACTIVE.name().equals(product.getStatus()))
+                throw new DomainException(CommerceErrorCode.PRODUCT_NOT_FOUND);
             if (product.isInstallable()) {
                 installableSkuCount++;
             }
@@ -438,9 +517,21 @@ public class CommerceDomainService {
             if (merchantIds.size() > 1) {
                 throw new DomainException(CommerceErrorCode.MIXED_MERCHANT_ORDER);
             }
-            if (request.installOfferingId() != null && installableSkuCount != 1) {
-                throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
-                        "Installation is available for exactly one installable product SKU.");
+            if (request.installOfferingId() != null) {
+                if (installableSkuCount != 1) {
+                    throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                            "Installation is available for exactly one installable product SKU.");
+                }
+                if (product.isInstallable() && quantity != 1) {
+                    throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                            "PRODUCT + INSTALLATION checkout is restricted to quantity 1 in v0.2.");
+                }
+                if (product.isInstallable()
+                        && !providerOfferingClient.isInstallProviderAffiliated(
+                                product.getMerchantId(), installProviderId)) {
+                    throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                            "Selected installation provider is neither the merchant organization nor an affiliated service partner.");
+                }
             }
             UUID targetDeviceId = request.items().stream()
                     .filter(item -> item.productId().equals(product.getId()))
@@ -448,14 +539,32 @@ public class CommerceDomainService {
                     .filter(java.util.Objects::nonNull)
                     .findFirst()
                     .orElse(null);
+            String resolvedCompatibilityStatus = null;
+            boolean resolvedCompatibilityAcknowledged = false;
             if (targetDeviceId != null) {
-                HouseholdAddressClient.ResolvedDevice device =
-                        householdAddressClient.verifyDevice(targetDeviceId, buyerProfileId);
+                HouseholdAddressClient.ResolvedDevice device = householdAddressClient.verifyDevice(targetDeviceId,
+                        buyerProfileId);
                 var compatibility = partCompatibilityService.resolve(
                         product.getId(), device.deviceType(), device.brand(), device.model());
-                if (compatibility.status() == com.homecare.commerce.entity.PartCompatibilityEntity.CompatibilityStatus.INCOMPATIBLE) {
+                if (compatibility
+                        .status() == com.homecare.commerce.entity.PartCompatibilityEntity.CompatibilityStatus.INCOMPATIBLE) {
                     throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
                             "Target device is incompatible with the selected part.");
+                }
+                resolvedCompatibilityStatus = compatibility.status().name();
+                if (compatibility
+                        .status() == com.homecare.commerce.entity.PartCompatibilityEntity.CompatibilityStatus.UNKNOWN) {
+                    boolean acknowledged = request.items().stream()
+                            .filter(item -> item.productId().equals(product.getId()))
+                            .map(OrderLineRequest::acknowledgeUnknownCompatibility)
+                            .filter(Boolean.TRUE::equals)
+                            .findFirst()
+                            .orElse(false);
+                    if (!acknowledged) {
+                        throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                                "Part compatibility is UNKNOWN; explicit buyer risk acknowledgement is required before checkout.");
+                    }
+                    resolvedCompatibilityAcknowledged = true;
                 }
             }
             String partSource = request.items().stream()
@@ -506,6 +615,8 @@ public class CommerceDomainService {
                     .unitPrice(product.getUnitPrice())
                     .lineTotal(lineTotal)
                     .fulfillmentStatus("PENDING")
+                    .compatibilityStatus(resolvedCompatibilityStatus)
+                    .compatibilityAcknowledged(resolvedCompatibilityAcknowledged)
                     .build());
         }
 
@@ -527,6 +638,14 @@ public class CommerceDomainService {
                 .shippingLatitude(resolvedAddress != null ? resolvedAddress.latitude() : null)
                 .shippingLongitude(resolvedAddress != null ? resolvedAddress.longitude() : null)
                 .installOfferingId(request.installOfferingId())
+                .bookingId(request.bookingId())
+                .installProviderId(installProviderId)
+                .installConsentAccepted(Boolean.TRUE.equals(request.installConsentAccepted()))
+                .installConsentVersion(request.installOfferingId() != null
+                        ? (request.installConsentVersion() != null && !request.installConsentVersion().isBlank()
+                                ? request.installConsentVersion().trim()
+                                : "v0.2-d01")
+                        : null)
                 .serviceAddressId(resolvedServiceAddress != null ? resolvedServiceAddress.addressId() : null)
                 .preferredInstallStart(request.preferredInstallStart())
                 .installAmount(installationOffering != null ? installationOffering.getBasePrice() : 0L)
@@ -612,7 +731,9 @@ public class CommerceDomainService {
             return Map.of("RspCode", "04", "Message", "Invalid Amount");
         }
         OrderEntity order = orderRepository.lockById(attempt.getOrderId()).orElseThrow();
-        if (!OrderStatus.AWAITING_PAYMENT.name().equals(order.getStatus()) || !order.getQuoteExpiresAt().isAfter(Instant.now())) return Map.of("RspCode", "02", "Message", "Order no longer payable");
+        if (!OrderStatus.AWAITING_PAYMENT.name().equals(order.getStatus())
+                || !order.getQuoteExpiresAt().isAfter(Instant.now()))
+            return Map.of("RspCode", "02", "Message", "Order no longer payable");
         Instant now = Instant.now();
         attempt.setResponseCode(rspCode);
         attempt.setUpdatedAt(now);
@@ -680,29 +801,129 @@ public class CommerceDomainService {
         if (order.getInstallOfferingId() != null && installationLine != null
                 && componentSnapshotRepository.findByOrderLineIdAndComponentType(
                         installationLine.getId(), "INSTALLATION").isEmpty()) {
+            Instant consentTime = Instant.now();
             componentSnapshotRepository.save(OrderComponentSnapshotEntity.builder()
                     .id(UUID.randomUUID())
                     .orderId(order.getId())
                     .orderLineId(installationLine.getId())
                     .componentType("INSTALLATION")
+                    .providerId(order.getInstallProviderId())
                     .serviceOfferingId(order.getInstallOfferingId())
                     .allocatedGrossAmount(order.getInstallAmount())
                     .allocatedDiscountAmount(0L)
                     .refundableRemainingAmount(order.getInstallAmount())
                     .policyVersion("MVP-2-v1")
-                    .createdAt(Instant.now())
+                    .providerConsentAccepted(order.isInstallConsentAccepted())
+                    .consentRecordedAt(consentTime)
+                    .consentVersion(order.getInstallConsentVersion() != null
+                            ? order.getInstallConsentVersion()
+                            : "v0.2-d01")
+                    .createdAt(consentTime)
                     .build());
-            publishInstallationRequestedEvent(order, installationLine, Instant.now());
+            publishInstallationRequestedEvent(order, installationLine, consentTime);
         }
+    }
+
+    @Transactional
+    public OrderResponse respondInstallationProviderConsent(
+            String buyerProfileId,
+            UUID orderId,
+            UpdateInstallationConsentRequest request) {
+        OrderEntity order = requireOwnedOrder(buyerProfileId, orderId);
+        if (order.getInstallOfferingId() == null) {
+            throw new DomainException(CommerceErrorCode.ORDER_INVALID_STATE,
+                    "Order does not include an installation component.");
+        }
+        OrderLineEntity installLine = orderLineRepository.findByOrderId(orderId).stream()
+                .filter(l -> productRepository.findById(l.getProductId()).map(ProductEntity::isInstallable)
+                        .orElse(false))
+                .findFirst()
+                .orElseThrow(() -> new DomainException(CommerceErrorCode.ORDER_LINE_NOT_FOUND));
+        var installSnapshot = componentSnapshotRepository
+                .lockByOrderLineIdAndComponentType(installLine.getId(), "INSTALLATION")
+                .orElse(null);
+
+        if (!request.accepted()) {
+            // Buyer declines replacement -> resolve ONLY unused installation component
+            // independently; keep product order intact.
+            if (installSnapshot != null && installSnapshot.getRefundableRemainingAmount() > 0) {
+                long refundAmount = installSnapshot.getRefundableRemainingAmount();
+                Instant refundNow = Instant.now();
+                installSnapshot.setRefundableRemainingAmount(0L);
+                installSnapshot.setProviderConsentAccepted(false);
+                componentSnapshotRepository.save(installSnapshot);
+                UUID refundEventId = UUID.randomUUID();
+                installationRefundRepository.save(InstallationRefundEntity.builder()
+                        .id(UUID.randomUUID())
+                        .eventId(refundEventId)
+                        .orderId(orderId)
+                        .orderLineId(installLine.getId())
+                        .amount(refundAmount)
+                        .status("MANUAL_PENDING")
+                        .createdAt(refundNow)
+                        .build());
+                Map<String, Object> cancelData = new LinkedHashMap<>();
+                cancelData.put("orderId", orderId);
+                cancelData.put("orderLineId", installLine.getId());
+                cancelData.put("reason", "BUYER_DECLINED_PROVIDER_CHANGE");
+                cancelData.put("amount", refundAmount);
+                saveOutbox(refundEventId, "CustomerOrder", orderId,
+                        "INSTALLATION_CANCELLED", cancelData, refundNow);
+            }
+            order.setInstallConsentAccepted(false);
+            order.setUpdatedAt(Instant.now());
+            orderRepository.save(order);
+            return toOrderResponse(order);
+        }
+
+        UUID nextOfferingId = request.newInstallOfferingId() != null
+                ? request.newInstallOfferingId()
+                : order.getInstallOfferingId();
+        VerifyOfferingResponse verified = providerOfferingClient.verify(nextOfferingId);
+        if (!verified.getActive() || verified.getProviderId() == null || verified.getProviderId().isBlank()) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "Replacement installation offering is unavailable.");
+        }
+        UUID nextProviderId = UUID.fromString(verified.getProviderId());
+        if (request.newProviderId() != null && !request.newProviderId().equals(nextProviderId)) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "Replacement provider mismatch.");
+        }
+        if (!providerOfferingClient.isInstallProviderAffiliated(order.getMerchantId(), nextProviderId)) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "Replacement installation provider is not affiliated with merchant.");
+        }
+        Instant now = Instant.now();
+        String version = request.consentVersion() != null && !request.consentVersion().isBlank()
+                ? request.consentVersion().trim()
+                : "v0.2-d01-renewed";
+        order.setInstallOfferingId(nextOfferingId);
+        order.setInstallProviderId(nextProviderId);
+        order.setInstallConsentAccepted(true);
+        order.setInstallConsentVersion(version);
+        order.setUpdatedAt(now);
+        orderRepository.save(order);
+        if (installSnapshot != null) {
+            installSnapshot.setProviderId(nextProviderId);
+            installSnapshot.setServiceOfferingId(nextOfferingId);
+            installSnapshot.setProviderConsentAccepted(true);
+            installSnapshot.setConsentRecordedAt(now);
+            installSnapshot.setConsentVersion(version);
+            componentSnapshotRepository.save(installSnapshot);
+        }
+        return toOrderResponse(order);
     }
 
     private void publishInstallationRequestedEvent(OrderEntity order, OrderLineEntity line, Instant now) {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("orderId", order.getId());
         data.put("orderLineId", line.getId());
+        data.put("unitKey", line.getId() + ":1");
+        data.put("dependencyType", "ORDER_INSTALL");
         data.put("targetDeviceId", line.getTargetDeviceId());
         data.put("buyerProfileId", order.getBuyerProfileId());
         data.put("buyerName", order.getBuyerName());
+        data.put("installProviderId", order.getInstallProviderId());
         data.put("serviceOfferingId", order.getInstallOfferingId());
         data.put("serviceAddressId", order.getServiceAddressId());
         data.put("preferredInstallStart", order.getPreferredInstallStart());
@@ -725,11 +946,20 @@ public class CommerceDomainService {
 
     @Transactional
     public OrderResponse fulfillOrderLine(ActorContext actor, UUID orderId, UUID lineId) {
+        return fulfillOrderLine(actor, orderId, lineId, null);
+    }
+
+    @Transactional
+    public OrderResponse fulfillOrderLine(
+            ActorContext actor,
+            UUID orderId,
+            UUID lineId,
+            FulfillOrderLineRequest request) {
         OrderEntity order = orderRepository.lockById(orderId)
                 .orElseThrow(() -> new DomainException(CommerceErrorCode.ORDER_NOT_FOUND));
         MerchantEntity merchant = merchantRepository.findById(order.getMerchantId()).orElse(null);
         accessPolicy.assertCanFulfillOrder(actor, merchant);
-        return fulfillOrderLineInternal(order, lineId);
+        return fulfillOrderLineInternal(order, lineId, request);
     }
 
     @Transactional
@@ -742,40 +972,128 @@ public class CommerceDomainService {
         OrderEntity order = orderRepository.lockById(orderId)
                 .orElseThrow(() -> new DomainException(CommerceErrorCode.ORDER_NOT_FOUND));
         verifyActiveMerchantScope(actorProfileId, order, orgIdHeader, isGlobalAdmin);
-        return fulfillOrderLineInternal(order, lineId);
+        return fulfillOrderLineInternal(order, lineId, null);
     }
 
-    private OrderResponse fulfillOrderLineInternal(OrderEntity order, UUID lineId) {
+    private OrderResponse fulfillOrderLineInternal(
+            OrderEntity order,
+            UUID lineId,
+            FulfillOrderLineRequest request) {
         UUID orderId = order.getId();
         OrderLineEntity line = orderLineRepository.findById(lineId)
                 .orElseThrow(() -> new DomainException(CommerceErrorCode.ORDER_LINE_NOT_FOUND));
         if (!line.getOrderId().equals(orderId)) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
         }
-        if (!"PAID".equals(order.getPaymentStatus()) || !"PENDING".equals(line.getFulfillmentStatus())) {
+        boolean deliverableStatus = "PENDING".equals(line.getFulfillmentStatus())
+                || "PARTIALLY_DELIVERED".equals(line.getFulfillmentStatus());
+        if (!"PAID".equals(order.getPaymentStatus()) || !deliverableStatus) {
             throw new DomainException(CommerceErrorCode.ORDER_INVALID_STATE,
-                    "Order must be paid and order line must be PENDING.");
+                    "Order must be paid and order line must be PENDING or PARTIALLY_DELIVERED.");
         }
+
+        List<String> existingUnitKeys = parseUnitKeys(line.getDeliveredUnitKeys());
+        Set<String> deliveredSet = new LinkedHashSet<>(existingUnitKeys);
+        int alreadyDelivered = Math.max(line.getDeliveredQuantity(), deliveredSet.size());
+        int remaining = line.getQuantity() - alreadyDelivered;
+        if (remaining <= 0) {
+            throw new DomainException(CommerceErrorCode.ORDER_INVALID_STATE,
+                    "Order line is already fully delivered.");
+        }
+
+        List<String> newlyDeliveredKeys = resolveNewlyDeliveredUnitKeys(line, deliveredSet, remaining, request);
+        deliveredSet.addAll(newlyDeliveredKeys);
+        int totalDelivered = deliveredSet.size();
+
         Instant now = Instant.now();
-        line.setFulfillmentStatus("DELIVERED");
-        line.setDeliveredAt(now);
+        line.setDeliveredQuantity(totalDelivered);
+        line.setDeliveredUnitKeys(String.join(",", deliveredSet));
+        if (totalDelivered >= line.getQuantity()) {
+            line.setFulfillmentStatus("DELIVERED");
+            line.setDeliveredAt(now);
+        } else {
+            line.setFulfillmentStatus("PARTIALLY_DELIVERED");
+        }
         orderLineRepository.save(line);
 
         ProductEntity product = productRepository.findById(line.getProductId()).orElse(null);
         String merchantName = merchantRepository.findById(order.getMerchantId())
                 .map(MerchantEntity::getName)
                 .orElse("Cửa hàng HomeCare");
-        publishOrderLineDeliveredEvent(order, line, product, merchantName, now);
+        publishOrderLineDeliveredEvent(order, line, product, merchantName, newlyDeliveredKeys, now);
 
         boolean allDelivered = orderLineRepository.findByOrderId(orderId)
                 .stream()
                 .allMatch(l -> "DELIVERED".equals(l.getFulfillmentStatus()));
-        if (allDelivered) {
-            order.setStatus("DELIVERED");
-            order.setUpdatedAt(now);
-            orderRepository.save(order);
-        }
+        order.setStatus(allDelivered ? "DELIVERED" : "PARTIALLY_DELIVERED");
+        order.setUpdatedAt(now);
+        orderRepository.save(order);
         return toOrderResponse(order);
+    }
+
+    private static List<String> parseUnitKeys(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return List.of();
+        }
+        return Arrays.stream(raw.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .toList();
+    }
+
+    private static List<String> resolveNewlyDeliveredUnitKeys(
+            OrderLineEntity line,
+            Set<String> alreadyDelivered,
+            int remaining,
+            FulfillOrderLineRequest request) {
+        String prefix = line.getId() + ":";
+        if (request != null && request.unitKeys() != null && !request.unitKeys().isEmpty()) {
+            List<String> requested = request.unitKeys().stream()
+                    .filter(Objects::nonNull)
+                    .map(String::trim)
+                    .filter(s -> !s.isEmpty())
+                    .distinct()
+                    .toList();
+            if (requested.isEmpty() || requested.size() > remaining) {
+                throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                        "Delivered unitKeys count must be between 1 and " + remaining);
+            }
+            for (String key : requested) {
+                if (!key.startsWith(prefix)) {
+                    throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                            "Invalid unitKey for order line: " + key);
+                }
+                int idx;
+                try {
+                    idx = Integer.parseInt(key.substring(prefix.length()));
+                } catch (NumberFormatException ex) {
+                    throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                            "Invalid unitKey index: " + key);
+                }
+                if (idx < 1 || idx > line.getQuantity()) {
+                    throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                            "Unit index out of line quantity range: " + key);
+                }
+                if (alreadyDelivered.contains(key)) {
+                    throw new DomainException(CommerceErrorCode.ORDER_INVALID_STATE,
+                            "Unit already delivered: " + key);
+                }
+            }
+            return requested;
+        }
+        int count = (request != null && request.quantity() != null) ? request.quantity() : remaining;
+        if (count <= 0 || count > remaining) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "Delivery quantity must be between 1 and " + remaining);
+        }
+        List<String> picked = new ArrayList<>(count);
+        for (int i = 1; i <= line.getQuantity() && picked.size() < count; i++) {
+            String candidate = prefix + i;
+            if (!alreadyDelivered.contains(candidate)) {
+                picked.add(candidate);
+            }
+        }
+        return picked;
     }
 
     @Transactional
@@ -804,15 +1122,19 @@ public class CommerceDomainService {
         if (!line.getOrderId().equals(orderId)) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
         }
-        if (!"DELIVERED".equals(line.getFulfillmentStatus())) {
+        boolean isLineDelivered = "DELIVERED".equals(line.getFulfillmentStatus())
+                || "PARTIALLY_DELIVERED".equals(line.getFulfillmentStatus())
+                || "PARTIALLY_RETURNED".equals(line.getFulfillmentStatus());
+        if (!isLineDelivered) {
             throw new DomainException(CommerceErrorCode.ORDER_LINE_NOT_DELIVERED);
         }
+        int deliveredLimit = line.getDeliveredQuantity() > 0 ? line.getDeliveredQuantity() : line.getQuantity();
         int existingReturnedQty = returnRequestRepository.findByOrderIdOrderByCreatedAtDesc(orderId)
                 .stream()
                 .filter(r -> lineId.equals(r.getOrderLineId()) && !"REJECTED".equalsIgnoreCase(r.getStatus()))
                 .mapToInt(OrderReturnRequestEntity::getQuantity)
                 .sum();
-        if (request.quantity() <= 0 || existingReturnedQty + request.quantity() > line.getQuantity()) {
+        if (request.quantity() <= 0 || existingReturnedQty + request.quantity() > deliveredLimit) {
             throw new DomainException(CommerceErrorCode.RETURN_QUANTITY_EXCEEDED);
         }
         ProductEntity product = productRepository.findById(line.getProductId())
@@ -888,7 +1210,7 @@ public class CommerceDomainService {
         return resolveOrderReturnRequest(actorProfileId, orderId, returnId, request, orgIdHeader, orgIdHeader == null);
     }
 
-        @Transactional
+    @Transactional
     public OrderReturnResponse resolveOrderReturnRequest(
             ActorContext actor,
             UUID orderId,
@@ -951,7 +1273,20 @@ public class CommerceDomainService {
         if ("APPROVE".equals(action) || "APPROVED".equals(action)) {
             OrderLineEntity line = orderLineRepository.findById(ret.getOrderLineId()).orElseThrow();
             if ("REFUND".equalsIgnoreCase(ret.getReturnType())) {
-                line.setFulfillmentStatus("RETURNED");
+                int deliveredLimit = line.getDeliveredQuantity() > 0 ? line.getDeliveredQuantity() : line.getQuantity();
+                int priorReturned = returnRequestRepository.findByOrderIdOrderByCreatedAtDesc(orderId)
+                        .stream()
+                        .filter(r -> line.getId().equals(r.getOrderLineId())
+                                && !r.getId().equals(ret.getId())
+                                && ("APPROVED_PENDING_MANUAL_REFUND".equalsIgnoreCase(r.getStatus())
+                                        || "REFUND_FAILED".equalsIgnoreCase(r.getStatus())
+                                        || "REFUNDED".equalsIgnoreCase(r.getStatus())
+                                        || "APPROVED".equalsIgnoreCase(r.getStatus())))
+                        .mapToInt(OrderReturnRequestEntity::getQuantity)
+                        .sum();
+                line.setFulfillmentStatus(priorReturned + ret.getQuantity() >= deliveredLimit
+                        ? "RETURNED"
+                        : "PARTIALLY_RETURNED");
                 if (!ret.isRestocked()) {
                     inventoryRepository.lockByProductId(ret.getProductId()).ifPresent(inv -> {
                         inv.setAvailableQty(inv.getAvailableQty() + ret.getQuantity());
@@ -961,7 +1296,19 @@ public class CommerceDomainService {
                 }
                 boolean refundEnabled = appProperties.getVnpay().isRefundEnabled();
                 ret.setStatus(refundEnabled ? "REFUND_FAILED" : "APPROVED_PENDING_MANUAL_REFUND");
-                long refundAmount = line.getUnitPrice() * ret.getQuantity();
+                long refundAmount = Math.multiplyExact(line.getUnitPrice(), (long) ret.getQuantity());
+                var productSnapshotOpt = componentSnapshotRepository
+                        .lockByOrderLineIdAndComponentType(line.getId(), "PRODUCT");
+                if (productSnapshotOpt.isPresent()) {
+                    OrderComponentSnapshotEntity productSnapshot = productSnapshotOpt.get();
+                    if (refundAmount > productSnapshot.getRefundableRemainingAmount()) {
+                        throw new DomainException(CommerceErrorCode.RETURN_QUANTITY_EXCEEDED,
+                                "Refund amount exceeds remaining refundable product component balance.");
+                    }
+                    productSnapshot.setRefundableRemainingAmount(
+                            productSnapshot.getRefundableRemainingAmount() - refundAmount);
+                    componentSnapshotRepository.save(productSnapshot);
+                }
                 PaymentAttemptEntity paidAttempt = paymentAttemptRepository
                         .findByOrderIdOrderByCreatedAtDesc(orderId)
                         .stream()
@@ -1074,9 +1421,12 @@ public class CommerceDomainService {
     private void publishRefundSucceededEvent(OrderEntity order, OrderReturnRequestEntity ret, Instant now) {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("orderId", order.getId().toString());
+        data.put("orderLineId", ret.getOrderLineId().toString());
         data.put("returnId", ret.getId().toString());
         data.put("buyerProfileId", order.getBuyerProfileId());
         data.put("productId", ret.getProductId().toString());
+        data.put("quantity", ret.getQuantity());
+        data.put("returnType", ret.getReturnType());
         saveOutbox(
                 UUID.randomUUID(),
                 "CustomerOrder",
@@ -1102,12 +1452,15 @@ public class CommerceDomainService {
             return PageResponse.of(List.of(), page, size, 0L);
         }
         accessPolicy.assertCanReadMerchantReturns(actor, merchant);
-        Pageable pageable = PageRequest.of(page - 1, size, Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by("id")));
+        Pageable pageable = PageRequest.of(page - 1, size,
+                Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by("id")));
         String normalizedStatus = status != null && !status.isBlank() ? status.trim().toUpperCase() : null;
         var result = normalizedStatus != null
-                ? returnRequestRepository.findByOrganizationIdAndStatus(actor.organizationId(), normalizedStatus, pageable)
+                ? returnRequestRepository.findByOrganizationIdAndStatus(actor.organizationId(), normalizedStatus,
+                        pageable)
                 : returnRequestRepository.findByOrganizationId(actor.organizationId(), pageable);
-        return PageResponse.of(result.map(this::toOrderReturnResponse).getContent(), page, size, result.getTotalElements());
+        return PageResponse.of(result.map(this::toOrderReturnResponse).getContent(), page, size,
+                result.getTotalElements());
     }
 
     @Transactional(readOnly = true)
@@ -1120,9 +1473,11 @@ public class CommerceDomainService {
         if (!accessPolicy.canListOrderReturns(actor, order, merchant)) {
             throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN);
         }
-        Pageable pageable = PageRequest.of(page - 1, size, Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by("id")));
+        Pageable pageable = PageRequest.of(page - 1, size,
+                Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by("id")));
         var result = returnRequestRepository.findByOrderId(orderId, pageable);
-        return PageResponse.of(result.map(this::toOrderReturnResponse).getContent(), page, size, result.getTotalElements());
+        return PageResponse.of(result.map(this::toOrderReturnResponse).getContent(), page, size,
+                result.getTotalElements());
     }
 
     @Transactional(readOnly = true)
@@ -1188,6 +1543,7 @@ public class CommerceDomainService {
             OrderLineEntity line,
             ProductEntity product,
             String merchantName,
+            List<String> unitKeys,
             Instant now) {
         UUID eventId = UUID.randomUUID();
         String eventType = DomainEventContracts.ORDER_LINE_DELIVERED;
@@ -1203,10 +1559,7 @@ public class CommerceDomainService {
                 : WarrantyStartTrigger.DELIVERY_DATE.name();
         int warrantyMonths = product != null ? product.getWarrantyMonths() : 0;
         int returnWindowDays = product != null ? product.getReturnWindowDays() : 7;
-        int quantityDelivered = Math.max(0, line.getQuantity());
-        List<String> unitKeys = IntStream.rangeClosed(1, quantityDelivered)
-                .mapToObj(unitIndex -> line.getId() + ":" + unitIndex)
-                .toList();
+        int quantityDelivered = unitKeys != null ? unitKeys.size() : 0;
         String deliveredAt = line.getDeliveredAt() != null ? line.getDeliveredAt().toString() : now.toString();
 
         Map<String, Object> data = new LinkedHashMap<>();
@@ -1368,7 +1721,11 @@ public class CommerceDomainService {
                         l.getUnitPrice(),
                         l.getLineTotal(),
                         l.getFulfillmentStatus(),
-                        l.getTargetDeviceId()))
+                        l.getTargetDeviceId(),
+                        l.getDeliveredQuantity(),
+                        parseUnitKeys(l.getDeliveredUnitKeys()),
+                        l.getCompatibilityStatus(),
+                        l.isCompatibilityAcknowledged()))
                 .toList();
         List<PaymentAttemptResponse> attempts = paymentAttempts
                 .stream()
@@ -1389,18 +1746,19 @@ public class CommerceDomainService {
                 o.getUpdatedAt(),
                 lines,
                 attempts,
-                o.getShippingAddressId() == null ? null : new ShippingAddressSnapshotResponse(
-                        o.getShippingAddressId(),
-                        o.getShippingRecipientName(),
-                        o.getShippingPhone(),
-                        o.getShippingAddressLine(),
-                        o.getShippingWardCode(),
-                        o.getShippingWardName(),
-                        o.getShippingProvinceCode(),
-                        o.getShippingProvinceName(),
-                        o.getShippingFormattedAddress(),
-                        o.getShippingLatitude(),
-                        o.getShippingLongitude()));
+                o.getShippingAddressId() == null ? null
+                        : new ShippingAddressSnapshotResponse(
+                                o.getShippingAddressId(),
+                                o.getShippingRecipientName(),
+                                o.getShippingPhone(),
+                                o.getShippingAddressLine(),
+                                o.getShippingWardCode(),
+                                o.getShippingWardName(),
+                                o.getShippingProvinceCode(),
+                                o.getShippingProvinceName(),
+                                o.getShippingFormattedAddress(),
+                                o.getShippingLatitude(),
+                                o.getShippingLongitude()));
     }
 
     private PaymentAttemptResponse toPaymentAttemptResponse(PaymentAttemptEntity a) {

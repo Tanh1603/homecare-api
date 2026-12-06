@@ -142,6 +142,50 @@ public class OrganizationController {
             @NotBlank String taxCode,
             @NotBlank String identityEvidenceRefs) {}
 
+    public record UpgradeOrganizationTypeRequest(
+            @NotNull com.homecare.provider.organization.entity.OrganizationType targetType) {}
+
+    @PostMapping("/{id}/upgrade-type")
+    public ResponseEntity<ApiResponse<OrganizationResponse>> upgradeOrganizationType(
+            @PathVariable UUID id,
+            @RequestHeader(value = HttpHeaders.IF_MATCH, required = false) String ifMatch,
+            @AuthenticationPrincipal Jwt jwt,
+            @Valid @RequestBody UpgradeOrganizationTypeRequest request,
+            HttpServletRequest httpRequest) {
+        OrganizationResponse updated = organizationService.requestTypeUpgrade(
+                id, jwt.getSubject(), request.targetType(), ifMatch);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.ETAG, EtagSupport.format(updated.version()))
+                .body(responseFactory.ok(ApiMessages.UPDATED, updated, httpRequest));
+    }
+
+    @GetMapping("/{id}/install-affiliations")
+    public ResponseEntity<ApiResponse<java.util.List<com.homecare.provider.organization.dto.OrganizationDtos.InstallAffiliationResponse>>> listInstallAffiliations(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal Jwt jwt,
+            HttpServletRequest httpRequest) {
+        boolean isAdmin = SupabaseJwtConverterSupport.hasAnyRoleOrPermission(
+                jwt, new String[]{RbacConstants.ROLE_ADMIN}, RbacConstants.PERM_ORGANIZATION_REVIEW, RbacConstants.PERM_ADMIN_ALL);
+        return ResponseEntity.ok(responseFactory.ok(
+                ApiMessages.RETRIEVED,
+                organizationService.listInstallAffiliations(id, jwt.getSubject(), isAdmin),
+                httpRequest));
+    }
+
+    @PostMapping("/{id}/install-affiliations")
+    public ResponseEntity<ApiResponse<com.homecare.provider.organization.dto.OrganizationDtos.InstallAffiliationResponse>> createInstallAffiliation(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal Jwt jwt,
+            @Valid @RequestBody com.homecare.provider.organization.dto.OrganizationDtos.CreateInstallAffiliationRequest request,
+            HttpServletRequest httpRequest) {
+        boolean isAdmin = SupabaseJwtConverterSupport.hasAnyRoleOrPermission(
+                jwt, new String[]{RbacConstants.ROLE_ADMIN}, RbacConstants.PERM_ORGANIZATION_REVIEW, RbacConstants.PERM_ADMIN_ALL);
+        var created = organizationService.createInstallAffiliation(
+                id, jwt.getSubject(), isAdmin, request.serviceOrgId());
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(responseFactory.created(ApiMessages.CREATED, created, httpRequest));
+    }
+
     @PostMapping("/{id}/upgrade-legal-entity")
     public ResponseEntity<ApiResponse<OrganizationResponse>> upgradeLegalEntity(
             @PathVariable UUID id,

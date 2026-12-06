@@ -70,6 +70,12 @@ public class BookingEntity {
     @Column(name = "order_line_id")
     private UUID orderLineId;
 
+    @Column(name = "unit_key", length = 128)
+    private String unitKey;
+
+    @Column(name = "dependency_type", length = 32)
+    private String dependencyType;
+
     @Column(name = "product_ready", nullable = false)
     @Builder.Default
     private boolean productReady = false;

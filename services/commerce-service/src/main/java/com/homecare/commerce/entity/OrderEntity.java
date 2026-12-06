@@ -74,6 +74,19 @@ public class OrderEntity {
     @Column(name = "install_offering_id")
     private UUID installOfferingId;
 
+    @Column(name = "booking_id")
+    private UUID bookingId;
+
+    @Column(name = "install_provider_id")
+    private UUID installProviderId;
+
+    @Column(name = "install_consent_accepted", nullable = false)
+    @Builder.Default
+    private boolean installConsentAccepted = false;
+
+    @Column(name = "install_consent_version", length = 64)
+    private String installConsentVersion;
+
     @Column(name = "service_address_id")
     private UUID serviceAddressId;
 

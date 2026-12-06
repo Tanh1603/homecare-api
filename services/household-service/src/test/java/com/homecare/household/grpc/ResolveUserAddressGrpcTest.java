@@ -1,10 +1,8 @@
 package com.homecare.household.grpc;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.*;
 
 import java.time.Instant;
-import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -127,7 +125,8 @@ class ResolveUserAddressGrpcTest {
                     .build());
             assertThat(resolved.getWardCode()).isEqualTo("26734");
             assertThat(resolved.getProvinceCode()).isEqualTo("79");
-            assertThat(resolved.getFormattedAddress()).isEqualTo("10 Hai Ba Trung, Phường Tân Định, Thành phố Hồ Chí Minh");
+            assertThat(resolved.getFormattedAddress())
+                    .isEqualTo("10 Hai Ba Trung, Phường Tân Định, Thành phố Hồ Chí Minh");
             assertThat(resolved.getHasCoordinates()).isTrue();
             assertThat(resolved.getLatitude()).isEqualTo(10.78);
 

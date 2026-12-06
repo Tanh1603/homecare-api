@@ -28,7 +28,6 @@ public class SupabaseRoleSyncConsumer {
     private final ObjectMapper objectMapper;
 
     @RabbitListener(queues = QUEUE)
-    @SuppressWarnings("unchecked")
     public void onOrganizationEvent(String payloadJson) {
         try {
             Map<String, Object> envelope = objectMapper.readValue(payloadJson, Map.class);

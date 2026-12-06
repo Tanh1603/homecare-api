@@ -1,5 +1,23 @@
 package com.homecare.provider.service;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
 import com.homecare.common.domain.EntityStatus;
 import com.homecare.common.error.CommonErrorCode;
 import com.homecare.common.error.DomainException;
@@ -29,24 +47,7 @@ import com.homecare.provider.repository.ProviderRepository;
 import com.homecare.provider.repository.ServiceCategoryRepository;
 import com.homecare.provider.repository.TechnicianRepository;
 import com.homecare.provider.service.QualificationEligibilityService.CredentialDocumentSummary;
-import java.time.Clock;
-import java.time.Instant;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
-import java.util.UUID;
-import java.util.regex.Pattern;
-import java.util.stream.Collectors;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import tools.jackson.core.type.TypeReference;
+
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -68,7 +69,8 @@ public class CredentialService {
             boolean active,
             long linkedRequirementCount,
             Instant createdAt,
-            Instant updatedAt) {}
+            Instant updatedAt) {
+    }
 
     public record SaveCredentialTypeRequest(
             String code,
@@ -76,7 +78,8 @@ public class CredentialService {
             String description,
             CredentialTargetScope defaultTargetScope,
             Boolean defaultRequiresExpiry,
-            Boolean active) {}
+            Boolean active) {
+    }
 
     public record CredentialDocumentInput(
             UUID mediaId,
@@ -84,7 +87,8 @@ public class CredentialService {
             String bucket,
             String fileName,
             String contentType,
-            Long fileSize) {}
+            Long fileSize) {
+    }
 
     public record UpsertCredentialRequest(
             Instant expiresAt,
@@ -92,7 +96,8 @@ public class CredentialService {
             String issuedBy,
             Instant issuedAt,
             List<CredentialDocumentInput> documents,
-            String evidenceRefs) {}
+            String evidenceRefs) {
+    }
 
     public record CredentialResponse(
             UUID id,
@@ -114,7 +119,8 @@ public class CredentialService {
             List<CredentialDocumentSummary> documents,
             Instant createdAt,
             Instant updatedAt,
-            boolean deletable) {}
+            boolean deletable) {
+    }
 
     public record CredentialHistoryResponse(
             UUID id,
@@ -128,7 +134,8 @@ public class CredentialService {
             String reason,
             String actorId,
             List<CredentialDocumentSummary> documents,
-            Instant occurredAt) {}
+            Instant occurredAt) {
+    }
 
     public record AdminTechnicianCredentialsGroup(
             UUID technicianId,
@@ -136,9 +143,11 @@ public class CredentialService {
             String profileId,
             String status,
             List<String> specialties,
-            List<CredentialResponse> credentials) {}
+            List<CredentialResponse> credentials) {
+    }
 
-    public record AuthorizedTechnicianMedia(String bucket) {}
+    public record AuthorizedTechnicianMedia(String bucket) {
+    }
 
     private final CredentialTypeRepository credentialTypeRepository;
     private final CategoryRequirementRepository requirementRepository;
@@ -228,7 +237,8 @@ public class CredentialService {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Request body is required.");
         }
         CredentialTypeEntity existing = credentialTypeRepository.findById(id)
-                .orElseThrow(() -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "Credential type not found."));
+                .orElseThrow(
+                        () -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "Credential type not found."));
         if (req.code() != null && !req.code().isBlank()
                 && !existing.getCode().equals(CredentialTypeEntity.normalizeCode(req.code()))) {
             throw new DomainException(CommonErrorCode.CONFLICT, "Credential type code is immutable.");
@@ -348,7 +358,8 @@ public class CredentialService {
 
         List<CredentialDocumentInput> normalizedDocs = normalizeDocumentInputs(req);
         if (normalizedDocs.isEmpty()) {
-            throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Vui lòng đính kèm ít nhất 1 tài liệu minh chứng.");
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "Vui lòng đính kèm ít nhất 1 tài liệu minh chứng.");
         }
 
         List<CategoryRequirementEntity> linkedReqs = requirementRepository.findByCredentialTypeId(type.getId());
@@ -388,7 +399,8 @@ public class CredentialService {
         List<UUID> nextMediaIds = resolvedSubmission.nextMediaIds();
         Set<UUID> reviewedMediaIds = resolvedSubmission.reviewedMediaIds();
         List<UUID> addedMediaIds = resolvedSubmission.addedMediaIds();
-        // Preserve only media referenced in reviewed history (VERIFIED/REJECTED/REVOKED);
+        // Preserve only media referenced in reviewed history
+        // (VERIFIED/REJECTED/REVOKED);
         // unreviewed draft media superseded by resubmission is detached cleanly.
         List<UUID> removedMediaIds = previousMediaIds.stream()
                 .filter(id -> !nextMediaIds.contains(id) && !reviewedMediaIds.contains(id))
@@ -496,7 +508,8 @@ public class CredentialService {
                     CommonErrorCode.CONFLICT,
                     "Không thể xóa chứng chỉ đã được duyệt, từ chối, thu hồi hoặc có lịch sử xét duyệt. Vui lòng nộp bản cập nhật mới nếu cần thay thế hoặc gia hạn.");
         }
-        List<CredentialDocumentEntity> docs = documentRepository.findByCredentialIdOrderByCreatedAtAsc(existing.getId());
+        List<CredentialDocumentEntity> docs = documentRepository
+                .findByCredentialIdOrderByCreatedAtAsc(existing.getId());
         List<UUID> mediaIds = docs.stream()
                 .map(CredentialDocumentEntity::getMediaId)
                 .filter(Objects::nonNull)
@@ -577,7 +590,8 @@ public class CredentialService {
         }
         for (CredentialHistoryEntity h : historyRepository
                 .findByOwnerTypeAndOwnerIdOrderByOccurredAtDesc(CredentialTargetScope.TECHNICIAN, tech.getId())) {
-            for (CredentialDocumentSummary sum : CredentialHistorySupport.parseHistoryDocuments(objectMapper, h.getDocumentsJson())) {
+            for (CredentialDocumentSummary sum : CredentialHistorySupport.parseHistoryDocuments(objectMapper,
+                    h.getDocumentsJson())) {
                 if (matchesAuthorizedMediaRef(mediaId, targetKey, sum.mediaId(), sum.objectKey())) {
                     return new AuthorizedTechnicianMedia(trimToNull(sum.bucket()));
                 }
@@ -640,7 +654,8 @@ public class CredentialService {
         cred.setVerifiedBy(adminUserId);
         cred.setVerifiedAt(now);
         // Only reset reminder tracking when transitioning back from REJECTED/REVOKED;
-        // metadata-only edits preserve stage in submitCredentialInternal and direct re-verifies stay idempotent.
+        // metadata-only edits preserve stage in submitCredentialInternal and direct
+        // re-verifies stay idempotent.
         if (decision == CredentialStatus.VERIFIED
                 && (previousStatus == CredentialStatus.REJECTED || previousStatus == CredentialStatus.REVOKED)) {
             cred.setRenewalReminderStage(0);
@@ -650,7 +665,8 @@ public class CredentialService {
         credentialRepository.flush();
 
         CredentialHistorySupport.appendHistory(
-                historyRepository, objectMapper, saved, decision.name(), saved.getRejectionReason(), adminUserId, docs, now);
+                historyRepository, objectMapper, saved, decision.name(), saved.getRejectionReason(), adminUserId, docs,
+                now);
 
         if (decision == CredentialStatus.REJECTED || decision == CredentialStatus.REVOKED) {
             UUID providerId = resolveOwningProviderId(saved);
@@ -754,7 +770,8 @@ public class CredentialService {
 
         return creds.stream()
                 .map(c -> {
-                    List<CategoryRequirementEntity> linked = reqsByType.getOrDefault(c.getCredentialType().getId(), List.of());
+                    List<CategoryRequirementEntity> linked = reqsByType.getOrDefault(c.getCredentialType().getId(),
+                            List.of());
                     boolean deletable = c.getStatus() == CredentialStatus.PENDING
                             && c.getVerifiedAt() == null
                             && !auditedCredIds.contains(c.getId());
@@ -990,13 +1007,15 @@ public class CredentialService {
 
     private record ResolvedDocPlan(
             UUID newMediaIdToReserve,
-            CredentialDocumentEntity resolvedEntityTemplate) {}
+            CredentialDocumentEntity resolvedEntityTemplate) {
+    }
 
     private record ResolvedSubmissionDocuments(
             List<ResolvedDocPlan> plannedDocs,
             List<UUID> addedMediaIds,
             List<UUID> nextMediaIds,
-            Set<UUID> reviewedMediaIds) {}
+            Set<UUID> reviewedMediaIds) {
+    }
 
     private ResolvedSubmissionDocuments resolveSubmissionDocuments(
             UUID credId,

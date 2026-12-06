@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 
 import com.homecare.commerce.client.ProviderOrgClient;
+import com.homecare.commerce.client.ProviderOfferingClient;
 import com.homecare.commerce.client.HouseholdAddressClient;
 import com.homecare.commerce.dto.CommerceDtos.CreateOrderRequest;
 import com.homecare.commerce.dto.CommerceDtos.CreateOrderReturnRequest;
@@ -16,14 +17,19 @@ import com.homecare.commerce.dto.CommerceDtos.OrderReturnResponse;
 import com.homecare.commerce.dto.CommerceDtos.PaymentAttemptResponse;
 import com.homecare.commerce.dto.CommerceDtos.ProductResponse;
 import com.homecare.commerce.dto.CommerceDtos.ResolveOrderReturnRequest;
+import com.homecare.commerce.dto.CommerceDtos.UpdateInstallationConsentRequest;
+import com.homecare.commerce.entity.InventoryEntity;
 import com.homecare.commerce.entity.InventoryReservationEntity;
 import com.homecare.commerce.entity.PartCompatibilityEntity;
 import com.homecare.commerce.entity.PartCompatibilityEntity.CompatibilityStatus;
+import com.homecare.commerce.entity.ProductEntity;
 import com.homecare.commerce.entity.CommerceOutboxEventEntity;
 import com.homecare.commerce.repository.CommerceOutboxEventRepository;
+import com.homecare.commerce.repository.InventoryRepository;
 import com.homecare.commerce.repository.InventoryReservationRepository;
 import com.homecare.commerce.repository.OrderReturnRequestRepository;
 import com.homecare.commerce.repository.PartCompatibilityRepository;
+import com.homecare.commerce.repository.ProductRepository;
 import com.homecare.common.domain.EntityStatus;
 import com.homecare.common.event.DomainEventContracts;
 import java.util.HashMap;
@@ -47,6 +53,15 @@ class CommerceAndVnpayTest {
     @MockitoBean
     private HouseholdAddressClient householdAddressClient;
 
+    @MockitoBean
+    private ProviderOfferingClient providerOfferingClient;
+
+    @Autowired
+    private com.homecare.commerce.repository.InstallationRefundRepository installationRefundRepository;
+
+    @Autowired
+    private com.homecare.commerce.repository.OrderComponentSnapshotRepository componentSnapshotRepository;
+
     @Autowired
     private PartCompatibilityRepository partCompatibilityRepository;
 
@@ -58,6 +73,12 @@ class CommerceAndVnpayTest {
 
     @Autowired
     private InventoryReservationRepository reservationRepository;
+
+    @Autowired
+    private ProductRepository productRepository;
+
+    @Autowired
+    private InventoryRepository inventoryRepository;
 
     @Autowired
     private CommerceOutboxEventRepository outboxEventRepository;
@@ -95,6 +116,44 @@ class CommerceAndVnpayTest {
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo("VALIDATION_FAILED");
+
+        // D-09: UNKNOWN compatibility rejected without explicit buyer acknowledgement
+        UUID unknownDeviceId = UUID.randomUUID();
+        when(householdAddressClient.verifyDevice(unknownDeviceId, "buyer-compat"))
+                .thenReturn(new HouseholdAddressClient.ResolvedDevice(
+                        unknownDeviceId, "AC", "Samsung", "UNMAPPED-MODEL"));
+        assertThatThrownBy(() -> service.createOrder(
+                "buyer-compat",
+                new CreateOrderRequest(
+                        List.of(new OrderLineRequest(
+                                CommerceDataInitializer.PRODUCT_AC_FILTER_ID, 1, unknownDeviceId)),
+                        "100 Nguyễn Thị Minh Khai, Q3")))
+                .isInstanceOf(DomainException.class)
+                .hasMessageContaining("UNKNOWN");
+
+        // D-09: UNKNOWN compatibility succeeds with explicit buyer acknowledgement
+        OrderResponse unknownOrder = service.createOrder(
+                "buyer-compat",
+                new CreateOrderRequest(
+                        List.of(new OrderLineRequest(
+                                CommerceDataInitializer.PRODUCT_AC_FILTER_ID, 1, unknownDeviceId, null, true)),
+                        "100 Nguyễn Thị Minh Khai, Q3"));
+        assertThat(unknownOrder.lines().getFirst().compatibilityStatus()).isEqualTo("UNKNOWN");
+        assertThat(unknownOrder.lines().getFirst().compatibilityAcknowledged()).isTrue();
+
+        // D-09: compatibility dependency failure must fail closed (never coerced to UNKNOWN)
+        UUID failedLookupDeviceId = UUID.randomUUID();
+        when(householdAddressClient.verifyDevice(failedLookupDeviceId, "buyer-compat"))
+                .thenThrow(new DomainException(com.homecare.commerce.exception.CommerceErrorCode.HOUSEHOLD_SERVICE_UNAVAILABLE));
+        assertThatThrownBy(() -> service.createOrder(
+                "buyer-compat",
+                new CreateOrderRequest(
+                        List.of(new OrderLineRequest(
+                                CommerceDataInitializer.PRODUCT_AC_FILTER_ID, 1, failedLookupDeviceId, null, true)),
+                        "100 Nguyễn Thị Minh Khai, Q3")))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("HOUSEHOLD_SERVICE_UNAVAILABLE");
     }
 
     @Test
@@ -109,7 +168,7 @@ class CommerceAndVnpayTest {
                 "buyer-delivery-link",
                 new CreateOrderRequest(
                         List.of(new OrderLineRequest(
-                                CommerceDataInitializer.PRODUCT_AC_FILTER_ID, 1, targetDeviceId)),
+                                CommerceDataInitializer.PRODUCT_AC_FILTER_ID, 1, targetDeviceId, null, true)),
                         "100 Nguyễn Thị Minh Khai, Q3"));
         payOrderViaVnpay("buyer-delivery-link", order.id());
         service.fulfillOrderLine("demo-organization", order.id(), order.lines().getFirst().id());
@@ -405,5 +464,106 @@ class CommerceAndVnpayTest {
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo("RESOURCE_FORBIDDEN");
+    }
+
+    @Test
+    void installationCheckoutEnforcesQtyOneAffiliationConsentAndIndependentDeclineRefund() {
+        UUID installOfferingId = UUID.randomUUID();
+        UUID providerId = UUID.randomUUID();
+        UUID addrId = UUID.randomUUID();
+        UUID installableProductId = UUID.randomUUID();
+        productRepository.saveAndFlush(ProductEntity.builder()
+                .id(installableProductId)
+                .merchantId(CommerceDataInitializer.MERCHANT_1_ID)
+                .sku("INSTALL-AC-" + UUID.randomUUID().toString().substring(0, 6))
+                .name("Máy lạnh Inverter 1.5HP")
+                .category("AC")
+                .brand("Daikin")
+                .productType("LARGE_APPLIANCE")
+                .unitPrice(9_500_000L)
+                .warrantyMonths(24)
+                .returnWindowDays(7)
+                .installable(true)
+                .status(EntityStatus.ACTIVE.name())
+                .createdAt(java.time.Instant.now())
+                .build());
+        inventoryRepository.saveAndFlush(InventoryEntity.builder()
+                .id(UUID.randomUUID())
+                .productId(installableProductId)
+                .availableQty(10)
+                .reservedQty(0)
+                .updatedAt(java.time.Instant.now())
+                .build());
+
+        when(householdAddressClient.resolveUserAddress(addrId, "buyer-install-1"))
+                .thenReturn(new HouseholdAddressClient.ResolvedShippingAddress(
+                        addrId, "Minh", "0901234567", "10 Lê Lợi", "001", "P1", "79", "HCM",
+                        "10 Lê Lợi, P1, HCM", 10.7, 106.6));
+        when(providerOfferingClient.verify(installOfferingId))
+                .thenReturn(com.homecare.provider.v1.VerifyOfferingResponse.newBuilder()
+                        .setServiceId(installOfferingId.toString())
+                        .setProviderId(providerId.toString())
+                        .setName("Lắp đặt máy lạnh chuẩn")
+                        .setBasePrice(350_000L)
+                        .setActive(true)
+                        .build());
+
+        // 1. Missing consent rejected (D-01)
+        when(providerOfferingClient.isInstallProviderAffiliated(CommerceDataInitializer.MERCHANT_1_ID, providerId))
+                .thenReturn(true);
+        assertThatThrownBy(() -> service.createOrder(
+                "buyer-install-1",
+                new CreateOrderRequest(
+                        List.of(new OrderLineRequest(installableProductId, 1)),
+                        "10 Lê Lợi", addrId, installOfferingId, addrId, null, providerId, false, "v0.2-d01", null)))
+                .isInstanceOf(DomainException.class)
+                .hasMessageContaining("consent");
+
+        // 2. Qty > 1 rejected (2026-12-05 scope limit)
+        assertThatThrownBy(() -> service.createOrder(
+                "buyer-install-1",
+                new CreateOrderRequest(
+                        List.of(new OrderLineRequest(installableProductId, 2)),
+                        "10 Lê Lợi", addrId, installOfferingId, addrId, null, providerId, true, "v0.2-d01", null)))
+                .isInstanceOf(DomainException.class)
+                .hasMessageContaining("quantity 1");
+
+        // 3. Unaffiliated provider rejected (D-01)
+        when(providerOfferingClient.isInstallProviderAffiliated(CommerceDataInitializer.MERCHANT_1_ID, providerId))
+                .thenReturn(false);
+        assertThatThrownBy(() -> service.createOrder(
+                "buyer-install-1",
+                new CreateOrderRequest(
+                        List.of(new OrderLineRequest(installableProductId, 1)),
+                        "10 Lê Lợi", addrId, installOfferingId, addrId, null, providerId, true, "v0.2-d01", null)))
+                .isInstanceOf(DomainException.class)
+                .hasMessageContaining("affiliated");
+
+        // 4. Valid qty=1 + affiliated provider + buyer consent -> succeeds, snapshots provider & consent,
+        //    and declining replacement resolves ONLY installation refund while keeping product order CONFIRMED.
+        when(providerOfferingClient.isInstallProviderAffiliated(CommerceDataInitializer.MERCHANT_1_ID, providerId))
+                .thenReturn(true);
+        OrderResponse order = service.createOrder(
+                "buyer-install-1",
+                new CreateOrderRequest(
+                        List.of(new OrderLineRequest(installableProductId, 1)),
+                        "10 Lê Lợi", addrId, installOfferingId, addrId, null, providerId, true, "v0.2-d01", null));
+        payOrderViaVnpay("buyer-install-1", order.id());
+
+        UUID lineId = order.lines().getFirst().id();
+        var installSnap = componentSnapshotRepository.findByOrderLineIdAndComponentType(lineId, "INSTALLATION")
+                .orElseThrow();
+        assertThat(installSnap.getProviderId()).isEqualTo(providerId);
+        assertThat(installSnap.isProviderConsentAccepted()).isTrue();
+        assertThat(installSnap.getRefundableRemainingAmount()).isEqualTo(350_000L);
+
+        OrderResponse afterDecline = service.respondInstallationProviderConsent(
+                "buyer-install-1",
+                order.id(),
+                new UpdateInstallationConsentRequest(null, null, false, "v0.2-d01"));
+        assertThat(afterDecline.status()).isEqualTo("CONFIRMED");
+        assertThat(installationRefundRepository.findAll().stream()
+                .anyMatch(r -> r.getOrderLineId().equals(lineId) && r.getAmount() == 350_000L))
+                .isTrue();
     }
 }

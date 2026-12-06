@@ -86,7 +86,6 @@ public class SupabaseStorageClient {
         };
     }
 
-    @SuppressWarnings("unchecked")
     public PresignedUploadResult createPresignedUpload(
             String bucket,
             String objectKey,
@@ -124,7 +123,6 @@ public class SupabaseStorageClient {
         }
     }
 
-    @SuppressWarnings("unchecked")
     private PresignedUploadResult requestPresignedUpload(
             String bucket,
             String objectKey,
@@ -257,7 +255,6 @@ public class SupabaseStorageClient {
         return supabaseUrl + "/storage/v1/object/public/" + bucket + "/" + objectKey;
     }
 
-    @SuppressWarnings("unchecked")
     public String createSignedReadUrl(
             String bucket,
             String objectKey,

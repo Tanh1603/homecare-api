@@ -23,11 +23,13 @@ import com.homecare.commerce.dto.CommerceDtos.ConfirmManualRefundRequest;
 import com.homecare.commerce.dto.CommerceDtos.CreateOrderRequest;
 import com.homecare.commerce.dto.CommerceDtos.CreateOrderReturnRequest;
 import com.homecare.commerce.dto.CommerceDtos.CreatePaymentAttemptRequest;
+import com.homecare.commerce.dto.CommerceDtos.FulfillOrderLineRequest;
 import com.homecare.commerce.dto.CommerceDtos.OrderResponse;
 import com.homecare.commerce.dto.CommerceDtos.OrderReturnResponse;
 import com.homecare.commerce.dto.CommerceDtos.PaymentAttemptResponse;
 import com.homecare.commerce.dto.CommerceDtos.ProductResponse;
 import com.homecare.commerce.dto.CommerceDtos.ResolveOrderReturnRequest;
+import com.homecare.commerce.dto.CommerceDtos.UpdateInstallationConsentRequest;
 import com.homecare.commerce.security.CommerceAccessPolicy;
 import com.homecare.commerce.service.CommerceDomainService;
 import com.homecare.commerce.service.PartCompatibilityService;
@@ -216,18 +218,34 @@ public class CommerceController {
         return ResponseEntity.ok(service.handleVnpayIpn(params));
     }
 
+    @PostMapping("/orders/{orderId}/installation/consent")
+    public ResponseEntity<ApiResponse<OrderResponse>> respondInstallationConsent(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
+            @PathVariable UUID orderId,
+            @Valid @RequestBody UpdateInstallationConsentRequest request,
+            HttpServletRequest httpRequest) {
+        String sub = ActorContextResolver.resolvePersonalOnly(jwt, ActorContextResolver.parseOrganizationId(rawOrgId))
+                .userId();
+        return ResponseEntity.ok(responseFactory.ok(
+                ApiMessages.PROCESSED,
+                service.respondInstallationProviderConsent(sub, orderId, request),
+                httpRequest));
+    }
+
     @PostMapping("/orders/{orderId}/lines/{lineId}/fulfillment")
     public ResponseEntity<ApiResponse<OrderResponse>> fulfillLine(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID orderId,
             @PathVariable UUID lineId,
             @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
+            @RequestBody(required = false) FulfillOrderLineRequest request,
             HttpServletRequest httpRequest) {
         ActorContext actor = ActorContextResolver.resolve(jwt, ActorContextResolver.parseOrganizationId(rawOrgId),
                 providerOrgClient);
         return ResponseEntity.ok(responseFactory.ok(
                 ApiMessages.PROCESSED,
-                service.fulfillOrderLine(actor, orderId, lineId),
+                service.fulfillOrderLine(actor, orderId, lineId, request),
                 httpRequest));
     }
 

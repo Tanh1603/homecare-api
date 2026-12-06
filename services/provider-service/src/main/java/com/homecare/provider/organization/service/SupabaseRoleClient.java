@@ -1,12 +1,7 @@
 package com.homecare.provider.organization.service;
 
-import static com.homecare.common.error.CommonErrorCode.INTERNAL_ERROR;
-import static com.homecare.common.error.CommonErrorCode.RESOURCE_NOT_FOUND;
-import static com.homecare.common.error.CommonErrorCode.VALIDATION_FAILED;
+import static com.homecare.common.error.CommonErrorCode.*;
 
-import com.homecare.common.error.DomainException;
-import com.homecare.common.web.PageResponse;
-import com.homecare.provider.organization.dto.OrganizationDtos.AdminUserResponse;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.time.Instant;
@@ -19,17 +14,21 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
-import java.util.stream.Collectors;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
-import com.homecare.provider.config.SupabaseProperties;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.HttpClientErrorException.NotFound;
 import org.springframework.web.client.RestClient;
+
+import com.homecare.common.error.DomainException;
+import com.homecare.common.web.PageResponse;
+import com.homecare.provider.config.SupabaseProperties;
+import com.homecare.provider.organization.dto.OrganizationDtos.AdminUserResponse;
 
 @Service
 public class SupabaseRoleClient {
@@ -44,7 +43,8 @@ public class SupabaseRoleClient {
 
     @Autowired
     public SupabaseRoleClient(SupabaseProperties properties) {
-        this(properties.getUrl(), properties.getSecretKey(), properties.getOrganizationRoleId(), properties.getTechnicianRoleId());
+        this(properties.getUrl(), properties.getSecretKey(), properties.getOrganizationRoleId(),
+                properties.getTechnicianRoleId());
     }
 
     public SupabaseRoleClient(
@@ -89,7 +89,9 @@ public class SupabaseRoleClient {
 
     private void grantRole(String userId, String roleId, String roleLabel) {
         if (!isConfigured()) {
-            log.info("[AUDIT-ROLE-SYNC] Supabase secret key not configured; skipping remote grant of {} role for userId={}", roleLabel, userId);
+            log.info(
+                    "[AUDIT-ROLE-SYNC] Supabase secret key not configured; skipping remote grant of {} role for userId={}",
+                    roleLabel, userId);
             return;
         }
         restClient.post()
@@ -101,12 +103,15 @@ public class SupabaseRoleClient {
                 .body(Map.of("user_id", userId, "role_id", roleId))
                 .retrieve()
                 .toBodilessEntity();
-        log.info("[AUDIT-ROLE-SYNC] Granted global {} role in Supabase public.user_roles for userId={}", roleLabel, userId);
+        log.info("[AUDIT-ROLE-SYNC] Granted global {} role in Supabase public.user_roles for userId={}", roleLabel,
+                userId);
     }
 
     private void revokeRole(String userId, String roleId, String roleLabel) {
         if (!isConfigured()) {
-            log.info("[AUDIT-ROLE-SYNC] Supabase secret key not configured; skipping remote revoke of {} role for userId={}", roleLabel, userId);
+            log.info(
+                    "[AUDIT-ROLE-SYNC] Supabase secret key not configured; skipping remote revoke of {} role for userId={}",
+                    roleLabel, userId);
             return;
         }
         restClient.delete()
@@ -119,7 +124,8 @@ public class SupabaseRoleClient {
                 .header("Authorization", "Bearer " + secretKey)
                 .retrieve()
                 .toBodilessEntity();
-        log.info("[AUDIT-ROLE-SYNC] Revoked global {} role in Supabase public.user_roles for userId={}", roleLabel, userId);
+        log.info("[AUDIT-ROLE-SYNC] Revoked global {} role in Supabase public.user_roles for userId={}", roleLabel,
+                userId);
     }
 
     public record ProfileSummary(String fullName, String email) {
@@ -139,14 +145,16 @@ public class SupabaseRoleClient {
         Map<String, ProfileSummary> result = new LinkedHashMap<>();
         final int chunkSize = 100;
         for (int start = 0; start < distinctIds.size(); start += chunkSize) {
-            String joined = String.join(",", distinctIds.subList(start, Math.min(start + chunkSize, distinctIds.size())));
+            String joined = String.join(",",
+                    distinctIds.subList(start, Math.min(start + chunkSize, distinctIds.size())));
             try {
                 List<Map<String, Object>> rows = restClient.get()
                         .uri("/rest/v1/profiles?id=in.({ids})&select=id,full_name", joined)
                         .header("apikey", secretKey)
                         .header("Authorization", "Bearer " + secretKey)
                         .retrieve()
-                        .body(new ParameterizedTypeReference<>() {});
+                        .body(new ParameterizedTypeReference<>() {
+                        });
                 if (rows != null) {
                     for (Map<String, Object> row : rows) {
                         String id = asString(row.get("id"));
@@ -177,7 +185,8 @@ public class SupabaseRoleClient {
                     .header("apikey", secretKey)
                     .header("Authorization", "Bearer " + secretKey)
                     .retrieve()
-                    .body(new ParameterizedTypeReference<>() {});
+                    .body(new ParameterizedTypeReference<>() {
+                    });
             if (user == null) {
                 return null;
             }
@@ -239,7 +248,8 @@ public class SupabaseRoleClient {
                 .header("apikey", secretKey)
                 .header("Authorization", "Bearer " + secretKey)
                 .retrieve()
-                .body(new ParameterizedTypeReference<>() {});
+                .body(new ParameterizedTypeReference<>() {
+                });
         if (body == null || !(body.get("users") instanceof Collection<?> rawUsers)) {
             return PageResponse.of(List.of(), page, size, 0L);
         }
@@ -256,8 +266,10 @@ public class SupabaseRoleClient {
     }
 
     private List<AdminUserResponse> fetchAllUsersForFiltering() {
-        // shortcut: Supabase Auth Admin API lacks role/status/name filters; scan up to 10 pages x 1000 users.
-        // Upgrade to a synced Postgres admin_users projection when user count exceeds 10,000.
+        // shortcut: Supabase Auth Admin API lacks role/status/name filters; scan up to
+        // 10 pages x 1000 users.
+        // Upgrade to a synced Postgres admin_users projection when user count exceeds
+        // 10,000.
         final int scanPageSize = 1000;
         final int maxScanPages = 10;
         List<AdminUserResponse> all = new ArrayList<>();
@@ -267,7 +279,8 @@ public class SupabaseRoleClient {
                     .header("apikey", secretKey)
                     .header("Authorization", "Bearer " + secretKey)
                     .retrieve()
-                    .body(new ParameterizedTypeReference<>() {});
+                    .body(new ParameterizedTypeReference<>() {
+                    });
             if (body == null || !(body.get("users") instanceof Collection<?> rawUsers) || rawUsers.isEmpty()) {
                 break;
             }
@@ -336,7 +349,8 @@ public class SupabaseRoleClient {
                 .filter(u -> roleFilter == null || roleFilter.equalsIgnoreCase(u.role()))
                 .filter(u -> statusFilter == null || statusFilter.equalsIgnoreCase(u.status()))
                 .filter(u -> {
-                    if (needle == null) return true;
+                    if (needle == null)
+                        return true;
                     String fullName = u.fullName() != null ? u.fullName().toLowerCase(Locale.ROOT) : "";
                     String email = u.email() != null ? u.email().toLowerCase(Locale.ROOT) : "";
                     return fullName.contains(needle) || email.contains(needle);
@@ -393,7 +407,8 @@ public class SupabaseRoleClient {
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(Map.of("status", status))
                 .retrieve()
-                .body(new ParameterizedTypeReference<>() {});
+                .body(new ParameterizedTypeReference<>() {
+                });
         if (updatedProfiles == null || updatedProfiles.isEmpty()) {
             log.debug("[ADMIN-USERS] No customer profile row for userId={}; auth ban/status updated only.", userId);
         }
@@ -441,14 +456,16 @@ public class SupabaseRoleClient {
         Map<String, List<String>> result = new LinkedHashMap<>();
         final int chunkSize = 100;
         for (int start = 0; start < distinctIds.size(); start += chunkSize) {
-            String joined = String.join(",", distinctIds.subList(start, Math.min(start + chunkSize, distinctIds.size())));
+            String joined = String.join(",",
+                    distinctIds.subList(start, Math.min(start + chunkSize, distinctIds.size())));
             try {
                 List<Map<String, Object>> rows = restClient.get()
                         .uri("/rest/v1/user_roles?user_id=in.({ids})&select=user_id,roles(code)", joined)
                         .header("apikey", secretKey)
                         .header("Authorization", "Bearer " + secretKey)
                         .retrieve()
-                        .body(new ParameterizedTypeReference<>() {});
+                        .body(new ParameterizedTypeReference<>() {
+                        });
                 if (rows == null || rows.isEmpty()) {
                     continue;
                 }

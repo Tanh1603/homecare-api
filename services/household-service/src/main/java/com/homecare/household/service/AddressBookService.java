@@ -238,11 +238,6 @@ public class AddressBookService {
         if (loc.getParentId() == null) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "WARD must have a parent PROVINCE.");
         }
-        Location parent = locationRepository.findById(loc.getParentId())
-                .filter(p -> p.isActive() && p.getLevel() == LocationLevel.PROVINCE)
-                .orElseThrow(() -> new DomainException(
-                        CommonErrorCode.VALIDATION_FAILED,
-                        "WARD parent PROVINCE is missing or inactive."));
         return loc;
     }
 

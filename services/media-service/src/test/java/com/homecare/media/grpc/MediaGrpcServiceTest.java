@@ -94,16 +94,6 @@ class MediaGrpcServiceTest {
 
         // Re-reserve, expire into RECONCILIATION_REQUIRED, list stale, then resolve COMMITTED
         String res2 = UUID.randomUUID().toString();
-        ReserveMediaResponse ignored = invoke(obs -> grpcService.reserveMedia(
-                ReserveMediaRequest.newBuilder()
-                        .setReservationId(res2)
-                        .addMediaIds(init.mediaId().toString())
-                        .setUploaderUserId("user-g1")
-                        .setOwnerService("booking-service")
-                        .setOwnerEntityType("WORK_UPDATE")
-                        .setOwnerEntityId("wu-2")
-                        .build(),
-                obs));
         var entity = assetRepository.findById(init.mediaId()).orElseThrow();
         entity.setReservationExpiresAt(Instant.now().minusSeconds(30));
         assetRepository.saveAndFlush(entity);

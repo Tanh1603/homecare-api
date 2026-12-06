@@ -83,6 +83,7 @@ public final class OrganizationDtos {
             Instant identityVerifiedAt,
             String identityEvidenceRefs,
             LegalEntityType pendingLegalEntityUpgrade,
+            OrganizationType pendingTypeUpgrade,
             String taxCode,
             String phone,
             String city,
@@ -92,6 +93,32 @@ public final class OrganizationDtos {
             Long version,
             Instant createdAt,
             Instant updatedAt) {
+        public OrganizationResponse(
+                UUID id,
+                String name,
+                OrganizationType type,
+                LegalEntityType legalEntityType,
+                OrganizationStatus status,
+                String rejectReason,
+                int resubmitCount,
+                boolean identityVerified,
+                Instant identityVerifiedAt,
+                String identityEvidenceRefs,
+                LegalEntityType pendingLegalEntityUpgrade,
+                String taxCode,
+                String phone,
+                String city,
+                String address,
+                String description,
+                String ownerUserId,
+                Long version,
+                Instant createdAt,
+                Instant updatedAt) {
+            this(id, name, type, legalEntityType, status, rejectReason, resubmitCount,
+                    identityVerified, identityVerifiedAt, identityEvidenceRefs, pendingLegalEntityUpgrade, null,
+                    taxCode, phone, city, address, description, ownerUserId, version, createdAt, updatedAt);
+        }
+
         public OrganizationResponse(
                 UUID id,
                 String name,
@@ -113,7 +140,7 @@ public final class OrganizationDtos {
                 Instant createdAt,
                 Instant updatedAt) {
             this(id, name, type, legalEntityType, status, rejectReason, resubmitCount,
-                    identityVerified, identityVerifiedAt, null, pendingLegalEntityUpgrade,
+                    identityVerified, identityVerifiedAt, null, pendingLegalEntityUpgrade, null,
                     taxCode, phone, city, address, description, ownerUserId, version, createdAt, updatedAt);
         }
 
@@ -133,7 +160,7 @@ public final class OrganizationDtos {
                 Long version,
                 Instant createdAt,
                 Instant updatedAt) {
-            this(id, name, type, legalEntityType, status, rejectReason, 0, false, null, null, null,
+            this(id, name, type, legalEntityType, status, rejectReason, 0, false, null, null, null, null,
                     taxCode, phone, city, address, description, ownerUserId, version, createdAt, updatedAt);
         }
 
@@ -152,7 +179,7 @@ public final class OrganizationDtos {
                 Long version,
                 Instant createdAt,
                 Instant updatedAt) {
-            this(id, name, type, null, status, rejectReason, 0, false, null, null, null,
+            this(id, name, type, null, status, rejectReason, 0, false, null, null, null, null,
                     taxCode, phone, city, address, description, ownerUserId, version, createdAt, updatedAt);
         }
     }
@@ -254,5 +281,18 @@ public final class OrganizationDtos {
                     e.getAppealReason(), e.getEvidenceRefs(), e.getSubmittedBy(), e.getSubmittedAt(),
                     e.getSlaDueAt(), e.getStatus(), e.getReviewedByAdmin(), e.getReviewNote(), e.getReviewedAt());
         }
+    }
+
+    public record CreateInstallAffiliationRequest(
+            @NotNull UUID serviceOrgId) {
+    }
+
+    public record InstallAffiliationResponse(
+            UUID id,
+            UUID merchantOrgId,
+            UUID serviceOrgId,
+            String status,
+            Instant createdAt,
+            Instant approvedAt) {
     }
 }

@@ -496,6 +496,77 @@ class HouseholdDomainServiceTest {
     }
 
     @Test
+    void targetedPartDeliveryPopulatesLinkedPartOrdersAndAttachesPartsWarrantyToExistingDevice() {
+        String buyer = "part-link-" + UUID.randomUUID();
+        var hh = service.createHousehold(buyer, new com.homecare.household.dto.HouseholdDtos.CreateHouseholdRequest("Nhà", "12 Lê Lợi", "TP. Hồ Chí Minh"));
+        var dev = service.createDevice(buyer, new CreateDeviceRequest(
+                hh.id(), "Máy lạnh phòng khách", "AC", "Daikin", "FTKF25", null, null, null));
+
+        UUID orderId = UUID.randomUUID();
+        UUID orderLineId = UUID.randomUUID();
+        String deliveredEventJson = """
+                {"eventId":"%s","eventType":"order.line.delivered.v1","data":{"orderId":"%s","orderLineId":"%s","targetDeviceId":"%s","buyerProfileId":"%s","organizationId":"%s","merchantName":"Điện Lạnh Bách Khoa","productId":"%s","productName":"Bo mạch Inverter","category":"AC","brand":"Daikin","productType":"MAJOR_PART","deviceEligibility":"NONE","warrantyMonths":12,"quantityDelivered":1,"unitKeys":["%s:1"]}}
+                """.formatted(UUID.randomUUID(), orderId, orderLineId, dev.id(), buyer, UUID.randomUUID(), UUID.randomUUID(), orderLineId).strip();
+
+        eventConsumer.onDomainEvent(deliveredEventJson);
+        eventConsumer.onDomainEvent(deliveredEventJson);
+
+        assertThat(service.devicesPage(buyer, null, 1, 20).items()).hasSize(1);
+        var lifecycle = service.getDeviceLifecycle(buyer, dev.id());
+        assertThat(lifecycle.linkedPartOrders()).containsExactly(orderId);
+        assertThat(warranties.findByDeviceIdOrderByEndsOnDesc(dev.id()))
+                .anySatisfy(w -> {
+                    assertThat(w.getWarrantyCategory()).isEqualTo("PARTS");
+                    assertThat(w.getOrderLineId()).isEqualTo(orderLineId);
+                });
+    }
+
+    @Test
+    void productRefundVoidsProductWarrantyWhilePreservingDeviceAndWorkmanshipWarranty() {
+        String buyer = "refund-warr-" + UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        UUID orderLineId = UUID.randomUUID();
+        UUID orgId = UUID.randomUUID();
+        String deliveredJson = """
+                {"eventId":"%s","eventType":"order.line.delivered.v1","data":{"orderId":"%s","orderLineId":"%s","buyerProfileId":"%s","organizationId":"%s","merchantName":"Shop Test","productId":"%s","productName":"Máy lọc nước","category":"WATER_PURIFIER","brand":"Karofi","productType":"LARGE_APPLIANCE","deviceEligibility":"REQUIRED","warrantyStartTrigger":"DELIVERY_DATE","warrantyMonths":12,"quantityDelivered":1,"unitKeys":["%s:1"]}}
+                """.formatted(UUID.randomUUID(), orderId, orderLineId, buyer, orgId, UUID.randomUUID(), orderLineId).strip();
+        eventConsumer.onDomainEvent(deliveredJson);
+
+        DeviceResponse dev = service.devicesPage(buyer, null, 1, 20).items().getFirst();
+        warranties.saveAndFlush(com.homecare.household.entity.Warranty.builder()
+                .id(UUID.randomUUID())
+                .deviceId(dev.id())
+                .ownerProfileId(buyer)
+                .organizationId(orgId)
+                .warrantyCategory("WORKMANSHIP")
+                .warrantyIssuer("PROVIDER")
+                .source("BOOKING_ACCEPTANCE")
+                .providerName("Thợ A")
+                .startsOn(java.time.LocalDate.now())
+                .endsOn(java.time.LocalDate.now().plusDays(30))
+                .status(EntityStatus.ACTIVE.name())
+                .validityStatus("ACTIVE")
+                .build());
+
+        String refundJson = """
+                {"eventId":"%s","eventType":"order.refund.succeeded.v1","data":{"orderId":"%s","orderLineId":"%s","quantity":1}}
+                """.formatted(UUID.randomUUID(), orderId, orderLineId).strip();
+        eventConsumer.onDomainEvent(refundJson);
+
+        List<com.homecare.household.entity.Warranty> all = warranties.findByDeviceIdOrderByEndsOnDesc(dev.id());
+        assertThat(all).hasSize(2);
+        assertThat(all).anySatisfy(w -> {
+            assertThat(w.getWarrantyCategory()).isEqualTo("PRODUCT_MANUFACTURER");
+            assertThat(w.getValidityStatus()).isEqualTo("VOIDED_RETURN");
+            assertThat(w.getStatus()).isEqualTo("CANCELLED");
+        });
+        assertThat(all).anySatisfy(w -> {
+            assertThat(w.getWarrantyCategory()).isEqualTo("WORKMANSHIP");
+            assertThat(w.getStatus()).isEqualTo(EntityStatus.ACTIVE.name());
+        });
+    }
+
+    @Test
     void unitLevelOrderLineDeliveredRespectsDeviceEligibilityModelAndWarrantyStartTriggers() {
         String buyer = "kc-buyer-mvp0-" + UUID.randomUUID();
         UUID orgId = UUID.randomUUID();

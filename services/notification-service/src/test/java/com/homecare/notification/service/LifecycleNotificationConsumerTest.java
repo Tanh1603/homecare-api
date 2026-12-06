@@ -110,7 +110,6 @@ class LifecycleNotificationConsumerTest {
         RabbitTemplate failingRabbit = mock(RabbitTemplate.class);
         doThrow(new RuntimeException("broker down"))
                 .when(failingRabbit).convertAndSend(anyString(), anyString(), anyString());
-        @SuppressWarnings("unchecked")
         ObjectProvider<RabbitTemplate> provider = mock(ObjectProvider.class);
         when(provider.getIfAvailable()).thenReturn(failingRabbit);
         DomainEventConsumer isolated = new DomainEventConsumer(inboxService, objectMapper, provider);

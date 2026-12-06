@@ -296,7 +296,6 @@ class OrganizationDomainServiceTest {
     }
 
     @Test
-    @SuppressWarnings("unchecked")
     void registerOrganizationPersistsCapabilityAndLegalEntityType() throws Exception {
         String ownerId = "supabase-legal-" + UUID.randomUUID();
         OrganizationResponse created = organizationService.registerOrganization(
@@ -397,7 +396,6 @@ class OrganizationDomainServiceTest {
     }
 
     @Test
-    @SuppressWarnings("unchecked")
     void serviceCapabilityPreservesTypeInOutboxAndEnforcesTenantIsolation() throws Exception {
         String ownerId = "supabase-service-" + UUID.randomUUID();
         String outsiderId = "supabase-outsider-" + UUID.randomUUID();
@@ -445,25 +443,40 @@ class OrganizationDomainServiceTest {
     }
 
     @Test
-    void rejectsCommerceAndBothRegistrationInV01() {
-        String ownerId = "supabase-v01-" + UUID.randomUUID();
-        assertThatThrownBy(() -> organizationService.registerOrganization(
+    void allowsCommerceAndBothRegistrationPendingUntilAdminApprovalAndUpgradeToBoth() {
+        String ownerId = "supabase-v02-" + UUID.randomUUID();
+        OrganizationResponse commerce = organizationService.registerOrganization(
                 ownerId,
                 new RegisterOrganizationRequest(
                         "Shop Commerce", OrganizationType.COMMERCE, LegalEntityType.COMPANY,
-                        "031999", "0901112223", "HCM", null, null)))
-                .isInstanceOf(DomainException.class)
-                .extracting(ex -> ((DomainException) ex).errorCode())
-                .isEqualTo(CommonErrorCode.VALIDATION_FAILED.name());
+                        "0319991234", "0901112223", "HCM", "12 Nguyễn Huệ", "Linh kiện", "[\"gpkd-c.pdf\"]"));
+        assertThat(commerce.type()).isEqualTo(OrganizationType.COMMERCE);
+        assertThat(commerce.status()).isEqualTo(OrganizationStatus.PENDING);
 
-        assertThatThrownBy(() -> organizationService.registerOrganization(
-                ownerId,
+        OrganizationResponse approvedCommerce = organizationService.approveOrganization(commerce.id(), "admin-1");
+        assertThat(approvedCommerce.status()).isEqualTo(OrganizationStatus.APPROVED);
+        assertThat(providerRepository.existsByOrganizationId(commerce.id())).isFalse();
+
+        // Register SERVICE -> approve -> request upgrade to BOTH -> pendingTypeUpgrade confers no active BOTH until Admin approves
+        String svcOwner = "supabase-v02-svc-" + UUID.randomUUID();
+        OrganizationResponse svc = organizationService.registerOrganization(
+                svcOwner,
                 new RegisterOrganizationRequest(
-                        "Shop Both", OrganizationType.BOTH, LegalEntityType.COMPANY,
-                        "031998", "0901112224", "HCM", null, null)))
-                .isInstanceOf(DomainException.class)
-                .extracting(ex -> ((DomainException) ex).errorCode())
-                .isEqualTo(CommonErrorCode.VALIDATION_FAILED.name());
+                        "Service Then Both", OrganizationType.SERVICE, LegalEntityType.COMPANY,
+                        "0318881234", "0901112224", "HCM", "34 Lê Lợi", "Sửa chữa", "[\"gpkd-s.pdf\"]"));
+        OrganizationResponse pendingUpgrade = organizationService.requestTypeUpgrade(
+                svc.id(), svcOwner, OrganizationType.BOTH, null);
+        assertThat(pendingUpgrade.type()).isEqualTo(OrganizationType.SERVICE);
+        assertThat(pendingUpgrade.pendingTypeUpgrade()).isEqualTo(OrganizationType.BOTH);
+
+        OrganizationResponse upgraded = organizationService.approveTypeUpgrade(svc.id(), "admin-2");
+        assertThat(upgraded.type()).isEqualTo(OrganizationType.BOTH);
+        assertThat(upgraded.pendingTypeUpgrade()).isNull();
+        assertThat(outboxRepository.findAll().stream()
+                .anyMatch(e -> svc.id().equals(e.getAggregateId())
+                        && OrganizationDomainService.EVT_UPDATED.equals(e.getEventType())
+                        && e.getPayloadJson().contains("\"type\":\"BOTH\"")))
+                .isTrue();
     }
 
     @Test

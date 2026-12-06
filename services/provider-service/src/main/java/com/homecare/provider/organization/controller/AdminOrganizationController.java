@@ -81,6 +81,15 @@ public class AdminOrganizationController {
         return ResponseEntity.ok(responseFactory.ok(ApiMessages.APPROVED, approved, httpRequest));
     }
 
+    @PostMapping("/{id}/approve-type-upgrade")
+    public ResponseEntity<ApiResponse<OrganizationResponse>> approveTypeUpgrade(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal Jwt jwt,
+            HttpServletRequest httpRequest) {
+        OrganizationResponse approved = organizationService.approveTypeUpgrade(id, jwt.getSubject());
+        return ResponseEntity.ok(responseFactory.ok(ApiMessages.APPROVED, approved, httpRequest));
+    }
+
     @PostMapping("/{id}/reject")
     public ResponseEntity<ApiResponse<OrganizationResponse>> rejectOrganization(
             @PathVariable UUID id,

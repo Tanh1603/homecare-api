@@ -809,6 +809,93 @@ class CommercePortalTest {
         assertThat(data.path("unitKeys").get(119).asString()).isEqualTo(lineId + ":120");
     }
 
+    @Test
+    void fulfillOrderLineSupportsPartialBatchDeliveryAndPreventsOverDelivery() throws Exception {
+        UUID merchantOrgId = CommerceDataInitializer.MERCHANT_1_ID;
+        String ownerUser = "m2-partial-" + UUID.randomUUID();
+        Mockito.when(membership.verify(merchantOrgId, ownerUser))
+                .thenReturn(VerifiedMembership.of(merchantOrgId, ownerUser, "ORG_OWNER", true));
+        var orgAuth = jwt().jwt(j -> j.subject(ownerUser).claim("user_roles", List.of("ORGANIZATION")));
+
+        var createResult = mvc.perform(post("/api/v1/products")
+                        .with(orgAuth)
+                        .header("X-Organization-Id", merchantOrgId)
+                        .contentType("application/json")
+                        .content("""
+                                {
+                                  "merchantId": "%s",
+                                  "sku": "AC-PARTIAL-%s",
+                                  "name": "Máy lạnh Partial Test",
+                                  "category": "AC",
+                                  "brand": "Daikin",
+                                  "productType": "LARGE_APPLIANCE",
+                                  "unitPrice": 11000000,
+                                  "warrantyMonths": 24,
+                                  "returnWindowDays": 7,
+                                  "deviceEligibility": "REQUIRED",
+                                  "warrantyStartTrigger": "DELIVERY_DATE"
+                                }
+                                """.formatted(merchantOrgId, UUID.randomUUID())))
+                .andExpect(status().isCreated())
+                .andReturn();
+        UUID productId = UUID.fromString(new ObjectMapper()
+                .readTree(createResult.getResponse().getContentAsString())
+                .path("data").path("id").asString());
+        mvc.perform(patch("/api/v1/products/" + productId + "/inventory")
+                        .with(orgAuth)
+                        .header("X-Organization-Id", merchantOrgId)
+                        .contentType("application/json")
+                        .content("{\"availableQty\":10}"))
+                .andExpect(status().isOk());
+
+        String buyer = "buyer-partial-" + UUID.randomUUID();
+        var order = service.createOrder(buyer,
+                new CreateOrderRequest(List.of(new OrderLineRequest(productId, 3)), "20 Lê Lợi"));
+        payOrderViaVnpay(buyer, order.id());
+        UUID lineId = order.lines().getFirst().id();
+
+        // Batch 1: deliver 2 of 3 units
+        mvc.perform(post("/api/v1/orders/" + order.id() + "/lines/" + lineId + "/fulfillment")
+                        .with(orgAuth)
+                        .header("X-Organization-Id", merchantOrgId)
+                        .contentType("application/json")
+                        .content("{\"quantity\":2}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("PARTIALLY_DELIVERED"))
+                .andExpect(jsonPath("$.data.lines[0].fulfillmentStatus").value("PARTIALLY_DELIVERED"))
+                .andExpect(jsonPath("$.data.lines[0].deliveredQuantity").value(2))
+                .andExpect(jsonPath("$.data.lines[0].deliveredUnitKeys[0]").value(lineId + ":1"))
+                .andExpect(jsonPath("$.data.lines[0].deliveredUnitKeys[1]").value(lineId + ":2"));
+
+        // Over-delivery attempt (2 remaining rejected)
+        mvc.perform(post("/api/v1/orders/" + order.id() + "/lines/" + lineId + "/fulfillment")
+                        .with(orgAuth)
+                        .header("X-Organization-Id", merchantOrgId)
+                        .contentType("application/json")
+                        .content("{\"quantity\":2}"))
+                .andExpect(status().isBadRequest());
+
+        // Batch 2: deliver final 1 unit (no body delivers remaining 1)
+        mvc.perform(post("/api/v1/orders/" + order.id() + "/lines/" + lineId + "/fulfillment")
+                        .with(orgAuth)
+                        .header("X-Organization-Id", merchantOrgId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("DELIVERED"))
+                .andExpect(jsonPath("$.data.lines[0].fulfillmentStatus").value("DELIVERED"))
+                .andExpect(jsonPath("$.data.lines[0].deliveredQuantity").value(3));
+
+        List<CommerceOutboxEventEntity> deliveredEvents = outboxEvents.findAll().stream()
+                .filter(e -> order.id().equals(e.getAggregateId())
+                        && DomainEventContracts.ORDER_LINE_DELIVERED.equals(e.getEventType()))
+                .toList();
+        assertThat(deliveredEvents).hasSize(2);
+        ObjectMapper mapper = new ObjectMapper();
+        JsonNode secondData = mapper.readTree(deliveredEvents.get(1).getPayloadJson()).path("data");
+        assertThat(secondData.path("quantityDelivered").asInt()).isEqualTo(1);
+        assertThat(secondData.path("unitKeys")).hasSize(1);
+        assertThat(secondData.path("unitKeys").get(0).asString()).isEqualTo(lineId + ":3");
+    }
+
     private void payOrderViaVnpay(String buyerProfileId, UUID orderId) {
         var attempt = service.createPaymentAttempt(buyerProfileId, orderId);
         var params = new HashMap<String, String>();

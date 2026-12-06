@@ -1,14 +1,23 @@
 package com.homecare.booking.service;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.Set;
+import java.util.UUID;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import com.homecare.booking.client.HouseholdVerificationClient;
 import com.homecare.booking.client.HouseholdVerificationClient.ResolvedServiceAddress;
@@ -16,25 +25,11 @@ import com.homecare.booking.client.ProviderGrpcClientAdapter;
 import com.homecare.booking.dto.BookingDtos.CreateBookingRequest;
 import com.homecare.booking.dto.BookingDtos.IssueMediaUrlResponse;
 import com.homecare.booking.repository.BookingOutboxEventRepository;
-import com.homecare.booking.service.WorkEvidenceStoragePort;
 import com.homecare.common.security.AccessMode;
 import com.homecare.common.security.ActorContext;
 import com.homecare.common.security.RbacConstants;
 import com.homecare.provider.v1.AllocateTechnicianResponse;
 import com.homecare.provider.v1.VerifyOfferingResponse;
-import java.time.Instant;
-import java.time.temporal.ChronoUnit;
-import java.util.Set;
-import java.util.UUID;
-import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
-import org.springframework.test.context.TestPropertySource;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 @SpringBootTest
 @Testcontainers
@@ -77,8 +72,10 @@ class BookingAuthorizationAndOutboxPostgresIT {
                         .setName("AC Clean").setBasePrice(300_000L)
                         .setActive(true).setCategory("AC").setEstimatedDurationMinutes(60)
                         .setCoverageChecked(true).setCoverageMatched(true).build());
-        when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean()))
-                .thenReturn(AllocateTechnicianResponse.newBuilder().setAllocated(false).setFailureReason("BUSY").build());
+        when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(),
+                anyBoolean()))
+                .thenReturn(
+                        AllocateTechnicianResponse.newBuilder().setAllocated(false).setFailureReason("BUSY").build());
 
         UUID addressA = UUID.randomUUID();
         UUID addressB = UUID.randomUUID();
@@ -115,7 +112,8 @@ class BookingAuthorizationAndOutboxPostgresIT {
                         .setServiceId(serviceId.toString()).setProviderId(providerId.toString())
                         .setName("AC Clean").setBasePrice(300_000L).setActive(true).setCategory("AC")
                         .setEstimatedDurationMinutes(60).setCoverageChecked(true).setCoverageMatched(true).build());
-        when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean()))
+        when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(),
+                anyBoolean()))
                 .thenReturn(AllocateTechnicianResponse.newBuilder().setAllocated(false)
                         .setFailureReason("NO_AVAILABLE_TECHNICIAN").build());
         when(workEvidenceStorage.createSignedUrlForMedia(mediaId, null, null, 300))
