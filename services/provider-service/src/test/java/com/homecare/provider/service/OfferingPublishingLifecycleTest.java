@@ -1,13 +1,23 @@
 package com.homecare.provider.service;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.IntStream;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import com.homecare.common.error.CommonErrorCode;
 import com.homecare.common.error.DomainException;
@@ -33,21 +43,7 @@ import com.homecare.provider.media.ProviderMediaAdapter.AuthoritativeMediaItem;
 import com.homecare.provider.organization.service.SupabaseRoleClient;
 import com.homecare.provider.repository.CredentialDocumentRepository;
 import com.homecare.provider.repository.CredentialRepository;
-import com.homecare.provider.repository.CredentialTypeRepository;
 import com.homecare.provider.repository.ServiceOfferingRepository;
-import java.time.Instant;
-import java.time.temporal.ChronoUnit;
-import java.util.List;
-import java.util.Set;
-import java.util.UUID;
-import java.util.stream.IntStream;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -61,9 +57,6 @@ class OfferingPublishingLifecycleTest {
 
     @Autowired
     private CredentialDocumentRepository credentialDocumentRepository;
-
-    @Autowired
-    private CredentialTypeRepository credentialTypeRepository;
 
     @Autowired
     private ServiceOfferingRepository offeringRepository;
@@ -84,7 +77,8 @@ class OfferingPublishingLifecycleTest {
 
     @Test
     void draftEnrichmentGalleryBoundsAndExplicitPublishRecoveryLifecycle() {
-        when(mediaAdapter.reserveMediaIdsWithMetadata(anyString(), any(), any(), anyString(), any(), anyList(), anyList(), any()))
+        when(mediaAdapter.reserveMediaIdsWithMetadata(anyString(), any(), any(), anyString(), any(), anyList(),
+                anyList(), any()))
                 .thenAnswer(inv -> {
                     MediaPurpose purpose = inv.getArgument(2);
                     List<UUID> ids = inv.getArgument(5);
@@ -94,7 +88,8 @@ class OfferingPublishingLifecycleTest {
                     return ids.stream().map(mid -> new AuthoritativeMediaItem(
                             mid, "public-catalog", "public/" + mid + ".jpg", "pic.jpg", "image/jpeg", 2048L,
                             "/api/v1/media/" + mid + "/public", purpose.name(), "RESERVED",
-                            ProviderMediaAdapter.SERVICE_NAME, entityType, entityId, inv.getArgument(0), orgId)).toList();
+                            ProviderMediaAdapter.SERVICE_NAME, entityType, entityId, inv.getArgument(0), orgId))
+                            .toList();
                 });
 
         ActorContext orgActor = new ActorContext(
@@ -116,7 +111,8 @@ class OfferingPublishingLifecycleTest {
                 "Không bao gồm thay linh kiện", "Ngắt nguồn điện trước khi thợ đến",
                 thumbId, false, sevenImages), orgActor))
                 .isInstanceOf(DomainException.class)
-                .satisfies(ex -> assertThat(((DomainException) ex).errorCode()).isEqualTo(CommonErrorCode.VALIDATION_FAILED.name()));
+                .satisfies(ex -> assertThat(((DomainException) ex).errorCode())
+                        .isEqualTo(CommonErrorCode.VALIDATION_FAILED.name()));
 
         assertThatThrownBy(() -> providerDomainService.saveOffering(null, new OfferingInput(
                 ProviderDataInitializer.PROVIDER_1_ID, "Vệ sinh điều hòa chuẩn", "AC_REPAIR_INSTALL",
@@ -141,7 +137,8 @@ class OfferingPublishingLifecycleTest {
         // Public caller cannot see DRAFT
         assertThatThrownBy(() -> providerDomainService.getPublicOrOwnedOffering(draft.id(), null))
                 .isInstanceOf(DomainException.class)
-                .satisfies(ex -> assertThat(((DomainException) ex).errorCode()).isEqualTo(ProviderErrorCode.SERVICE_NOT_FOUND.name()));
+                .satisfies(ex -> assertThat(((DomainException) ex).errorCode())
+                        .isEqualTo(ProviderErrorCode.SERVICE_NOT_FOUND.name()));
         // Owner can view DRAFT
         assertThat(providerDomainService.getPublicOrOwnedOffering(draft.id(), orgActor).id()).isEqualTo(draft.id());
 
@@ -165,15 +162,18 @@ class OfferingPublishingLifecycleTest {
                 null, null, null, null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, false, List.of(g2, g3)), orgActor);
         assertThat(updatedGallery.galleryMedia()).extracting("mediaId").containsExactly(g2, g3);
-        verify(mediaAdapter).enqueueDetached(eq("SERVICE_OFFERING_GALLERY"), eq(draft.id()), eq(List.of(g1)), any(Instant.class));
+        verify(mediaAdapter).enqueueDetached(eq("SERVICE_OFFERING_GALLERY"), eq(draft.id()), eq(List.of(g1)),
+                any(Instant.class));
 
-        // Credential revocation deactivates PUBLISHED -> INACTIVE; credential recovery NEVER auto-republishes
+        // Credential revocation deactivates PUBLISHED -> INACTIVE; credential recovery
+        // NEVER auto-republishes
         UUID refrigTypeId = UUID.fromString("22222222-2222-4222-8222-222222222201");
         CredentialEntity orgCred = credentialRepository.findByOwnerTypeAndOwnerIdAndCredentialTypeId(
                 CredentialTargetScope.ORGANIZATION, ProviderDataInitializer.PROVIDER_1_ID, refrigTypeId).orElseThrow();
         orgCred.setStatus(CredentialStatus.REVOKED);
         credentialRepository.saveAndFlush(orgCred);
-        reconciliationService.reconcileProviderOfferings(ProviderDataInitializer.PROVIDER_1_ID, "CREDENTIAL_REVOKED", Instant.now());
+        reconciliationService.reconcileProviderOfferings(ProviderDataInitializer.PROVIDER_1_ID, "CREDENTIAL_REVOKED",
+                Instant.now());
 
         ServiceOffering afterRevoke = offeringRepository.findById(draft.id()).orElseThrow();
         assertThat(afterRevoke.getPublicationStatus()).isEqualTo(PublicationStatus.INACTIVE);

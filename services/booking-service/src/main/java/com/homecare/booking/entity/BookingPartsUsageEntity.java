@@ -31,6 +31,9 @@ public class BookingPartsUsageEntity {
     @Column(name = "parts_request_id")
     private UUID partsRequestId;
 
+    @Column(name = "order_line_id")
+    private UUID orderLineId;
+
     @Column(name = "part_name", nullable = false, length = 255)
     private String partName;
 

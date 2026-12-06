@@ -33,7 +33,6 @@ public class CommerceInstallationConsumer {
     private final ObjectMapper objectMapper;
 
     @RabbitListener(queues = QUEUE)
-    @SuppressWarnings("unchecked")
     public void onDomainEvent(String payloadJson) {
         try {
             Map<String, Object> root = objectMapper.readValue(payloadJson, Map.class);
@@ -41,12 +40,28 @@ public class CommerceInstallationConsumer {
             Map<String, Object> data = root.get(DomainEventContracts.FIELD_DATA) instanceof Map<?, ?> map
                     ? (Map<String, Object>) map
                     : Map.of();
-            if ("ORDER_LINE_DELIVERED".equals(eventType)) {
+            if ("ORDER_LINE_DELIVERED".equals(eventType) || DomainEventContracts.ORDER_LINE_DELIVERED.equals(eventType)) {
                 UUID orderLineId = UUID.fromString(String.valueOf(data.get("orderLineId")));
-                bookingRepository.findByOrderLineIdAndPurpose(orderLineId, BookingPurpose.INSTALLATION.name())
-                        .ifPresent(booking -> {
+                Object rawKeys = data.get("unitKeys");
+                Instant now = Instant.now();
+                if (rawKeys instanceof java.util.List<?> keys && !keys.isEmpty()) {
+                    for (Object k : keys) {
+                        if (k == null) continue;
+                        bookingRepository.findByOrderLineIdAndUnitKeyAndPurpose(
+                                        orderLineId, String.valueOf(k), BookingPurpose.INSTALLATION.name())
+                                .ifPresent(booking -> {
+                                    booking.setProductReady(true);
+                                    booking.setUpdatedAt(now);
+                                    bookingRepository.save(booking);
+                                });
+                    }
+                }
+                bookingRepository.findAllByOrderLineIdAndPurpose(orderLineId, BookingPurpose.INSTALLATION.name())
+                        .stream()
+                        .filter(b -> b.getUnitKey() == null || !(rawKeys instanceof java.util.List<?> keys && !keys.isEmpty()))
+                        .forEach(booking -> {
                             booking.setProductReady(true);
-                            booking.setUpdatedAt(Instant.now());
+                            booking.setUpdatedAt(now);
                             bookingRepository.save(booking);
                         });
                 return;
@@ -55,11 +70,22 @@ public class CommerceInstallationConsumer {
                 return;
             }
             UUID orderLineId = UUID.fromString(String.valueOf(data.get("orderLineId")));
-            if (bookingRepository.findByOrderLineIdAndPurpose(orderLineId, BookingPurpose.INSTALLATION.name()).isPresent()) {
+            String unitKey = data.get("unitKey") != null && !String.valueOf(data.get("unitKey")).isBlank()
+                    ? String.valueOf(data.get("unitKey"))
+                    : orderLineId + ":1";
+            if (bookingRepository.findByOrderLineIdAndUnitKeyAndPurpose(orderLineId, unitKey, BookingPurpose.INSTALLATION.name()).isPresent()
+                    || bookingRepository.findAllByOrderLineIdAndPurpose(orderLineId, BookingPurpose.INSTALLATION.name())
+                            .stream().anyMatch(b -> !"CANCELLED".equals(b.getStatus()) && unitKey.equals(b.getUnitKey()))) {
                 return;
             }
             UUID serviceOfferingId = UUID.fromString(String.valueOf(data.get("serviceOfferingId")));
             UUID serviceAddressId = UUID.fromString(String.valueOf(data.get("serviceAddressId")));
+            UUID targetDeviceId = data.get("targetDeviceId") != null && !String.valueOf(data.get("targetDeviceId")).isBlank()
+                    ? UUID.fromString(String.valueOf(data.get("targetDeviceId")))
+                    : null;
+            String dependencyType = data.get("dependencyType") != null
+                    ? String.valueOf(data.get("dependencyType"))
+                    : "ORDER_INSTALL";
             String buyerProfileId = String.valueOf(data.get("buyerProfileId"));
             Instant preferredStart = data.get("preferredInstallStart") == null
                     ? Instant.now().plusSeconds(86_400)
@@ -69,7 +95,7 @@ public class CommerceInstallationConsumer {
                     String.valueOf(data.get("buyerName")),
                     new CreateBookingRequest(
                             serviceOfferingId,
-                            null,
+                            targetDeviceId,
                             String.valueOf(data.get("productName")),
                             preferredStart,
                             null,
@@ -82,6 +108,8 @@ public class CommerceInstallationConsumer {
             BookingEntity booking = bookingRepository.findById(created.id()).orElseThrow();
             booking.setOrderId(UUID.fromString(String.valueOf(data.get("orderId"))));
             booking.setOrderLineId(orderLineId);
+            booking.setUnitKey(unitKey);
+            booking.setDependencyType(dependencyType);
             booking.setPurpose(BookingPurpose.INSTALLATION.name());
             booking.setProductReady(false);
             bookingRepository.save(booking);
@@ -111,6 +139,6 @@ class CommerceInstallationRabbitConfiguration {
             TopicExchange domainEventsExchange) {
         return BindingBuilder.bind(commerceInstallationQueue)
                 .to(domainEventsExchange)
-                .with("ORDER_LINE_DELIVERED");
+                .with(com.homecare.common.event.DomainEventContracts.ORDER_LINE_DELIVERED);
     }
 }

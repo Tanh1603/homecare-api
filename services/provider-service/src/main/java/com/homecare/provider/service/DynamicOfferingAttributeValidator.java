@@ -1,12 +1,5 @@
 package com.homecare.provider.service;
 
-import com.homecare.common.error.CommonErrorCode;
-import com.homecare.common.error.DomainException;
-import com.homecare.provider.dto.ProviderDtos.OfferingAttributeDetailDto;
-import com.homecare.provider.entity.ServiceCategoryFieldEntity;
-import com.homecare.provider.entity.ServiceCategoryFieldOption;
-import com.homecare.provider.entity.ServiceCategoryFieldType;
-import com.homecare.provider.repository.ServiceCategoryFieldRepository;
 import java.math.BigDecimal;
 import java.text.NumberFormat;
 import java.util.ArrayList;
@@ -20,11 +13,21 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
-import lombok.RequiredArgsConstructor;
+
 import org.springframework.stereotype.Component;
 
+import com.homecare.common.error.CommonErrorCode;
+import com.homecare.common.error.DomainException;
+import com.homecare.provider.dto.ProviderDtos.OfferingAttributeDetailDto;
+import com.homecare.provider.entity.ServiceCategoryFieldEntity;
+import com.homecare.provider.entity.ServiceCategoryFieldOption;
+import com.homecare.provider.repository.ServiceCategoryFieldRepository;
+
+import lombok.RequiredArgsConstructor;
+
 /**
- * Validates and normalizes offering attributes against category field definitions
+ * Validates and normalizes offering attributes against category field
+ * definitions
  * and projects stored attributes into human-readable detail items.
  */
 @Component
@@ -38,15 +41,16 @@ public class DynamicOfferingAttributeValidator {
 
     /**
      * Validates and normalizes offering attributes on draft save or publish.
-     * Draft saves allow omitting required fields, while type/bounds/unknown/inactive errors are rejected.
+     * Draft saves allow omitting required fields, while
+     * type/bounds/unknown/inactive errors are rejected.
      */
     public Map<String, Object> normalizeAndValidateForSave(
             UUID categoryId,
             Map<String, Object> existingAttributes,
             Map<String, Object> incomingAttributes,
             boolean categoryChanged) {
-        List<ServiceCategoryFieldEntity> allFields =
-                fieldRepository.findByCategoryIdOrderByDisplayOrderAscCodeAsc(categoryId);
+        List<ServiceCategoryFieldEntity> allFields = fieldRepository
+                .findByCategoryIdOrderByDisplayOrderAscCodeAsc(categoryId);
         Map<String, ServiceCategoryFieldEntity> byCode = new LinkedHashMap<>();
         for (ServiceCategoryFieldEntity field : allFields) {
             byCode.put(field.getCode(), field);
@@ -57,7 +61,8 @@ public class DynamicOfferingAttributeValidator {
         if (incomingAttributes != null) {
             source = incomingAttributes;
         } else if (categoryChanged) {
-            // Re-validate and retain only compatible active attributes when switching category.
+            // Re-validate and retain only compatible active attributes when switching
+            // category.
             Map<String, Object> retained = new LinkedHashMap<>();
             for (var entry : existingSafe.entrySet()) {
                 String code = ServiceCategoryFieldEntity.normalizeCode(entry.getKey());
@@ -114,7 +119,8 @@ public class DynamicOfferingAttributeValidator {
     }
 
     /**
-     * Checks publish readiness against all active required fields and constraints of the category.
+     * Checks publish readiness against all active required fields and constraints
+     * of the category.
      */
     public List<String> evaluateRequiredForPublish(UUID categoryId, Map<String, Object> attributes) {
         if (categoryId == null) {

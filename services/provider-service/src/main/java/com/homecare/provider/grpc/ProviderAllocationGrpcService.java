@@ -383,6 +383,20 @@ public class ProviderAllocationGrpcService extends ProviderAllocationServiceGrpc
     }
 
     @Override
+    public void verifyInstallProviderAffiliation(
+            com.homecare.provider.v1.VerifyInstallProviderAffiliationRequest request,
+            StreamObserver<com.homecare.provider.v1.VerifyInstallProviderAffiliationResponse> responseObserver) {
+        UUID merchantOrgId = parseUuidOrNull(request.getMerchantOrgId());
+        UUID installProviderId = parseUuidOrNull(request.getInstallProviderId());
+        var serviceOrgId = organizationService.verifyInstallAffiliation(merchantOrgId, installProviderId);
+        responseObserver.onNext(com.homecare.provider.v1.VerifyInstallProviderAffiliationResponse.newBuilder()
+                .setAffiliated(serviceOrgId.isPresent())
+                .setServiceOrgId(serviceOrgId.map(UUID::toString).orElse(""))
+                .build());
+        responseObserver.onCompleted();
+    }
+
+    @Override
     public void listProviderNotificationRecipients(
             ListProviderNotificationRecipientsRequest request,
             StreamObserver<ListProviderNotificationRecipientsResponse> responseObserver) {

@@ -10,6 +10,7 @@ import com.homecare.common.error.DomainException;
 import com.homecare.common.error.CommonErrorCode;
 import com.homecare.grpc.interceptor.WorkloadAuthClientInterceptor;
 import com.homecare.provider.v1.ProviderAllocationServiceGrpc;
+import com.homecare.provider.v1.VerifyInstallProviderAffiliationRequest;
 import com.homecare.provider.v1.VerifyOfferingRequest;
 import com.homecare.provider.v1.VerifyOfferingResponse;
 
@@ -41,6 +42,25 @@ public class ProviderOfferingClient {
                             .build());
         } catch (StatusRuntimeException ex) {
             throw new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "Installation offering unavailable.");
+        }
+    }
+
+    public boolean isInstallProviderAffiliated(UUID merchantOrgId, UUID installProviderId) {
+        if (merchantOrgId == null || installProviderId == null) {
+            return false;
+        }
+        try {
+            Metadata metadata = new Metadata();
+            metadata.put(WorkloadAuthClientInterceptor.WORKLOAD_TOKEN_KEY, workloadToken);
+            return providerStub.withInterceptors(MetadataUtils.newAttachHeadersInterceptor(metadata))
+                    .withDeadlineAfter(3, TimeUnit.SECONDS)
+                    .verifyInstallProviderAffiliation(VerifyInstallProviderAffiliationRequest.newBuilder()
+                            .setMerchantOrgId(merchantOrgId.toString())
+                            .setInstallProviderId(installProviderId.toString())
+                            .build())
+                    .getAffiliated();
+        } catch (StatusRuntimeException ex) {
+            return false;
         }
     }
 }

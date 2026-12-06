@@ -27,7 +27,6 @@ public class InstallationCancellationConsumer {
 
     @RabbitListener(queues = QUEUE)
     @Transactional
-    @SuppressWarnings("unchecked")
     public void onDomainEvent(String payloadJson) {
         try {
             Map<String, Object> root = objectMapper.readValue(payloadJson, Map.class);
@@ -47,6 +46,9 @@ public class InstallationCancellationConsumer {
             var snapshot = snapshotRepository.lockByOrderLineIdAndComponentType(orderLineId, "INSTALLATION")
                     .orElseThrow(() -> new IllegalStateException("Installation component snapshot not found"));
             long refundAmount = snapshot.getRefundableRemainingAmount();
+            if (refundAmount <= 0) {
+                return;
+            }
             snapshot.setRefundableRemainingAmount(0L);
             snapshotRepository.save(snapshot);
             refundRepository.save(InstallationRefundEntity.builder()

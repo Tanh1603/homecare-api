@@ -21,7 +21,6 @@ public class FcmPushConsumer {
     private final ObjectMapper objectMapper;
 
     @RabbitListener(queues = QUEUE)
-    @SuppressWarnings("unchecked")
     public void onPushDispatch(String payloadJson) {
         try {
             Map<String, Object> root = objectMapper.readValue(payloadJson, Map.class);

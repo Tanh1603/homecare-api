@@ -1,28 +1,9 @@
 package com.homecare.provider.grpc;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-
-import com.homecare.grpc.interceptor.WorkloadAuthClientInterceptor;
-import com.homecare.grpc.interceptor.WorkloadAuthServerInterceptor;
-import io.grpc.Metadata;
-import io.grpc.Status;
-import io.grpc.StatusRuntimeException;
+import static org.assertj.core.api.Assertions.*;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import com.homecare.provider.entity.CredentialStatus;
-import com.homecare.provider.service.CredentialService;
-import com.homecare.provider.service.CredentialService.CredentialDocumentInput;
-import com.homecare.provider.service.CredentialService.UpsertCredentialRequest;
-import com.homecare.provider.repository.CredentialRepository;
-import com.homecare.provider.repository.ServiceOfferingRepository;
-import com.homecare.provider.entity.CredentialTargetScope;
-import com.homecare.common.security.AccessMode;
-import com.homecare.common.security.ActorContext;
-import com.homecare.common.security.RbacConstants;
-import java.time.temporal.ChronoUnit;
-import java.util.Set;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -30,9 +11,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 
+import com.homecare.grpc.interceptor.WorkloadAuthClientInterceptor;
+import com.homecare.grpc.interceptor.WorkloadAuthServerInterceptor;
+import com.homecare.provider.entity.CredentialTargetScope;
 import com.homecare.provider.organization.entity.OrgRole;
 import com.homecare.provider.organization.entity.OrganizationMemberEntity;
 import com.homecare.provider.organization.repository.OrganizationMemberRepository;
+import com.homecare.provider.repository.CredentialRepository;
 import com.homecare.provider.service.ProviderDataInitializer;
 import com.homecare.provider.v1.AllocateTechnicianRequest;
 import com.homecare.provider.v1.AllocateTechnicianResponse;
@@ -43,6 +28,9 @@ import com.homecare.provider.v1.VerifyOfferingResponse;
 import com.homecare.provider.v1.VerifyOrganizationMembershipRequest;
 import com.homecare.provider.v1.VerifyOrganizationMembershipResponse;
 
+import io.grpc.Metadata;
+import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
 import io.grpc.stub.StreamObserver;
 
 @SpringBootTest
@@ -119,8 +107,7 @@ class ProviderAllocationGrpcServiceTest {
         assertThat(verifyHolder[0].getBasePrice()).isEqualTo(250_000L);
         assertThat(verifyHolder[0].getInspectionFee()).isEqualTo(0L);
 
-        final com.homecare.provider.v1.GetServiceCategoryResponse[] catHolder =
-                new com.homecare.provider.v1.GetServiceCategoryResponse[1];
+        final com.homecare.provider.v1.GetServiceCategoryResponse[] catHolder = new com.homecare.provider.v1.GetServiceCategoryResponse[1];
         grpcService.getServiceCategory(
                 com.homecare.provider.v1.GetServiceCategoryRequest.newBuilder()
                         .setCode("AC_REPAIR_INSTALL")
@@ -132,10 +119,12 @@ class ProviderAllocationGrpcServiceTest {
                     }
 
                     @Override
-                    public void onError(Throwable t) {}
+                    public void onError(Throwable t) {
+                    }
 
                     @Override
-                    public void onCompleted() {}
+                    public void onCompleted() {
+                    }
                 });
         assertThat(catHolder[0]).isNotNull();
         assertThat(catHolder[0].getFound()).isTrue();
@@ -309,10 +298,12 @@ class ProviderAllocationGrpcServiceTest {
                         }
 
                         @Override
-                        public void onError(Throwable t) {}
+                        public void onError(Throwable t) {
+                        }
 
                         @Override
-                        public void onCompleted() {}
+                        public void onCompleted() {
+                        }
                     });
             assertThat(expiredHolder[0]).isNotNull();
             assertThat(expiredHolder[0].getQualificationVerified()).isFalse();

@@ -134,6 +134,58 @@ class CommerceRefundAndExchangeTest {
                 EtagSupport.format(approved.version()));
         assertThat(refunded.status()).isEqualTo("REFUNDED");
         assertThat(outboxEventRepository.findAll())
-                .anySatisfy(ev -> assertThat(ev.getEventType()).isEqualTo(DomainEventContracts.ORDER_REFUND_SUCCEEDED));
+                .anySatisfy(ev -> {
+                    assertThat(ev.getEventType()).isEqualTo(DomainEventContracts.ORDER_REFUND_SUCCEEDED);
+                    assertThat(ev.getPayloadJson()).contains(lineId.toString());
+                });
+    }
+
+    @Test
+    void capsProductComponentRefundAtPaidRemainingAmountAcrossPartialReturns() {
+        OrderResponse order = service.createOrder(
+                "buyer-cap-1",
+                "Người mua B",
+                new CreateOrderRequest(
+                        List.of(new OrderLineRequest(CommerceDataInitializer.PRODUCT_WRENCH_SCREW_KIT_ID, 2)),
+                        "123 Hai Bà Trưng"));
+        var attempt = service.createPaymentAttempt("buyer-cap-1", order.id(), "homecare://payment-result");
+
+        Map<String, String> ipnParams = new HashMap<>();
+        ipnParams.put("vnp_TxnRef", attempt.txnRef());
+        ipnParams.put("vnp_Amount", String.valueOf(attempt.amount() * 100L));
+        ipnParams.put("vnp_ResponseCode", "00");
+        ipnParams.put("vnp_TmnCode", "HOMECARE01");
+        ipnParams.put("vnp_SecureHash", vnpayStrategy.signParamsForTest(ipnParams));
+        assertThat(service.handleVnpayIpn(ipnParams).get("RspCode")).isEqualTo("00");
+
+        OrderResponse delivered = service.fulfillOrderLine("admin-1", order.id(), order.lines().getFirst().id());
+        var lineId = delivered.lines().getFirst().id();
+        var merchant = merchantRepository.findById(order.merchantId()).orElseThrow();
+        ActorContext orgOwner = new ActorContext(
+                "owner-cap",
+                AccessMode.ORGANIZATION,
+                merchant.getOrganizationId(),
+                Set.of(RbacConstants.ROLE_ORGANIZATION),
+                Set.of(),
+                Set.of(RbacConstants.ORG_ROLE_OWNER),
+                OrgRolePermissionMapper.permissionsFor(RbacConstants.ORG_ROLE_OWNER));
+
+        OrderReturnResponse r1 = service.createOrderReturnRequest(
+                "buyer-cap-1", "Người mua B", order.id(), lineId,
+                new CreateOrderReturnRequest("REFUND", 1, "Hoàn 1 cái"));
+        service.resolveOrderReturnRequest(orgOwner, order.id(), r1.id(),
+                new ResolveOrderReturnRequest("APPROVE", "OK 1"), EtagSupport.format(r1.version()));
+
+        OrderReturnResponse r2 = service.createOrderReturnRequest(
+                "buyer-cap-1", "Người mua B", order.id(), lineId,
+                new CreateOrderReturnRequest("REFUND", 1, "Hoàn cái thứ 2"));
+        service.resolveOrderReturnRequest(orgOwner, order.id(), r2.id(),
+                new ResolveOrderReturnRequest("APPROVE", "OK 2"), EtagSupport.format(r2.version()));
+
+        // Third unit cannot be returned -> capped cleanly
+        assertThatThrownBy(() -> service.createOrderReturnRequest(
+                "buyer-cap-1", "Người mua B", order.id(), lineId,
+                new CreateOrderReturnRequest("REFUND", 1, "Vượt số lượng")))
+                .isInstanceOf(DomainException.class);
     }
 }

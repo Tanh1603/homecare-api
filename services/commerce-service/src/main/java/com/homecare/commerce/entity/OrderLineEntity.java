@@ -49,6 +49,20 @@ public class OrderLineEntity {
     @Column(name = "fulfillment_status", nullable = false)
     private String fulfillmentStatus;
 
+    @Column(name = "delivered_quantity", nullable = false)
+    @Builder.Default
+    private int deliveredQuantity = 0;
+
+    @Column(name = "delivered_unit_keys", columnDefinition = "text")
+    private String deliveredUnitKeys;
+
+    @Column(name = "compatibility_status", length = 32)
+    private String compatibilityStatus;
+
+    @Column(name = "compatibility_acknowledged", nullable = false)
+    @Builder.Default
+    private boolean compatibilityAcknowledged = false;
+
     @Column(name = "delivered_at")
     private Instant deliveredAt;
 }

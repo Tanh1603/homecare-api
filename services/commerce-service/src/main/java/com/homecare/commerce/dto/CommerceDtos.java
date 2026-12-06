@@ -135,13 +135,18 @@ public final class CommerceDtos {
             @NotNull UUID productId,
             @Min(1) int quantity,
             UUID targetDeviceId,
-            String partSource) {
+            String partSource,
+            Boolean acknowledgeUnknownCompatibility) {
         public OrderLineRequest(UUID productId, int quantity) {
-            this(productId, quantity, null, null);
+            this(productId, quantity, null, null, null);
         }
 
         public OrderLineRequest(UUID productId, int quantity, UUID targetDeviceId) {
-            this(productId, quantity, targetDeviceId, null);
+            this(productId, quantity, targetDeviceId, null, null);
+        }
+
+        public OrderLineRequest(UUID productId, int quantity, UUID targetDeviceId, String partSource) {
+            this(productId, quantity, targetDeviceId, partSource, null);
         }
     }
 
@@ -151,14 +156,36 @@ public final class CommerceDtos {
             UUID shippingAddressId,
             UUID installOfferingId,
             UUID serviceAddressId,
-            Instant preferredInstallStart) {
+            Instant preferredInstallStart,
+            UUID installProviderId,
+            Boolean installConsentAccepted,
+            String installConsentVersion,
+            UUID bookingId) {
+        public CreateOrderRequest(
+                List<OrderLineRequest> items,
+                String shippingAddress,
+                UUID shippingAddressId,
+                UUID installOfferingId,
+                UUID serviceAddressId,
+                Instant preferredInstallStart) {
+            this(items, shippingAddress, shippingAddressId, installOfferingId, serviceAddressId,
+                    preferredInstallStart, null, null, null, null);
+        }
+
         public CreateOrderRequest(List<OrderLineRequest> items, String shippingAddress) {
-            this(items, shippingAddress, null, null, null, null);
+            this(items, shippingAddress, null, null, null, null, null, null, null, null);
         }
 
         public CreateOrderRequest(List<OrderLineRequest> items, String shippingAddress, UUID shippingAddressId) {
-            this(items, shippingAddress, shippingAddressId, null, null, null);
+            this(items, shippingAddress, shippingAddressId, null, null, null, null, null, null, null);
         }
+    }
+
+    public record UpdateInstallationConsentRequest(
+            UUID newInstallOfferingId,
+            UUID newProviderId,
+            boolean accepted,
+            String consentVersion) {
     }
 
     public record ShippingAddressSnapshotResponse(
@@ -175,6 +202,11 @@ public final class CommerceDtos {
             Double longitude) {
     }
 
+    public record FulfillOrderLineRequest(
+            Integer quantity,
+            List<String> unitKeys) {
+    }
+
     public record OrderLineResponse(
             UUID id,
             UUID productId,
@@ -183,10 +215,28 @@ public final class CommerceDtos {
             long unitPrice,
             long lineTotal,
             String fulfillmentStatus,
-            UUID targetDeviceId) {
+            UUID targetDeviceId,
+            int deliveredQuantity,
+            List<String> deliveredUnitKeys,
+            String compatibilityStatus,
+            boolean compatibilityAcknowledged) {
+        public OrderLineResponse(UUID id, UUID productId, String productName, int quantity,
+                long unitPrice, long lineTotal, String fulfillmentStatus, UUID targetDeviceId,
+                int deliveredQuantity, List<String> deliveredUnitKeys) {
+            this(id, productId, productName, quantity, unitPrice, lineTotal, fulfillmentStatus, targetDeviceId,
+                    deliveredQuantity, deliveredUnitKeys, null, false);
+        }
+
+        public OrderLineResponse(UUID id, UUID productId, String productName, int quantity,
+                long unitPrice, long lineTotal, String fulfillmentStatus, UUID targetDeviceId) {
+            this(id, productId, productName, quantity, unitPrice, lineTotal, fulfillmentStatus, targetDeviceId,
+                    "DELIVERED".equals(fulfillmentStatus) ? quantity : 0, List.of(), null, false);
+        }
+
         public OrderLineResponse(UUID id, UUID productId, String productName, int quantity,
                 long unitPrice, long lineTotal, String fulfillmentStatus) {
-            this(id, productId, productName, quantity, unitPrice, lineTotal, fulfillmentStatus, null);
+            this(id, productId, productName, quantity, unitPrice, lineTotal, fulfillmentStatus, null,
+                    "DELIVERED".equals(fulfillmentStatus) ? quantity : 0, List.of(), null, false);
         }
     }
 

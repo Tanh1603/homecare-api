@@ -97,6 +97,19 @@ class CommerceOrganizationConsumerTest {
     }
 
     @Test
+    void createsMerchantIdempotentlyOnTypeUpgradeUpdatedEvent() {
+        UUID upgradedOrgId = UUID.randomUUID();
+        String updatedJson = """
+                {"eventId":"%s","eventType":"organization.updated.v1","data":{"organizationId":"%s","name":"Service Plus Shop","type":"BOTH","ownerUserId":"owner-up","city":"Đà Nẵng"}}
+                """.formatted(UUID.randomUUID(), upgradedOrgId).strip();
+
+        consumer.onOrganizationEvent(updatedJson);
+        MerchantEntity merchant = merchantRepository.findByOrganizationId(upgradedOrgId).orElseThrow();
+        assertThat(merchant.getStatus()).isEqualTo(EntityStatus.ACTIVE.name());
+        assertThat(merchant.getName()).isEqualTo("Service Plus Shop");
+    }
+
+    @Test
     void fulfillOrderLineRejectsInactiveMerchantAndMismatchedOrgHeader() {
         UUID orgId = UUID.randomUUID();
         MerchantEntity merchant = merchantRepository.save(MerchantEntity.builder()

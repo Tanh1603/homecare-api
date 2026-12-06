@@ -1,12 +1,26 @@
 package com.homecare.provider.service;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.when;
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import com.homecare.common.domain.EntityStatus;
 import com.homecare.common.error.CommonErrorCode;
@@ -27,8 +41,6 @@ import com.homecare.provider.entity.CategoryRiskLevel;
 import com.homecare.provider.entity.CredentialStatus;
 import com.homecare.provider.entity.CredentialTargetScope;
 import com.homecare.provider.entity.ProviderEntity;
-import com.homecare.provider.entity.ServiceOffering;
-import com.homecare.provider.entity.Technician;
 import com.homecare.provider.media.ProviderMediaAdapter;
 import com.homecare.provider.media.ProviderMediaAdapter.AuthoritativeMediaItem;
 import com.homecare.provider.organization.entity.LegalEntityType;
@@ -55,22 +67,6 @@ import com.homecare.provider.service.ProviderDomainService.TechnicianAvailabilit
 import com.homecare.provider.service.ServiceCategoryService.AdminServiceCategoryResponse;
 import com.homecare.provider.service.ServiceCategoryService.CategoryRequirementInput;
 import com.homecare.provider.service.ServiceCategoryService.CreateServiceCategoryRequest;
-import java.time.Instant;
-import java.time.temporal.ChronoUnit;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -168,7 +164,8 @@ class TechnicianCredentialFlowTest {
                 .createdAt(Instant.now())
                 .build());
 
-        // 2. Admin creates ORG credential type + TECH credential type and activates category with BOTH
+        // 2. Admin creates ORG credential type + TECH credential type and activates
+        // category with BOTH
         authenticateAs("admin-1", RbacConstants.ROLE_ADMIN);
         CredentialTypeResponse orgType = credentialService.createCredentialType(
                 new SaveCredentialTypeRequest(
@@ -193,35 +190,44 @@ class TechnicianCredentialFlowTest {
                         catCode, "Sửa chữa điện trung thế", "MVP-03.03 test", null, null, "zap",
                         20, true, true, 7, 180, 30, CategoryRiskLevel.HIGH,
                         List.of(
-                                new CategoryRequirementInput(orgType.id(), CredentialTargetScope.ORGANIZATION, true, true, 1),
-                                new CategoryRequirementInput(techType.id(), CredentialTargetScope.TECHNICIAN, true, true, 2))),
+                                new CategoryRequirementInput(orgType.id(), CredentialTargetScope.ORGANIZATION, true,
+                                        true, 1),
+                                new CategoryRequirementInput(techType.id(), CredentialTargetScope.TECHNICIAN, true,
+                                        true, 2))),
                 "admin-1");
         assertThat(category.active()).isTrue();
         assertThat(category.requiresQualification()).isTrue();
 
-        // 3. Create 2 technicians matching catCode with schedule windows (Tech 2 has higher experience so AI rank favors Tech 2 unless filtered!)
+        // 3. Create 2 technicians matching catCode with schedule windows (Tech 2 has
+        // higher experience so AI rank favors Tech 2 unless filtered!)
         TechnicianResponse tech1 = providerDomainService.saveTechnician(null,
-                new TechnicianInput(providerId, "tech-profile-1-" + catCode, "Nguyễn Văn Đạt", List.of(catCode), 1, "ACTIVE"),
+                new TechnicianInput(providerId, "tech-profile-1-" + catCode, "Nguyễn Văn Đạt", List.of(catCode), 1,
+                        "ACTIVE"),
                 orgManager);
         TechnicianResponse tech2 = providerDomainService.saveTechnician(null,
-                new TechnicianInput(providerId, "tech-profile-2-" + catCode, "Trần Chưa Có Chứng Chỉ", List.of(catCode), 10, "ACTIVE"),
+                new TechnicianInput(providerId, "tech-profile-2-" + catCode, "Trần Chưa Có Chứng Chỉ", List.of(catCode),
+                        10, "ACTIVE"),
                 orgManager);
         TechnicianResponse tech3 = providerDomainService.saveTechnician(null,
-                new TechnicianInput(providerId, "tech-profile-3-" + catCode, "Lê Đủ Chứng Chỉ 2", List.of(catCode), 2, "ACTIVE"),
+                new TechnicianInput(providerId, "tech-profile-3-" + catCode, "Lê Đủ Chứng Chỉ 2", List.of(catCode), 2,
+                        "ACTIVE"),
                 orgManager);
         TechnicianResponse techWrongSpec = providerDomainService.saveTechnician(null,
-                new TechnicianInput(providerId, "tech-profile-4-" + catCode, "Phạm Sai Chuyên Môn", List.of("PLUMBING"), 8, "ACTIVE"),
+                new TechnicianInput(providerId, "tech-profile-4-" + catCode, "Phạm Sai Chuyên Môn", List.of("PLUMBING"),
+                        8, "ACTIVE"),
                 orgManager);
 
         Instant slotStart = Instant.now().plus(5, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
         Instant slotEnd = slotStart.plus(2, ChronoUnit.HOURS);
         for (TechnicianResponse t : List.of(tech1, tech2, tech3, techWrongSpec)) {
             providerDomainService.createScheduleWindow(
-                    t.id().toString(), orgManager, new CreateScheduleWindowRequest(slotStart.minus(1, ChronoUnit.HOURS), slotEnd.plus(1, ChronoUnit.HOURS)));
+                    t.id().toString(), orgManager, new CreateScheduleWindowRequest(slotStart.minus(1, ChronoUnit.HOURS),
+                            slotEnd.plus(1, ChronoUnit.HOURS)));
         }
 
         // Mock MediaService reserve response cleanly for all uploaded private documents
-        when(mediaAdapter.reserveMediaIdsWithMetadata(anyString(), any(), any(), anyString(), any(), anyList(), anyList(), any()))
+        when(mediaAdapter.reserveMediaIdsWithMetadata(anyString(), any(), any(), anyString(), any(), anyList(),
+                anyList(), any()))
                 .thenAnswer(inv -> {
                     List<UUID> ids = inv.getArgument(5);
                     UUID expectedOrgId = inv.getArgument(1);
@@ -242,7 +248,8 @@ class TechnicianCredentialFlowTest {
                             expectedOrgId)).toList();
                 });
 
-        // 4. Org submits & Admin verifies ORG credential, but NO technician has TECH credential yet
+        // 4. Org submits & Admin verifies ORG credential, but NO technician has TECH
+        // credential yet
         authenticateAs("owner-tech-flow", RbacConstants.ROLE_ORGANIZATION);
         UUID orgMediaId = UUID.randomUUID();
         CredentialResponse orgCred = credentialService.submitOrgCredential(
@@ -254,7 +261,8 @@ class TechnicianCredentialFlowTest {
         authenticateAs("admin-1", RbacConstants.ROLE_ADMIN);
         credentialService.verifyCredential(orgCred.id(), CredentialStatus.VERIFIED, null, "admin-1");
 
-        // Activating offering MUST fail because 0 technicians hold required TECHNICIAN cert
+        // Activating offering MUST fail because 0 technicians hold required TECHNICIAN
+        // cert
         assertThatThrownBy(() -> providerDomainService.saveOffering(null,
                 new OfferingInput(providerId, "Kiểm tra tủ điện", catCode, "Desc", 500_000L, 60, true), orgManager))
                 .isInstanceOf(DomainException.class)
@@ -267,7 +275,8 @@ class TechnicianCredentialFlowTest {
                 new UpsertServiceCoverageRequest(List.of(new CoverageAreaItem("48", "PROVINCE", true))),
                 orgManager);
 
-        // 5. Technician 1 self-submits on Mobile (/technicians/me/credentials); Org submits for Technician 3 on Web
+        // 5. Technician 1 self-submits on Mobile (/technicians/me/credentials); Org
+        // submits for Technician 3 on Web
         ActorContext tech1Actor = new ActorContext(
                 "tech-profile-1-" + catCode, AccessMode.PERSONAL, null,
                 Set.of(RbacConstants.ROLE_TECHNICIAN), Set.of(), Set.of(), Set.of());
@@ -281,7 +290,8 @@ class TechnicianCredentialFlowTest {
                 tech1Actor);
         assertThat(tech1Cred.ownerType()).isEqualTo(CredentialTargetScope.TECHNICIAN);
         assertThat(tech1Cred.ownerId()).isEqualTo(tech1.id());
-        // Technician 1 can access their own evidence & Admin sees grouped tech credentials
+        // Technician 1 can access their own evidence & Admin sees grouped tech
+        // credentials
         assertThat(credentialService.resolveMyTechnicianEvidenceAccess(tech1Actor, tech1Media, null)).isNotNull();
         authenticateAs("admin-1", RbacConstants.ROLE_ADMIN);
         assertThat(credentialService.listAdminProviderTechnicianCredentials(providerId))
@@ -316,7 +326,8 @@ class TechnicianCredentialFlowTest {
 
         // 6. Dispatch / Manual Pick / Reassign / Availability enforcement
         UUID booking1 = UUID.randomUUID();
-        // Auto-dispatch must skip Tech 2 (higher exp, NO cert) and choose Tech 1 or Tech 3
+        // Auto-dispatch must skip Tech 2 (higher exp, NO cert) and choose Tech 1 or
+        // Tech 3
         AllocationOutcome autoOutcome = providerDomainService.allocateTechnicianForBooking(
                 UUID.randomUUID(), "intent-auto-" + booking1, booking1, activeOffering.id(),
                 catCode, slotStart, slotEnd, providerId, true, null);
@@ -324,7 +335,8 @@ class TechnicianCredentialFlowTest {
         assertThat(autoOutcome.technicianId()).isIn(tech1.id(), tech3.id());
         assertThat(autoOutcome.technicianId()).isNotEqualTo(tech2.id());
 
-        // Availability for reassign: Tech 2 = TECHNICIAN_QUALIFICATION_REQUIRED, Tech 4 = SPECIALTY_MISMATCH
+        // Availability for reassign: Tech 2 = TECHNICIAN_QUALIFICATION_REQUIRED, Tech 4
+        // = SPECIALTY_MISMATCH
         List<TechnicianAvailability> availability = providerDomainService.listBookingTechnicianAvailability(
                 booking1, activeOffering.id(), providerId, catCode, slotStart, slotEnd, true);
         assertThat(availability).anySatisfy(a -> {
@@ -338,7 +350,8 @@ class TechnicianCredentialFlowTest {
             }
         });
 
-        // Reassign to unqualified Tech 2 MUST fail with TECHNICIAN_QUALIFICATION_REQUIRED
+        // Reassign to unqualified Tech 2 MUST fail with
+        // TECHNICIAN_QUALIFICATION_REQUIRED
         AllocationOutcome badReassign = providerDomainService.reassignTechnicianForBooking(
                 UUID.randomUUID(), booking1, tech2.id(), providerId, "Try unqualified",
                 activeOffering.id(), catCode);
@@ -352,7 +365,8 @@ class TechnicianCredentialFlowTest {
         assertThat(wrongSpecReassign.allocated()).isFalse();
         assertThat(wrongSpecReassign.failureReason()).isEqualTo("SPECIALTY_MISMATCH");
 
-        // Manual assign to unqualified Tech 2 MUST fail with TECHNICIAN_QUALIFICATION_REQUIRED
+        // Manual assign to unqualified Tech 2 MUST fail with
+        // TECHNICIAN_QUALIFICATION_REQUIRED
         UUID booking2 = UUID.randomUUID();
         AllocationOutcome manualBad = providerDomainService.allocateTechnicianForBooking(
                 UUID.randomUUID(), "intent-bad-" + booking2, booking2, activeOffering.id(),
@@ -360,7 +374,8 @@ class TechnicianCredentialFlowTest {
         assertThat(manualBad.allocated()).isFalse();
         assertThat(manualBad.failureReason()).isEqualTo("TECHNICIAN_QUALIFICATION_REQUIRED");
 
-        // Reassign to other qualified tech (tech3 or tech1 depending on who got auto-assigned) succeeds!
+        // Reassign to other qualified tech (tech3 or tech1 depending on who got
+        // auto-assigned) succeeds!
         UUID otherQualified = autoOutcome.technicianId().equals(tech1.id()) ? tech3.id() : tech1.id();
         AllocationOutcome goodReassign = providerDomainService.reassignTechnicianForBooking(
                 UUID.randomUUID(), booking1, otherQualified, providerId, "Qualified swap",
@@ -368,7 +383,8 @@ class TechnicianCredentialFlowTest {
         assertThat(goodReassign.allocated()).isTrue();
         assertThat(goodReassign.technicianId()).isEqualTo(otherQualified);
 
-        // 7. Scheduled renewal reminder for Tech 1 (20d -> stage 30) notifies BOTH tech-profile-1 AND org managers!
+        // 7. Scheduled renewal reminder for Tech 1 (20d -> stage 30) notifies BOTH
+        // tech-profile-1 AND org managers!
         SecurityContextHolder.clearContext();
         var reminderSummary = expiryWorker.processCredentialExpirationsAndReminders(Instant.now());
         assertThat(reminderSummary.countForThreshold(30)).isGreaterThanOrEqualTo(1);
@@ -383,10 +399,12 @@ class TechnicianCredentialFlowTest {
                 .contains("manager-tech-ops")
                 .contains("owner-tech-flow");
 
-        // 8. When Admin revokes Tech 3 & expires Tech 1, active offering reconciles & deactivates!
+        // 8. When Admin revokes Tech 3 & expires Tech 1, active offering reconciles &
+        // deactivates!
         authenticateAs("admin-1", RbacConstants.ROLE_ADMIN);
         credentialService.verifyCredential(tech3Cred.id(), CredentialStatus.REVOKED, "Hết hiệu lực đào tạo", "admin-1");
-        assertThat(offeringRepository.findById(activeOffering.id()).orElseThrow().isActive()).isTrue(); // Tech 1 still valid
+        assertThat(offeringRepository.findById(activeOffering.id()).orElseThrow().isActive()).isTrue(); // Tech 1 still
+                                                                                                        // valid
 
         SecurityContextHolder.clearContext();
         expiryWorker.processCredentialExpirationsAndReminders(futureExpiry.plus(1, ChronoUnit.DAYS));
@@ -398,10 +416,12 @@ class TechnicianCredentialFlowTest {
                 technicianRepository.findById(tech1.id()).orElseThrow(), catCode, futureExpiry.plus(1, ChronoUnit.DAYS))
                 .qualified()).isFalse();
 
-        // Already-ALLOCATED booking1 stays ALLOCATED even after credentials revoked/expired (no surprise mid-job cancellation)
+        // Already-ALLOCATED booking1 stays ALLOCATED even after credentials
+        // revoked/expired (no surprise mid-job cancellation)
         assertThat(providerDomainService.getBookingAllocation(booking1).found()).isTrue();
 
-        // 9. Evidence IDOR check: Tech 1 cannot mix victim's mediaId with Tech 1's own objectKey
+        // 9. Evidence IDOR check: Tech 1 cannot mix victim's mediaId with Tech 1's own
+        // objectKey
         UUID tech1OwnMedia = tech1Cred.documents().getFirst().mediaId();
         String tech1OwnKey = tech1Cred.documents().getFirst().objectKey();
         UUID victimMediaId = tech3Cred.documents().getFirst().mediaId();
@@ -415,14 +435,16 @@ class TechnicianCredentialFlowTest {
                 .satisfies(ex -> assertThat(((DomainException) ex).errorCode())
                         .isEqualTo(CommonErrorCode.RESOURCE_FORBIDDEN.name()));
 
-        // 10. Cross-provider dispatch (strictProviderMatch=false) MUST reject Org B tech when Org B lacks orgType credential
+        // 10. Cross-provider dispatch (strictProviderMatch=false) MUST reject Org B
+        // tech when Org B lacks orgType credential
         var orgB = organizationService.registerOrganization("owner-org-b-" + catCode,
                 new com.homecare.provider.organization.dto.OrganizationDtos.RegisterOrganizationRequest(
                         "Công ty Thiếu Giấy Phép Org B", OrganizationType.SERVICE, LegalEntityType.COMPANY,
                         "0319000111", "0905999888", "Đà Nẵng", "456 Hùng Vương", "No org cred",
                         "[{\"objectKey\":\"organizations/owner-org-b/biz.pdf\",\"mimeType\":\"application/pdf\",\"sizeBytes\":1234}]"));
         organizationService.approveOrganization(orgB.id(), "admin-1");
-        UUID providerBId = providerRepository.findByOrganizationId(orgB.id()).map(ProviderEntity::getId).orElse(orgB.id());
+        UUID providerBId = providerRepository.findByOrganizationId(orgB.id()).map(ProviderEntity::getId)
+                .orElse(orgB.id());
         ActorContext orgBManager = new ActorContext(
                 "owner-org-b-" + catCode, AccessMode.ORGANIZATION, orgB.id(),
                 Set.of(RbacConstants.ROLE_ORGANIZATION), Set.of(), Set.of(RbacConstants.ORG_ROLE_OWNER),
@@ -434,7 +456,8 @@ class TechnicianCredentialFlowTest {
                 orgBManager);
         providerDomainService.createScheduleWindow(
                 techB.id().toString(), orgBManager,
-                new CreateScheduleWindowRequest(slotStart.minus(1, ChronoUnit.HOURS), slotEnd.plus(1, ChronoUnit.HOURS)));
+                new CreateScheduleWindowRequest(slotStart.minus(1, ChronoUnit.HOURS),
+                        slotEnd.plus(1, ChronoUnit.HOURS)));
         authenticateAs("owner-org-b-" + catCode, RbacConstants.ROLE_ORGANIZATION);
         UUID techBMedia = UUID.randomUUID();
         CredentialResponse techBCred = credentialService.submitOrgTechnicianCredential(
@@ -446,7 +469,8 @@ class TechnicianCredentialFlowTest {
         authenticateAs("admin-1", RbacConstants.ROLE_ADMIN);
         credentialService.verifyCredential(techBCred.id(), CredentialStatus.VERIFIED, null, "admin-1");
 
-        // Re-activate Org A offering with a second active offering while Org A's tech1 is already verified (submit fresh tech1 cred)
+        // Re-activate Org A offering with a second active offering while Org A's tech1
+        // is already verified (submit fresh tech1 cred)
         authenticateAs("tech-profile-1-" + catCode, RbacConstants.ROLE_TECHNICIAN);
         Instant refreshedExpiry = Instant.now().plus(90, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
         CredentialResponse tech1Refreshed = credentialService.submitMyTechnicianCredential(
@@ -468,13 +492,16 @@ class TechnicianCredentialFlowTest {
                 catCode, slotStart, slotEnd, providerId, false, techB.id());
         assertThat(crossOutcome.allocated()).isFalse();
 
-        // 11. P1 regression: warranty on inactive category succeeds while org/tech are qualified,
-        //     and manual/auto allocation MUST fail once Org A's orgCred expires even before expiryWorker runs
+        // 11. P1 regression: warranty on inactive category succeeds while org/tech are
+        // qualified,
+        // and manual/auto allocation MUST fail once Org A's orgCred expires even before
+        // expiryWorker runs
         Instant warrantyStart = slotStart.plus(2, ChronoUnit.DAYS);
         Instant warrantyEnd = warrantyStart.plus(2, ChronoUnit.HOURS);
         providerDomainService.createScheduleWindow(
                 tech1.id().toString(), orgManager,
-                new CreateScheduleWindowRequest(warrantyStart.minus(1, ChronoUnit.HOURS), warrantyEnd.plus(2, ChronoUnit.DAYS)));
+                new CreateScheduleWindowRequest(warrantyStart.minus(1, ChronoUnit.HOURS),
+                        warrantyEnd.plus(2, ChronoUnit.DAYS)));
 
         var catEntity = categoryRepository.findByCodeIgnoreCase(catCode).orElseThrow();
         catEntity.setActive(false);

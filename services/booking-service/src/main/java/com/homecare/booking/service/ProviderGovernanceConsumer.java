@@ -49,7 +49,6 @@ public class ProviderGovernanceConsumer {
 
     @RabbitListener(queues = QUEUE)
     @Transactional
-    @SuppressWarnings("unchecked")
     public void onGovernanceEvent(String payloadJson) {
         try {
             Map<String, Object> root = objectMapper.readValue(payloadJson, Map.class);

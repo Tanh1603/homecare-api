@@ -29,7 +29,6 @@ public class HouseholdEventConsumer {
 
     @RabbitListener(queues = QUEUE)
     @Transactional
-    @SuppressWarnings("unchecked")
     public void onDomainEvent(String payloadJson) {
         try {
             Map<String, Object> root = objectMapper.readValue(payloadJson, Map.class);
@@ -40,11 +39,25 @@ public class HouseholdEventConsumer {
 
             switch (eventType) {
                 case DomainEventContracts.ORDER_LINE_DELIVERED -> {
+                    UUID targetDeviceId = uuidField(data, "targetDeviceId");
                     int warrantyMonths = intField(data, "warrantyMonths");
                     String deviceEligibility = blankToNull(stringField(data, "deviceEligibility"));
                     boolean eligibleForDevice = "REQUIRED".equalsIgnoreCase(deviceEligibility)
                             || "OPTIONAL".equalsIgnoreCase(deviceEligibility);
-                    if (uuidField(data, "targetDeviceId") == null && (warrantyMonths > 0 || eligibleForDevice)) {
+                    if (targetDeviceId != null) {
+                        domainService.recordLinkedPartOrderFromDelivery(
+                                targetDeviceId,
+                                uuidField(data, "orderId"),
+                                uuidField(data, "orderLineId"),
+                                uuidField(data, "productId"),
+                                stringField(data, "productName"),
+                                stringField(data, "buyerProfileId"),
+                                blankToNull(stringField(data, "buyerName")),
+                                uuidField(data, "organizationId"),
+                                stringField(data, "merchantName"),
+                                warrantyMonths,
+                                instantField(data, "deliveredAt"));
+                    } else if (warrantyMonths > 0 || eligibleForDevice) {
                         String ward = blankToNull(stringField(data, "shippingWardName"));
                         String province = blankToNull(stringField(data, "shippingProvinceName"));
                         String addressFallback = (ward != null && province != null)
@@ -99,6 +112,10 @@ public class HouseholdEventConsumer {
                         uuidField(data, "executorOrgId"),
                         instantField(data, "completedAt"),
                         requiredEvidenceRefs(data));
+                case DomainEventContracts.ORDER_REFUND_SUCCEEDED -> domainService.voidProductWarrantyOnReturn(
+                        uuidField(data, "orderId"),
+                        uuidField(data, "orderLineId"),
+                        intField(data, "quantity"));
                 default -> log.debug("HouseholdEventConsumer ignored event {}", eventType);
             }
         } catch (Exception e) {

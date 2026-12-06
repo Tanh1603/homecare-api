@@ -20,6 +20,8 @@ import org.springframework.data.repository.query.Param;
 public interface BookingRepository extends JpaRepository<BookingEntity, UUID>, JpaSpecificationExecutor<BookingEntity> {
     boolean existsByDeviceId(UUID deviceId);
     Optional<BookingEntity> findByOrderLineIdAndPurpose(UUID orderLineId, String purpose);
+    Optional<BookingEntity> findByOrderLineIdAndUnitKeyAndPurpose(UUID orderLineId, String unitKey, String purpose);
+    List<BookingEntity> findAllByOrderLineIdAndPurpose(UUID orderLineId, String purpose);
 
     List<BookingEntity> findByProviderIdAndStatusIn(UUID providerId, List<String> statuses);
 

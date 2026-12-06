@@ -34,7 +34,6 @@ public class DomainEventConsumer {
     private final ObjectProvider<RabbitTemplate> rabbitTemplateProvider;
 
     @RabbitListener(queues = QUEUE)
-    @SuppressWarnings("unchecked")
     public void onDomainEvent(String payloadJson) {
         try {
             Map<String, Object> root = objectMapper.readValue(payloadJson, Map.class);

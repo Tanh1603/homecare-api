@@ -52,6 +52,16 @@ public class OrderComponentSnapshotEntity {
     @Column(name = "policy_version", nullable = false, length = 64)
     private String policyVersion;
 
+    @Column(name = "provider_consent_accepted", nullable = false)
+    @Builder.Default
+    private boolean providerConsentAccepted = false;
+
+    @Column(name = "consent_recorded_at")
+    private Instant consentRecordedAt;
+
+    @Column(name = "consent_version", length = 64)
+    private String consentVersion;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 }

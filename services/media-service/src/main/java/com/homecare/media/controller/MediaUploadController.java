@@ -1,22 +1,7 @@
 package com.homecare.media.controller;
 
-import com.homecare.common.security.RbacConstants;
-import com.homecare.common.security.SupabaseJwtConverterSupport;
-import com.homecare.common.web.ApiMessages;
-import com.homecare.common.web.ApiResponse;
-import com.homecare.common.web.servlet.ServletApiResponseFactory;
-import com.homecare.media.dto.MediaDtos.InitUploadRequest;
-import com.homecare.media.dto.MediaDtos.InitUploadResponse;
-import com.homecare.media.dto.MediaDtos.MediaAssetResponse;
-import com.homecare.media.dto.MediaDtos.MediaReadUrlResponse;
-import com.homecare.media.dto.MediaDtos.ReconcileOrphansResponse;
-import com.homecare.media.service.MediaLifecycleService;
-import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.tags.Tag;
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.validation.Valid;
 import java.util.UUID;
-import lombok.RequiredArgsConstructor;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -29,9 +14,29 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.homecare.common.security.RbacConstants;
+import com.homecare.common.security.SupabaseJwtConverterSupport;
+import com.homecare.common.web.ApiMessages;
+import com.homecare.common.web.ApiResponse;
+import com.homecare.common.web.servlet.ServletApiResponseFactory;
+import com.homecare.media.dto.MediaDtos.InitUploadRequest;
+import com.homecare.media.dto.MediaDtos.InitUploadResponse;
+import com.homecare.media.dto.MediaDtos.MediaAssetResponse;
+import com.homecare.media.dto.MediaDtos.MediaReadUrlResponse;
+import com.homecare.media.dto.MediaDtos.ReconcileOrphansResponse;
+import com.homecare.media.service.MediaLifecycleService;
+
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+
+@RequestMapping("/api/v1")
 @RestController
 @RequiredArgsConstructor
 @Tag(name = "Media", description = "Centralized upload lifecycle, validation, and read URLs")
@@ -41,7 +46,7 @@ public class MediaUploadController {
     private final ServletApiResponseFactory responseFactory;
 
     @Operation(summary = "Initialize presigned upload session and persist metadata before upload URL issuance")
-    @PostMapping("/api/v1/media/uploads/init")
+    @PostMapping("/media/uploads/init")
     public ResponseEntity<ApiResponse<InitUploadResponse>> initUpload(
             @AuthenticationPrincipal Jwt jwt,
             @Valid @RequestBody InitUploadRequest request,
@@ -52,7 +57,7 @@ public class MediaUploadController {
     }
 
     @Operation(summary = "Confirm uploaded file and validate magic bytes, image dimensions, and size")
-    @PostMapping("/api/v1/media/uploads/{mediaId}/confirm")
+    @PostMapping("/media/uploads/{mediaId}/confirm")
     public ResponseEntity<ApiResponse<MediaAssetResponse>> confirmUpload(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID mediaId,
@@ -62,7 +67,7 @@ public class MediaUploadController {
     }
 
     @Operation(summary = "Cancel an unattached media upload")
-    @DeleteMapping("/api/v1/media/uploads/{mediaId}")
+    @DeleteMapping("/media/uploads/{mediaId}")
     public ResponseEntity<Void> cancelUpload(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID mediaId) {
@@ -71,7 +76,7 @@ public class MediaUploadController {
     }
 
     @Operation(summary = "Resolve authorized media metadata (uploader/admin for PRIVATE, any authenticated user for PUBLIC)")
-    @GetMapping("/api/v1/media/{mediaId}")
+    @GetMapping("/media/{mediaId}")
     public ResponseEntity<ApiResponse<MediaAssetResponse>> getMetadata(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID mediaId,
@@ -81,7 +86,7 @@ public class MediaUploadController {
     }
 
     @Operation(summary = "Generate short-lived signed read URL or public catalog URL")
-    @GetMapping("/api/v1/media/{mediaId}/read-url")
+    @GetMapping("/media/{mediaId}/read-url")
     public ResponseEntity<ApiResponse<MediaReadUrlResponse>> getReadUrl(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable UUID mediaId,
@@ -93,7 +98,7 @@ public class MediaUploadController {
     }
 
     @Operation(summary = "Local fallback upload sink when Supabase Storage is not configured")
-    @PutMapping("/api/v1/media/local/{bucket}/{*objectKey}")
+    @PutMapping("/media/local/{bucket}/{*objectKey}")
     public ResponseEntity<Void> uploadLocalFallback(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable String bucket,
@@ -105,7 +110,7 @@ public class MediaUploadController {
     }
 
     @Operation(summary = "Local fallback read endpoint when Supabase Storage is not configured")
-    @GetMapping("/api/v1/media/local/{bucket}/{*objectKey}")
+    @GetMapping("/media/local/{bucket}/{*objectKey}")
     public ResponseEntity<byte[]> readLocalFallback(
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable String bucket,
@@ -128,7 +133,7 @@ public class MediaUploadController {
     }
 
     @Operation(summary = "Admin dry-run or execution pass for orphaned media reconciliation")
-    @PostMapping("/api/v1/admin/media/reconcile-orphans")
+    @PostMapping("/admin/media/reconcile-orphans")
     @PreAuthorize(RbacConstants.EXPR_ORG_REVIEW)
     public ResponseEntity<ApiResponse<ReconcileOrphansResponse>> reconcileOrphans(
             @RequestParam(defaultValue = "true") boolean dryRun,
@@ -142,6 +147,6 @@ public class MediaUploadController {
 
     private static boolean isAdmin(Jwt jwt) {
         return SupabaseJwtConverterSupport.hasAnyRoleOrPermission(
-                jwt, new String[]{RbacConstants.ROLE_ADMIN}, RbacConstants.PERM_ADMIN_ALL);
+                jwt, new String[] { RbacConstants.ROLE_ADMIN }, RbacConstants.PERM_ADMIN_ALL);
     }
 }

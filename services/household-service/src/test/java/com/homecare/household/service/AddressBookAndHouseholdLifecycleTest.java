@@ -60,9 +60,6 @@ class AddressBookAndHouseholdLifecycleTest {
 
     private MockMvc mockMvc;
     private Location province;
-    private Location activeWard;
-    private Location inactiveWard;
-
     @BeforeEach
     void setup() {
         mockMvc = MockMvcBuilders.webAppContextSetup(context)
@@ -87,7 +84,7 @@ class AddressBookAndHouseholdLifecycleTest {
                 .createdAt(now)
                 .updatedAt(now)
                 .build());
-        activeWard = locationRepository.save(Location.builder()
+        locationRepository.save(Location.builder()
                 .officialCode("26734")
                 .name("Phường Tân Định")
                 .level(LocationLevel.WARD)
@@ -99,7 +96,7 @@ class AddressBookAndHouseholdLifecycleTest {
                 .createdAt(now)
                 .updatedAt(now)
                 .build());
-        inactiveWard = locationRepository.save(Location.builder()
+        locationRepository.save(Location.builder()
                 .officialCode("26735")
                 .name("Phường Cũ")
                 .level(LocationLevel.WARD)

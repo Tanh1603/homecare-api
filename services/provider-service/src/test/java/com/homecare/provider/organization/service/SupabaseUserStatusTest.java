@@ -92,11 +92,9 @@ class SupabaseUserStatusTest {
     @Test void adminUserControllerSyncsRedisBlacklistOnSuspendAndRestore() {
         var roleClient = org.mockito.Mockito.mock(SupabaseRoleClient.class);
         var redis = org.mockito.Mockito.mock(org.springframework.data.redis.core.StringRedisTemplate.class);
-        @SuppressWarnings("unchecked")
         var ops = (org.springframework.data.redis.core.ValueOperations<String, String>)
                 org.mockito.Mockito.mock(org.springframework.data.redis.core.ValueOperations.class);
         org.mockito.Mockito.when(redis.opsForValue()).thenReturn(ops);
-        @SuppressWarnings("unchecked")
         org.springframework.beans.factory.ObjectProvider<org.springframework.data.redis.core.StringRedisTemplate> provider =
                 org.mockito.Mockito.mock(org.springframework.beans.factory.ObjectProvider.class);
         org.mockito.Mockito.when(provider.getIfAvailable()).thenReturn(redis);
@@ -150,7 +148,6 @@ class SupabaseUserStatusTest {
     }
 
     @Test
-    @SuppressWarnings("unchecked")
     void suspendUserPersistsOutboxEventWithNonNullRoutingKey() {
         var roleClient = org.mockito.Mockito.mock(SupabaseRoleClient.class);
         var redisProvider = org.mockito.Mockito.mock(org.springframework.beans.factory.ObjectProvider.class);

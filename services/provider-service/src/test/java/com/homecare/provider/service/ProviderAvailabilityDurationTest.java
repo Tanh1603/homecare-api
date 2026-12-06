@@ -1,26 +1,32 @@
 package com.homecare.provider.service;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import com.homecare.common.domain.EntityStatus;
 import com.homecare.provider.config.ProviderScheduleProperties;
 import com.homecare.provider.entity.CompatibilityMode;
 import com.homecare.provider.entity.InspectionFeePolicy;
-import com.homecare.provider.entity.PublicationStatus;
 import com.homecare.provider.entity.ProviderEntity;
+import com.homecare.provider.entity.PublicationStatus;
 import com.homecare.provider.entity.ScheduleWindow;
-import com.homecare.provider.entity.ServiceCategoryEntity;
 import com.homecare.provider.entity.ServiceCoverageAreaEntity;
 import com.homecare.provider.entity.ServiceOffering;
 import com.homecare.provider.entity.ServicePriceType;
 import com.homecare.provider.entity.Technician;
 import com.homecare.provider.media.ProviderMediaAdapter;
-import com.homecare.provider.organization.entity.OrganizationEntity;
 import com.homecare.provider.organization.repository.OrganizationMemberRepository;
 import com.homecare.provider.organization.repository.OrganizationRepository;
 import com.homecare.provider.organization.repository.ProviderOutboxEventRepository;
@@ -37,16 +43,7 @@ import com.homecare.provider.repository.TechnicianRepository;
 import com.homecare.provider.repository.TechnicianScheduleAuditRepository;
 import com.homecare.provider.repository.WeeklyScheduleRuleRepository;
 import com.homecare.provider.security.ProviderAccessPolicy;
-import java.time.Clock;
-import java.time.Instant;
-import java.time.ZoneOffset;
-import java.time.temporal.ChronoUnit;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.UUID;
-import org.junit.jupiter.api.Test;
-import org.springframework.transaction.PlatformTransactionManager;
+
 import tools.jackson.databind.ObjectMapper;
 
 class ProviderAvailabilityDurationTest {

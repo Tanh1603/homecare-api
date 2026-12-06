@@ -34,6 +34,7 @@ import com.homecare.provider.organization.entity.OrganizationStatus;
 import com.homecare.provider.organization.entity.OrganizationType;
 import com.homecare.provider.organization.entity.OrgRole;
 import com.homecare.provider.organization.entity.ProviderOutboxEventEntity;
+import com.homecare.provider.organization.repository.MerchantInstallAffiliationRepository;
 import com.homecare.provider.organization.repository.OrganizationAppealRepository;
 import com.homecare.provider.organization.repository.OrganizationEnforcementRepository;
 import com.homecare.provider.organization.repository.OrganizationMemberRepository;
@@ -51,6 +52,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -80,6 +82,7 @@ public class OrganizationDomainService {
     private final OrganizationMemberRepository memberRepository;
     private final OrganizationEnforcementRepository enforcementRepository;
     private final OrganizationAppealRepository appealRepository;
+    private final MerchantInstallAffiliationRepository affiliationRepository;
     private final ProviderOutboxEventRepository outboxRepository;
     private final ProviderRepository providerRepository;
     private final CredentialRepository credentialRepository;
@@ -110,10 +113,6 @@ public class OrganizationDomainService {
 
     @Transactional
     public OrganizationResponse registerOrganization(String userId, RegisterOrganizationRequest req) {
-        if (req.type() != OrganizationType.SERVICE) {
-            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
-                    "Only SERVICE organizations are accepted in v0.1.");
-        }
         if (organizationRepository.existsByOwnerUserIdAndStatus(userId, OrganizationStatus.BANNED)) {
             throw new DomainException(CommonErrorCode.OPERATION_FORBIDDEN,
                     "Permanently banned organization owners cannot register a new organization.");
@@ -1313,6 +1312,85 @@ public class OrganizationDomainService {
     }
 
     @Transactional
+    public OrganizationResponse requestTypeUpgrade(
+            UUID orgId, String userId, OrganizationType targetType, String ifMatch) {
+        OrganizationEntity org = organizationRepository.findById(orgId)
+                .orElseThrow(() -> new DomainException(ProviderErrorCode.ORGANIZATION_NOT_FOUND));
+        if (!org.getOwnerUserId().equals(userId)) {
+            throw new DomainException(ProviderErrorCode.ORG_ROLE_FORBIDDEN,
+                    "Only ORG_OWNER can request a capability type upgrade.");
+        }
+        if (org.getStatus() != OrganizationStatus.APPROVED) {
+            throw new DomainException(ProviderErrorCode.INVALID_ORGANIZATION_STATE,
+                    "Only APPROVED organizations can request a capability upgrade.");
+        }
+        boolean validUpgrade = (org.getType() == OrganizationType.SERVICE
+                && (targetType == OrganizationType.BOTH || targetType == OrganizationType.COMMERCE))
+                || (org.getType() == OrganizationType.COMMERCE && targetType == OrganizationType.BOTH);
+        if (!validUpgrade) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "Invalid organization capability upgrade from " + org.getType() + " to " + targetType);
+        }
+        if (ifMatch != null && !ifMatch.isBlank()) {
+            EtagSupport.verifyIfMatch(ifMatch, org.getVersion());
+        }
+        org.setPendingTypeUpgrade(targetType);
+        org.setUpdatedAt(Instant.now());
+        return toOrgResponse(organizationRepository.save(org));
+    }
+
+    @Transactional
+    public OrganizationResponse approveTypeUpgrade(UUID orgId, String adminUserId) {
+        OrganizationEntity org = organizationRepository.findById(orgId)
+                .orElseThrow(() -> new DomainException(ProviderErrorCode.ORGANIZATION_NOT_FOUND));
+        if (org.getStatus() != OrganizationStatus.APPROVED) {
+            throw new DomainException(ProviderErrorCode.INVALID_ORGANIZATION_STATE,
+                    "Only APPROVED organizations can complete a capability upgrade.");
+        }
+        OrganizationType targetType = org.getPendingTypeUpgrade();
+        if (targetType == null) {
+            throw new DomainException(ProviderErrorCode.INVALID_ORGANIZATION_STATE,
+                    "No pending capability upgrade on this organization.");
+        }
+        Instant now = Instant.now();
+        org.setType(targetType);
+        org.setPendingTypeUpgrade(null);
+        org.setUpdatedAt(now);
+        OrganizationEntity saved = organizationRepository.save(org);
+
+        if (saved.getType() == OrganizationType.SERVICE || saved.getType() == OrganizationType.BOTH) {
+            if (!providerRepository.existsByOrganizationId(saved.getId())) {
+                providerRepository.save(ProviderEntity.builder()
+                        .id(saved.getId())
+                        .organizationId(saved.getId())
+                        .ownerProfileId(saved.getOwnerUserId())
+                        .name(saved.getName())
+                        .description(saved.getDescription())
+                        .city(saved.getCity())
+                        .phone(saved.getPhone())
+                        .ratingAvg(0.0)
+                        .status(EntityStatus.ACTIVE.name())
+                        .createdAt(now)
+                        .build());
+            }
+        }
+
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("organizationId", saved.getId().toString());
+        data.put("name", saved.getName());
+        data.put("type", saved.getType().name());
+        if (saved.getLegalEntityType() != null) {
+            data.put("legalEntityType", saved.getLegalEntityType().name());
+        }
+        data.put("ownerUserId", saved.getOwnerUserId());
+        data.put("city", saved.getCity());
+        data.put("phone", saved.getPhone());
+        data.put("approvedBy", adminUserId);
+        enqueueOutbox(saved.getId(), EVT_UPDATED, data, now);
+        return toOrgResponse(saved);
+    }
+
+    @Transactional
     public void handleOwnerUserSuspended(String userId, String reason, String adminUserId) {
         List<OrganizationEntity> ownedApproved = organizationRepository.findByOwnerUserIdAndStatus(
                 userId, OrganizationStatus.APPROVED);
@@ -1324,6 +1402,85 @@ public class OrganizationDomainService {
                 suspendOrganization(org.getId(), "Owner suspended: " + reason, null, false, adminUserId);
             }
         }
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<UUID> verifyInstallAffiliation(UUID merchantOrgId, UUID installProviderId) {
+        if (merchantOrgId == null || installProviderId == null) {
+            return Optional.empty();
+        }
+        return providerRepository.findById(installProviderId)
+                .filter(p -> EntityStatus.ACTIVE.name().equalsIgnoreCase(p.getStatus()))
+                .filter(p -> {
+                    OrganizationEntity serviceOrg = organizationRepository.findById(p.getOrganizationId()).orElse(null);
+                    if (serviceOrg == null || serviceOrg.getStatus() != OrganizationStatus.APPROVED) {
+                        return false;
+                    }
+                    if (serviceOrg.getType() != OrganizationType.SERVICE
+                            && serviceOrg.getType() != OrganizationType.BOTH) {
+                        return false;
+                    }
+                    return p.getOrganizationId().equals(merchantOrgId)
+                            || affiliationRepository.existsByMerchantOrgIdAndServiceOrgIdAndStatus(
+                                    merchantOrgId, p.getOrganizationId(), EntityStatus.ACTIVE.name());
+                })
+                .map(ProviderEntity::getOrganizationId);
+    }
+
+    @Transactional
+    public com.homecare.provider.organization.dto.OrganizationDtos.InstallAffiliationResponse createInstallAffiliation(
+            UUID merchantOrgId, String actorUserId, boolean isAdmin, UUID serviceOrgId) {
+        OrganizationEntity merchantOrg = organizationRepository.findById(merchantOrgId)
+                .orElseThrow(() -> new DomainException(ProviderErrorCode.ORGANIZATION_NOT_FOUND));
+        if (!isAdmin && !merchantOrg.getOwnerUserId().equals(actorUserId)) {
+            throw new DomainException(ProviderErrorCode.ORG_ROLE_FORBIDDEN,
+                    "Only ORG_OWNER or Admin can manage installation affiliations.");
+        }
+        OrganizationEntity serviceOrg = organizationRepository.findById(serviceOrgId)
+                .orElseThrow(() -> new DomainException(ProviderErrorCode.ORGANIZATION_NOT_FOUND));
+        if (serviceOrg.getStatus() != OrganizationStatus.APPROVED
+                || (serviceOrg.getType() != OrganizationType.SERVICE
+                        && serviceOrg.getType() != OrganizationType.BOTH)) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "Affiliated installer must be an APPROVED SERVICE or BOTH organization.");
+        }
+        Instant now = Instant.now();
+        var entity = affiliationRepository.findByMerchantOrgIdAndServiceOrgId(merchantOrgId, serviceOrgId)
+                .map(existing -> {
+                    existing.setStatus(EntityStatus.ACTIVE.name());
+                    existing.setApprovedAt(now);
+                    return existing;
+                })
+                .orElseGet(() -> com.homecare.provider.organization.entity.MerchantInstallAffiliationEntity.builder()
+                        .id(UUID.randomUUID())
+                        .merchantOrgId(merchantOrgId)
+                        .serviceOrgId(serviceOrgId)
+                        .status(EntityStatus.ACTIVE.name())
+                        .createdBy(actorUserId)
+                        .createdAt(now)
+                        .approvedAt(now)
+                        .build());
+        var saved = affiliationRepository.save(entity);
+        return new com.homecare.provider.organization.dto.OrganizationDtos.InstallAffiliationResponse(
+                saved.getId(), saved.getMerchantOrgId(), saved.getServiceOrgId(), saved.getStatus(),
+                saved.getCreatedAt(), saved.getApprovedAt());
+    }
+
+    @Transactional(readOnly = true)
+    public List<com.homecare.provider.organization.dto.OrganizationDtos.InstallAffiliationResponse> listInstallAffiliations(
+            UUID merchantOrgId, String actorUserId, boolean isAdmin) {
+        OrganizationEntity merchantOrg = organizationRepository.findById(merchantOrgId)
+                .orElseThrow(() -> new DomainException(ProviderErrorCode.ORGANIZATION_NOT_FOUND));
+        if (!isAdmin && !merchantOrg.getOwnerUserId().equals(actorUserId)) {
+            throw new DomainException(ProviderErrorCode.ORG_ROLE_FORBIDDEN);
+        }
+        return affiliationRepository.findByMerchantOrgIdAndStatusOrderByCreatedAtDesc(
+                        merchantOrgId, EntityStatus.ACTIVE.name())
+                .stream()
+                .map(e -> new com.homecare.provider.organization.dto.OrganizationDtos.InstallAffiliationResponse(
+                        e.getId(), e.getMerchantOrgId(), e.getServiceOrgId(), e.getStatus(),
+                        e.getCreatedAt(), e.getApprovedAt()))
+                .toList();
     }
 
     @Transactional(readOnly = true)
@@ -1432,6 +1589,7 @@ public class OrganizationDomainService {
                 org.getIdentityVerifiedAt(),
                 org.getIdentityEvidenceRefs(),
                 org.getPendingLegalEntityUpgrade(),
+                org.getPendingTypeUpgrade(),
                 org.getTaxCode(),
                 org.getPhone(),
                 org.getCity(),

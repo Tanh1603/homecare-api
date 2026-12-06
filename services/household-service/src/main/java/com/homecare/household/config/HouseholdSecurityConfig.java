@@ -95,6 +95,13 @@ public class HouseholdSecurityConfig {
     }
 
     @Bean
+    public Binding bindOrderRefundSucceeded(Queue householdEventsQueue, TopicExchange domainEventsExchange) {
+        return BindingBuilder.bind(householdEventsQueue)
+                .to(domainEventsExchange)
+                .with(DomainEventContracts.ORDER_REFUND_SUCCEEDED);
+    }
+
+    @Bean
     public ServletCorrelationIdFilter servletCorrelationIdFilter() {
         return new ServletCorrelationIdFilter();
     }

@@ -1,8 +1,7 @@
 package com.homecare.provider.config;
 
-import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.*;
 
-import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.autoconfigure.context.ConfigurationPropertiesAutoConfiguration;
@@ -23,7 +22,8 @@ class ProviderConfigurationPropertiesTest {
             ProviderOrganizationProperties.class,
             ProviderMediaClientProperties.class
     })
-    static class PropertiesTestConfig {}
+    static class PropertiesTestConfig {
+    }
 
     @Test
     void bindsDefaultsAndCustomThresholds() {
