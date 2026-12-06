@@ -1,10 +1,26 @@
 package com.homecare.gateway.config;
 
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.reactive.EnableWebFluxSecurity;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtClaimValidator;
+import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
+import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
+import org.springframework.security.oauth2.jwt.NimbusReactiveJwtDecoder;
+import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
 import org.springframework.security.web.server.SecurityWebFilterChain;
 
 @Configuration
@@ -69,5 +85,45 @@ public class GatewaySecurityConfig {
                         }));
 
         return http.build();
+    }
+
+    @Bean
+    public ReactiveJwtDecoder reactiveJwtDecoder(
+            @Value("${spring.security.oauth2.resourceserver.jwt.jwk-set-uri}") String jwkSetUri,
+            GatewayAuthProperties authProperties) {
+        NimbusReactiveJwtDecoder decoder = NimbusReactiveJwtDecoder.withJwkSetUri(jwkSetUri)
+                .jwsAlgorithms(algorithms -> {
+                    algorithms.add(SignatureAlgorithm.ES256);
+                    algorithms.add(SignatureAlgorithm.RS256);
+                })
+                .build();
+
+        List<OAuth2TokenValidator<Jwt>> validators = new ArrayList<>();
+        validators.add(new JwtTimestampValidator());
+        String issuer = authProperties != null ? authProperties.getJwtIssuer() : null;
+        if (issuer != null && !issuer.isBlank()) {
+            validators.add(new JwtIssuerValidator(issuer.trim()));
+        } else {
+            validators.add(token -> OAuth2TokenValidatorResult.failure(
+                    new OAuth2Error("invalid_token", "JWT issuer is not configured", null)));
+        }
+        String audience = authProperties != null ? authProperties.getJwtAudience() : null;
+        if (audience != null && !audience.isBlank()) {
+            String expectedAudience = audience.trim();
+            validators.add(new JwtClaimValidator<Object>("aud", aud -> {
+                if (aud instanceof String value) {
+                    return expectedAudience.equals(value);
+                }
+                if (aud instanceof Collection<?> values) {
+                    return values.contains(expectedAudience);
+                }
+                return false;
+            }));
+        } else {
+            validators.add(token -> OAuth2TokenValidatorResult.failure(
+                    new OAuth2Error("invalid_token", "JWT audience is not configured", null)));
+        }
+        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(validators));
+        return decoder;
     }
 }
