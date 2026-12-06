@@ -77,12 +77,28 @@ public class TokenBlacklistFilter implements GlobalFilter, Ordered {
                         log.warn("Blocked request for suspended/banned user sub={}", jwt.getSubject());
                         return errorHandlers.writeError(exchange, CommonErrorCode.ACCESS_DENIED);
                     }
+                    String requestPath = exchange.getRequest().getPath().value();
+                    boolean isAiPath = isAiConversationPath(requestPath);
+                    if (isAiPath) {
+                        boolean hasOrgScope = exchange.getRequest().getHeaders()
+                                .getOrEmpty("X-Organization-Id").stream()
+                                .anyMatch(value -> value != null && !value.isBlank());
+                        if (hasOrgScope) {
+                            log.warn("Blocked organization-scoped AI request sub={}", jwt.getSubject());
+                            return errorHandlers.writeError(exchange, CommonErrorCode.ACCESS_DENIED);
+                        }
+                        if (!hasCustomerRole(jwt)) {
+                            log.warn("Blocked non-customer AI request sub={}", jwt.getSubject());
+                            return errorHandlers.writeError(exchange, CommonErrorCode.ACCESS_DENIED);
+                        }
+                    }
                     String sub = jwt.getSubject();
                     boolean isMutation = exchange.getRequest().getMethod() != HttpMethod.GET
                             && exchange.getRequest().getMethod() != HttpMethod.HEAD;
+                    boolean failClosed = isMutation && (blacklistFailClosed || isAiPath);
                     Mono<Boolean> userBlacklisted = (sub == null || sub.isBlank())
                             ? Mono.just(false)
-                            : hasBlacklistedKey(BLACKLIST_USER_KEY_PREFIX + sub, isMutation);
+                            : hasBlacklistedKey(BLACKLIST_USER_KEY_PREFIX + sub, failClosed);
 
                     return userBlacklisted.flatMap(isUserBlocked -> {
                         if (Boolean.TRUE.equals(isUserBlocked)) {
@@ -94,7 +110,7 @@ public class TokenBlacklistFilter implements GlobalFilter, Ordered {
                             return chain.filter(exchange);
                         }
                         String key = BLACKLIST_SESSION_KEY_PREFIX + sid;
-                        return hasBlacklistedKey(key, isMutation).flatMap(isBlacklisted -> {
+                        return hasBlacklistedKey(key, failClosed).flatMap(isBlacklisted -> {
                             if (Boolean.TRUE.equals(isBlacklisted)) {
                                 log.warn("Blocked request with blacklisted session key={}", key);
                                 return errorHandlers.writeError(exchange, CommonErrorCode.TOKEN_REVOKED);
@@ -105,7 +121,7 @@ public class TokenBlacklistFilter implements GlobalFilter, Ordered {
                 });
     }
 
-    private Mono<Boolean> hasBlacklistedKey(String key, boolean isMutation) {
+    private Mono<Boolean> hasBlacklistedKey(String key, boolean failClosed) {
         Mono<Boolean> lookup = redisTemplate.hasKey(key);
         if (lookup == null) {
             return Mono.just(false);
@@ -114,12 +130,22 @@ public class TokenBlacklistFilter implements GlobalFilter, Ordered {
                 .defaultIfEmpty(false)
                 .timeout(Duration.ofMillis(500))
                 .onErrorResume(exception -> {
-                    if (blacklistFailClosed && isMutation) {
+                    if (failClosed) {
                         log.warn("Redis blacklist lookup failed (fail-closed) for key={}: {}", key, exception.getMessage());
                         return Mono.just(true);
                     }
                     log.warn("Redis blacklist lookup failed (fail-open) for key={}: {}", key, exception.getMessage());
                     return Mono.just(false);
                 });
+    }
+
+    private static boolean isAiConversationPath(String path) {
+        return "/api/v1/ai".equals(path) || path.startsWith("/api/v1/ai/");
+    }
+
+    private static boolean hasCustomerRole(Jwt jwt) {
+        return SupabaseJwtConverterSupport.extractRoles(jwt).stream()
+                .map(role -> role.replace("ROLE_", "").trim().toUpperCase())
+                .anyMatch("CUSTOMER"::equals);
     }
 }

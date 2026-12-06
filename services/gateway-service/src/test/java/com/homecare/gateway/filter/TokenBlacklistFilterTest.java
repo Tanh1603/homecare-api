@@ -190,4 +190,63 @@ class TokenBlacklistFilterTest {
         assertThat(body).contains("ACCESS_DENIED");
         verify(chain, never()).filter(any());
     }
+
+    @Test
+    void failsClosedWhenRedisThrowsOnAiPostMutationEvenWithGlobalFailOpen() {
+        Jwt jwt = new Jwt(
+                "token-value",
+                Instant.now(),
+                Instant.now().plusSeconds(300),
+                Map.of("alg", "none"),
+                Map.of(
+                        "sub", "customer-1",
+                        "session_id", "ai-session-1",
+                        "app_metadata", Map.of("roles", java.util.List.of("CUSTOMER"))));
+        JwtAuthenticationToken auth = new JwtAuthenticationToken(jwt, Collections.emptyList());
+        SecurityContext securityContext = new SecurityContextImpl(auth);
+
+        when(redisTemplate.hasKey(any()))
+                .thenReturn(Mono.error(new RuntimeException("Redis connection refused")));
+
+        MockServerHttpRequest request = MockServerHttpRequest.post("/api/v1/ai/conversations")
+                .header("X-Correlation-Id", "ai-redis-fail-closed")
+                .build();
+        MockServerWebExchange exchange = MockServerWebExchange.from(request);
+
+        filter.filter(exchange, chain)
+                .contextWrite(ReactiveSecurityContextHolder.withSecurityContext(Mono.just(securityContext)))
+                .block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        String body = exchange.getResponse().getBodyAsString().block();
+        assertThat(body).contains("TOKEN_REVOKED");
+        assertThat(body).contains("ai-redis-fail-closed");
+        verify(chain, never()).filter(any());
+    }
+
+    @Test
+    void blocksDuplicateOrganizationIdHeaderOnAiRoutes() {
+        Jwt jwt = new Jwt(
+                "token-value",
+                Instant.now(),
+                Instant.now().plusSeconds(300),
+                Map.of("alg", "none"),
+                Map.of(
+                        "sub", "customer-1",
+                        "app_metadata", Map.of("roles", java.util.List.of("CUSTOMER"))));
+        JwtAuthenticationToken auth = new JwtAuthenticationToken(jwt, Collections.emptyList());
+        SecurityContext securityContext = new SecurityContextImpl(auth);
+
+        MockServerHttpRequest request = MockServerHttpRequest.post("/api/v1/ai/conversations")
+                .header("X-Organization-Id", "", "11111111-1111-1111-1111-111111111111")
+                .build();
+        MockServerWebExchange exchange = MockServerWebExchange.from(request);
+
+        filter.filter(exchange, chain)
+                .contextWrite(ReactiveSecurityContextHolder.withSecurityContext(Mono.just(securityContext)))
+                .block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        verify(chain, never()).filter(any());
+    }
 }

@@ -1,12 +1,19 @@
 package com.homecare.gateway;
 
 import com.sun.net.httpserver.HttpServer;
+import java.math.BigInteger;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.Signature;
+import java.security.interfaces.RSAPublicKey;
+import java.time.Instant;
+import java.util.Base64;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
@@ -21,13 +28,28 @@ import static org.junit.jupiter.api.Assertions.*;
 class GatewayRoutingTest {
     private static final AtomicInteger calls = new AtomicInteger();
     private static HttpServer upstream;
+    private static KeyPair testRsaKeyPair;
     @LocalServerPort private int port;
 
     @DynamicPropertySource
     static void upstream(DynamicPropertyRegistry properties) throws Exception {
-        properties.add("SERVER_PORT", () -> "0");
-        properties.add("SUPABASE_JWKS_URI", () -> "http://127.0.0.1:1/unused-test-jwks");
+        KeyPairGenerator kpg = KeyPairGenerator.getInstance("RSA");
+        kpg.initialize(2048);
+        testRsaKeyPair = kpg.generateKeyPair();
+        RSAPublicKey rsaPub = (RSAPublicKey) testRsaKeyPair.getPublic();
+        String n = b64Url(unsignedBytes(rsaPub.getModulus()));
+        String e = b64Url(unsignedBytes(rsaPub.getPublicExponent()));
+        String jwksJson = "{\"keys\":[{\"kty\":\"RSA\",\"kid\":\"gw-test-rsa\",\"use\":\"sig\",\"alg\":\"RS256\",\"n\":\""
+                + n + "\",\"e\":\"" + e + "\"}]}";
+
         upstream = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        upstream.createContext("/jwks.json", exchange -> {
+            byte[] bytes = jwksJson.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
         upstream.createContext("/", exchange -> {
             calls.incrementAndGet();
             String requestBody = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
@@ -49,6 +71,10 @@ class GatewayRoutingTest {
         });
         upstream.start();
         String upstreamBase = "http://127.0.0.1:" + upstream.getAddress().getPort();
+        properties.add("SERVER_PORT", () -> "0");
+        properties.add("SUPABASE_JWKS_URI", () -> upstreamBase + "/jwks.json");
+        properties.add("SUPABASE_JWT_ISSUER", () -> "https://issuer.test/auth/v1");
+        properties.add("SUPABASE_JWT_AUDIENCE", () -> "authenticated");
         properties.add("IDENTITY_URL", () -> upstreamBase);
         properties.add("HOUSEHOLD_URL", () -> upstreamBase);
         properties.add("PROVIDER_URL", () -> upstreamBase);
@@ -56,6 +82,7 @@ class GatewayRoutingTest {
         properties.add("COMMERCE_URL", () -> upstreamBase);
         properties.add("REVIEW_URL", () -> upstreamBase);
         properties.add("NOTIFICATION_URL", () -> upstreamBase);
+        properties.add("AI_URL", () -> upstreamBase);
     }
 
     @AfterAll static void shutdown() {
@@ -164,6 +191,104 @@ class GatewayRoutingTest {
         var adminUsersResp = get("/api/v1/admin/users");
         assertEquals(401, adminUsersResp.statusCode());
         assertEquals(before, calls.get());
+
+        var unauthAiReq = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/ai/conversations"))
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build();
+        var unauthAiResp = HttpClient.newHttpClient().send(unauthAiReq, HttpResponse.BodyHandlers.ofString());
+        assertEquals(401, unauthAiResp.statusCode());
+        assertEquals(before, calls.get());
+    }
+
+    @Test void forwardsAuthenticatedAiConversationRoutesWithJwtAndCorrelationId() throws Exception {
+        String token = signTestJwt();
+        var req = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/ai/conversations"))
+                .header("Authorization", "Bearer " + token)
+                .header("X-Correlation-Id", "corr-ai-gw-1")
+                .header("X-Internal-Gateway-Secret", "attacker-spoofed-secret")
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build();
+        var resp = HttpClient.newHttpClient().send(req, HttpResponse.BodyHandlers.ofString());
+        assertEquals(202, resp.statusCode());
+        assertEquals("POST /api/v1/ai/conversations ", resp.body());
+        assertEquals("corr-ai-gw-1", resp.headers().firstValue("X-Upstream-Correlation-Id").orElseThrow());
+        assertEquals("homecare-internal-secret-2026", resp.headers().firstValue("X-Upstream-Gateway-Secret").orElseThrow());
+    }
+
+    @Test void blocksInvalidClaimsOrgScopeAndNonCustomerOnAiRoutes() throws Exception {
+        int before = calls.get();
+        String customerToken = signTestJwt();
+
+        var orgScopedReq = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/ai/conversations"))
+                .header("Authorization", "Bearer " + customerToken)
+                .header("X-Organization-Id", "11111111-1111-1111-1111-111111111111")
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build();
+        var orgScopedResp = HttpClient.newHttpClient().send(orgScopedReq, HttpResponse.BodyHandlers.ofString());
+        assertEquals(403, orgScopedResp.statusCode());
+        assertEquals(before, calls.get());
+
+        String orgOnlyToken = signTestJwt("org-1", "https://issuer.test/auth/v1", "authenticated", "ORG_OWNER", 300);
+        var orgRoleReq = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/ai/conversations"))
+                .header("Authorization", "Bearer " + orgOnlyToken)
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build();
+        assertEquals(403, HttpClient.newHttpClient().send(orgRoleReq, HttpResponse.BodyHandlers.ofString()).statusCode());
+        assertEquals(before, calls.get());
+
+        String wrongIssToken = signTestJwt("customer-1", "https://attacker.test/auth/v1", "authenticated", "CUSTOMER", 300);
+        var wrongIssReq = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/ai/conversations"))
+                .header("Authorization", "Bearer " + wrongIssToken)
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build();
+        assertEquals(401, HttpClient.newHttpClient().send(wrongIssReq, HttpResponse.BodyHandlers.ofString()).statusCode());
+
+        String wrongAudToken = signTestJwt("customer-1", "https://issuer.test/auth/v1", "service_role", "CUSTOMER", 300);
+        var wrongAudReq = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/ai/conversations"))
+                .header("Authorization", "Bearer " + wrongAudToken)
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build();
+        assertEquals(401, HttpClient.newHttpClient().send(wrongAudReq, HttpResponse.BodyHandlers.ofString()).statusCode());
+
+        String expiredToken = signTestJwt("customer-1", "https://issuer.test/auth/v1", "authenticated", "CUSTOMER", -120);
+        var expiredReq = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/ai/conversations"))
+                .header("Authorization", "Bearer " + expiredToken)
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build();
+        assertEquals(401, HttpClient.newHttpClient().send(expiredReq, HttpResponse.BodyHandlers.ofString()).statusCode());
+        assertEquals(before, calls.get());
+    }
+
+    private static String signTestJwt() throws Exception {
+        return signTestJwt("customer-1", "https://issuer.test/auth/v1", "authenticated", "CUSTOMER", 300);
+    }
+
+    private static String signTestJwt(String sub, String iss, String aud, String role, long expOffsetSeconds) throws Exception {
+        long now = Instant.now().getEpochSecond();
+        String header = b64Url("{\"alg\":\"RS256\",\"kid\":\"gw-test-rsa\"}".getBytes(StandardCharsets.UTF_8));
+        String claimsJson = String.format(
+                "{\"sub\":\"%s\",\"iss\":\"%s\",\"aud\":\"%s\",\"iat\":%d,\"exp\":%d,\"app_metadata\":{\"roles\":[\"%s\"]}}",
+                sub, iss, aud, now - 10, now + expOffsetSeconds, role);
+        String payload = b64Url(claimsJson.getBytes(StandardCharsets.UTF_8));
+        String signingInput = header + "." + payload;
+        Signature sig = Signature.getInstance("SHA256withRSA");
+        sig.initSign(testRsaKeyPair.getPrivate());
+        sig.update(signingInput.getBytes(StandardCharsets.UTF_8));
+        return signingInput + "." + b64Url(sig.sign());
+    }
+
+    private static byte[] unsignedBytes(BigInteger value) {
+        byte[] raw = value.toByteArray();
+        if (raw.length > 1 && raw[0] == 0) {
+            byte[] trimmed = new byte[raw.length - 1];
+            System.arraycopy(raw, 1, trimmed, 0, trimmed.length);
+            return trimmed;
+        }
+        return raw;
+    }
+
+    private static String b64Url(byte[] bytes) {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
     private HttpResponse<String> get(String path) throws Exception {
