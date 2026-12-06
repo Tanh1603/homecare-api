@@ -80,6 +80,13 @@ public class CommerceSecurityAndRabbitConfig {
     }
 
     @Bean
+    public Binding bindCommerceOrgBanned(Queue commerceOrganizationQueue, TopicExchange domainEventsExchange) {
+        return BindingBuilder.bind(commerceOrganizationQueue)
+                .to(domainEventsExchange)
+                .with(DomainEventContracts.ORG_BANNED);
+    }
+
+    @Bean
     public Binding bindCommerceOrgUpdated(Queue commerceOrganizationQueue, TopicExchange domainEventsExchange) {
         return BindingBuilder.bind(commerceOrganizationQueue)
                 .to(domainEventsExchange)

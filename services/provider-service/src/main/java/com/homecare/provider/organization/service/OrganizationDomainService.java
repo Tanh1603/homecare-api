@@ -1043,12 +1043,31 @@ public class OrganizationDomainService {
             }
             org.setStatus(next);
             org.setUpdatedAt(now);
-            organizationRepository.save(org);
+            OrganizationEntity savedOrg = organizationRepository.save(org);
             if (next == OrganizationStatus.APPROVED) {
                 providerRepository.findByOrganizationId(orgId).ifPresent(provider -> {
                     provider.setStatus(EntityStatus.ACTIVE.name());
                     providerRepository.save(provider);
                 });
+                List<String> activeMemberIds = memberRepository.findByOrganizationIdOrderByJoinedAtAsc(orgId)
+                        .stream()
+                        .filter(m -> EntityStatus.ACTIVE.name().equalsIgnoreCase(m.getStatus()))
+                        .map(OrganizationMemberEntity::getUserId)
+                        .toList();
+                Map<String, Object> data = new LinkedHashMap<>();
+                data.put("organizationId", savedOrg.getId().toString());
+                data.put("name", savedOrg.getName());
+                data.put("type", savedOrg.getType().name());
+                if (savedOrg.getLegalEntityType() != null) {
+                    data.put("legalEntityType", savedOrg.getLegalEntityType().name());
+                }
+                data.put("ownerUserId", savedOrg.getOwnerUserId());
+                data.put("city", savedOrg.getCity());
+                data.put("phone", savedOrg.getPhone());
+                data.put("approvedBy", adminUserId);
+                data.put("appealRestored", true);
+                data.put("affectedUserIds", activeMemberIds);
+                enqueueOutbox(savedOrg.getId(), EVT_APPROVED, data, now);
             }
         }
         return savedAppeal;
@@ -1409,6 +1428,12 @@ public class OrganizationDomainService {
         if (merchantOrgId == null || installProviderId == null) {
             return Optional.empty();
         }
+        OrganizationEntity merchantOrg = organizationRepository.findById(merchantOrgId).orElse(null);
+        if (merchantOrg == null || merchantOrg.getStatus() != OrganizationStatus.APPROVED
+                || (merchantOrg.getType() != OrganizationType.COMMERCE
+                        && merchantOrg.getType() != OrganizationType.BOTH)) {
+            return Optional.empty();
+        }
         return providerRepository.findById(installProviderId)
                 .filter(p -> EntityStatus.ACTIVE.name().equalsIgnoreCase(p.getStatus()))
                 .filter(p -> {
@@ -1435,6 +1460,12 @@ public class OrganizationDomainService {
         if (!isAdmin && !merchantOrg.getOwnerUserId().equals(actorUserId)) {
             throw new DomainException(ProviderErrorCode.ORG_ROLE_FORBIDDEN,
                     "Only ORG_OWNER or Admin can manage installation affiliations.");
+        }
+        if (merchantOrg.getStatus() != OrganizationStatus.APPROVED
+                || (merchantOrg.getType() != OrganizationType.COMMERCE
+                        && merchantOrg.getType() != OrganizationType.BOTH)) {
+            throw new DomainException(ProviderErrorCode.INVALID_ORGANIZATION_STATE,
+                    "Only APPROVED COMMERCE or BOTH organizations can configure installation affiliations.");
         }
         OrganizationEntity serviceOrg = organizationRepository.findById(serviceOrgId)
                 .orElseThrow(() -> new DomainException(ProviderErrorCode.ORGANIZATION_NOT_FOUND));

@@ -115,7 +115,8 @@ public class HouseholdEventConsumer {
                 case DomainEventContracts.ORDER_REFUND_SUCCEEDED -> domainService.voidProductWarrantyOnReturn(
                         uuidField(data, "orderId"),
                         uuidField(data, "orderLineId"),
-                        intField(data, "quantity"));
+                        intField(data, "quantity"),
+                        listStringField(data, "unitKeys"));
                 default -> log.debug("HouseholdEventConsumer ignored event {}", eventType);
             }
         } catch (Exception e) {

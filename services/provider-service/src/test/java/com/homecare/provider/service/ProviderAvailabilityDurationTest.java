@@ -27,6 +27,7 @@ import com.homecare.provider.entity.ServiceOffering;
 import com.homecare.provider.entity.ServicePriceType;
 import com.homecare.provider.entity.Technician;
 import com.homecare.provider.media.ProviderMediaAdapter;
+import com.homecare.provider.organization.repository.MerchantInstallAffiliationRepository;
 import com.homecare.provider.organization.repository.OrganizationMemberRepository;
 import com.homecare.provider.organization.repository.OrganizationRepository;
 import com.homecare.provider.organization.repository.ProviderOutboxEventRepository;
@@ -77,7 +78,7 @@ class ProviderAvailabilityDurationTest {
                 mock(ServiceCategoryService.class), mock(ServiceCategoryRepository.class),
                 mock(ServiceCategoryFieldRepository.class), mock(DynamicOfferingAttributeValidator.class),
                 mock(DeviceCompatibilityEvaluator.class), new ProviderScheduleProperties(),
-                Clock.fixed(now, ZoneOffset.UTC));
+                Clock.fixed(now, ZoneOffset.UTC), mock(MerchantInstallAffiliationRepository.class));
 
         ServiceOffering offering = ServiceOffering.builder()
                 .id(offeringId).providerId(providerId).name("AC clean").category("AC")

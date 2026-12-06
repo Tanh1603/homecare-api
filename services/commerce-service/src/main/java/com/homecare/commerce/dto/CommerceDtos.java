@@ -270,13 +270,31 @@ public final class CommerceDtos {
             Instant updatedAt,
             List<OrderLineResponse> lines,
             List<PaymentAttemptResponse> paymentAttempts,
-            ShippingAddressSnapshotResponse shippingAddressSnapshot) {
+            ShippingAddressSnapshotResponse shippingAddressSnapshot,
+            UUID installOfferingId,
+            UUID installProviderId,
+            long installAmount,
+            boolean installConsentAccepted,
+            boolean installProductReady,
+            String installEntitlementStatus,
+            UUID installBookingId) {
+        public OrderResponse(UUID id, String buyerProfileId, String buyerName, UUID merchantId,
+                String shippingAddress, long totalAmount, String status, String paymentStatus,
+                Instant quoteExpiresAt, Long version, Instant createdAt, Instant updatedAt,
+                List<OrderLineResponse> lines, List<PaymentAttemptResponse> paymentAttempts,
+                ShippingAddressSnapshotResponse shippingAddressSnapshot) {
+            this(id, buyerProfileId, buyerName, merchantId, shippingAddress, totalAmount, status, paymentStatus,
+                    quoteExpiresAt, version, createdAt, updatedAt, lines, paymentAttempts, shippingAddressSnapshot,
+                    null, null, 0L, false, false, null, null);
+        }
+
         public OrderResponse(UUID id, String buyerProfileId, String buyerName, UUID merchantId,
                 String shippingAddress, long totalAmount, String status, String paymentStatus,
                 Instant quoteExpiresAt, Long version, Instant createdAt, Instant updatedAt,
                 List<OrderLineResponse> lines, List<PaymentAttemptResponse> paymentAttempts) {
             this(id, buyerProfileId, buyerName, merchantId, shippingAddress, totalAmount, status, paymentStatus,
-                    quoteExpiresAt, version, createdAt, updatedAt, lines, paymentAttempts, null);
+                    quoteExpiresAt, version, createdAt, updatedAt, lines, paymentAttempts, null,
+                    null, null, 0L, false, false, null, null);
         }
 
         public OrderResponse(UUID id, String buyerProfileId, UUID merchantId, String shippingAddress,
@@ -284,14 +302,19 @@ public final class CommerceDtos {
                 Instant createdAt, Instant updatedAt, List<OrderLineResponse> lines,
                 List<PaymentAttemptResponse> paymentAttempts) {
             this(id, buyerProfileId, null, merchantId, shippingAddress, totalAmount, status, paymentStatus,
-                    quoteExpiresAt, version, createdAt, updatedAt, lines, paymentAttempts, null);
+                    quoteExpiresAt, version, createdAt, updatedAt, lines, paymentAttempts, null,
+                    null, null, 0L, false, false, null, null);
         }
     }
 
     public record CreateOrderReturnRequest(
             @NotBlank String returnType,
             @Min(1) int quantity,
-            @NotBlank String reason) {
+            @NotBlank String reason,
+            List<String> unitKeys) {
+        public CreateOrderReturnRequest(String returnType, int quantity, String reason) {
+            this(returnType, quantity, reason, null);
+        }
     }
 
     public record ResolveOrderReturnRequest(
@@ -320,19 +343,28 @@ public final class CommerceDtos {
             String resolutionNote,
             Instant createdAt,
             Instant resolvedAt,
-            Long version) {
+            Long version,
+            List<String> unitKeys) {
         public OrderReturnResponse(UUID id, UUID orderId, UUID orderLineId, UUID productId, String productName,
                 String buyerProfileId, String buyerName, UUID organizationId, String returnType, int quantity,
                 String reason, String status, String resolutionNote, Instant createdAt, Instant resolvedAt) {
             this(id, orderId, orderLineId, productId, productName, buyerProfileId, buyerName, organizationId,
-                    returnType, quantity, reason, status, resolutionNote, createdAt, resolvedAt, 0L);
+                    returnType, quantity, reason, status, resolutionNote, createdAt, resolvedAt, 0L, List.of());
         }
 
         public OrderReturnResponse(UUID id, UUID orderId, UUID orderLineId, UUID productId, String productName,
                 String buyerProfileId, UUID organizationId, String returnType, int quantity, String reason,
                 String status, String resolutionNote, Instant createdAt, Instant resolvedAt) {
             this(id, orderId, orderLineId, productId, productName, buyerProfileId, null, organizationId,
-                    returnType, quantity, reason, status, resolutionNote, createdAt, resolvedAt, 0L);
+                    returnType, quantity, reason, status, resolutionNote, createdAt, resolvedAt, 0L, List.of());
+        }
+
+        public OrderReturnResponse(UUID id, UUID orderId, UUID orderLineId, UUID productId, String productName,
+                String buyerProfileId, String buyerName, UUID organizationId, String returnType, int quantity,
+                String reason, String status, String resolutionNote, Instant createdAt, Instant resolvedAt,
+                Long version) {
+            this(id, orderId, orderLineId, productId, productName, buyerProfileId, buyerName, organizationId,
+                    returnType, quantity, reason, status, resolutionNote, createdAt, resolvedAt, version, List.of());
         }
     }
 

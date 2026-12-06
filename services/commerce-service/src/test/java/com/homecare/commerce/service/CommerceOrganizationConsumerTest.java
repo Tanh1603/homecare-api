@@ -154,4 +154,39 @@ class CommerceOrganizationConsumerTest {
                 .extracting(ex -> ((DomainException) ex).status())
                 .isEqualTo(HttpStatus.FORBIDDEN);
     }
+
+    @Test
+    void bannedEventDeactivatesMerchantBlocksDelayedApproveAndAllowsVerifiedAppealRestoration() {
+        UUID orgId = UUID.randomUUID();
+        String approveT1 = """
+                {"eventId":"%s","eventType":"organization.approved.v1","occurredAt":"2026-12-06T10:00:00Z","data":{"organizationId":"%s","name":"Banned Shop","type":"BOTH","ownerUserId":"owner-ban"}}
+                """.formatted(UUID.randomUUID(), orgId).strip();
+        String banT2 = """
+                {"eventId":"%s","eventType":"organization.banned.v1","occurredAt":"2026-12-06T11:00:00Z","data":{"organizationId":"%s"}}
+                """.formatted(UUID.randomUUID(), orgId).strip();
+        String staleApproveT0 = """
+                {"eventId":"%s","eventType":"organization.approved.v1","occurredAt":"2026-12-06T09:00:00Z","data":{"organizationId":"%s","name":"Banned Shop","type":"BOTH","ownerUserId":"owner-ban"}}
+                """.formatted(UUID.randomUUID(), orgId).strip();
+        String appealRestoreT3 = """
+                {"eventId":"%s","eventType":"organization.approved.v1","occurredAt":"2026-12-06T12:00:00Z","data":{"organizationId":"%s","name":"Banned Shop","type":"BOTH","ownerUserId":"owner-ban","appealRestored":true}}
+                """.formatted(UUID.randomUUID(), orgId).strip();
+
+        consumer.onOrganizationEvent(approveT1);
+        assertThat(merchantRepository.findByOrganizationId(orgId).orElseThrow().getStatus())
+                .isEqualTo(EntityStatus.ACTIVE.name());
+
+        consumer.onOrganizationEvent(banT2);
+        assertThat(merchantRepository.findByOrganizationId(orgId).orElseThrow().getStatus())
+                .isEqualTo("BANNED");
+
+        // Delayed older approval or non-appeal approve cannot resurrect a BANNED merchant
+        consumer.onOrganizationEvent(staleApproveT0);
+        assertThat(merchantRepository.findByOrganizationId(orgId).orElseThrow().getStatus())
+                .isEqualTo("BANNED");
+
+        // Verified appeal restoration restores ACTIVE merchant
+        consumer.onOrganizationEvent(appealRestoreT3);
+        assertThat(merchantRepository.findByOrganizationId(orgId).orElseThrow().getStatus())
+                .isEqualTo(EntityStatus.ACTIVE.name());
+    }
 }

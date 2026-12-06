@@ -502,6 +502,7 @@ public class CommerceDomainService {
             quantitiesByProduct.merge(item.productId(), item.quantity(), Math::addExact);
         }
 
+        Map<UUID, ProductEntity> productsById = new LinkedHashMap<>();
         for (var entry : quantitiesByProduct.entrySet()) {
             UUID productId = entry.getKey();
             int quantity = entry.getValue();
@@ -510,6 +511,7 @@ public class CommerceDomainService {
                             CommerceErrorCode.PRODUCT_NOT_FOUND, "Product not found: " + productId));
             if (!EntityStatus.ACTIVE.name().equals(product.getStatus()))
                 throw new DomainException(CommerceErrorCode.PRODUCT_NOT_FOUND);
+            productsById.put(productId, product);
             if (product.isInstallable()) {
                 installableSkuCount++;
             }
@@ -517,56 +519,18 @@ public class CommerceDomainService {
             if (merchantIds.size() > 1) {
                 throw new DomainException(CommerceErrorCode.MIXED_MERCHANT_ORDER);
             }
-            if (request.installOfferingId() != null) {
-                if (installableSkuCount != 1) {
-                    throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
-                            "Installation is available for exactly one installable product SKU.");
-                }
-                if (product.isInstallable() && quantity != 1) {
+            if (request.installOfferingId() != null && product.isInstallable()) {
+                if (quantity != 1) {
                     throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
                             "PRODUCT + INSTALLATION checkout is restricted to quantity 1 in v0.2.");
                 }
-                if (product.isInstallable()
-                        && !providerOfferingClient.isInstallProviderAffiliated(
-                                product.getMerchantId(), installProviderId)) {
+                if (!providerOfferingClient.isInstallProviderAffiliated(
+                        product.getMerchantId(), installProviderId)) {
                     throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
                             "Selected installation provider is neither the merchant organization nor an affiliated service partner.");
                 }
             }
-            UUID targetDeviceId = request.items().stream()
-                    .filter(item -> item.productId().equals(product.getId()))
-                    .map(OrderLineRequest::targetDeviceId)
-                    .filter(java.util.Objects::nonNull)
-                    .findFirst()
-                    .orElse(null);
-            String resolvedCompatibilityStatus = null;
-            boolean resolvedCompatibilityAcknowledged = false;
-            if (targetDeviceId != null) {
-                HouseholdAddressClient.ResolvedDevice device = householdAddressClient.verifyDevice(targetDeviceId,
-                        buyerProfileId);
-                var compatibility = partCompatibilityService.resolve(
-                        product.getId(), device.deviceType(), device.brand(), device.model());
-                if (compatibility
-                        .status() == com.homecare.commerce.entity.PartCompatibilityEntity.CompatibilityStatus.INCOMPATIBLE) {
-                    throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
-                            "Target device is incompatible with the selected part.");
-                }
-                resolvedCompatibilityStatus = compatibility.status().name();
-                if (compatibility
-                        .status() == com.homecare.commerce.entity.PartCompatibilityEntity.CompatibilityStatus.UNKNOWN) {
-                    boolean acknowledged = request.items().stream()
-                            .filter(item -> item.productId().equals(product.getId()))
-                            .map(OrderLineRequest::acknowledgeUnknownCompatibility)
-                            .filter(Boolean.TRUE::equals)
-                            .findFirst()
-                            .orElse(false);
-                    if (!acknowledged) {
-                        throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
-                                "Part compatibility is UNKNOWN; explicit buyer risk acknowledgement is required before checkout.");
-                    }
-                    resolvedCompatibilityAcknowledged = true;
-                }
-            }
+
             String partSource = request.items().stream()
                     .filter(item -> item.productId().equals(product.getId()))
                     .map(OrderLineRequest::partSource)
@@ -598,25 +562,84 @@ public class CommerceDomainService {
                         .build());
             }
 
-            long lineTotal = Math.multiplyExact(product.getUnitPrice(), quantity);
-            total = Math.addExact(total, lineTotal);
+            long skuTotal = Math.multiplyExact(product.getUnitPrice(), quantity);
+            total = Math.addExact(total, skuTotal);
+        }
+        if (request.installOfferingId() != null && installableSkuCount != 1) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "Installation is available for exactly one installable product SKU.");
+        }
+
+        record LineGroupKey(UUID productId, UUID targetDeviceId) implements Comparable<LineGroupKey> {
+            @Override
+            public int compareTo(LineGroupKey other) {
+                int cmp = productId.compareTo(other.productId);
+                if (cmp != 0) {
+                    return cmp;
+                }
+                if (targetDeviceId == null && other.targetDeviceId == null) {
+                    return 0;
+                }
+                if (targetDeviceId == null) {
+                    return -1;
+                }
+                if (other.targetDeviceId == null) {
+                    return 1;
+                }
+                return targetDeviceId.compareTo(other.targetDeviceId);
+            }
+        }
+        Map<LineGroupKey, Integer> quantitiesByLineKey = new TreeMap<>();
+        Map<LineGroupKey, String> compatStatusByLineKey = new LinkedHashMap<>();
+        Map<LineGroupKey, Boolean> compatAckByLineKey = new LinkedHashMap<>();
+        for (OrderLineRequest item : request.items()) {
+            ProductEntity product = productsById.get(item.productId());
+            UUID targetDeviceId = item.targetDeviceId();
+            String resolvedCompatibilityStatus = null;
+            boolean resolvedCompatibilityAcknowledged = false;
+            if (targetDeviceId != null) {
+                HouseholdAddressClient.ResolvedDevice device = householdAddressClient.verifyDevice(targetDeviceId,
+                        buyerProfileId);
+                var compatibility = partCompatibilityService.resolve(
+                        product.getId(), device.deviceType(), device.brand(), device.model());
+                if (compatibility
+                        .status() == com.homecare.commerce.entity.PartCompatibilityEntity.CompatibilityStatus.INCOMPATIBLE) {
+                    throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                            "Target device is incompatible with the selected part.");
+                }
+                resolvedCompatibilityStatus = compatibility.status().name();
+                if (compatibility
+                        .status() == com.homecare.commerce.entity.PartCompatibilityEntity.CompatibilityStatus.UNKNOWN) {
+                    if (!Boolean.TRUE.equals(item.acknowledgeUnknownCompatibility())) {
+                        throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                                "Part compatibility is UNKNOWN; explicit buyer risk acknowledgement is required before checkout.");
+                    }
+                    resolvedCompatibilityAcknowledged = true;
+                }
+            }
+            LineGroupKey groupKey = new LineGroupKey(product.getId(), targetDeviceId);
+            quantitiesByLineKey.merge(groupKey, item.quantity(), Math::addExact);
+            compatStatusByLineKey.putIfAbsent(groupKey, resolvedCompatibilityStatus);
+            compatAckByLineKey.merge(groupKey, resolvedCompatibilityAcknowledged, Boolean::logicalOr);
+        }
+
+        for (var lineEntry : quantitiesByLineKey.entrySet()) {
+            LineGroupKey key = lineEntry.getKey();
+            ProductEntity product = productsById.get(key.productId());
+            int qty = lineEntry.getValue();
+            long lineTotal = Math.multiplyExact(product.getUnitPrice(), qty);
             linesToSave.add(OrderLineEntity.builder()
                     .id(UUID.randomUUID())
                     .orderId(orderId)
                     .productId(product.getId())
-                    .targetDeviceId(request.items().stream()
-                            .filter(item -> item.productId().equals(product.getId()))
-                            .map(OrderLineRequest::targetDeviceId)
-                            .filter(java.util.Objects::nonNull)
-                            .findFirst()
-                            .orElse(null))
+                    .targetDeviceId(key.targetDeviceId())
                     .productName(product.getName())
-                    .quantity(quantity)
+                    .quantity(qty)
                     .unitPrice(product.getUnitPrice())
                     .lineTotal(lineTotal)
                     .fulfillmentStatus("PENDING")
-                    .compatibilityStatus(resolvedCompatibilityStatus)
-                    .compatibilityAcknowledged(resolvedCompatibilityAcknowledged)
+                    .compatibilityStatus(compatStatusByLineKey.get(key))
+                    .compatibilityAcknowledged(Boolean.TRUE.equals(compatAckByLineKey.get(key)))
                     .build());
         }
 
@@ -818,9 +841,11 @@ public class CommerceDomainService {
                     .consentVersion(order.getInstallConsentVersion() != null
                             ? order.getInstallConsentVersion()
                             : "v0.2-d01")
+                    .productReady(false)
+                    .entitlementStatus("ACTIVE")
+                    .installationBookingId(null)
                     .createdAt(consentTime)
                     .build());
-            publishInstallationRequestedEvent(order, installationLine, consentTime);
         }
     }
 
@@ -844,36 +869,57 @@ public class CommerceDomainService {
                 .orElse(null);
 
         if (!request.accepted()) {
-            // Buyer declines replacement -> resolve ONLY unused installation component
-            // independently; keep product order intact.
-            if (installSnapshot != null && installSnapshot.getRefundableRemainingAmount() > 0) {
-                long refundAmount = installSnapshot.getRefundableRemainingAmount();
-                Instant refundNow = Instant.now();
-                installSnapshot.setRefundableRemainingAmount(0L);
-                installSnapshot.setProviderConsentAccepted(false);
-                componentSnapshotRepository.save(installSnapshot);
-                UUID refundEventId = UUID.randomUUID();
-                installationRefundRepository.save(InstallationRefundEntity.builder()
-                        .id(UUID.randomUUID())
-                        .eventId(refundEventId)
-                        .orderId(orderId)
-                        .orderLineId(installLine.getId())
-                        .amount(refundAmount)
-                        .status("MANUAL_PENDING")
-                        .createdAt(refundNow)
-                        .build());
-                Map<String, Object> cancelData = new LinkedHashMap<>();
-                cancelData.put("orderId", orderId);
-                cancelData.put("orderLineId", installLine.getId());
-                cancelData.put("reason", "BUYER_DECLINED_PROVIDER_CHANGE");
-                cancelData.put("amount", refundAmount);
-                saveOutbox(refundEventId, "CustomerOrder", orderId,
-                        "INSTALLATION_CANCELLED", cancelData, refundNow);
+            if (installSnapshot != null) {
+                String entStatus = installSnapshot.getEntitlementStatus();
+                if ("SERVICE_STARTED".equalsIgnoreCase(entStatus)
+                        || "SERVICE_COMPLETED".equalsIgnoreCase(entStatus)) {
+                    throw new DomainException(CommerceErrorCode.ORDER_INVALID_STATE,
+                            "Installation service has already started or completed and cannot be cancelled/refunded.");
+                }
+                if (installSnapshot.getInstallationBookingId() != null
+                        && "BOOKED".equalsIgnoreCase(entStatus)) {
+                    throw new DomainException(CommerceErrorCode.ORDER_INVALID_STATE,
+                            "Cancel the scheduled installation booking before declining installation provider consent.");
+                }
+                if (!"CANCELLED_REFUNDED".equalsIgnoreCase(entStatus)) {
+                    long refundAmount = installSnapshot.getRefundableRemainingAmount();
+                    Instant refundNow = Instant.now();
+                    installSnapshot.setEntitlementStatus("CANCELLED_REFUNDED");
+                    installSnapshot.setRefundableRemainingAmount(0L);
+                    installSnapshot.setProviderConsentAccepted(false);
+                    componentSnapshotRepository.save(installSnapshot);
+                    if (refundAmount > 0) {
+                        UUID refundEventId = UUID.randomUUID();
+                        installationRefundRepository.save(InstallationRefundEntity.builder()
+                                .id(UUID.randomUUID())
+                                .eventId(refundEventId)
+                                .orderId(orderId)
+                                .orderLineId(installLine.getId())
+                                .amount(refundAmount)
+                                .status("MANUAL_PENDING")
+                                .createdAt(refundNow)
+                                .build());
+                        Map<String, Object> cancelData = new LinkedHashMap<>();
+                        cancelData.put("orderId", orderId);
+                        cancelData.put("orderLineId", installLine.getId());
+                        cancelData.put("reason", "BUYER_DECLINED_PROVIDER_CHANGE");
+                        cancelData.put("amount", refundAmount);
+                        saveOutbox(refundEventId, "CustomerOrder", orderId,
+                                "INSTALLATION_CANCELLED", cancelData, refundNow);
+                    }
+                }
             }
             order.setInstallConsentAccepted(false);
             order.setUpdatedAt(Instant.now());
             orderRepository.save(order);
             return toOrderResponse(order);
+        }
+
+        if (installSnapshot != null && ("CANCELLED_REFUNDED".equalsIgnoreCase(installSnapshot.getEntitlementStatus())
+                || "SERVICE_STARTED".equalsIgnoreCase(installSnapshot.getEntitlementStatus())
+                || "SERVICE_COMPLETED".equalsIgnoreCase(installSnapshot.getEntitlementStatus()))) {
+            throw new DomainException(CommerceErrorCode.ORDER_INVALID_STATE,
+                    "Installation entitlement cannot be updated in state " + installSnapshot.getEntitlementStatus());
         }
 
         UUID nextOfferingId = request.newInstallOfferingId() != null
@@ -914,24 +960,210 @@ public class CommerceDomainService {
         return toOrderResponse(order);
     }
 
-    private void publishInstallationRequestedEvent(OrderEntity order, OrderLineEntity line, Instant now) {
-        Map<String, Object> data = new LinkedHashMap<>();
-        data.put("orderId", order.getId());
-        data.put("orderLineId", line.getId());
-        data.put("unitKey", line.getId() + ":1");
-        data.put("dependencyType", "ORDER_INSTALL");
-        data.put("targetDeviceId", line.getTargetDeviceId());
-        data.put("buyerProfileId", order.getBuyerProfileId());
-        data.put("buyerName", order.getBuyerName());
-        data.put("installProviderId", order.getInstallProviderId());
-        data.put("serviceOfferingId", order.getInstallOfferingId());
-        data.put("serviceAddressId", order.getServiceAddressId());
-        data.put("preferredInstallStart", order.getPreferredInstallStart());
-        data.put("productId", line.getProductId());
-        data.put("productName", line.getProductName());
-        data.put("quantity", line.getQuantity());
-        saveOutbox(UUID.randomUUID(), "CustomerOrder", order.getId(),
-                "ORDER_INSTALLATION_REQUESTED", data, now);
+    public record ClaimPartsResult(
+            boolean claimed,
+            String reason,
+            UUID productId,
+            String productName,
+            int remainingQuantity) {}
+
+    @Transactional
+    public ClaimPartsResult claimPartsOrderLine(
+            UUID orderLineId,
+            String customerProfileId,
+            UUID targetDeviceId,
+            int quantity,
+            UUID bookingId) {
+        if (orderLineId == null || customerProfileId == null || customerProfileId.isBlank() || quantity <= 0) {
+            return new ClaimPartsResult(false, "orderLineId, customerProfileId, and positive quantity are required.",
+                    null, null, 0);
+        }
+        var lineOpt = orderLineRepository.lockById(orderLineId);
+        if (lineOpt.isEmpty()) {
+            return new ClaimPartsResult(false, "Order line not found.", null, null, 0);
+        }
+        OrderLineEntity line = lineOpt.get();
+        OrderEntity order = orderRepository.findById(line.getOrderId()).orElse(null);
+        if (order == null || !order.getBuyerProfileId().equals(customerProfileId)) {
+            return new ClaimPartsResult(false, "Order line does not belong to customer.", null, null, 0);
+        }
+        boolean deliveredState = "DELIVERED".equals(line.getFulfillmentStatus())
+                || "PARTIALLY_DELIVERED".equals(line.getFulfillmentStatus())
+                || "PARTIALLY_RETURNED".equals(line.getFulfillmentStatus());
+        if (!deliveredState || line.getDeliveredQuantity() <= 0) {
+            return new ClaimPartsResult(false, "Order line must be delivered before parts usage attribution.",
+                    line.getProductId(), line.getProductName(), 0);
+        }
+        if (targetDeviceId != null && line.getTargetDeviceId() != null
+                && !line.getTargetDeviceId().equals(targetDeviceId)) {
+            return new ClaimPartsResult(false, "Order line was purchased for a different target device.",
+                    line.getProductId(), line.getProductName(), 0);
+        }
+        int returnedQty = returnRequestRepository.findByOrderIdOrderByCreatedAtDesc(order.getId()).stream()
+                .filter(r -> orderLineId.equals(r.getOrderLineId()) && !"REJECTED".equalsIgnoreCase(r.getStatus()))
+                .mapToInt(OrderReturnRequestEntity::getQuantity)
+                .sum();
+        int remaining = Math.max(0, line.getDeliveredQuantity() - returnedQty - line.getPartsConsumedQty());
+        if (quantity > remaining) {
+            return new ClaimPartsResult(false,
+                    "Requested parts quantity exceeds remaining delivered unconsumed units (" + remaining + ").",
+                    line.getProductId(), line.getProductName(), remaining);
+        }
+        line.setPartsConsumedQty(line.getPartsConsumedQty() + quantity);
+        orderLineRepository.saveAndFlush(line);
+        return new ClaimPartsResult(true, "CLAIMED", line.getProductId(), line.getProductName(),
+                remaining - quantity);
+    }
+
+    public record InstallationClaimResult(
+            boolean claimed,
+            String reason,
+            UUID orderId,
+            long installAmount,
+            UUID targetDeviceId,
+            UUID serviceAddressId,
+            boolean productReady,
+            UUID installProviderId,
+            UUID installOfferingId,
+            boolean consentAccepted) {}
+
+    public record InstallationLifecycleResult(
+            boolean updated,
+            String reason,
+            String entitlementStatus) {}
+
+    @Transactional
+    public InstallationClaimResult claimInstallationEntitlement(
+            UUID orderLineId,
+            String customerProfileId,
+            UUID bookingId,
+            UUID providerId,
+            UUID serviceOfferingId) {
+        if (orderLineId == null || customerProfileId == null || customerProfileId.isBlank() || bookingId == null) {
+            return new InstallationClaimResult(false, "orderLineId, customerProfileId, and bookingId are required.",
+                    null, 0L, null, null, false, null, null, false);
+        }
+        var snapOpt = componentSnapshotRepository.lockByOrderLineIdAndComponentType(orderLineId, "INSTALLATION");
+        if (snapOpt.isEmpty()) {
+            return new InstallationClaimResult(false, "Installation entitlement not found for orderLineId.",
+                    null, 0L, null, null, false, null, null, false);
+        }
+        OrderComponentSnapshotEntity snap = snapOpt.get();
+        OrderEntity order = orderRepository.findById(snap.getOrderId()).orElse(null);
+        OrderLineEntity line = orderLineRepository.findById(orderLineId).orElse(null);
+        if (order == null || line == null || !order.getBuyerProfileId().equals(customerProfileId)) {
+            return new InstallationClaimResult(false, "Order line does not belong to customer.",
+                    null, 0L, null, null, false, null, null, false);
+        }
+        if (!"PAID".equalsIgnoreCase(order.getPaymentStatus())) {
+            return new InstallationClaimResult(false, "Order payment is not completed.",
+                    order.getId(), snap.getAllocatedGrossAmount(), line.getTargetDeviceId(),
+                    order.getServiceAddressId(), snap.isProductReady(),
+                    snap.getProviderId(), snap.getServiceOfferingId(), snap.isProviderConsentAccepted());
+        }
+        if (!snap.isProductReady()) {
+            return new InstallationClaimResult(false, "Product must be delivered before scheduling installation.",
+                    order.getId(), snap.getAllocatedGrossAmount(), line.getTargetDeviceId(),
+                    order.getServiceAddressId(), false,
+                    snap.getProviderId(), snap.getServiceOfferingId(), snap.isProviderConsentAccepted());
+        }
+        if (!order.isInstallConsentAccepted() || !snap.isProviderConsentAccepted()) {
+            return new InstallationClaimResult(false, "Installation provider consent is required before scheduling.",
+                    order.getId(), snap.getAllocatedGrossAmount(), line.getTargetDeviceId(),
+                    order.getServiceAddressId(), true,
+                    snap.getProviderId(), snap.getServiceOfferingId(), false);
+        }
+        if (!"ACTIVE".equalsIgnoreCase(snap.getEntitlementStatus()) || snap.getInstallationBookingId() != null) {
+            return new InstallationClaimResult(false,
+                    "Installation entitlement is already booked or closed (" + snap.getEntitlementStatus() + ").",
+                    order.getId(), snap.getAllocatedGrossAmount(), line.getTargetDeviceId(),
+                    order.getServiceAddressId(), snap.isProductReady(),
+                    snap.getProviderId(), snap.getServiceOfferingId(), snap.isProviderConsentAccepted());
+        }
+        if (providerId != null && snap.getProviderId() != null && !snap.getProviderId().equals(providerId)) {
+            return new InstallationClaimResult(false, "Booking provider does not match installation entitlement.",
+                    order.getId(), snap.getAllocatedGrossAmount(), line.getTargetDeviceId(),
+                    order.getServiceAddressId(), snap.isProductReady(),
+                    snap.getProviderId(), snap.getServiceOfferingId(), true);
+        }
+        if (serviceOfferingId != null && snap.getServiceOfferingId() != null
+                && !snap.getServiceOfferingId().equals(serviceOfferingId)) {
+            return new InstallationClaimResult(false, "Booking offering does not match installation entitlement.",
+                    order.getId(), snap.getAllocatedGrossAmount(), line.getTargetDeviceId(),
+                    order.getServiceAddressId(), snap.isProductReady(),
+                    snap.getProviderId(), snap.getServiceOfferingId(), true);
+        }
+        snap.setEntitlementStatus("BOOKED");
+        snap.setInstallationBookingId(bookingId);
+        componentSnapshotRepository.saveAndFlush(snap);
+        return new InstallationClaimResult(true, "CLAIMED",
+                order.getId(), snap.getAllocatedGrossAmount(), line.getTargetDeviceId(),
+                order.getServiceAddressId(), true,
+                snap.getProviderId(), snap.getServiceOfferingId(), true);
+    }
+
+    @Transactional
+    public InstallationLifecycleResult releaseInstallationEntitlement(UUID orderLineId, UUID bookingId, String reason) {
+        if (orderLineId == null || bookingId == null) {
+            return new InstallationLifecycleResult(false, "orderLineId and bookingId are required.", "UNKNOWN");
+        }
+        var snapOpt = componentSnapshotRepository.lockByOrderLineIdAndComponentType(orderLineId, "INSTALLATION");
+        if (snapOpt.isEmpty()) {
+            return new InstallationLifecycleResult(false, "Installation entitlement not found.", "NOT_FOUND");
+        }
+        OrderComponentSnapshotEntity snap = snapOpt.get();
+        if ("BOOKED".equalsIgnoreCase(snap.getEntitlementStatus())
+                && (snap.getInstallationBookingId() == null || snap.getInstallationBookingId().equals(bookingId))) {
+            snap.setEntitlementStatus("ACTIVE");
+            snap.setInstallationBookingId(null);
+            componentSnapshotRepository.saveAndFlush(snap);
+            return new InstallationLifecycleResult(true, reason != null ? reason : "RELEASED", "ACTIVE");
+        }
+        return new InstallationLifecycleResult(false,
+                "Entitlement cannot be released from state " + snap.getEntitlementStatus(),
+                snap.getEntitlementStatus());
+    }
+
+    @Transactional
+    public InstallationLifecycleResult markInstallationLifecycle(
+            UUID orderLineId, UUID bookingId, String lifecycleStatus, String reason) {
+        if (orderLineId == null || lifecycleStatus == null || lifecycleStatus.isBlank()) {
+            return new InstallationLifecycleResult(false, "orderLineId and lifecycleStatus are required.", "UNKNOWN");
+        }
+        var snapOpt = componentSnapshotRepository.lockByOrderLineIdAndComponentType(orderLineId, "INSTALLATION");
+        if (snapOpt.isEmpty()) {
+            return new InstallationLifecycleResult(false, "Installation entitlement not found.", "NOT_FOUND");
+        }
+        OrderComponentSnapshotEntity snap = snapOpt.get();
+        if (bookingId != null && snap.getInstallationBookingId() != null
+                && !snap.getInstallationBookingId().equals(bookingId)) {
+            return new InstallationLifecycleResult(false, "Booking does not own this installation entitlement.",
+                    snap.getEntitlementStatus());
+        }
+        String target = lifecycleStatus.trim().toUpperCase();
+        String current = snap.getEntitlementStatus();
+        if (target.equalsIgnoreCase(current)) {
+            return new InstallationLifecycleResult(true, "ALREADY_" + target, current);
+        }
+        if ("CANCELLED_REFUNDED".equalsIgnoreCase(current)) {
+            return new InstallationLifecycleResult(false, "Entitlement is already CANCELLED_REFUNDED.", current);
+        }
+        boolean allowed = ("SERVICE_STARTED".equals(target)
+                        && ("BOOKED".equalsIgnoreCase(current) || "ACTIVE".equalsIgnoreCase(current)))
+                || ("SERVICE_COMPLETED".equals(target)
+                        && ("BOOKED".equalsIgnoreCase(current)
+                                || "SERVICE_STARTED".equalsIgnoreCase(current)
+                                || "ACTIVE".equalsIgnoreCase(current)));
+        if (!allowed) {
+            return new InstallationLifecycleResult(false,
+                    "Transition from " + current + " to " + target + " is not permitted.", current);
+        }
+        if (snap.getInstallationBookingId() == null && bookingId != null) {
+            snap.setInstallationBookingId(bookingId);
+        }
+        snap.setEntitlementStatus(target);
+        componentSnapshotRepository.saveAndFlush(snap);
+        return new InstallationLifecycleResult(true, reason != null ? reason : target, target);
     }
 
     @Transactional
@@ -986,10 +1218,11 @@ public class CommerceDomainService {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
         }
         boolean deliverableStatus = "PENDING".equals(line.getFulfillmentStatus())
-                || "PARTIALLY_DELIVERED".equals(line.getFulfillmentStatus());
+                || "PARTIALLY_DELIVERED".equals(line.getFulfillmentStatus())
+                || "PARTIALLY_RETURNED".equals(line.getFulfillmentStatus());
         if (!"PAID".equals(order.getPaymentStatus()) || !deliverableStatus) {
             throw new DomainException(CommerceErrorCode.ORDER_INVALID_STATE,
-                    "Order must be paid and order line must be PENDING or PARTIALLY_DELIVERED.");
+                    "Order must be paid and order line must be PENDING, PARTIALLY_DELIVERED, or PARTIALLY_RETURNED.");
         }
 
         List<String> existingUnitKeys = parseUnitKeys(line.getDeliveredUnitKeys());
@@ -1009,12 +1242,29 @@ public class CommerceDomainService {
         line.setDeliveredQuantity(totalDelivered);
         line.setDeliveredUnitKeys(String.join(",", deliveredSet));
         if (totalDelivered >= line.getQuantity()) {
-            line.setFulfillmentStatus("DELIVERED");
+            int approvedReturnedQty = returnRequestRepository.findByOrderIdOrderByCreatedAtDesc(orderId).stream()
+                    .filter(r -> line.getId().equals(r.getOrderLineId()) && isCountedReturnStatus(r.getStatus()))
+                    .mapToInt(OrderReturnRequestEntity::getQuantity)
+                    .sum();
+            if (approvedReturnedQty >= line.getQuantity()) {
+                line.setFulfillmentStatus("RETURNED");
+            } else if (approvedReturnedQty > 0) {
+                line.setFulfillmentStatus("PARTIALLY_RETURNED");
+            } else {
+                line.setFulfillmentStatus("DELIVERED");
+            }
             line.setDeliveredAt(now);
         } else {
             line.setFulfillmentStatus("PARTIALLY_DELIVERED");
         }
         orderLineRepository.save(line);
+        componentSnapshotRepository.lockByOrderLineIdAndComponentType(line.getId(), "INSTALLATION")
+                .ifPresent(snap -> {
+                    if (!snap.isProductReady()) {
+                        snap.setProductReady(true);
+                        componentSnapshotRepository.save(snap);
+                    }
+                });
 
         ProductEntity product = productRepository.findById(line.getProductId()).orElse(null);
         String merchantName = merchantRepository.findById(order.getMerchantId())
@@ -1024,7 +1274,9 @@ public class CommerceDomainService {
 
         boolean allDelivered = orderLineRepository.findByOrderId(orderId)
                 .stream()
-                .allMatch(l -> "DELIVERED".equals(l.getFulfillmentStatus()));
+                .allMatch(l -> l.getDeliveredQuantity() >= l.getQuantity()
+                        && !"PENDING".equals(l.getFulfillmentStatus())
+                        && !"PARTIALLY_DELIVERED".equals(l.getFulfillmentStatus()));
         order.setStatus(allDelivered ? "DELIVERED" : "PARTIALLY_DELIVERED");
         order.setUpdatedAt(now);
         orderRepository.save(order);
@@ -1129,13 +1381,54 @@ public class CommerceDomainService {
             throw new DomainException(CommerceErrorCode.ORDER_LINE_NOT_DELIVERED);
         }
         int deliveredLimit = line.getDeliveredQuantity() > 0 ? line.getDeliveredQuantity() : line.getQuantity();
-        int existingReturnedQty = returnRequestRepository.findByOrderIdOrderByCreatedAtDesc(orderId)
+        List<OrderReturnRequestEntity> existingReturns = returnRequestRepository.findByOrderIdOrderByCreatedAtDesc(orderId)
                 .stream()
                 .filter(r -> lineId.equals(r.getOrderLineId()) && !"REJECTED".equalsIgnoreCase(r.getStatus()))
+                .toList();
+        int existingReturnedQty = existingReturns.stream()
                 .mapToInt(OrderReturnRequestEntity::getQuantity)
                 .sum();
         if (request.quantity() <= 0 || existingReturnedQty + request.quantity() > deliveredLimit) {
             throw new DomainException(CommerceErrorCode.RETURN_QUANTITY_EXCEEDED);
+        }
+        List<String> deliveredKeys = resolveDeliveredKeysForLine(line, deliveredLimit);
+        Set<String> alreadyClaimedKeys = new LinkedHashSet<>();
+        for (OrderReturnRequestEntity er : existingReturns) {
+            List<String> parsed = parseUnitKeys(er.getReturnedUnitKeys());
+            if (!parsed.isEmpty()) {
+                alreadyClaimedKeys.addAll(parsed);
+            }
+        }
+        List<String> unreturnedDeliveredKeys = deliveredKeys.stream()
+                .filter(k -> !alreadyClaimedKeys.contains(k))
+                .toList();
+        List<String> selectedUnitKeys;
+        if (request.unitKeys() != null && !request.unitKeys().isEmpty()) {
+            selectedUnitKeys = request.unitKeys().stream()
+                    .filter(Objects::nonNull)
+                    .map(String::trim)
+                    .filter(s -> !s.isEmpty())
+                    .distinct()
+                    .toList();
+            if (selectedUnitKeys.size() != request.quantity()) {
+                throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                        "Returned unitKeys count must match quantity.");
+            }
+            for (String key : selectedUnitKeys) {
+                if (!deliveredKeys.contains(key)) {
+                    throw new DomainException(CommerceErrorCode.ORDER_LINE_NOT_DELIVERED,
+                            "Unit key has not been delivered: " + key);
+                }
+                if (alreadyClaimedKeys.contains(key)) {
+                    throw new DomainException(CommerceErrorCode.RETURN_QUANTITY_EXCEEDED,
+                            "Unit key already has a return request: " + key);
+                }
+            }
+        } else {
+            if (unreturnedDeliveredKeys.size() < request.quantity()) {
+                throw new DomainException(CommerceErrorCode.RETURN_QUANTITY_EXCEEDED);
+            }
+            selectedUnitKeys = unreturnedDeliveredKeys.subList(0, request.quantity());
         }
         ProductEntity product = productRepository.findById(line.getProductId())
                 .orElseThrow(() -> new DomainException(CommerceErrorCode.PRODUCT_NOT_FOUND));
@@ -1164,6 +1457,7 @@ public class CommerceDomainService {
                 .organizationId(order.getMerchantId())
                 .returnType(returnType)
                 .quantity(request.quantity())
+                .returnedUnitKeys(String.join(",", selectedUnitKeys))
                 .reason(request.reason().trim())
                 .status("REQUESTED")
                 .createdAt(Instant.now())
@@ -1273,18 +1567,14 @@ public class CommerceDomainService {
         if ("APPROVE".equals(action) || "APPROVED".equals(action)) {
             OrderLineEntity line = orderLineRepository.findById(ret.getOrderLineId()).orElseThrow();
             if ("REFUND".equalsIgnoreCase(ret.getReturnType())) {
-                int deliveredLimit = line.getDeliveredQuantity() > 0 ? line.getDeliveredQuantity() : line.getQuantity();
                 int priorReturned = returnRequestRepository.findByOrderIdOrderByCreatedAtDesc(orderId)
                         .stream()
                         .filter(r -> line.getId().equals(r.getOrderLineId())
                                 && !r.getId().equals(ret.getId())
-                                && ("APPROVED_PENDING_MANUAL_REFUND".equalsIgnoreCase(r.getStatus())
-                                        || "REFUND_FAILED".equalsIgnoreCase(r.getStatus())
-                                        || "REFUNDED".equalsIgnoreCase(r.getStatus())
-                                        || "APPROVED".equalsIgnoreCase(r.getStatus())))
+                                && isCountedReturnStatus(r.getStatus()))
                         .mapToInt(OrderReturnRequestEntity::getQuantity)
                         .sum();
-                line.setFulfillmentStatus(priorReturned + ret.getQuantity() >= deliveredLimit
+                line.setFulfillmentStatus(priorReturned + ret.getQuantity() >= line.getQuantity()
                         ? "RETURNED"
                         : "PARTIALLY_RETURNED");
                 if (!ret.isRestocked()) {
@@ -1426,6 +1716,7 @@ public class CommerceDomainService {
         data.put("buyerProfileId", order.getBuyerProfileId());
         data.put("productId", ret.getProductId().toString());
         data.put("quantity", ret.getQuantity());
+        data.put("unitKeys", parseUnitKeys(ret.getReturnedUnitKeys()));
         data.put("returnType", ret.getReturnType());
         saveOutbox(
                 UUID.randomUUID(),
@@ -1731,6 +2022,11 @@ public class CommerceDomainService {
                 .stream()
                 .map(this::toPaymentAttemptResponse)
                 .toList();
+        OrderComponentSnapshotEntity installSnap = o.getInstallOfferingId() == null ? null
+                : componentSnapshotRepository.findByOrderId(o.getId()).stream()
+                        .filter(s -> "INSTALLATION".equals(s.getComponentType()))
+                        .findFirst()
+                        .orElse(null);
         return new OrderResponse(
                 o.getId(),
                 o.getBuyerProfileId(),
@@ -1758,7 +2054,16 @@ public class CommerceDomainService {
                                 o.getShippingProvinceName(),
                                 o.getShippingFormattedAddress(),
                                 o.getShippingLatitude(),
-                                o.getShippingLongitude()));
+                                o.getShippingLongitude()),
+                o.getInstallOfferingId(),
+                installSnap != null && installSnap.getProviderId() != null
+                        ? installSnap.getProviderId()
+                        : o.getInstallProviderId(),
+                o.getInstallAmount(),
+                o.isInstallConsentAccepted(),
+                installSnap != null && installSnap.isProductReady(),
+                installSnap != null ? installSnap.getEntitlementStatus() : null,
+                installSnap != null ? installSnap.getInstallationBookingId() : null);
     }
 
     private PaymentAttemptResponse toPaymentAttemptResponse(PaymentAttemptEntity a) {
@@ -1790,6 +2095,29 @@ public class CommerceDomainService {
                 r.getResolutionNote(),
                 r.getCreatedAt(),
                 r.getResolvedAt(),
-                r.getVersion());
+                r.getVersion(),
+                parseUnitKeys(r.getReturnedUnitKeys()));
+    }
+
+    private static boolean isCountedReturnStatus(String status) {
+        return "APPROVED_PENDING_MANUAL_REFUND".equalsIgnoreCase(status)
+                || "REFUND_FAILED".equalsIgnoreCase(status)
+                || "REFUNDED".equalsIgnoreCase(status)
+                || "APPROVED".equalsIgnoreCase(status);
+    }
+
+    private static List<String> resolveDeliveredKeysForLine(OrderLineEntity line, int deliveredLimit) {
+        List<String> delivered = parseUnitKeys(line.getDeliveredUnitKeys());
+        if (delivered.size() >= deliveredLimit) {
+            return delivered;
+        }
+        List<String> out = new ArrayList<>(delivered);
+        for (int i = 1; i <= deliveredLimit && out.size() < deliveredLimit; i++) {
+            String key = line.getId() + ":" + i;
+            if (!out.contains(key)) {
+                out.add(key);
+            }
+        }
+        return out;
     }
 }

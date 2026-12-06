@@ -22,9 +22,15 @@ import org.springframework.http.HttpStatus;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import com.homecare.booking.client.CommerceGrpcClientAdapter;
 import com.homecare.booking.client.HouseholdVerificationClient;
 import com.homecare.booking.client.HouseholdVerificationClient.WarrantyVerificationResult;
 import com.homecare.booking.client.ProviderGrpcClientAdapter;
+import com.homecare.booking.dto.PartsDtos.RecordPartsUsageRequest;
+import com.homecare.commerce.v1.ClaimInstallationEntitlementResponse;
+import com.homecare.commerce.v1.ClaimPartsOrderLineResponse;
+import com.homecare.commerce.v1.MarkInstallationLifecycleResponse;
+import com.homecare.commerce.v1.ReleaseInstallationEntitlementResponse;
 import com.homecare.booking.dto.BookingDtos.BookingResponse;
 import com.homecare.booking.dto.BookingDtos.CancelBookingRequest;
 import com.homecare.booking.dto.BookingDtos.CreateBookingRequest;
@@ -66,6 +72,9 @@ class BookingLifecycleServiceTest {
     private BookingAcceptanceService acceptanceService;
 
     @Autowired
+    private BookingPartsService bookingPartsService;
+
+    @Autowired
     private BookingAllocationSagaRepository sagaRepository;
 
     @Autowired
@@ -85,6 +94,9 @@ class BookingLifecycleServiceTest {
 
     @MockitoBean
     private HouseholdVerificationClient householdVerificationClient;
+
+    @MockitoBean
+    private CommerceGrpcClientAdapter commerceGrpcClient;
 
     @Test
     void executesImmediateAutoDispatchSagaPersistsOutboxAndEnforcesStateMachine() {
@@ -600,5 +612,164 @@ class BookingLifecycleServiceTest {
         var updated = outboxEventRepository.findById(event.getId()).orElseThrow();
         assertThat(updated.getStatus()).isEqualTo("DEAD");
         assertThat(updated.getRetryCount()).isEqualTo(BookingOutboxRelayWorker.MAX_RETRIES);
+    }
+
+    @Test
+    void installationBookingEnforcesCommerceEntitlementAndReleasesPreArrivalCancel() {
+        UUID serviceId = UUID.randomUUID();
+        UUID providerId = UUID.randomUUID();
+        UUID addressId = UUID.randomUUID();
+        when(providerGrpcClient.verifyOffering(serviceId))
+                .thenReturn(VerifyOfferingResponse.newBuilder()
+                        .setServiceId(serviceId.toString())
+                        .setActive(true)
+                        .setProviderId(providerId.toString())
+                        .setProviderName("Điện Lạnh Minh Tâm")
+                        .setName("Lắp đặt")
+                        .setBasePrice(350_000L)
+                        .setCategory("AIR_CONDITIONER")
+                        .setCategoryName("Máy lạnh")
+                        .setEstimatedDurationMinutes(60)
+                        .build());
+
+        assertThatThrownBy(() -> service.createBooking(
+                "cust-bypass-1",
+                new CreateBookingRequest(
+                        serviceId, null, "AIR_CONDITIONER",
+                        Instant.now().plus(4, ChronoUnit.HOURS), null,
+                        "12 Lê Lợi", null, "STANDARD", null, null, addressId,
+                        null, null, "INSTALLATION", List.of())))
+                .isInstanceOf(DomainException.class)
+                .hasMessageContaining("orderLineId");
+
+        UUID orderId = UUID.randomUUID();
+        UUID orderLineId = UUID.randomUUID();
+        when(commerceGrpcClient.claimInstallationEntitlement(
+                eq(orderLineId), eq("cust-bypass-1"), any(), eq(providerId), eq(serviceId)))
+                .thenReturn(ClaimInstallationEntitlementResponse.newBuilder()
+                        .setClaimed(false)
+                        .setReason("Product must be delivered before scheduling installation.")
+                        .build());
+        assertThatThrownBy(() -> service.createBooking(
+                "cust-bypass-1",
+                new CreateBookingRequest(
+                        serviceId, null, "AIR_CONDITIONER",
+                        Instant.now().plus(4, ChronoUnit.HOURS), null,
+                        "12 Lê Lợi", null, "STANDARD", null, null, addressId,
+                        orderId, orderLineId, "INSTALLATION", List.of())))
+                .isInstanceOf(DomainException.class)
+                .hasMessageContaining("delivered");
+
+        when(commerceGrpcClient.claimInstallationEntitlement(
+                eq(orderLineId), eq("cust-bypass-1"), any(), eq(providerId), eq(serviceId)))
+                .thenReturn(ClaimInstallationEntitlementResponse.newBuilder()
+                        .setClaimed(true)
+                        .setOrderId(orderId.toString())
+                        .setInstallAmount(0L)
+                        .setProductReady(true)
+                        .build());
+        when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean()))
+                .thenReturn(AllocateTechnicianResponse.newBuilder()
+                        .setAllocated(true)
+                        .setTechnicianId(UUID.randomUUID().toString())
+                        .setTechnicianProfileId("tech-inst-1")
+                        .setTechnicianName("KTV Lắp")
+                        .setProviderId(providerId.toString())
+                        .build());
+        when(commerceGrpcClient.releaseInstallationEntitlement(eq(orderLineId), any(), anyString()))
+                .thenReturn(ReleaseInstallationEntitlementResponse.newBuilder()
+                        .setReleased(true)
+                        .setEntitlementStatus("ACTIVE")
+                        .build());
+
+        BookingResponse created = service.createBooking(
+                "cust-bypass-1",
+                new CreateBookingRequest(
+                        serviceId, null, "AIR_CONDITIONER",
+                        Instant.now().plus(4, ChronoUnit.HOURS), null,
+                        "12 Lê Lợi", null, "STANDARD", null, null, addressId,
+                        orderId, orderLineId, "INSTALLATION", List.of()));
+        assertThat(created.quotedPrice()).isZero();
+        assertThat(bookingRepository.findById(created.id()).orElseThrow().isProductReady()).isTrue();
+
+        ActorContext custActor = new ActorContext(
+                "cust-bypass-1", AccessMode.PERSONAL, null,
+                Set.of(RbacConstants.ROLE_CUSTOMER), Set.of(), Set.of(), Set.of());
+        String etag = EtagSupport.format(bookingRepository.findById(created.id()).orElseThrow().getVersion());
+        service.cancelBooking(custActor, created.id(), etag, new CancelBookingRequest("Đổi giờ lắp"));
+        org.mockito.Mockito.verify(commerceGrpcClient).releaseInstallationEntitlement(
+                eq(orderLineId), eq(created.id()), anyString());
+        assertThat(outboxEventRepository.findAll().stream()
+                .noneMatch(e -> created.id().equals(e.getAggregateId()) && "INSTALLATION_CANCELLED".equals(e.getEventType())))
+                .isTrue();
+    }
+
+    @Test
+    void partsUsageOrderLineValidationRejectsUnverifiedAndOverConsumedParts() {
+        UUID bookingId = UUID.randomUUID();
+        UUID providerId = UUID.randomUUID();
+        UUID deviceId = UUID.randomUUID();
+        UUID orderLineId = UUID.randomUUID();
+        bookingRepository.saveAndFlush(com.homecare.booking.entity.BookingEntity.builder()
+                .id(bookingId)
+                .requesterProfileId("cust-parts-1")
+                .serviceId(UUID.randomUUID())
+                .serviceName("Sửa điều hòa")
+                .providerId(providerId)
+                .deviceId(deviceId)
+                .deviceType("AC")
+                .preferredStart(Instant.now().plus(1, ChronoUnit.HOURS))
+                .preferredEnd(Instant.now().plus(2, ChronoUnit.HOURS))
+                .address("123 Lê Lợi")
+                .status("IN_PROGRESS")
+                .allocationStatus("ALLOCATED")
+                .assignedTechnicianProfileId("tech-parts-1")
+                .quotedPrice(250_000L)
+                .createdAt(Instant.now())
+                .updatedAt(Instant.now())
+                .build());
+
+        when(commerceGrpcClient.claimPartsOrderLine(orderLineId, "cust-parts-1", deviceId, 2, bookingId))
+                .thenReturn(ClaimPartsOrderLineResponse.newBuilder()
+                        .setClaimed(false)
+                        .setReason("Order line has not been delivered or exceeds remaining consumable quantity.")
+                        .build());
+
+        ActorContext techActor = new ActorContext(
+                "tech-parts-1", AccessMode.PERSONAL, null,
+                Set.of(RbacConstants.ROLE_TECHNICIAN), Set.of(), Set.of(), Set.of());
+
+        assertThatThrownBy(() -> bookingPartsService.recordPartsUsage(
+                techActor,
+                bookingId,
+                new RecordPartsUsageRequest(
+                        null, orderLineId, "Bo mạch", "PCB-01", 2, "PROVIDER_SUPPLIER",
+                        300_000L, "NONE", null, null, null, null, null)))
+                .isInstanceOf(DomainException.class)
+                .hasMessageContaining("remaining");
+
+        when(commerceGrpcClient.claimPartsOrderLine(orderLineId, "cust-parts-1", deviceId, 1, bookingId))
+                .thenReturn(ClaimPartsOrderLineResponse.newBuilder()
+                        .setClaimed(true)
+                        .setProductName("Bo mạch")
+                        .setRemainingQuantity(0)
+                        .build());
+
+        var recorded = bookingPartsService.recordPartsUsage(
+                techActor,
+                bookingId,
+                new RecordPartsUsageRequest(
+                        null, orderLineId, "Bo mạch", "PCB-01", 1, "PROVIDER_SUPPLIER",
+                        300_000L, "NONE", null, null, null, null, null));
+        assertThat(recorded.orderLineId()).isEqualTo(orderLineId);
+
+        // CUSTOMER_SUPPLIED without orderLineId still works without Commerce lookup (orderLineId == null preserved)
+        var legacyPart = bookingPartsService.recordPartsUsage(
+                techActor,
+                bookingId,
+                new RecordPartsUsageRequest(
+                        null, "Van gas", "VALVE-1", 1, "CUSTOMER_SUPPLIED",
+                        0L, "NONE", null, null, null, null, null));
+        assertThat(legacyPart.orderLineId()).isNull();
     }
 }

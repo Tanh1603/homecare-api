@@ -5,6 +5,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.homecare.booking.client.CommerceGrpcClientAdapter;
 import com.homecare.booking.client.ProviderGrpcClientAdapter;
 import com.homecare.booking.entity.BookingEntity;
 import com.homecare.booking.entity.BookingStatus;
@@ -26,6 +27,7 @@ class ProviderGovernanceConsumerTest {
     private ServiceRequestRepository serviceRequestRepository;
     private BookingRepository bookingRepository;
     private ProviderGrpcClientAdapter providerGrpcClient;
+    private CommerceGrpcClientAdapter commerceGrpcClient;
     private ObjectMapper objectMapper;
     private ProviderGovernanceConsumer consumer;
 
@@ -34,9 +36,10 @@ class ProviderGovernanceConsumerTest {
         serviceRequestRepository = mock(ServiceRequestRepository.class);
         bookingRepository = mock(BookingRepository.class);
         providerGrpcClient = mock(ProviderGrpcClientAdapter.class);
+        commerceGrpcClient = mock(CommerceGrpcClientAdapter.class);
         objectMapper = new ObjectMapper();
         consumer = new ProviderGovernanceConsumer(
-                serviceRequestRepository, bookingRepository, providerGrpcClient, objectMapper);
+                serviceRequestRepository, bookingRepository, providerGrpcClient, objectMapper, commerceGrpcClient);
     }
 
     @Test

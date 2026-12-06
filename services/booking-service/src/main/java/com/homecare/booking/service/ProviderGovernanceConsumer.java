@@ -1,6 +1,8 @@
 package com.homecare.booking.service;
 
+import com.homecare.booking.client.CommerceGrpcClientAdapter;
 import com.homecare.booking.client.ProviderGrpcClientAdapter;
+import com.homecare.booking.entity.BookingPurpose;
 import com.homecare.booking.entity.BookingEntity;
 import com.homecare.booking.entity.BookingStatus;
 import com.homecare.booking.entity.ServiceRequestEntity;
@@ -46,6 +48,8 @@ public class ProviderGovernanceConsumer {
     private final BookingRepository bookingRepository;
     private final ProviderGrpcClientAdapter providerGrpcClient;
     private final ObjectMapper objectMapper;
+
+    private final CommerceGrpcClientAdapter commerceGrpcClient;
 
     @RabbitListener(queues = QUEUE)
     @Transactional
@@ -121,6 +125,17 @@ public class ProviderGovernanceConsumer {
                             booking.getId(), booking.getActiveAllocationOperationId(), eventType);
                 } catch (Exception ex) {
                     log.warn("ReleaseBooking skipped/failed for sanctioned provider booking {}: {}",
+                            booking.getId(), ex.getMessage());
+                }
+            }
+            if (BookingPurpose.INSTALLATION.name().equals(booking.getPurpose())
+                    && booking.getOrderLineId() != null
+                    && commerceGrpcClient != null) {
+                try {
+                    commerceGrpcClient.releaseInstallationEntitlement(
+                            booking.getOrderLineId(), booking.getId(), eventType);
+                } catch (Exception ex) {
+                    log.warn("ReleaseInstallationEntitlement failed for sanctioned provider booking {}: {}",
                             booking.getId(), ex.getMessage());
                 }
             }

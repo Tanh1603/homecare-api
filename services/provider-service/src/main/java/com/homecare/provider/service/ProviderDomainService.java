@@ -83,11 +83,13 @@ import com.homecare.provider.entity.TechnicianScheduleAudit;
 import com.homecare.provider.exception.ProviderErrorCode;
 import com.homecare.provider.media.ProviderMediaAdapter;
 import com.homecare.provider.media.ProviderMediaAdapter.AuthoritativeMediaItem;
+import com.homecare.provider.organization.entity.MerchantInstallAffiliationEntity;
 import com.homecare.provider.organization.entity.OrgRole;
 import com.homecare.provider.organization.entity.OrganizationEntity;
-import com.homecare.provider.organization.entity.OrganizationMemberEntity;
 import com.homecare.provider.organization.entity.OrganizationStatus;
+import com.homecare.provider.organization.entity.OrganizationType;
 import com.homecare.provider.organization.entity.ProviderOutboxEventEntity;
+import com.homecare.provider.organization.repository.MerchantInstallAffiliationRepository;
 import com.homecare.provider.organization.repository.OrganizationMemberRepository;
 import com.homecare.provider.organization.repository.OrganizationRepository;
 import com.homecare.provider.organization.repository.ProviderOutboxEventRepository;
@@ -857,6 +859,51 @@ public class ProviderDomainService {
     }
 
     @Transactional(readOnly = true)
+    public List<ServiceOfferingResponse> listAffiliatedInstallationOfferings(UUID merchantOrgId) {
+        if (merchantOrgId == null) {
+            return List.of();
+        }
+        Optional<OrganizationEntity> merchantOpt = organizationRepository.findById(merchantOrgId);
+        if (merchantOpt.isEmpty() || merchantOpt.get().getStatus() != OrganizationStatus.APPROVED) {
+            return List.of();
+        }
+        OrganizationType type = merchantOpt.get().getType();
+        if (type != OrganizationType.COMMERCE && type != OrganizationType.BOTH) {
+            return List.of();
+        }
+        Set<UUID> allowedOrgIds = new java.util.LinkedHashSet<>();
+        if (type == OrganizationType.BOTH) {
+            allowedOrgIds.add(merchantOrgId);
+        }
+        if (merchantInstallAffiliationRepository != null) {
+            merchantInstallAffiliationRepository
+                    .findByMerchantOrgIdAndStatusOrderByCreatedAtDesc(merchantOrgId, EntityStatus.ACTIVE.name())
+                    .stream()
+                    .map(MerchantInstallAffiliationEntity::getServiceOrgId)
+                    .filter(orgId -> organizationRepository.findById(orgId)
+                            .map(o -> o.getStatus() == OrganizationStatus.APPROVED
+                                    && (o.getType() == OrganizationType.SERVICE || o.getType() == OrganizationType.BOTH))
+                            .orElse(false))
+                    .forEach(allowedOrgIds::add);
+        }
+        if (allowedOrgIds.isEmpty()) {
+            return List.of();
+        }
+        Set<UUID> allowedProviderIds = providerRepository.findAll().stream()
+                .filter(p -> "ACTIVE".equalsIgnoreCase(p.getStatus()))
+                .filter(p -> allowedOrgIds.contains(p.getId())
+                        || (p.getOrganizationId() != null && allowedOrgIds.contains(p.getOrganizationId())))
+                .map(ProviderEntity::getId)
+                .collect(Collectors.toSet());
+        if (allowedProviderIds.isEmpty()) {
+            return List.of();
+        }
+        return listEligibleOfferings(null, null, null).stream()
+                .filter(o -> allowedProviderIds.contains(o.providerId()))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
     public boolean isOfferingQualificationSatisfied(ServiceOffering o) {
         return qualificationEligibilityService.isEligible(o.getProviderId(), o.getCategory());
     }
@@ -1162,6 +1209,8 @@ public class ProviderDomainService {
     private final ProviderScheduleProperties scheduleProperties;
     private final Clock clock;
 
+    private final MerchantInstallAffiliationRepository merchantInstallAffiliationRepository;
+
     public int getImmediateBookingThresholdMinutes() {
         return scheduleProperties.getImmediateBookingThresholdMinutes();
     }
@@ -1304,12 +1353,18 @@ public class ProviderDomainService {
         if (orgId == null || userId == null || userId.isBlank()) {
             return Optional.empty();
         }
-        Optional<OrganizationMemberEntity> orgMember = organizationRepository.findById(orgId)
-                .filter(org -> org.getStatus() == OrganizationStatus.APPROVED)
-                .flatMap(org -> organizationMemberRepository.findByOrganizationIdAndUserId(orgId, userId))
-                .filter(m -> EntityStatus.ACTIVE.name().equalsIgnoreCase(m.getStatus()));
-        if (orgMember.isPresent()) {
-            return Optional.of(orgMember.get().getRole().name());
+        Optional<OrganizationEntity> orgOpt = organizationRepository.findById(orgId);
+        if (orgOpt.isPresent()) {
+            OrganizationEntity org = orgOpt.get();
+            if (org.getStatus() != OrganizationStatus.APPROVED) {
+                return Optional.empty();
+            }
+            Optional<String> memberRole = organizationMemberRepository.findByOrganizationIdAndUserId(orgId, userId)
+                    .filter(m -> EntityStatus.ACTIVE.name().equalsIgnoreCase(m.getStatus()))
+                    .map(m -> m.getRole().name());
+            if (memberRole.isPresent()) {
+                return memberRole;
+            }
         }
         boolean isProviderOwner = providerRepository.findById(orgId)
                 .or(() -> providerRepository.findByOrganizationId(orgId))

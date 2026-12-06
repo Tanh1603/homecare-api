@@ -557,7 +557,7 @@ class HouseholdDomainServiceTest {
         assertThat(all).hasSize(2);
         assertThat(all).anySatisfy(w -> {
             assertThat(w.getWarrantyCategory()).isEqualTo("PRODUCT_MANUFACTURER");
-            assertThat(w.getValidityStatus()).isEqualTo("VOIDED_RETURN");
+            assertThat(w.getValidityStatus()).isEqualTo("REVOKED");
             assertThat(w.getStatus()).isEqualTo("CANCELLED");
         });
         assertThat(all).anySatisfy(w -> {
@@ -625,5 +625,70 @@ class HouseholdDomainServiceTest {
         assertThat(verifyPending.valid()).isFalse();
         assertThat(verifyPending.expired()).isFalse();
         assertThat(verifyPending.status()).isEqualTo("PENDING_TRIGGER");
+    }
+
+    @Test
+    void refundRevokesOnlyExactReturnedUnitKeysAndPartsWarrantyWhilePreservingOtherUnitsAndWorkmanship() {
+        String buyer = "buyer-partial-void-" + UUID.randomUUID();
+        UUID orgId = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        UUID lineId = UUID.randomUUID();
+        UUID productId = UUID.randomUUID();
+
+        // Deliver 3 units -> 3 PRODUCT_MANUFACTURER warranties (:1, :2, :3)
+        for (int i = 1; i <= 3; i++) {
+            String deliveredJson = """
+                    {"eventId":"%s","eventType":"order.line.delivered.v1","data":{"orderId":"%s","orderLineId":"%s","buyerProfileId":"%s","organizationId":"%s","merchantName":"Điện Lạnh Sài Gòn","productId":"%s","productName":"Quạt sưởi","category":"OTHER","brand":"Sunhouse","productType":"SMALL_APPLIANCE","model":"SHD7020","deviceEligibility":"REQUIRED","warrantyStartTrigger":"DELIVERY_DATE","warrantyMonths":12,"quantityDelivered":1,"unitKeys":["%s:%d"]}}
+                    """.formatted(UUID.randomUUID(), orderId, lineId, buyer, orgId, productId, lineId, i).strip();
+            eventConsumer.onDomainEvent(deliveredJson);
+        }
+        var unit2Device = devices.findByUnitKey(lineId + ":2").orElseThrow();
+        warranties.saveAndFlush(Warranty.builder()
+                .id(UUID.randomUUID())
+                .deviceId(unit2Device.getId())
+                .ownerProfileId(buyer)
+                .organizationId(orgId)
+                .orderId(orderId)
+                .orderLineId(lineId)
+                .warrantyCategory("WORKMANSHIP")
+                .warrantyIssuer("PROVIDER")
+                .source("BOOKING_WORKMANSHIP")
+                .providerName("Thợ Minh")
+                .startsOn(java.time.LocalDate.now())
+                .endsOn(java.time.LocalDate.now().plusDays(30))
+                .unitKey("work-" + lineId)
+                .status(EntityStatus.ACTIVE.name())
+                .build());
+
+        // Refund exact unit :2 -> only unit :2 product warranty becomes REVOKED; :1, :3, and WORKMANSHIP stay ACTIVE
+        String refundUnit2Json = """
+                {"eventId":"%s","eventType":"order.refund.succeeded.v1","data":{"orderId":"%s","orderLineId":"%s","quantity":1,"unitKeys":["%s:2"]}}
+                """.formatted(UUID.randomUUID(), orderId, lineId, lineId).strip();
+        eventConsumer.onDomainEvent(refundUnit2Json);
+
+        assertThat(warranties.findByUnitKey(lineId + ":1").orElseThrow().getValidityStatus()).isEqualTo("ACTIVE");
+        assertThat(warranties.findByUnitKey(lineId + ":2").orElseThrow().getValidityStatus()).isEqualTo("REVOKED");
+        assertThat(warranties.findByUnitKey(lineId + ":3").orElseThrow().getValidityStatus()).isEqualTo("ACTIVE");
+        assertThat(warranties.findByUnitKey("work-" + lineId).orElseThrow().getValidityStatus()).isEqualTo("ACTIVE");
+
+        // Linked spare part warranty (PARTS) is also revoked on return refund
+        UUID partOrderId = UUID.randomUUID();
+        UUID partLineId = UUID.randomUUID();
+        service.recordLinkedPartOrderFromDelivery(
+                unit2Device.getId(), partOrderId, partLineId, UUID.randomUUID(),
+                "Cảm biến nhiệt", buyer, "Khách", orgId, "Cửa hàng A", 6, java.time.Instant.now());
+        String partRefundJson = """
+                {"eventId":"%s","eventType":"order.refund.succeeded.v1","data":{"orderId":"%s","orderLineId":"%s","quantity":1,"unitKeys":["%s:1"]}}
+                """.formatted(UUID.randomUUID(), partOrderId, partLineId, partLineId).strip();
+        eventConsumer.onDomainEvent(partRefundJson);
+
+        assertThat(warranties.findByUnitKey(partLineId + ":part").orElseThrow().getValidityStatus())
+                .isEqualTo("REVOKED");
+
+        // REV-12: DeviceLifecycleResponse exposes full independent warranties list
+        var lifecycle = service.getDeviceLifecycle(buyer, unit2Device.getId());
+        assertThat(lifecycle.warranties()).hasSizeGreaterThanOrEqualTo(3);
+        assertThat(lifecycle.warranties().stream().map(WarrantyResponse::warrantyCategory))
+                .contains("PRODUCT_MANUFACTURER", "WORKMANSHIP", "PARTS");
     }
 }

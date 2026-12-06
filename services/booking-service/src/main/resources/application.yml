@@ -15,6 +15,9 @@ grpc:
     mediaService:
       address: ${MEDIA_GRPC_ADDRESS:static://localhost:9088}
       negotiationType: PLAINTEXT
+    commerceService:
+      address: ${COMMERCE_GRPC_ADDRESS:static://localhost:9085}
+      negotiationType: PLAINTEXT
 
 spring:
   application:
