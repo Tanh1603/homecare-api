@@ -148,7 +148,6 @@ services:
       - "8086"
     depends_on:
       - booking-service
-      - commerce-service
     restart: unless-stopped
     deploy:
       resources:
@@ -233,13 +232,21 @@ services:
     ports:
       - "8080:8080"
     depends_on:
-      - household-service
-      - provider-service
-      - booking-service
-      - commerce-service
-      - review-service
-      - notification-service
-      - media-service
+      household-service:
+        condition: service_started
+      provider-service:
+        condition: service_started
+      booking-service:
+        condition: service_started
+      commerce-service:
+        condition: service_started
+        required: false
+      review-service:
+        condition: service_started
+      notification-service:
+        condition: service_started
+      media-service:
+        condition: service_started
     restart: unless-stopped
     deploy:
       resources:

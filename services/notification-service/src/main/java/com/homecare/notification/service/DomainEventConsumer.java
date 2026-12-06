@@ -384,14 +384,20 @@ public class DomainEventConsumer {
                         "Yêu cầu đổi/trả hàng đã được Cửa hàng chấp thuận",
                         "Yêu cầu " + stringField(data, "returnType") + " cho sản phẩm " + stringField(data, "productName") + " đã được duyệt.",
                         Map.of("orderId", stringField(data, "orderId")));
-                case DomainEventContracts.MAINTENANCE_REMINDER_DUE -> inboxService.recordIfAbsent(
-                        eventId,
-                        stringField(data, "ownerProfileId"),
-                        eventType,
-                        "Nhắc lịch bảo dưỡng thiết bị định kỳ",
-                        stringField(data, "deviceName") + " đã đến lịch bảo dưỡng: " + stringField(data, "title"),
-                        lifecycleData("scheduleId", stringField(data, "scheduleId"),
-                                "homecare://devices/" + stringField(data, "deviceId")));
+                case DomainEventContracts.MAINTENANCE_REMINDER_DUE -> {
+                    String dueOn = stringField(data, "dueOn");
+                    String deviceName = firstNonBlank(stringField(data, "deviceName"), "Thiết bị");
+                    String reminderBody = deviceName + " đã đến lịch bảo dưỡng: " + stringField(data, "title")
+                            + (dueOn.isBlank() ? "" : " (hạn: " + dueOn + ")");
+                    inboxService.recordIfAbsent(
+                            eventId,
+                            stringField(data, "ownerProfileId"),
+                            eventType,
+                            "Nhắc lịch bảo dưỡng thiết bị định kỳ",
+                            reminderBody,
+                            lifecycleData("scheduleId", stringField(data, "scheduleId"),
+                                    "homecare://devices/" + stringField(data, "deviceId")));
+                }
                 case DomainEventContracts.PROVIDER_SCHEDULE_UPDATED -> {
                     String technicianProfileId = stringField(data, "technicianProfileId");
                     String summary = firstNonBlank(

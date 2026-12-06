@@ -242,6 +242,26 @@ class LifecycleNotificationConsumerTest {
         assertThat(inboxService.inboxPage(mgrTech, 1, 20).items()).hasSize(1);
     }
 
+    @Test
+    void maintenanceReminderIncludesDeviceNameActivityDueDateAndNavigationTarget() throws Exception {
+        String recipient = "maint-notif-" + UUID.randomUUID();
+        String deviceId = UUID.randomUUID().toString();
+        String scheduleId = UUID.randomUUID().toString();
+
+        consumer.onDomainEvent(event("evt-maint-due-" + UUID.randomUUID(), DomainEventContracts.MAINTENANCE_REMINDER_DUE, """
+                "ownerProfileId":"%s","deviceId":"%s","deviceName":"Máy lạnh Daikin phòng ngủ","scheduleId":"%s","title":"Vệ sinh lưới lọc","dueOn":"2026-12-20"
+                """.formatted(recipient, deviceId, scheduleId)));
+
+        var inbox = inboxService.inboxPage(recipient, 1, 20).items();
+        assertThat(inbox).hasSize(1);
+        NotificationResponse reminder = inbox.getFirst();
+        assertThat(reminder.body())
+                .contains("Máy lạnh Daikin phòng ngủ")
+                .contains("Vệ sinh lưới lọc")
+                .contains("2026-12-20");
+        assertThat(reminder.deeplink()).isEqualTo("homecare://devices/" + deviceId);
+    }
+
     private String event(String id, String type, String data) {
         return """
                 {"eventId":"%s","eventType":"%s","data":{%s}}

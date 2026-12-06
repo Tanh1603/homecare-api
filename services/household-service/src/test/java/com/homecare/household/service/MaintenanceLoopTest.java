@@ -1,6 +1,7 @@
 package com.homecare.household.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
@@ -18,10 +19,13 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+import com.homecare.common.error.DomainException;
 import com.homecare.common.event.DomainEventContracts;
 import com.homecare.household.client.BookingUsageGrpcClient;
+import com.homecare.household.dto.HouseholdDtos.CompleteMaintenanceScheduleRequest;
 import com.homecare.household.dto.HouseholdDtos.CreateDeviceRequest;
 import com.homecare.household.dto.HouseholdDtos.CreateHouseholdRequest;
+import com.homecare.household.dto.HouseholdDtos.CreateMaintenanceScheduleRequest;
 import com.homecare.household.dto.HouseholdDtos.UpdateMaintenanceScheduleRequest;
 import com.homecare.household.entity.MaintenancePolicyEntity;
 import com.homecare.household.entity.MaintenanceSchedule;
@@ -36,6 +40,7 @@ import tools.jackson.databind.ObjectMapper;
 @ActiveProfiles("test")
 class MaintenanceLoopTest {
     @Autowired HouseholdDomainService service;
+    @Autowired MaintenanceCompletionService completionService;
     @Autowired HouseholdEventConsumer eventConsumer;
     @Autowired MaintenancePolicyRepository policies;
     @Autowired MaintenanceScheduleRepository schedules;
@@ -209,6 +214,76 @@ class MaintenanceLoopTest {
         assertThat(unchangedSchedule.getDueOn()).isEqualTo(due);
         assertThat(unchangedSchedule.getLastServicedAt()).isNull();
         assertThat(unchangedSchedule.getCompletedAt()).isNull();
+    }
+
+    @Test
+    void validatesReminderLeadTimeBoundsPauseResumeMonthEndLeapYearAndBookingVerifiedReuse() {
+        String owner = "maint-edge-" + UUID.randomUUID();
+        var household = service.createHousehold(owner, new CreateHouseholdRequest("Home", "Address", null));
+        var device = service.createDevice(owner,
+                new CreateDeviceRequest(household.id(), "AC", "AC", "Daikin", "FTKC", null, LocalDate.now()));
+
+        // Invalid lead time bounds (must be 1..365) must reject explicitly
+        assertThatThrownBy(() -> service.createSchedule(owner, device.id(),
+                new CreateMaintenanceScheduleRequest("Check 0", 6, LocalDate.of(2026, 6, 15), true, 0)))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("VALIDATION_FAILED");
+        assertThatThrownBy(() -> service.createSchedule(owner, device.id(),
+                new CreateMaintenanceScheduleRequest("Check 366", 6, LocalDate.of(2026, 6, 15), true, 366)))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("VALIDATION_FAILED");
+
+        // Default lead time is 7 days
+        var defaultSchedule = service.createSchedule(owner, device.id(),
+                new CreateMaintenanceScheduleRequest("Default Lead", 1, LocalDate.of(2024, 3, 1)));
+        assertThat(defaultSchedule.reminderLeadTimeDays()).isEqualTo((short) 7);
+
+        // Pause excludes from due reminders; Resume restores eligibility
+        var paused = service.updateSchedule(owner, defaultSchedule.id(),
+                new UpdateMaintenanceScheduleRequest(null, null, null, "PAUSED", null));
+        assertThat(paused.status()).isEqualTo("PAUSED");
+        assertThat(service.enqueueDueMaintenanceReminders(LocalDate.of(2024, 2, 25))).isZero();
+        var resumed = service.updateSchedule(owner, defaultSchedule.id(),
+                new UpdateMaintenanceScheduleRequest(null, null, null, "SCHEDULED", null));
+        assertThat(resumed.status()).isEqualTo("SCHEDULED");
+        assertThat(service.enqueueDueMaintenanceReminders(LocalDate.of(2024, 2, 25))).isEqualTo(1);
+
+        // Month-end / leap-year recurrence on BOOKING_VERIFIED completion reusing accepted CareRecord
+        var leapSchedule = schedules.saveAndFlush(MaintenanceSchedule.builder()
+                .id(UUID.randomUUID()).deviceId(device.id()).ownerProfileId(owner)
+                .title("Month-end Leap").cadenceMonths(1).dueOn(LocalDate.of(2024, 1, 31))
+                .status("SCHEDULED").reminderEnabled(true).reminderLeadTimeDays((short) 7)
+                .createdAt(Instant.now()).build());
+        UUID acceptedBookingId = UUID.randomUUID();
+        Instant jan31AcceptedAt = Instant.parse("2024-01-31T03:00:00Z"); // 2024-01-31 in Asia/Ho_Chi_Minh
+        var createdVerified = service.recordCareHistoryFromBookingAccepted(
+                acceptedBookingId, device.id(), owner, "MAINTENANCE", "Bảo dưỡng tháng 1", jan31AcceptedAt, null);
+        when(bookingUsageGrpcClient.verifyBookingForCareHistory(acceptedBookingId, owner, device.id()))
+                .thenReturn(new BookingUsageGrpcClient.CareHistoryBooking(
+                        "ACCEPTED", jan31AcceptedAt, "MAINTENANCE", "Bảo dưỡng tháng 1", "Provider A", "AC", "Máy lạnh"));
+
+        var completed = completionService.complete(owner, leapSchedule.getId(),
+                new CompleteMaintenanceScheduleRequest("BOOKING_VERIFIED", false, acceptedBookingId, LocalDate.of(2024, 1, 31)));
+        assertThat(completed.careRecord().id()).isEqualTo(createdVerified.id());
+        assertThat(completed.careRecord().source()).isEqualTo("BOOKING_VERIFIED");
+        assertThat(completed.schedule().dueOn()).isEqualTo(LocalDate.of(2024, 2, 29));
+        assertThat(careRecords.findByDeviceIdOrderByOccurredAtDesc(device.id())).hasSize(1);
+
+        // Next 12-month cadence from leap day 2024-02-29 lands on 2025-02-28
+        service.updateSchedule(owner, leapSchedule.getId(),
+                new UpdateMaintenanceScheduleRequest(null, 12, null, null, null));
+        UUID feb29BookingId = UUID.randomUUID();
+        Instant feb29AcceptedAt = Instant.parse("2024-02-29T03:00:00Z");
+        service.recordCareHistoryFromBookingAccepted(
+                feb29BookingId, device.id(), owner, "MAINTENANCE", "Bảo dưỡng năm nhuận", feb29AcceptedAt, null);
+        when(bookingUsageGrpcClient.verifyBookingForCareHistory(feb29BookingId, owner, device.id()))
+                .thenReturn(new BookingUsageGrpcClient.CareHistoryBooking(
+                        "ACCEPTED", feb29AcceptedAt, "MAINTENANCE", "Bảo dưỡng năm nhuận", "Provider A", "AC", "Máy lạnh"));
+        var leapToNonLeap = completionService.complete(owner, leapSchedule.getId(),
+                new CompleteMaintenanceScheduleRequest("BOOKING_VERIFIED", false, feb29BookingId, LocalDate.of(2024, 2, 29)));
+        assertThat(leapToNonLeap.schedule().dueOn()).isEqualTo(LocalDate.of(2025, 2, 28));
     }
 
     private Map<String, Object> event(
