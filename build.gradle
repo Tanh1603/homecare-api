@@ -65,6 +65,7 @@ configure(subprojects.findAll { it.path.startsWith(':services:') }) {
 		group = 'verification'
 		testClassesDirs = sourceSets.integrationTest.output.classesDirs
 		classpath = sourceSets.integrationTest.runtimeClasspath
+		systemProperty 'grpc.server.port', '0'
 		shouldRunAfter tasks.named('test')
 	}
 

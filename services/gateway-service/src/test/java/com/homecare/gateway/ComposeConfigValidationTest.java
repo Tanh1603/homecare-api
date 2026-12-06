@@ -20,5 +20,9 @@ class ComposeConfigValidationTest {
         assertThat(household).contains("PROVIDER_GRPC_ADDRESS: \"dns:///provider-service:9083\"", "- provider-service");
         String commerce = app.substring(app.indexOf("  commerce-service:"), app.indexOf("  review-service:"));
         assertThat(commerce).contains("PROVIDER_GRPC_ADDRESS: \"dns:///provider-service:9083\"");
+        String review = app.substring(app.indexOf("  review-service:"), app.indexOf("  notification-service:"));
+        assertThat(review).doesNotContain("commerce-service");
+        String gatewaySection = app.substring(app.indexOf("  gateway:"));
+        assertThat(gatewaySection).contains("required: false");
     }
 }
