@@ -39,12 +39,14 @@ import com.homecare.common.security.ActorContext;
 import com.homecare.common.web.EtagSupport;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.ObjectMapper;
 
 /**
  * Lean v0.1 Parts Procurement Tracking service (D-19, BR-PART-01..04, BR-WARR-07).
  * Strictly zero commerce-service Order/Inventory coupling.
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class BookingPartsService {
@@ -258,12 +260,26 @@ public class BookingPartsService {
 
     @Transactional
     public PartsUsageResponse recordPartsUsage(ActorContext actor, UUID bookingId, RecordPartsUsageRequest request) {
+        return recordPartsUsage(actor, bookingId, request, null);
+    }
+
+    @Transactional
+    public PartsUsageResponse recordPartsUsage(
+            ActorContext actor, UUID bookingId, RecordPartsUsageRequest request, String idempotencyKey) {
         BookingEntity booking = bookingRepository.lockById(bookingId)
                 .orElseThrow(() -> new DomainException(BookingErrorCode.BOOKING_NOT_FOUND));
         assertCanMutateParts(actor, booking);
         if (!ACTIVE_EXECUTION_STATUSES.contains(booking.getStatus())) {
             throw new DomainException(BookingErrorCode.BOOKING_INVALID_STATE,
                     "Parts usage can only be recorded while booking is IN_PROGRESS, WAITING_FOR_PARTS, or REVISION_REQUESTED.");
+        }
+
+        String normalizedIdem = trimOrNull(idempotencyKey);
+        if (normalizedIdem != null) {
+            var existingUsage = partsUsageRepository.findByBookingIdAndIdempotencyKey(bookingId, normalizedIdem);
+            if (existingUsage.isPresent()) {
+                return toUsageResponse(existingUsage.get());
+            }
         }
 
         String source = normalizePartSource(request.partSource());
@@ -299,6 +315,11 @@ public class BookingPartsService {
 
         long unitPrice = "CUSTOMER_SUPPLIED".equals(source) ? 0L : (request.unitPrice() != null ? request.unitPrice() : 0L);
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        UUID usageId = UUID.randomUUID();
+        String claimOperationId = "pu:" + usageId;
+        String resolvedPartName = request.partName().trim();
+        String resolvedPartCode = trimOrNull(request.partCode());
+        boolean commerceClaimed = false;
 
         if (request.orderLineId() != null) {
             CommerceGrpcClientAdapter commerceClient = commerceGrpcClientProvider != null
@@ -313,40 +334,72 @@ public class BookingPartsService {
                     booking.getRequesterProfileId(),
                     booking.getDeviceId(),
                     request.quantity(),
-                    bookingId);
+                    bookingId,
+                    claimOperationId);
             if (!claim.getClaimed()) {
                 throw new DomainException(CommonErrorCode.CONFLICT,
                         claim.getReason().isBlank()
                                 ? "Order line cannot be attributed to this parts usage."
                                 : claim.getReason());
             }
+            commerceClaimed = true;
+            if (!claim.getProductName().isBlank()) {
+                resolvedPartName = claim.getProductName();
+            }
+            if (resolvedPartCode == null && !claim.getProductSku().isBlank()) {
+                resolvedPartCode = claim.getProductSku();
+            }
         }
 
-        BookingPartsUsageEntity saved = partsUsageRepository.saveAndFlush(BookingPartsUsageEntity.builder()
-                .id(UUID.randomUUID())
-                .bookingId(bookingId)
-                .partsRequestId(linkedRequest != null ? linkedRequest.getId() : null)
-                .orderLineId(request.orderLineId())
-                .partName(request.partName().trim())
-                .partCode(trimOrNull(request.partCode()))
-                .quantity(request.quantity())
-                .partSource(source)
-                .unitPrice(unitPrice)
-                .partsWarrantyStatus(warrantyStatus)
-                .warrantyIssuer(warrantyIssuer)
-                .warrantyDurationDays(request.warrantyDurationDays())
-                .warrantyTerms(trimOrNull(request.warrantyTerms()))
-                .evidenceRef(evidenceRef)
-                .purchaseProofRef(trimOrNull(request.purchaseProofRef()))
-                .recordedByProfileId(actor.userId())
-                .createdAt(now)
-                .build());
+        try {
+            BookingPartsUsageEntity saved = partsUsageRepository.saveAndFlush(BookingPartsUsageEntity.builder()
+                    .id(usageId)
+                    .bookingId(bookingId)
+                    .partsRequestId(linkedRequest != null ? linkedRequest.getId() : null)
+                    .orderLineId(request.orderLineId())
+                    .partName(resolvedPartName)
+                    .partCode(resolvedPartCode)
+                    .quantity(request.quantity())
+                    .partSource(source)
+                    .unitPrice(unitPrice)
+                    .partsWarrantyStatus(warrantyStatus)
+                    .warrantyIssuer(warrantyIssuer)
+                    .warrantyDurationDays(request.warrantyDurationDays())
+                    .warrantyTerms(trimOrNull(request.warrantyTerms()))
+                    .evidenceRef(evidenceRef)
+                    .purchaseProofRef(trimOrNull(request.purchaseProofRef()))
+                    .idempotencyKey(normalizedIdem)
+                    .recordedByProfileId(actor.userId())
+                    .createdAt(now)
+                    .build());
 
-        if (linkedRequest != null) {
-            linkedRequest.setStatus("USED");
-            partsRequestRepository.saveAndFlush(linkedRequest);
+            if (linkedRequest != null) {
+                linkedRequest.setStatus("USED");
+                partsRequestRepository.saveAndFlush(linkedRequest);
+            }
+            return toUsageResponse(saved);
+        } catch (RuntimeException ex) {
+            if (commerceClaimed) {
+                safeReleasePartsOrderLine(request.orderLineId(), claimOperationId, "BOOKING_TX_FAILED");
+            }
+            throw ex;
         }
-        return toUsageResponse(saved);
+    }
+
+    private void safeReleasePartsOrderLine(UUID orderLineId, String claimOperationId, String reason) {
+        if (orderLineId == null || claimOperationId == null || commerceGrpcClientProvider == null) {
+            return;
+        }
+        CommerceGrpcClientAdapter commerceClient = commerceGrpcClientProvider.getIfAvailable();
+        if (commerceClient == null) {
+            return;
+        }
+        try {
+            commerceClient.releasePartsOrderLine(orderLineId, claimOperationId, reason);
+        } catch (Exception releaseEx) {
+            log.warn("ReleasePartsOrderLine failed for line {} op {}: {}",
+                    orderLineId, claimOperationId, releaseEx.getMessage());
+        }
     }
 
     @Transactional(readOnly = true)

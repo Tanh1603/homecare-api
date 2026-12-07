@@ -68,6 +68,9 @@ public class BookingPartsUsageEntity {
     @Column(name = "purchase_proof_ref", length = 1000)
     private String purchaseProofRef;
 
+    @Column(name = "idempotency_key", length = 128)
+    private String idempotencyKey;
+
     @Column(name = "recorded_by_profile_id", nullable = false, length = 255)
     private String recordedByProfileId;
 

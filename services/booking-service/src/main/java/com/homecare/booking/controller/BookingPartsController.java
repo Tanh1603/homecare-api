@@ -153,7 +153,7 @@ public class BookingPartsController {
         PartsUsageResponse created = idempotencyService.execute(
                 actor.userId(), "POST:/api/v1/bookings/" + bookingId + "/parts-usage",
                 idempotencyKey, request.toString(),
-                () -> partsService.recordPartsUsage(actor, bookingId, request));
+                () -> partsService.recordPartsUsage(actor, bookingId, request, idempotencyKey));
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(responseFactory.created(ApiMessages.CREATED, created, httpRequest));
     }

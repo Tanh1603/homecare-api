@@ -29,6 +29,8 @@ import com.homecare.commerce.entity.CommerceOutboxEventEntity;
 import com.homecare.commerce.repository.CommerceOutboxEventRepository;
 import com.homecare.commerce.repository.InventoryRepository;
 import com.homecare.commerce.repository.InventoryReservationRepository;
+import com.homecare.commerce.repository.MerchantRepository;
+import com.homecare.commerce.repository.OrderLineRepository;
 import com.homecare.commerce.repository.OrderReturnRequestRepository;
 import com.homecare.commerce.repository.PartCompatibilityRepository;
 import com.homecare.commerce.repository.ProductRepository;
@@ -88,6 +90,12 @@ class CommerceAndVnpayTest {
 
     @Autowired
     private InventoryRepository inventoryRepository;
+
+    @Autowired
+    private OrderLineRepository orderLineRepository;
+
+    @Autowired
+    private MerchantRepository merchantRepository;
 
     @Autowired
     private CommerceOutboxEventRepository outboxEventRepository;
@@ -936,6 +944,133 @@ class CommerceAndVnpayTest {
         service.fulfillOrderLine(adminActor("admin-1"), order.id(), installLineId);
         OrderResponse afterDeliver = service.getOrderForPortal(personalActor("buyer-mixed"), order.id());
         assertThat(afterDeliver.installProductReady()).isTrue();
+        assertThat(afterDeliver.installOrderLineId()).isEqualTo(installLineId);
+    }
+
+    @Test
+    void claimPartsIsIdempotentReleasableAndEnforcesProductDeviceAndReturnConsistency() {
+        UUID addrId = UUID.randomUUID();
+        when(householdAddressClient.resolveUserAddress(addrId, "buyer-parts-idem"))
+                .thenReturn(new HouseholdAddressClient.ResolvedShippingAddress(
+                        addrId, "Bình", "0902223344", "20 Nguyễn Trãi", "001", "P1", "79", "HCM",
+                        "20 Nguyễn Trãi, P1, HCM", 10.7, 106.6));
+        UUID dev1 = UUID.randomUUID();
+        UUID dev2 = UUID.randomUUID();
+        when(householdAddressClient.verifyDevice(dev1, "buyer-parts-idem"))
+                .thenReturn(new HouseholdAddressClient.ResolvedDevice(dev1, "AC", "Daikin", "FTKF25"));
+
+        ProductEntity part = productRepository.saveAndFlush(ProductEntity.builder()
+                .id(UUID.randomUUID())
+                .merchantId(CommerceDataInitializer.MERCHANT_1_ID)
+                .sku("SKU-PART-IDEM")
+                .name("Tụ điện 35uF")
+                .category("AC")
+                .brand("Daikin")
+                .productType("SMALL_PART")
+                .unitPrice(120_000L)
+                .warrantyMonths(3)
+                .returnWindowDays(7)
+                .installable(false)
+                .status(EntityStatus.ACTIVE.name())
+                .createdAt(Instant.now())
+                .build());
+        inventoryRepository.saveAndFlush(InventoryEntity.builder()
+                .id(UUID.randomUUID()).productId(part.getId()).availableQty(10).reservedQty(0).updatedAt(Instant.now()).build());
+
+        ProductEntity appliance = productRepository.saveAndFlush(ProductEntity.builder()
+                .id(UUID.randomUUID())
+                .merchantId(CommerceDataInitializer.MERCHANT_1_ID)
+                .sku("SKU-APP-NOCLAIM")
+                .name("Máy lạnh Nguyên Chiếc")
+                .category("AC")
+                .brand("Daikin")
+                .productType("LARGE_APPLIANCE")
+                .unitPrice(7_000_000L)
+                .warrantyMonths(12)
+                .returnWindowDays(7)
+                .installable(true)
+                .status(EntityStatus.ACTIVE.name())
+                .createdAt(Instant.now())
+                .build());
+        inventoryRepository.saveAndFlush(InventoryEntity.builder()
+                .id(UUID.randomUUID()).productId(appliance.getId()).availableQty(10).reservedQty(0).updatedAt(Instant.now()).build());
+
+        OrderResponse order = service.createOrder(
+                "buyer-parts-idem",
+                new CreateOrderRequest(
+                        List.of(
+                                new OrderLineRequest(part.getId(), 2, dev1, null, true),
+                                new OrderLineRequest(appliance.getId(), 2)),
+                        "20 Nguyễn Trãi", addrId));
+        payOrderViaVnpay("buyer-parts-idem", order.id());
+        UUID partLineId = order.lines().stream().filter(l -> part.getId().equals(l.productId())).findFirst().orElseThrow().id();
+        UUID appLineId = order.lines().stream().filter(l -> appliance.getId().equals(l.productId())).findFirst().orElseThrow().id();
+        service.fulfillOrderLine(adminActor("admin-1"), order.id(), partLineId);
+        service.fulfillOrderLine(adminActor("admin-1"), order.id(), appLineId);
+
+        UUID bookingId = UUID.randomUUID();
+        // Whole appliance cannot be claimed as a spare part
+        var applianceClaim = service.claimPartsOrderLine(
+                appLineId, "buyer-parts-idem", null, 1, bookingId, "op-app-1", null);
+        assertThat(applianceClaim.claimed()).isFalse();
+
+        // Target device mismatch or missing targetDeviceId on device-bound line rejected
+        assertThat(service.claimPartsOrderLine(partLineId, "buyer-parts-idem", dev2, 1, bookingId, "op-dev-mismatch", null).claimed()).isFalse();
+        assertThat(service.claimPartsOrderLine(partLineId, "buyer-parts-idem", null, 1, bookingId, "op-dev-null", null).claimed()).isFalse();
+        assertThat(service.claimPartsOrderLine(partLineId, "buyer-parts-idem", dev1, 1, bookingId, "op-prod-mismatch", UUID.randomUUID()).claimed()).isFalse();
+
+        // Idempotent replay with same claimOperationId does not double-consume
+        var first = service.claimPartsOrderLine(partLineId, "buyer-parts-idem", dev1, 1, bookingId, "pu-op-1", part.getId());
+        var replay = service.claimPartsOrderLine(partLineId, "buyer-parts-idem", dev1, 1, bookingId, "pu-op-1", part.getId());
+        assertThat(first.claimed()).isTrue();
+        assertThat(replay.claimed()).isTrue();
+        assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(1);
+
+        // Distinct operationId within same booking consumes second unit independently
+        var second = service.claimPartsOrderLine(partLineId, "buyer-parts-idem", dev1, 1, bookingId, "pu-op-2", part.getId());
+        assertThat(second.claimed()).isTrue();
+        assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(2);
+
+        // Cannot request return when all units are already consumed as parts
+        assertThatThrownBy(() -> service.createOrderReturnRequest(
+                "buyer-parts-idem", "Bình", order.id(), partLineId,
+                new CreateOrderReturnRequest("REFUND", 1, "Đã dùng hết", List.of(partLineId + ":1"))))
+                .isInstanceOf(DomainException.class);
+
+        // Releasing one claim restores partsConsumedQty and forbids reusing released opId
+        var released = service.releasePartsOrderLine(partLineId, "pu-op-2", "BOOKING_TX_FAILED");
+        assertThat(released.released()).isTrue();
+        assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(1);
+        assertThat(service.claimPartsOrderLine(partLineId, "buyer-parts-idem", dev1, 1, bookingId, "pu-op-2", null).claimed()).isFalse();
+
+        // Multi-unit warranty/physical partial return requires explicit unitKeys & rejects duplicates
+        assertThatThrownBy(() -> service.createOrderReturnRequest(
+                "buyer-parts-idem", "Bình", order.id(), appLineId,
+                new CreateOrderReturnRequest("REFUND", 1, "Không chọn unit")))
+                .isInstanceOf(DomainException.class);
+        assertThatThrownBy(() -> service.createOrderReturnRequest(
+                "buyer-parts-idem", "Bình", order.id(), appLineId,
+                new CreateOrderReturnRequest("REFUND", 1, "Trùng unit", List.of(appLineId + ":1", appLineId + ":1"))))
+                .isInstanceOf(DomainException.class);
+        var exactUnitReturn = service.createOrderReturnRequest(
+                "buyer-parts-idem", "Bình", order.id(), appLineId,
+                new CreateOrderReturnRequest("REFUND", 1, "Đổi máy #2", List.of(appLineId + ":2")));
+        assertThat(exactUnitReturn.unitKeys()).containsExactly(appLineId + ":2");
+
+        // Banned merchant store blocks new orders
+        var merchant = merchantRepository.findById(CommerceDataInitializer.MERCHANT_1_ID).orElseThrow();
+        String prevStatus = merchant.getStatus();
+        merchant.setStatus("BANNED");
+        merchantRepository.saveAndFlush(merchant);
+        try {
+            assertThatThrownBy(() -> service.createOrder(
+                    "buyer-parts-idem",
+                    new CreateOrderRequest(List.of(new OrderLineRequest(part.getId(), 1)), "20 Nguyễn Trãi", addrId)))
+                    .isInstanceOf(DomainException.class);
+        } finally {
+            merchant.setStatus(prevStatus);
+            merchantRepository.saveAndFlush(merchant);
+        }
     }
 
     private static ActorContext adminActor(String userId) {
