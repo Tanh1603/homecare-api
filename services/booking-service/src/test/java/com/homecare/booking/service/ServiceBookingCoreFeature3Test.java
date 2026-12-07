@@ -42,6 +42,7 @@ import com.homecare.common.error.DomainException;
 import com.homecare.common.security.AccessMode;
 import com.homecare.common.security.ActorContext;
 import com.homecare.common.web.EtagSupport;
+import com.homecare.booking.dto.BookingExecutionDtos;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -231,7 +232,7 @@ class ServiceBookingCoreFeature3Test {
                 techActor, booking.getId(), "done.jpg", "image/jpeg", new byte[]{1, 2, 3});
         assertThatThrownBy(() -> bookingExecutionService.submitCompletionForAcceptance(
                 techActor, booking.getId(), EtagSupport.format(updated.version()),
-                new com.homecare.booking.dto.BookingExecutionDtos.SubmitCompletionRequest("Xong", List.of(ev.id()))))
+                new BookingExecutionDtos.SubmitCompletionRequest("Xong", List.of(ev.id()))))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode").isEqualTo("CONFLICT");
 
@@ -243,7 +244,7 @@ class ServiceBookingCoreFeature3Test {
 
         var completed = bookingExecutionService.submitCompletionForAcceptance(
                 techActor, booking.getId(), EtagSupport.format(refreshed.getVersion()),
-                new com.homecare.booking.dto.BookingExecutionDtos.SubmitCompletionRequest("Hoàn tất", List.of(ev.id())));
+                new BookingExecutionDtos.SubmitCompletionRequest("Hoàn tất", List.of(ev.id())));
         assertThat(completed.status()).isEqualTo("COMPLETED_PENDING_ACCEPTANCE");
     }
 

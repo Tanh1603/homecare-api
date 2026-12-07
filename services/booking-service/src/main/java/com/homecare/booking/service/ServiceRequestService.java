@@ -55,6 +55,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.PositiveOrZero;
 import lombok.RequiredArgsConstructor;
 import tools.jackson.databind.ObjectMapper;
+import com.homecare.provider.v1.GetServiceCategoryResponse;
 
 @Service
 @RequiredArgsConstructor
@@ -706,7 +707,7 @@ public class ServiceRequestService {
         if (grpc == null || serviceCategory == null || serviceCategory.isBlank()) {
             return;
         }
-        com.homecare.provider.v1.GetServiceCategoryResponse category;
+        GetServiceCategoryResponse category;
         try {
             category = grpc.getServiceCategory(serviceCategory);
         } catch (DomainException ex) {

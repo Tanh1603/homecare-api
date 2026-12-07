@@ -9,6 +9,8 @@ import static org.mockito.Mockito.when;
 import com.homecare.commerce.client.ProviderOrgClient;
 import com.homecare.commerce.client.ProviderOfferingClient;
 import com.homecare.commerce.client.HouseholdAddressClient;
+import com.homecare.commerce.service.CommerceDomainService.ClaimPartsCommand;
+import com.homecare.commerce.service.CommerceDomainService.ReleasePartsCommand;
 import com.homecare.commerce.dto.CommerceDtos.ConfirmManualRefundRequest;
 import com.homecare.commerce.dto.CommerceDtos.CreateOrderRequest;
 import com.homecare.commerce.dto.CommerceDtos.CreateOrderReturnRequest;
@@ -54,6 +56,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import tools.jackson.databind.ObjectMapper;
+import com.homecare.commerce.exception.CommerceErrorCode;
+import com.homecare.commerce.repository.InstallationRefundRepository;
+import com.homecare.commerce.repository.OrderComponentSnapshotRepository;
+import com.homecare.provider.v1.VerifyOfferingResponse;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -68,10 +74,10 @@ class CommerceAndVnpayTest {
     private ProviderOfferingClient providerOfferingClient;
 
     @Autowired
-    private com.homecare.commerce.repository.InstallationRefundRepository installationRefundRepository;
+    private InstallationRefundRepository installationRefundRepository;
 
     @Autowired
-    private com.homecare.commerce.repository.OrderComponentSnapshotRepository componentSnapshotRepository;
+    private OrderComponentSnapshotRepository componentSnapshotRepository;
 
     @Autowired
     private PartCompatibilityRepository partCompatibilityRepository;
@@ -167,7 +173,7 @@ class CommerceAndVnpayTest {
         // D-09: compatibility dependency failure must fail closed (never coerced to UNKNOWN)
         UUID failedLookupDeviceId = UUID.randomUUID();
         when(householdAddressClient.verifyDevice(failedLookupDeviceId, "buyer-compat"))
-                .thenThrow(new DomainException(com.homecare.commerce.exception.CommerceErrorCode.HOUSEHOLD_SERVICE_UNAVAILABLE));
+                .thenThrow(new DomainException(CommerceErrorCode.HOUSEHOLD_SERVICE_UNAVAILABLE));
         assertThatThrownBy(() -> service.createOrder(
                 "buyer-compat",
                 new CreateOrderRequest(
@@ -563,7 +569,7 @@ class CommerceAndVnpayTest {
                         addrId, "Minh", "0901234567", "10 Lê Lợi", "001", "P1", "79", "HCM",
                         "10 Lê Lợi, P1, HCM", 10.7, 106.6));
         when(providerOfferingClient.verify(installOfferingId))
-                .thenReturn(com.homecare.provider.v1.VerifyOfferingResponse.newBuilder()
+                .thenReturn(VerifyOfferingResponse.newBuilder()
                         .setServiceId(installOfferingId.toString())
                         .setProviderId(providerId.toString())
                         .setName("Lắp đặt máy lạnh chuẩn")
@@ -668,7 +674,7 @@ class CommerceAndVnpayTest {
                         addrId, "Minh 2", "0901234568", "10 Lê Lợi", "001", "P1", "79", "HCM",
                         "10 Lê Lợi, P1, HCM", 10.7, 106.6));
         when(providerOfferingClient.verify(freeOfferingId))
-                .thenReturn(com.homecare.provider.v1.VerifyOfferingResponse.newBuilder()
+                .thenReturn(VerifyOfferingResponse.newBuilder()
                         .setServiceId(freeOfferingId.toString())
                         .setActive(true)
                         .setCoverageChecked(true)
@@ -886,13 +892,23 @@ class CommerceAndVnpayTest {
         // Verify claimPartsOrderLine enforces ownership, delivery, device matching & cumulative qty (REV-06)
         payOrderViaVnpay("buyer-multi-dev", order.id());
         UUID lineA = order.lines().stream().filter(l -> deviceA.equals(l.targetDeviceId())).findFirst().orElseThrow().id();
-        assertThat(service.claimPartsOrderLine(lineA, "buyer-multi-dev", deviceA, 1, UUID.randomUUID()).claimed()).isFalse();
+        assertThat(service.claimPartsOrderLine(ClaimPartsCommand.builder()
+                .orderLineId(lineA).customerProfileId("buyer-multi-dev").targetDeviceId(deviceA)
+                .quantity(1).bookingId(UUID.randomUUID()).build()).claimed()).isFalse();
         service.fulfillOrderLine(adminActor("admin-1"), order.id(), lineA);
-        assertThat(service.claimPartsOrderLine(lineA, "other-buyer", deviceA, 1, UUID.randomUUID()).claimed()).isFalse();
-        assertThat(service.claimPartsOrderLine(lineA, "buyer-multi-dev", deviceB, 1, UUID.randomUUID()).claimed()).isFalse();
-        assertThat(service.claimPartsOrderLine(lineA, "buyer-multi-dev", deviceA, 1, UUID.randomUUID()).claimed()).isTrue();
+        assertThat(service.claimPartsOrderLine(ClaimPartsCommand.builder()
+                .orderLineId(lineA).customerProfileId("other-buyer").targetDeviceId(deviceA)
+                .quantity(1).bookingId(UUID.randomUUID()).build()).claimed()).isFalse();
+        assertThat(service.claimPartsOrderLine(ClaimPartsCommand.builder()
+                .orderLineId(lineA).customerProfileId("buyer-multi-dev").targetDeviceId(deviceB)
+                .quantity(1).bookingId(UUID.randomUUID()).build()).claimed()).isFalse();
+        assertThat(service.claimPartsOrderLine(ClaimPartsCommand.builder()
+                .orderLineId(lineA).customerProfileId("buyer-multi-dev").targetDeviceId(deviceA)
+                .quantity(1).bookingId(UUID.randomUUID()).build()).claimed()).isTrue();
         // Second claim exceeds delivered unconsumed quantity
-        assertThat(service.claimPartsOrderLine(lineA, "buyer-multi-dev", deviceA, 1, UUID.randomUUID()).claimed()).isFalse();
+        assertThat(service.claimPartsOrderLine(ClaimPartsCommand.builder()
+                .orderLineId(lineA).customerProfileId("buyer-multi-dev").targetDeviceId(deviceA)
+                .quantity(1).bookingId(UUID.randomUUID()).build()).claimed()).isFalse();
     }
 
     @Test
@@ -952,7 +968,7 @@ class CommerceAndVnpayTest {
                         addrId, "An", "0901112233", "18 Võ Văn Tần", "001", "P1", "79", "HCM",
                         "18 Võ Văn Tần, P1, HCM", 10.7, 106.6));
         when(providerOfferingClient.verify(offeringId))
-                .thenReturn(com.homecare.provider.v1.VerifyOfferingResponse.newBuilder()
+                .thenReturn(VerifyOfferingResponse.newBuilder()
                         .setServiceId(offeringId.toString())
                         .setProviderId(providerId.toString())
                         .setName("Lắp đặt trọn gói")
@@ -1059,24 +1075,38 @@ class CommerceAndVnpayTest {
 
         UUID bookingId = UUID.randomUUID();
         // Whole appliance cannot be claimed as a spare part
-        var applianceClaim = service.claimPartsOrderLine(
-                appLineId, "buyer-parts-idem", null, 1, bookingId, "op-app-1", null);
+        var applianceClaim = service.claimPartsOrderLine(ClaimPartsCommand.builder()
+                .orderLineId(appLineId).customerProfileId("buyer-parts-idem")
+                .quantity(1).bookingId(bookingId).claimOperationId("op-app-1").build());
         assertThat(applianceClaim.claimed()).isFalse();
 
         // Target device mismatch or missing targetDeviceId on device-bound line rejected
-        assertThat(service.claimPartsOrderLine(partLineId, "buyer-parts-idem", dev2, 1, bookingId, "op-dev-mismatch", null).claimed()).isFalse();
-        assertThat(service.claimPartsOrderLine(partLineId, "buyer-parts-idem", null, 1, bookingId, "op-dev-null", null).claimed()).isFalse();
-        assertThat(service.claimPartsOrderLine(partLineId, "buyer-parts-idem", dev1, 1, bookingId, "op-prod-mismatch", UUID.randomUUID()).claimed()).isFalse();
+        assertThat(service.claimPartsOrderLine(ClaimPartsCommand.builder()
+                .orderLineId(partLineId).customerProfileId("buyer-parts-idem").targetDeviceId(dev2)
+                .quantity(1).bookingId(bookingId).claimOperationId("op-dev-mismatch").build()).claimed()).isFalse();
+        assertThat(service.claimPartsOrderLine(ClaimPartsCommand.builder()
+                .orderLineId(partLineId).customerProfileId("buyer-parts-idem")
+                .quantity(1).bookingId(bookingId).claimOperationId("op-dev-null").build()).claimed()).isFalse();
+        assertThat(service.claimPartsOrderLine(ClaimPartsCommand.builder()
+                .orderLineId(partLineId).customerProfileId("buyer-parts-idem").targetDeviceId(dev1)
+                .quantity(1).bookingId(bookingId).claimOperationId("op-prod-mismatch")
+                .expectedProductId(UUID.randomUUID()).build()).claimed()).isFalse();
 
         // Idempotent replay with same claimOperationId does not double-consume
-        var first = service.claimPartsOrderLine(partLineId, "buyer-parts-idem", dev1, 1, bookingId, "pu-op-1", part.getId());
-        var replay = service.claimPartsOrderLine(partLineId, "buyer-parts-idem", dev1, 1, bookingId, "pu-op-1", part.getId());
+        var first = service.claimPartsOrderLine(ClaimPartsCommand.builder()
+                .orderLineId(partLineId).customerProfileId("buyer-parts-idem").targetDeviceId(dev1)
+                .quantity(1).bookingId(bookingId).claimOperationId("pu-op-1").expectedProductId(part.getId()).build());
+        var replay = service.claimPartsOrderLine(ClaimPartsCommand.builder()
+                .orderLineId(partLineId).customerProfileId("buyer-parts-idem").targetDeviceId(dev1)
+                .quantity(1).bookingId(bookingId).claimOperationId("pu-op-1").expectedProductId(part.getId()).build());
         assertThat(first.claimed()).isTrue();
         assertThat(replay.claimed()).isTrue();
         assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(1);
 
         // Distinct operationId within same booking consumes second unit independently
-        var second = service.claimPartsOrderLine(partLineId, "buyer-parts-idem", dev1, 1, bookingId, "pu-op-2", part.getId());
+        var second = service.claimPartsOrderLine(ClaimPartsCommand.builder()
+                .orderLineId(partLineId).customerProfileId("buyer-parts-idem").targetDeviceId(dev1)
+                .quantity(1).bookingId(bookingId).claimOperationId("pu-op-2").expectedProductId(part.getId()).build());
         assertThat(second.claimed()).isTrue();
         assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(2);
 
@@ -1086,11 +1116,40 @@ class CommerceAndVnpayTest {
                 new CreateOrderReturnRequest("REFUND", 1, "Đã dùng hết", List.of(partLineId + ":1"))))
                 .isInstanceOf(DomainException.class);
 
-        // Releasing one claim restores partsConsumedQty and forbids reusing released opId
-        var released = service.releasePartsOrderLine(partLineId, "pu-op-2", "BOOKING_TX_FAILED");
+        // Releasing one claim restores partsConsumedQty, fences stale attempts, and allows valid logical retries
+        var released = service.releasePartsOrderLine(ReleasePartsCommand.builder()
+                .orderLineId(partLineId).claimOperationId("pu-op-2").reason("BOOKING_TX_FAILED").build());
         assertThat(released.released()).isTrue();
+        assertThat(released.outcome()).isEqualTo(CommerceDomainService.ReleaseOutcome.RELEASED);
         assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(1);
-        assertThat(service.claimPartsOrderLine(partLineId, "buyer-parts-idem", dev1, 1, bookingId, "pu-op-2", null).claimed()).isFalse();
+
+        var reclaimed = service.claimPartsOrderLine(ClaimPartsCommand.builder()
+                .orderLineId(partLineId).customerProfileId("buyer-parts-idem").targetDeviceId(dev1)
+                .quantity(1).bookingId(bookingId).claimOperationId("pu-op-2")
+                .expectedProductId(part.getId()).attemptToken("att-retry-2").build());
+        assertThat(reclaimed.claimed()).isTrue();
+        assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(2);
+
+        // Stale compensation from an older attempt must not undo the newer attempt's claim
+        var staleRelease = service.releasePartsOrderLine(ReleasePartsCommand.builder()
+                .orderLineId(partLineId).claimOperationId("pu-op-2")
+                .reason("BOOKING_TX_FAILED").expectedAttemptToken("att-stale-1").build());
+        assertThat(staleRelease.released()).isFalse();
+        assertThat(staleRelease.outcome()).isEqualTo(CommerceDomainService.ReleaseOutcome.STALE_ATTEMPT);
+        assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(2);
+
+        // Conflicting claimOperationId parameters remain rejected
+        assertThat(service.claimPartsOrderLine(ClaimPartsCommand.builder()
+                .orderLineId(partLineId).customerProfileId("buyer-parts-idem").targetDeviceId(dev2)
+                .quantity(1).bookingId(bookingId).claimOperationId("pu-op-2").build())
+                .claimed()).isFalse();
+
+        // Release pu-op-2 cleanly with matching attemptToken for subsequent assertions
+        var matchingRelease = service.releasePartsOrderLine(ReleasePartsCommand.builder()
+                .orderLineId(partLineId).claimOperationId("pu-op-2")
+                .reason("BOOKING_TX_FAILED").expectedAttemptToken("att-retry-2").build());
+        assertThat(matchingRelease.released()).isTrue();
+        assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(1);
 
         // Multi-unit warranty/physical partial return requires explicit unitKeys & rejects duplicates
         assertThatThrownBy(() -> service.createOrderReturnRequest(

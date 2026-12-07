@@ -3,11 +3,15 @@ package com.homecare.booking.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
@@ -16,6 +20,7 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpStatus;
@@ -50,6 +55,13 @@ import com.homecare.provider.v1.AllocateTechnicianResponse;
 import com.homecare.provider.v1.ReleaseBookingResponse;
 import com.homecare.provider.v1.VerifyOfferingResponse;
 import io.grpc.Status;
+import com.homecare.booking.dto.BookingExecutionDtos;
+import com.homecare.booking.entity.AssignmentAttemptEntity;
+import com.homecare.booking.entity.BookingEntity;
+import com.homecare.booking.entity.BookingOutboxEventEntity;
+import com.homecare.commerce.v1.ReleasePartsOrderLineResponse;
+import com.homecare.provider.v1.BookingTechnicianAvailabilityResponse;
+import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -203,14 +215,14 @@ class BookingLifecycleServiceTest {
                 techActor,
                 created.id(),
                 EtagSupport.format(inProgress.version()),
-                new com.homecare.booking.dto.BookingExecutionDtos.SubmitCompletionRequest(
+                new BookingExecutionDtos.SubmitCompletionRequest(
                         "Đã vệ sinh và nạp gas đầy đủ", List.of(ev.id())));
         assertThat(pending.status()).isEqualTo("COMPLETED_PENDING_ACCEPTANCE");
         BookingResponse accepted = acceptanceService.acceptBooking(
                 customerActor,
                 created.id(),
                 EtagSupport.format(pending.version()),
-                new com.homecare.booking.dto.BookingExecutionDtos.AcceptBookingRequest("Hài lòng"));
+                new BookingExecutionDtos.AcceptBookingRequest("Hài lòng"));
         assertThat(accepted.status()).isEqualTo("ACCEPTED");
         assertThat(service.verifyReviewEligibility(created.id(), "customer-sub-1").eligible()).isTrue();
     }
@@ -402,7 +414,7 @@ class BookingLifecycleServiceTest {
                 demoTech,
                 assigned.id(),
                 EtagSupport.format(assigned.version()),
-                new com.homecare.booking.dto.BookingExecutionDtos.SubmitCompletionRequest("Skipped STARTED", List.of())))
+                new BookingExecutionDtos.SubmitCompletionRequest("Skipped STARTED", List.of())))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo("BOOKING_INVALID_STATE");
@@ -541,7 +553,7 @@ class BookingLifecycleServiceTest {
         assertThat(attemptRepository.findById(attempt2.getOperationId()).orElseThrow().getStatus()).isEqualTo("COMPENSATED");
 
         // 3. Exhausted MAX_RETRIES -> MANUAL_INTERVENTION (never FAILED)
-        var attempt3 = attemptRepository.saveAndFlush(com.homecare.booking.entity.AssignmentAttemptEntity.builder()
+        var attempt3 = attemptRepository.saveAndFlush(AssignmentAttemptEntity.builder()
                 .operationId(UUID.randomUUID())
                 .bookingId(req2.id())
                 .serviceId(serviceId)
@@ -569,7 +581,7 @@ class BookingLifecycleServiceTest {
         UUID techId = UUID.fromString("44444444-4444-4444-4444-444444444409");
         UUID bookingId = UUID.randomUUID();
 
-        bookingRepository.saveAndFlush(com.homecare.booking.entity.BookingEntity.builder()
+        bookingRepository.saveAndFlush(BookingEntity.builder()
                 .id(bookingId)
                 .requesterProfileId("customer-wfp")
                 .serviceId(serviceId)
@@ -590,8 +602,8 @@ class BookingLifecycleServiceTest {
                 .build());
 
         when(providerGrpcClient.listBookingTechnicianAvailability(any()))
-                .thenReturn(com.homecare.provider.v1.BookingTechnicianAvailabilityResponse.newBuilder()
-                        .addCandidates(com.homecare.provider.v1.BookingTechnicianAvailabilityResponse.Candidate.newBuilder()
+                .thenReturn(BookingTechnicianAvailabilityResponse.newBuilder()
+                        .addCandidates(BookingTechnicianAvailabilityResponse.Candidate.newBuilder()
                                 .setTechnicianId(techId.toString())
                                 .setFullName("Nguyễn Văn A")
                                 .addSpecialties("AIR_CONDITIONER")
@@ -610,14 +622,14 @@ class BookingLifecycleServiceTest {
 
     @Test
     void outboxEventTransitionsToDeadAfterMaxRetries() {
-        var rabbit = org.mockito.Mockito.mock(org.springframework.amqp.rabbit.core.RabbitTemplate.class);
+        var rabbit = mock(RabbitTemplate.class);
         doThrow(new RuntimeException("broker down")).when(rabbit).convertAndSend(anyString(), anyString(), anyString());
         var worker = new BookingOutboxRelayWorker(
                 outboxEventRepository,
                 rabbit,
-                org.mockito.Mockito.mock(com.homecare.booking.client.ProviderGrpcClientAdapter.class),
-                new tools.jackson.databind.ObjectMapper());
-        var event = outboxEventRepository.saveAndFlush(com.homecare.booking.entity.BookingOutboxEventEntity.builder()
+                mock(ProviderGrpcClientAdapter.class),
+                new ObjectMapper());
+        var event = outboxEventRepository.saveAndFlush(BookingOutboxEventEntity.builder()
                 .id(UUID.randomUUID())
                 .aggregateType("Booking")
                 .aggregateId(UUID.randomUUID())
@@ -718,7 +730,7 @@ class BookingLifecycleServiceTest {
                 Set.of(RbacConstants.ROLE_CUSTOMER), Set.of(), Set.of(), Set.of());
         String etag = EtagSupport.format(bookingRepository.findById(created.id()).orElseThrow().getVersion());
         service.cancelBooking(custActor, created.id(), etag, new CancelBookingRequest("Đổi giờ lắp"));
-        org.mockito.Mockito.verify(commerceGrpcClient).releaseInstallationEntitlement(
+        verify(commerceGrpcClient).releaseInstallationEntitlement(
                 eq(orderLineId), eq(created.id()), anyString());
         assertThat(outboxEventRepository.findAll().stream()
                 .noneMatch(e -> created.id().equals(e.getAggregateId()) && "INSTALLATION_CANCELLED".equals(e.getEventType())))
@@ -731,7 +743,7 @@ class BookingLifecycleServiceTest {
         UUID providerId = UUID.randomUUID();
         UUID deviceId = UUID.randomUUID();
         UUID orderLineId = UUID.randomUUID();
-        bookingRepository.saveAndFlush(com.homecare.booking.entity.BookingEntity.builder()
+        bookingRepository.saveAndFlush(BookingEntity.builder()
                 .id(bookingId)
                 .requesterProfileId("cust-parts-1")
                 .serviceId(UUID.randomUUID())
@@ -750,13 +762,13 @@ class BookingLifecycleServiceTest {
                 .updatedAt(Instant.now())
                 .build());
 
-        when(commerceGrpcClient.claimPartsOrderLine(
-                org.mockito.ArgumentMatchers.eq(orderLineId),
-                org.mockito.ArgumentMatchers.eq("cust-parts-1"),
-                org.mockito.ArgumentMatchers.eq(deviceId),
-                org.mockito.ArgumentMatchers.eq(2),
-                org.mockito.ArgumentMatchers.eq(bookingId),
-                org.mockito.ArgumentMatchers.anyString()))
+        when(commerceGrpcClient.claimPartsOrderLine(argThat(cmd ->
+                cmd != null
+                        && orderLineId.equals(cmd.orderLineId())
+                        && "cust-parts-1".equals(cmd.customerProfileId())
+                        && deviceId.equals(cmd.targetDeviceId())
+                        && cmd.quantity() == 2
+                        && bookingId.equals(cmd.bookingId()))))
                 .thenReturn(ClaimPartsOrderLineResponse.newBuilder()
                         .setClaimed(false)
                         .setReason("Order line has not been delivered or exceeds remaining consumable quantity.")
@@ -775,13 +787,13 @@ class BookingLifecycleServiceTest {
                 .isInstanceOf(DomainException.class)
                 .hasMessageContaining("remaining");
 
-        when(commerceGrpcClient.claimPartsOrderLine(
-                org.mockito.ArgumentMatchers.eq(orderLineId),
-                org.mockito.ArgumentMatchers.eq("cust-parts-1"),
-                org.mockito.ArgumentMatchers.eq(deviceId),
-                org.mockito.ArgumentMatchers.eq(1),
-                org.mockito.ArgumentMatchers.eq(bookingId),
-                org.mockito.ArgumentMatchers.anyString()))
+        when(commerceGrpcClient.claimPartsOrderLine(argThat(cmd ->
+                cmd != null
+                        && orderLineId.equals(cmd.orderLineId())
+                        && "cust-parts-1".equals(cmd.customerProfileId())
+                        && deviceId.equals(cmd.targetDeviceId())
+                        && cmd.quantity() == 1
+                        && bookingId.equals(cmd.bookingId()))))
                 .thenReturn(ClaimPartsOrderLineResponse.newBuilder()
                         .setClaimed(true)
                         .setProductName("Bo mạch")
@@ -826,34 +838,26 @@ class BookingLifecycleServiceTest {
                         300_000L, "NONE", null, null, null, null, null),
                 "parts-idem-replay-123456");
         assertThat(idemReplay.id()).isEqualTo(idemFirst.id());
-        org.mockito.Mockito.verify(commerceGrpcClient, org.mockito.Mockito.times(3))
-                .claimPartsOrderLine(
-                        org.mockito.ArgumentMatchers.eq(orderLineId),
-                        org.mockito.ArgumentMatchers.eq("cust-parts-1"),
-                        org.mockito.ArgumentMatchers.eq(deviceId),
-                        org.mockito.ArgumentMatchers.anyInt(),
-                        org.mockito.ArgumentMatchers.eq(bookingId),
-                        org.mockito.ArgumentMatchers.anyString());
+        verify(commerceGrpcClient, times(3))
+                .claimPartsOrderLine(argThat(cmd ->
+                        cmd != null
+                                && orderLineId.equals(cmd.orderLineId())
+                                && "cust-parts-1".equals(cmd.customerProfileId())
+                                && deviceId.equals(cmd.targetDeviceId())
+                                && bookingId.equals(cmd.bookingId())));
 
         // DB failure after Commerce claim compensates via releasePartsOrderLine
         UUID failingLineId = UUID.randomUUID();
-        when(commerceGrpcClient.claimPartsOrderLine(
-                org.mockito.ArgumentMatchers.eq(failingLineId),
-                org.mockito.ArgumentMatchers.eq("cust-parts-1"),
-                org.mockito.ArgumentMatchers.eq(deviceId),
-                org.mockito.ArgumentMatchers.eq(1),
-                org.mockito.ArgumentMatchers.eq(bookingId),
-                org.mockito.ArgumentMatchers.anyString()))
+        when(commerceGrpcClient.claimPartsOrderLine(argThat(cmd ->
+                cmd != null && failingLineId.equals(cmd.orderLineId()) && cmd.quantity() == 1)))
                 .thenReturn(ClaimPartsOrderLineResponse.newBuilder()
                         .setClaimed(true)
                         .setProductName("X".repeat(300))
                         .setRemainingQuantity(0)
                         .build());
-        when(commerceGrpcClient.releasePartsOrderLine(
-                org.mockito.ArgumentMatchers.eq(failingLineId),
-                org.mockito.ArgumentMatchers.anyString(),
-                org.mockito.ArgumentMatchers.eq("BOOKING_TX_FAILED")))
-                .thenReturn(com.homecare.commerce.v1.ReleasePartsOrderLineResponse.newBuilder()
+        when(commerceGrpcClient.releasePartsOrderLine(argThat(cmd ->
+                cmd != null && failingLineId.equals(cmd.orderLineId()) && "BOOKING_TX_FAILED".equals(cmd.reason()))))
+                .thenReturn(ReleasePartsOrderLineResponse.newBuilder()
                         .setReleased(true).build());
         assertThatThrownBy(() -> bookingPartsService.recordPartsUsage(
                 techActor,
@@ -863,10 +867,10 @@ class BookingLifecycleServiceTest {
                         300_000L, "NONE", null, null, null, null, null),
                 "parts-rollback-key-123456"))
                 .isInstanceOf(RuntimeException.class);
-        org.mockito.Mockito.verify(commerceGrpcClient, org.mockito.Mockito.times(1))
-                .releasePartsOrderLine(
-                        org.mockito.ArgumentMatchers.eq(failingLineId),
-                        org.mockito.ArgumentMatchers.anyString(),
-                        org.mockito.ArgumentMatchers.eq("BOOKING_TX_FAILED"));
+        verify(commerceGrpcClient, times(1))
+                .releasePartsOrderLine(argThat(cmd ->
+                        cmd != null
+                                && failingLineId.equals(cmd.orderLineId())
+                                && "BOOKING_TX_FAILED".equals(cmd.reason())));
     }
 }

@@ -22,6 +22,7 @@ import com.homecare.notification.dto.NotificationDtos.NotificationResponse;
 import com.homecare.notification.dto.NotificationDtos.RegisterDeviceRequest;
 import com.homecare.notification.repository.DeviceRegistrationRepository;
 import com.homecare.notification.repository.ProcessedEventRepository;
+import com.homecare.common.event.DomainEventContracts;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -194,7 +195,7 @@ class NotificationInboxServiceTest {
             @Autowired org.springframework.amqp.core.Queue notificationInboxQueue,
             @Autowired org.springframework.amqp.core.Queue notificationInboxDlq) {
         assertThat(notificationInboxQueue.getArguments())
-                .containsEntry("x-dead-letter-exchange", com.homecare.common.event.DomainEventContracts.DLX)
+                .containsEntry("x-dead-letter-exchange", DomainEventContracts.DLX)
                 .containsEntry("x-dead-letter-routing-key", DomainEventConsumer.QUEUE + ".dlq");
         assertThat(notificationInboxDlq.getArguments()).doesNotContainKey("x-dead-letter-exchange");
     }

@@ -82,6 +82,7 @@ message ClaimPartsOrderLineRequest {
   string booking_id = 5;
   string claim_operation_id = 6;
   string expected_product_id = 7;
+  string attempt_token = 8;
 }
 
 message ClaimPartsOrderLineResponse {
@@ -97,10 +98,12 @@ message ReleasePartsOrderLineRequest {
   string order_line_id = 1;
   string claim_operation_id = 2;
   string reason = 3;
+  string expected_attempt_token = 4;
 }
 
 message ReleasePartsOrderLineResponse {
   bool released = 1;
   string reason = 2;
   int32 remaining_quantity = 3;
+  string outcome = 4;
 }

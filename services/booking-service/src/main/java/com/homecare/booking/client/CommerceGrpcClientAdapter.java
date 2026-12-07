@@ -21,6 +21,7 @@ import com.homecare.grpc.interceptor.WorkloadAuthClientInterceptor;
 
 import io.grpc.Metadata;
 import io.grpc.stub.MetadataUtils;
+import lombok.Builder;
 import net.devh.boot.grpc.client.inject.GrpcClient;
 
 @Component
@@ -87,49 +88,54 @@ public class CommerceGrpcClientAdapter {
                         .build());
     }
 
-    public ClaimPartsOrderLineResponse claimPartsOrderLine(
-            UUID orderLineId,
-            String customerProfileId,
-            UUID targetDeviceId,
-            int quantity,
-            UUID bookingId) {
-        return claimPartsOrderLine(orderLineId, customerProfileId, targetDeviceId, quantity, bookingId, null);
-    }
-
-    public ClaimPartsOrderLineResponse claimPartsOrderLine(
+    @Builder
+    public record ClaimPartsRpcCommand(
             UUID orderLineId,
             String customerProfileId,
             UUID targetDeviceId,
             int quantity,
             UUID bookingId,
-            String claimOperationId) {
+            String claimOperationId,
+            String attemptToken) {}
+
+    @Builder
+    public record ReleasePartsRpcCommand(
+            UUID orderLineId,
+            String claimOperationId,
+            String reason,
+            String expectedAttemptToken) {}
+
+    public ClaimPartsOrderLineResponse claimPartsOrderLine(ClaimPartsRpcCommand cmd) {
         ClaimPartsOrderLineRequest.Builder builder = ClaimPartsOrderLineRequest.newBuilder()
-                .setOrderLineId(orderLineId != null ? orderLineId.toString() : "")
-                .setCustomerProfileId(customerProfileId != null ? customerProfileId : "")
-                .setQuantity(quantity)
-                .setBookingId(bookingId != null ? bookingId.toString() : "");
-        if (targetDeviceId != null) {
-            builder.setTargetDeviceId(targetDeviceId.toString());
+                .setOrderLineId(cmd.orderLineId() != null ? cmd.orderLineId().toString() : "")
+                .setCustomerProfileId(cmd.customerProfileId() != null ? cmd.customerProfileId() : "")
+                .setQuantity(cmd.quantity())
+                .setBookingId(cmd.bookingId() != null ? cmd.bookingId().toString() : "");
+        if (cmd.targetDeviceId() != null) {
+            builder.setTargetDeviceId(cmd.targetDeviceId().toString());
         }
-        if (claimOperationId != null && !claimOperationId.isBlank()) {
-            builder.setClaimOperationId(claimOperationId);
+        if (cmd.claimOperationId() != null && !cmd.claimOperationId().isBlank()) {
+            builder.setClaimOperationId(cmd.claimOperationId());
+        }
+        if (cmd.attemptToken() != null && !cmd.attemptToken().isBlank()) {
+            builder.setAttemptToken(cmd.attemptToken());
         }
         return withInternalMetadata(commerceStub)
                 .withDeadlineAfter(3, TimeUnit.SECONDS)
                 .claimPartsOrderLine(builder.build());
     }
 
-    public ReleasePartsOrderLineResponse releasePartsOrderLine(
-            UUID orderLineId,
-            String claimOperationId,
-            String reason) {
+    public ReleasePartsOrderLineResponse releasePartsOrderLine(ReleasePartsRpcCommand cmd) {
+        ReleasePartsOrderLineRequest.Builder builder = ReleasePartsOrderLineRequest.newBuilder()
+                .setOrderLineId(cmd.orderLineId() != null ? cmd.orderLineId().toString() : "")
+                .setClaimOperationId(cmd.claimOperationId() != null ? cmd.claimOperationId() : "")
+                .setReason(cmd.reason() != null ? cmd.reason() : "");
+        if (cmd.expectedAttemptToken() != null && !cmd.expectedAttemptToken().isBlank()) {
+            builder.setExpectedAttemptToken(cmd.expectedAttemptToken());
+        }
         return withInternalMetadata(commerceStub)
                 .withDeadlineAfter(3, TimeUnit.SECONDS)
-                .releasePartsOrderLine(ReleasePartsOrderLineRequest.newBuilder()
-                        .setOrderLineId(orderLineId != null ? orderLineId.toString() : "")
-                        .setClaimOperationId(claimOperationId != null ? claimOperationId : "")
-                        .setReason(reason != null ? reason : "")
-                        .build());
+                .releasePartsOrderLine(builder.build());
     }
 
     private CommerceVerificationServiceGrpc.CommerceVerificationServiceBlockingStub withInternalMetadata(

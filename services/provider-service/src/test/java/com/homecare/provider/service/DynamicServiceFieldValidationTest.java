@@ -49,6 +49,10 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
+import com.homecare.common.event.DomainEventContracts;
+import com.homecare.provider.entity.CompatibilityMode;
+import com.homecare.provider.entity.DeviceCompatibilitySpec;
+import com.homecare.provider.repository.ServiceCategoryRepository;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -64,7 +68,7 @@ class DynamicServiceFieldValidationTest {
     private ProviderDomainService providerDomainService;
 
     @Autowired
-    private com.homecare.provider.repository.ServiceCategoryRepository categoryRepository;
+    private ServiceCategoryRepository categoryRepository;
 
     @Autowired
     private ProviderOutboxEventRepository outboxEventRepository;
@@ -289,11 +293,11 @@ class DynamicServiceFieldValidationTest {
                 .clearThumbnail(false)
                 .galleryMediaIds(List.of())
                 .attributes(Map.of("heat_mode", "HEAT_PUMP", "max_kg", 10, "extra_note", "OK"))
-                .compatibilityMode(com.homecare.provider.entity.CompatibilityMode.RESTRICTED)
-                .deviceCompatibility(new com.homecare.provider.entity.DeviceCompatibilitySpec(
+                .compatibilityMode(CompatibilityMode.RESTRICTED)
+                .deviceCompatibility(new DeviceCompatibilitySpec(
                         List.of("WASHING_MACHINE"),
                         List.of(),
-                        List.of(new com.homecare.provider.entity.DeviceCompatibilitySpec.DeviceAttributeRule(
+                        List.of(new DeviceCompatibilitySpec.DeviceAttributeRule(
                                 "load_capacity_kg", "max_kg", "LTE_LINKED", null, null, null, null))))
                 .build(), orgActor);
         providerDomainService.replaceOfferingCoverage(
@@ -356,7 +360,7 @@ class DynamicServiceFieldValidationTest {
         assertThat(reloadedNonCompliant.publicationStatus()).isEqualTo(PublicationStatus.INACTIVE);
         assertThat(outboxEventRepository.findAll()).anySatisfy(ev -> {
             assertThat(ev.getAggregateId()).isEqualTo(willBecomeNonCompliant.id());
-            assertThat(ev.getEventType()).isEqualTo(com.homecare.common.event.DomainEventContracts.OFFERING_DEACTIVATED);
+            assertThat(ev.getEventType()).isEqualTo(DomainEventContracts.OFFERING_DEACTIVATED);
             assertThat(ev.getPayloadJson()).contains("DYNAMIC_FIELD_POLICY_CHANGED");
         });
 

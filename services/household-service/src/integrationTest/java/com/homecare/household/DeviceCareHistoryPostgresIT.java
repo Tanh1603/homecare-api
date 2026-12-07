@@ -42,6 +42,8 @@ import com.homecare.household.repository.MaintenancePolicyRepository;
 import com.homecare.household.repository.MaintenanceScheduleRepository;
 import com.homecare.household.service.HouseholdDomainService;
 import com.homecare.household.service.MaintenanceCompletionService;
+import com.homecare.common.error.CommonErrorCode;
+import com.homecare.common.error.DomainException;
 
 @SpringBootTest
 @Testcontainers
@@ -325,17 +327,17 @@ class DeviceCareHistoryPostgresIT {
         UUID wrongOwnerBooking = UUID.randomUUID();
         UUID wrongDeviceBooking = UUID.randomUUID();
         when(bookingUsageGrpcClient.verifyBookingForCareHistory(wrongOwnerBooking, owner, device.id()))
-                .thenThrow(new com.homecare.common.error.DomainException(
-                        com.homecare.common.error.CommonErrorCode.RESOURCE_NOT_FOUND, "Booking unavailable"));
+                .thenThrow(new DomainException(
+                        CommonErrorCode.RESOURCE_NOT_FOUND, "Booking unavailable"));
         when(bookingUsageGrpcClient.verifyBookingForCareHistory(wrongDeviceBooking, owner, device.id()))
-                .thenThrow(new com.homecare.common.error.DomainException(
-                        com.homecare.common.error.CommonErrorCode.RESOURCE_NOT_FOUND, "Booking unavailable"));
+                .thenThrow(new DomainException(
+                        CommonErrorCode.RESOURCE_NOT_FOUND, "Booking unavailable"));
         LocalDate originalDueOn = schedule.getDueOn();
 
         for (UUID bookingId : new UUID[] {wrongOwnerBooking, wrongDeviceBooking}) {
             assertThatThrownBy(() -> completionService.complete(owner, schedule.getId(),
                     new CompleteMaintenanceScheduleRequest("SELF_REPORTED", true, bookingId, originalDueOn)))
-                    .isInstanceOf(com.homecare.common.error.DomainException.class);
+                    .isInstanceOf(DomainException.class);
         }
 
         assertThat(careRecordRepository.findByDeviceIdOrderByOccurredAtDesc(device.id())).isEmpty();

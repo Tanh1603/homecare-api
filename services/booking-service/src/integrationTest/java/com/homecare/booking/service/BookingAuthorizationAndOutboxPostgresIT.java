@@ -30,6 +30,7 @@ import com.homecare.common.security.ActorContext;
 import com.homecare.common.security.RbacConstants;
 import com.homecare.provider.v1.AllocateTechnicianResponse;
 import com.homecare.provider.v1.VerifyOfferingResponse;
+import com.homecare.common.error.DomainException;
 
 @SpringBootTest
 @Testcontainers
@@ -141,9 +142,9 @@ class BookingAuthorizationAndOutboxPostgresIT {
         IssueMediaUrlResponse authorized = service.resolveIssueMediaUrl(booking.id(), mediaId, owner);
         assertThat(authorized.url()).contains(mediaId.toString());
         assertThatThrownBy(() -> service.resolveIssueMediaUrl(booking.id(), mediaId, otherOrganization))
-                .isInstanceOf(com.homecare.common.error.DomainException.class);
+                .isInstanceOf(DomainException.class);
         assertThatThrownBy(() -> service.resolveIssueMediaUrl(booking.id(), unrelatedMediaId, owner))
-                .isInstanceOf(com.homecare.common.error.DomainException.class);
+                .isInstanceOf(DomainException.class);
         verify(workEvidenceStorage, times(1)).createSignedUrlForMedia(mediaId, null, null, 300);
     }
 

@@ -65,6 +65,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import com.homecare.provider.organization.dto.OrganizationDtos;
+import com.homecare.provider.organization.entity.MerchantInstallAffiliationEntity;
 
 @Service
 @RequiredArgsConstructor
@@ -1448,7 +1450,7 @@ public class OrganizationDomainService {
     }
 
     @Transactional
-    public com.homecare.provider.organization.dto.OrganizationDtos.InstallAffiliationResponse createInstallAffiliation(
+    public OrganizationDtos.InstallAffiliationResponse createInstallAffiliation(
             UUID merchantOrgId, String actorUserId, boolean isAdmin, UUID serviceOrgId) {
         OrganizationEntity merchantOrg = organizationRepository.findById(merchantOrgId)
                 .orElseThrow(() -> new DomainException(ProviderErrorCode.ORGANIZATION_NOT_FOUND));
@@ -1477,7 +1479,7 @@ public class OrganizationDomainService {
                     existing.setApprovedAt(now);
                     return existing;
                 })
-                .orElseGet(() -> com.homecare.provider.organization.entity.MerchantInstallAffiliationEntity.builder()
+                .orElseGet(() -> MerchantInstallAffiliationEntity.builder()
                         .id(UUID.randomUUID())
                         .merchantOrgId(merchantOrgId)
                         .serviceOrgId(serviceOrgId)
@@ -1487,13 +1489,13 @@ public class OrganizationDomainService {
                         .approvedAt(now)
                         .build());
         var saved = affiliationRepository.save(entity);
-        return new com.homecare.provider.organization.dto.OrganizationDtos.InstallAffiliationResponse(
+        return new OrganizationDtos.InstallAffiliationResponse(
                 saved.getId(), saved.getMerchantOrgId(), saved.getServiceOrgId(), saved.getStatus(),
                 saved.getCreatedAt(), saved.getApprovedAt());
     }
 
     @Transactional(readOnly = true)
-    public List<com.homecare.provider.organization.dto.OrganizationDtos.InstallAffiliationResponse> listInstallAffiliations(
+    public List<OrganizationDtos.InstallAffiliationResponse> listInstallAffiliations(
             UUID merchantOrgId, String actorUserId, boolean isAdmin) {
         OrganizationEntity merchantOrg = organizationRepository.findById(merchantOrgId)
                 .orElseThrow(() -> new DomainException(ProviderErrorCode.ORGANIZATION_NOT_FOUND));
@@ -1503,7 +1505,7 @@ public class OrganizationDomainService {
         return affiliationRepository.findByMerchantOrgIdAndStatusOrderByCreatedAtDesc(
                         merchantOrgId, EntityStatus.ACTIVE.name())
                 .stream()
-                .map(e -> new com.homecare.provider.organization.dto.OrganizationDtos.InstallAffiliationResponse(
+                .map(e -> new OrganizationDtos.InstallAffiliationResponse(
                         e.getId(), e.getMerchantOrgId(), e.getServiceOrgId(), e.getStatus(),
                         e.getCreatedAt(), e.getApprovedAt()))
                 .toList();

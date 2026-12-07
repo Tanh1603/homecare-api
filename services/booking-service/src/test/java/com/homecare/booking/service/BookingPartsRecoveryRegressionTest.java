@@ -2,7 +2,7 @@ package com.homecare.booking.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -28,6 +28,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.homecare.booking.client.CommerceGrpcClientAdapter;
+import com.homecare.booking.client.CommerceGrpcClientAdapter.ClaimPartsRpcCommand;
+import com.homecare.booking.client.CommerceGrpcClientAdapter.ReleasePartsRpcCommand;
 import com.homecare.booking.client.HouseholdVerificationClient;
 import com.homecare.booking.client.ProviderGrpcClientAdapter;
 import com.homecare.booking.dto.BookingDtos.CreateWorkUpdateRequest;
@@ -106,12 +108,12 @@ class BookingPartsRecoveryRegressionTest {
         BookingEntity booking = saveActiveBooking(deviceId);
         String idemKey = "parts-timeout-retry-key-0001";
 
-        // 1. Commerce commits claim internally, then gRPC times out -> immediate release + outbox backup queued if not found
-        when(commerceGrpcClient.claimPartsOrderLine(
-                eq(orderLineId), eq("cust-rec-1"), eq(deviceId), eq(1), eq(booking.getId()), anyString()))
+        // 1. Commerce commits claim internally, then gRPC times out -> immediate release + outbox backup queued with attemptToken
+        when(commerceGrpcClient.claimPartsOrderLine(any(ClaimPartsRpcCommand.class)))
                 .thenThrow(new StatusRuntimeException(Status.DEADLINE_EXCEEDED));
-        when(commerceGrpcClient.releasePartsOrderLine(eq(orderLineId), anyString(), eq("BOOKING_TX_FAILED")))
-                .thenReturn(ReleasePartsOrderLineResponse.newBuilder().setReleased(false).setReason("not found").build());
+        when(commerceGrpcClient.releasePartsOrderLine(any(ReleasePartsRpcCommand.class)))
+                .thenReturn(ReleasePartsOrderLineResponse.newBuilder()
+                        .setReleased(false).setOutcome("OPERATION_NOT_FOUND").setReason("not found").build());
 
         assertThatThrownBy(() -> partsService.recordPartsUsage(
                 techActor, booking.getId(),
@@ -122,26 +124,33 @@ class BookingPartsRecoveryRegressionTest {
                 idemKey))
                 .isInstanceOf(StatusRuntimeException.class);
 
-        ArgumentCaptor<String> opCaptor = ArgumentCaptor.forClass(String.class);
-        verify(commerceGrpcClient).claimPartsOrderLine(
-                eq(orderLineId), eq("cust-rec-1"), eq(deviceId), eq(1), eq(booking.getId()), opCaptor.capture());
-        String firstOpId = opCaptor.getValue();
-        verify(commerceGrpcClient).releasePartsOrderLine(eq(orderLineId), eq(firstOpId), eq("BOOKING_TX_FAILED"));
+        ArgumentCaptor<ClaimPartsRpcCommand> claimCaptor = ArgumentCaptor.forClass(ClaimPartsRpcCommand.class);
+        ArgumentCaptor<ReleasePartsRpcCommand> releaseCaptor = ArgumentCaptor.forClass(ReleasePartsRpcCommand.class);
+        verify(commerceGrpcClient).claimPartsOrderLine(claimCaptor.capture());
+        ClaimPartsRpcCommand firstClaim = claimCaptor.getValue();
+        String firstOpId = firstClaim.claimOperationId();
+        String firstAttemptToken = firstClaim.attemptToken();
+        assertThat(firstClaim.orderLineId()).isEqualTo(orderLineId);
+        assertThat(firstAttemptToken).isNotBlank();
+
+        verify(commerceGrpcClient).releasePartsOrderLine(releaseCaptor.capture());
+        assertThat(releaseCaptor.getValue().orderLineId()).isEqualTo(orderLineId);
+        assertThat(releaseCaptor.getValue().claimOperationId()).isEqualTo(firstOpId);
+        assertThat(releaseCaptor.getValue().reason()).isEqualTo("BOOKING_TX_FAILED");
+        assertThat(releaseCaptor.getValue().expectedAttemptToken()).isEqualTo(firstAttemptToken);
         assertThat(outboxEventRepository.findAll())
                 .anySatisfy(e -> {
                     assertThat(e.getEventType()).isEqualTo(DomainEventContracts.BOOKING_PARTS_CLAIM_RELEASE_RETRY);
                     assertThat(e.getStatus()).isEqualTo(EntityStatus.PENDING.name());
-                    assertThat(e.getPayloadJson()).contains(firstOpId);
+                    assertThat(e.getPayloadJson()).contains(firstOpId).contains(firstAttemptToken);
                 });
 
-        // 2. Retry with the same Idempotency-Key sends the exact same deterministic claimOperationId
+        // 2. Retry with same Idempotency-Key reuses claimOperationId with a distinct attemptToken
         outboxEventRepository.deleteAll();
-        when(commerceGrpcClient.claimPartsOrderLine(
-                eq(orderLineId), eq("cust-rec-1"), eq(deviceId), eq(1), eq(booking.getId()), anyString()))
+        when(commerceGrpcClient.claimPartsOrderLine(any(ClaimPartsRpcCommand.class)))
                 .thenReturn(ClaimPartsOrderLineResponse.newBuilder()
                         .setClaimed(true).setProductName("Bo mạch").setProductSku("PCB-1").setRemainingQuantity(0).build());
 
-        // Simulate post-method transaction rollback at commit boundary (method returns normally, TX rolls back)
         TransactionTemplate outerTx = new TransactionTemplate(transactionManager);
         outerTx.executeWithoutResult(status -> {
             partsService.recordPartsUsage(
@@ -154,10 +163,41 @@ class BookingPartsRecoveryRegressionTest {
             status.setRollbackOnly();
         });
 
-        verify(commerceGrpcClient, times(2)).claimPartsOrderLine(
-                eq(orderLineId), eq("cust-rec-1"), eq(deviceId), eq(1), eq(booking.getId()), eq(firstOpId));
-        verify(commerceGrpcClient, times(2)).releasePartsOrderLine(eq(orderLineId), eq(firstOpId), eq("BOOKING_TX_FAILED"));
+        verify(commerceGrpcClient, times(2)).claimPartsOrderLine(claimCaptor.capture());
+        ClaimPartsRpcCommand secondClaim = claimCaptor.getAllValues().getLast();
+        String secondAttemptToken = secondClaim.attemptToken();
+        assertThat(secondClaim.claimOperationId()).isEqualTo(firstOpId);
+        assertThat(secondAttemptToken).isNotBlank().isNotEqualTo(firstAttemptToken);
+
+        verify(commerceGrpcClient, times(2)).releasePartsOrderLine(releaseCaptor.capture());
+        assertThat(releaseCaptor.getAllValues().getLast().claimOperationId()).isEqualTo(firstOpId);
+        assertThat(releaseCaptor.getAllValues().getLast().expectedAttemptToken()).isEqualTo(secondAttemptToken);
         assertThat(partsUsageRepository.findByBookingIdAndIdempotencyKey(booking.getId(), idemKey)).isEmpty();
+    }
+
+    @Test
+    void staleAttemptReleaseResponseDoesNotQueueDuplicateRecoveryOutbox() {
+        UUID deviceId = UUID.randomUUID();
+        UUID orderLineId = UUID.randomUUID();
+        BookingEntity booking = saveActiveBooking(deviceId);
+        String idemKey = "parts-stale-fence-key-0003";
+
+        when(commerceGrpcClient.claimPartsOrderLine(any(ClaimPartsRpcCommand.class)))
+                .thenThrow(new StatusRuntimeException(Status.DEADLINE_EXCEEDED));
+        when(commerceGrpcClient.releasePartsOrderLine(any(ReleasePartsRpcCommand.class)))
+                .thenReturn(ReleasePartsOrderLineResponse.newBuilder()
+                        .setReleased(false).setOutcome("STALE_ATTEMPT").setReason("STALE_ATTEMPT").build());
+
+        assertThatThrownBy(() -> partsService.recordPartsUsage(
+                techActor, booking.getId(),
+                RecordPartsUsageRequest.builder()
+                        .orderLineId(orderLineId).partName("Bo mạch").partCode("PCB-1")
+                        .quantity(1).partSource("PROVIDER_SUPPLIER").unitPrice(200_000L)
+                        .partsWarrantyStatus("NONE").build(),
+                idemKey))
+                .isInstanceOf(StatusRuntimeException.class);
+
+        assertThat(outboxEventRepository.findByStatusOrderByCreatedAtAsc(EntityStatus.PENDING.name())).isEmpty();
     }
 
     @Test
@@ -168,11 +208,10 @@ class BookingPartsRecoveryRegressionTest {
         String idemKey = "parts-retry-wins-key-0002";
 
         // Attempt 1 claim succeeds, Booking commit fails AND immediate release fails -> outbox row saved
-        when(commerceGrpcClient.claimPartsOrderLine(
-                eq(committedLine), eq("cust-rec-1"), eq(deviceId), eq(1), eq(booking.getId()), anyString()))
+        when(commerceGrpcClient.claimPartsOrderLine(any(ClaimPartsRpcCommand.class)))
                 .thenReturn(ClaimPartsOrderLineResponse.newBuilder()
                         .setClaimed(true).setProductName("Quạt dàn lạnh").setProductSku("FAN-2").setRemainingQuantity(1).build());
-        when(commerceGrpcClient.releasePartsOrderLine(eq(committedLine), anyString(), eq("BOOKING_TX_FAILED")))
+        when(commerceGrpcClient.releasePartsOrderLine(any(ReleasePartsRpcCommand.class)))
                 .thenThrow(new StatusRuntimeException(Status.UNAVAILABLE));
 
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
@@ -216,10 +255,9 @@ class BookingPartsRecoveryRegressionTest {
         BookingEntity booking = saveActiveBooking(deviceId);
         String etag = EtagSupport.format(booking.getVersion());
 
-        when(commerceGrpcClient.claimPartsOrderLine(
-                eq(orderLineId), eq("cust-rec-1"), eq(deviceId), eq(1), eq(booking.getId()), anyString()))
+        when(commerceGrpcClient.claimPartsOrderLine(any(ClaimPartsRpcCommand.class)))
                 .thenThrow(new StatusRuntimeException(Status.UNAVAILABLE));
-        when(commerceGrpcClient.releasePartsOrderLine(eq(orderLineId), anyString(), eq("WORK_UPDATE_TX_FAILED")))
+        when(commerceGrpcClient.releasePartsOrderLine(any(ReleasePartsRpcCommand.class)))
                 .thenThrow(new StatusRuntimeException(Status.UNAVAILABLE));
 
         assertThatThrownBy(() -> lifecycleService.appendWorkUpdate(
@@ -229,14 +267,12 @@ class BookingPartsRecoveryRegressionTest {
                 "wu-retry-idem-key-0001"))
                 .isInstanceOf(StatusRuntimeException.class);
 
-        ArgumentCaptor<String> opCaptor = ArgumentCaptor.forClass(String.class);
-        verify(commerceGrpcClient).claimPartsOrderLine(
-                eq(orderLineId), eq("cust-rec-1"), eq(deviceId), eq(1), eq(booking.getId()), opCaptor.capture());
-        String stableOpId = opCaptor.getValue();
+        ArgumentCaptor<ClaimPartsRpcCommand> opCaptor = ArgumentCaptor.forClass(ClaimPartsRpcCommand.class);
+        verify(commerceGrpcClient).claimPartsOrderLine(opCaptor.capture());
+        String stableOpId = opCaptor.getValue().claimOperationId();
 
-        // Second attempt with same Idempotency-Key (or same version fallback) sends exact same claimOperationId
-        when(commerceGrpcClient.claimPartsOrderLine(
-                eq(orderLineId), eq("cust-rec-1"), eq(deviceId), eq(1), eq(booking.getId()), anyString()))
+        // Second attempt with same Idempotency-Key sends exact same claimOperationId
+        when(commerceGrpcClient.claimPartsOrderLine(any(ClaimPartsRpcCommand.class)))
                 .thenReturn(ClaimPartsOrderLineResponse.newBuilder()
                         .setClaimed(true).setProductName("Cảm biến").setRemainingQuantity(0).build());
 
@@ -246,8 +282,8 @@ class BookingPartsRecoveryRegressionTest {
                         .kind("NOTE").note("Lắp cảm biến").partSource("HOMECARE_ORDER").partOrderLineId(orderLineId).build(),
                 "wu-retry-idem-key-0001");
 
-        verify(commerceGrpcClient, times(2)).claimPartsOrderLine(
-                eq(orderLineId), eq("cust-rec-1"), eq(deviceId), anyInt(), eq(booking.getId()), eq(stableOpId));
+        verify(commerceGrpcClient, times(2)).claimPartsOrderLine(opCaptor.capture());
+        assertThat(opCaptor.getAllValues().getLast().claimOperationId()).isEqualTo(stableOpId);
         assertThat(workUpdateRepository.existsByClaimOperationId(stableOpId)).isTrue();
     }
 }

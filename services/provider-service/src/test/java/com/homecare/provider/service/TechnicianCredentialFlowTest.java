@@ -67,6 +67,7 @@ import com.homecare.provider.service.ProviderDomainService.TechnicianAvailabilit
 import com.homecare.provider.service.ServiceCategoryService.AdminServiceCategoryResponse;
 import com.homecare.provider.service.ServiceCategoryService.CategoryRequirementInput;
 import com.homecare.provider.service.ServiceCategoryService.CreateServiceCategoryRequest;
+import com.homecare.provider.organization.dto.OrganizationDtos;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -135,7 +136,7 @@ class TechnicianCredentialFlowTest {
 
         // 1. Register & approve partner organization
         var orgResp = organizationService.registerOrganization("owner-tech-flow",
-                new com.homecare.provider.organization.dto.OrganizationDtos.RegisterOrganizationRequest(
+                new OrganizationDtos.RegisterOrganizationRequest(
                         "Công ty Điện Cao Thế MVP33", OrganizationType.SERVICE, LegalEntityType.COMPANY,
                         "0319888777", "0905123123", "Đà Nẵng", "123 Lê Duẩn", "MVP-03.03 Org",
                         "[{\"objectKey\":\"organizations/owner-tech-flow/biz.pdf\",\"mimeType\":\"application/pdf\",\"sizeBytes\":1234}]"));
@@ -462,7 +463,7 @@ class TechnicianCredentialFlowTest {
         // 10. Cross-provider dispatch (strictProviderMatch=false) MUST reject Org B
         // tech when Org B lacks orgType credential
         var orgB = organizationService.registerOrganization("owner-org-b-" + catCode,
-                new com.homecare.provider.organization.dto.OrganizationDtos.RegisterOrganizationRequest(
+                new OrganizationDtos.RegisterOrganizationRequest(
                         "Công ty Thiếu Giấy Phép Org B", OrganizationType.SERVICE, LegalEntityType.COMPANY,
                         "0319000111", "0905999888", "Đà Nẵng", "456 Hùng Vương", "No org cred",
                         "[{\"objectKey\":\"organizations/owner-org-b/biz.pdf\",\"mimeType\":\"application/pdf\",\"sizeBytes\":1234}]"));

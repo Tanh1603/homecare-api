@@ -20,6 +20,7 @@ import java.util.concurrent.TimeUnit;
 import org.awaitility.Awaitility;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
+import org.springframework.amqp.core.Message;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -42,8 +43,11 @@ import com.homecare.commerce.dto.CommerceDtos.PaymentAttemptResponse;
 import com.homecare.commerce.entity.InventoryEntity;
 import com.homecare.commerce.entity.MerchantEntity;
 import com.homecare.commerce.entity.ProductEntity;
+import com.homecare.commerce.repository.CommerceProcessedEventRepository;
 import com.homecare.commerce.repository.InventoryRepository;
 import com.homecare.commerce.repository.MerchantRepository;
+import com.homecare.commerce.service.CommerceDomainService.ClaimPartsCommand;
+import com.homecare.commerce.service.CommerceDomainService.ReleasePartsCommand;
 import com.homecare.commerce.repository.OrderComponentSnapshotRepository;
 import com.homecare.commerce.repository.OrderLineRepository;
 import com.homecare.commerce.repository.PartsClaimOperationRepository;
@@ -77,6 +81,7 @@ class CommerceV02MigrationAndBrokerPostgresRabbitIT {
     @Autowired OrderComponentSnapshotRepository componentSnapshotRepository;
     @Autowired OrderLineRepository orderLineRepository;
     @Autowired PartsClaimOperationRepository partsClaimOperationRepository;
+    @Autowired CommerceProcessedEventRepository processedEventRepository;
     @Autowired JdbcTemplate jdbcTemplate;
     @Autowired RabbitTemplate rabbitTemplate;
     @Autowired ObjectMapper objectMapper;
@@ -274,7 +279,9 @@ class CommerceV02MigrationAndBrokerPostgresRabbitIT {
             for (int i = 0; i < 4; i++) {
                 partTasks.add(() -> {
                     gate2.await();
-                    return service.claimPartsOrderLine(partLineId, "it-buyer", null, 1, UUID.randomUUID()).claimed();
+                    return service.claimPartsOrderLine(ClaimPartsCommand.builder()
+                            .orderLineId(partLineId).customerProfileId("it-buyer")
+                            .quantity(1).bookingId(UUID.randomUUID()).build()).claimed();
                 });
             }
             List<Future<Boolean>> partFutures = new ArrayList<>();
@@ -383,8 +390,10 @@ class CommerceV02MigrationAndBrokerPostgresRabbitIT {
             for (int i = 0; i < 4; i++) {
                 sameFutures.add(pool.submit(() -> {
                     gateSame.await();
-                    return service.claimPartsOrderLine(
-                            partLineId, "it-rec-buyer", targetDeviceId, 1, bookingId, sameOpId, partId).claimed();
+                    return service.claimPartsOrderLine(ClaimPartsCommand.builder()
+                            .orderLineId(partLineId).customerProfileId("it-rec-buyer")
+                            .targetDeviceId(targetDeviceId).quantity(1).bookingId(bookingId)
+                            .claimOperationId(sameOpId).expectedProductId(partId).build()).claimed();
                 }));
             }
             gateSame.countDown();
@@ -398,8 +407,10 @@ class CommerceV02MigrationAndBrokerPostgresRabbitIT {
             CountDownLatch gateRace = new CountDownLatch(1);
             Future<Boolean> secondClaimFuture = pool.submit(() -> {
                 gateRace.await();
-                return service.claimPartsOrderLine(
-                        partLineId, "it-rec-buyer", targetDeviceId, 1, bookingId, "pu:" + UUID.randomUUID(), partId).claimed();
+                return service.claimPartsOrderLine(ClaimPartsCommand.builder()
+                        .orderLineId(partLineId).customerProfileId("it-rec-buyer")
+                        .targetDeviceId(targetDeviceId).quantity(1).bookingId(bookingId)
+                        .claimOperationId("pu:" + UUID.randomUUID()).expectedProductId(partId).build()).claimed();
             });
             Future<Boolean> returnFuture = pool.submit(() -> {
                 gateRace.await();
@@ -450,5 +461,129 @@ class CommerceV02MigrationAndBrokerPostgresRabbitIT {
                 recoveryPayload);
         Thread.sleep(300);
         assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(1);
+
+        // 4. RC-03: Logical retry reclaims RELEASED sameOpId with attemptToken "att-2"; stale "att-1" recovery is fenced
+        var retryClaim = service.claimPartsOrderLine(ClaimPartsCommand.builder()
+                .orderLineId(partLineId).customerProfileId("it-rec-buyer").targetDeviceId(targetDeviceId)
+                .quantity(1).bookingId(bookingId).claimOperationId(sameOpId)
+                .expectedProductId(partId).attemptToken("att-2").build());
+        assertThat(retryClaim.claimed()).isTrue();
+        assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(2);
+
+        UUID staleEventId = UUID.randomUUID();
+        rabbitTemplate.convertAndSend(
+                DomainEventContracts.EXCHANGE,
+                DomainEventContracts.BOOKING_PARTS_CLAIM_RELEASE_RETRY,
+                objectMapper.writeValueAsString(Map.of(
+                        DomainEventContracts.FIELD_EVENT_ID, staleEventId.toString(),
+                        DomainEventContracts.FIELD_EVENT_TYPE, DomainEventContracts.BOOKING_PARTS_CLAIM_RELEASE_RETRY,
+                        DomainEventContracts.FIELD_OCCURRED_AT, Instant.now().toString(),
+                        DomainEventContracts.FIELD_PRODUCER, "booking-service",
+                        DomainEventContracts.FIELD_DATA, Map.of(
+                                "bookingId", bookingId.toString(),
+                                "orderLineId", partLineId.toString(),
+                                "claimOperationId", sameOpId,
+                                "attemptToken", "att-1",
+                                "reason", "BOOKING_TX_FAILED"))));
+        Awaitility.await().atMost(10, TimeUnit.SECONDS).untilAsserted(() ->
+                assertThat(processedEventRepository.existsById(staleEventId)).isTrue());
+        assertThat(partsClaimOperationRepository.findById(sameOpId).orElseThrow().getStatus()).isEqualTo("CLAIMED");
+        assertThat(partsClaimOperationRepository.findById(sameOpId).orElseThrow().getLastAttemptToken()).isEqualTo("att-2");
+        assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(2);
+
+        // 5. RC-02: Unknown operation recovery fails transiently -> routes to DLQ without being marked processed,
+        // and once the claim commits later, replaying that exact eventId releases cleanly!
+        String lateOpId = "pu:" + UUID.randomUUID();
+        UUID lateRecoveryEventId = UUID.randomUUID();
+        String latePayload = objectMapper.writeValueAsString(Map.of(
+                DomainEventContracts.FIELD_EVENT_ID, lateRecoveryEventId.toString(),
+                DomainEventContracts.FIELD_EVENT_TYPE, DomainEventContracts.BOOKING_PARTS_CLAIM_RELEASE_RETRY,
+                DomainEventContracts.FIELD_OCCURRED_AT, Instant.now().toString(),
+                DomainEventContracts.FIELD_PRODUCER, "booking-service",
+                DomainEventContracts.FIELD_DATA, Map.of(
+                        "bookingId", bookingId.toString(),
+                        "orderLineId", partLineId.toString(),
+                        "claimOperationId", lateOpId,
+                        "attemptToken", "att-late-1",
+                        "reason", "BOOKING_TX_FAILED")));
+        service.releasePartsOrderLine(ReleasePartsCommand.builder()
+                .orderLineId(partLineId).claimOperationId(sameOpId)
+                .reason("CLEANUP").expectedAttemptToken("att-2").build());
+        assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(1);
+
+        String recoveryDlq = DomainEventContracts.dlqName(CommercePartsClaimRecoveryConsumer.QUEUE);
+        rabbitTemplate.convertAndSend(
+                DomainEventContracts.EXCHANGE,
+                DomainEventContracts.BOOKING_PARTS_CLAIM_RELEASE_RETRY,
+                latePayload);
+        Message dlqMsg = rabbitTemplate.receive(recoveryDlq, 10_000);
+        assertThat(dlqMsg).isNotNull();
+        assertThat(new String(dlqMsg.getBody())).contains(lateOpId);
+        assertThat(processedEventRepository.existsById(lateRecoveryEventId)).isFalse();
+
+        // Commit the delayed claim and replay the DLQ event -> recovery succeeds now!
+        assertThat(service.claimPartsOrderLine(ClaimPartsCommand.builder()
+                .orderLineId(partLineId).customerProfileId("it-rec-buyer").targetDeviceId(targetDeviceId)
+                .quantity(1).bookingId(bookingId).claimOperationId(lateOpId)
+                .expectedProductId(partId).attemptToken("att-late-1").build()).claimed()).isTrue();
+        assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(2);
+        rabbitTemplate.convertAndSend(
+                DomainEventContracts.EXCHANGE,
+                DomainEventContracts.BOOKING_PARTS_CLAIM_RELEASE_RETRY,
+                new String(dlqMsg.getBody()));
+        Awaitility.await().atMost(10, TimeUnit.SECONDS).untilAsserted(() -> {
+            assertThat(processedEventRepository.existsById(lateRecoveryEventId)).isTrue();
+            assertThat(partsClaimOperationRepository.findById(lateOpId).orElseThrow().getStatus()).isEqualTo("RELEASED");
+            assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(1);
+        });
+
+        // Malformed recovery payload goes straight to DLQ without marking processed
+        UUID invalidEventId = UUID.randomUUID();
+        rabbitTemplate.convertAndSend(
+                DomainEventContracts.EXCHANGE,
+                DomainEventContracts.BOOKING_PARTS_CLAIM_RELEASE_RETRY,
+                objectMapper.writeValueAsString(Map.of(
+                        DomainEventContracts.FIELD_EVENT_ID, invalidEventId.toString(),
+                        DomainEventContracts.FIELD_EVENT_TYPE, DomainEventContracts.BOOKING_PARTS_CLAIM_RELEASE_RETRY,
+                        DomainEventContracts.FIELD_OCCURRED_AT, Instant.now().toString(),
+                        DomainEventContracts.FIELD_DATA, Map.of("claimOperationId", lateOpId))));
+        Message invalidDlqMsg = rabbitTemplate.receive(recoveryDlq, 10_000);
+        assertThat(invalidDlqMsg).isNotNull();
+        assertThat(new String(invalidDlqMsg.getBody())).contains(invalidEventId.toString());
+        assertThat(processedEventRepository.existsById(invalidEventId)).isFalse();
+
+        // 6. RC-01: Concurrent claim + release contention on same OrderLine & ClaimOperation -> zero PostgreSQL deadlocks
+        var lockPool = Executors.newFixedThreadPool(8);
+        try {
+            CountDownLatch contentionGate = new CountDownLatch(1);
+            List<Future<Void>> contentionFutures = new ArrayList<>();
+            for (int i = 0; i < 4; i++) {
+                final int idx = i;
+                contentionFutures.add(lockPool.submit(() -> {
+                    contentionGate.await();
+                    service.claimPartsOrderLine(ClaimPartsCommand.builder()
+                            .orderLineId(partLineId).customerProfileId("it-rec-buyer").targetDeviceId(targetDeviceId)
+                            .quantity(1).bookingId(bookingId).claimOperationId(lateOpId)
+                            .expectedProductId(partId).attemptToken("att-c-" + idx).build());
+                    return null;
+                }));
+                contentionFutures.add(lockPool.submit(() -> {
+                    contentionGate.await();
+                    service.releasePartsOrderLine(ReleasePartsCommand.builder()
+                            .orderLineId(partLineId).claimOperationId(lateOpId).reason("CONTENTION_TEST").build());
+                    return null;
+                }));
+            }
+            contentionGate.countDown();
+            for (var f : contentionFutures) {
+                f.get(15, TimeUnit.SECONDS);
+            }
+            var opAfter = partsClaimOperationRepository.findById(lateOpId).orElseThrow();
+            int expectedTotal = "CLAIMED".equals(opAfter.getStatus()) ? 2 : 1;
+            assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty())
+                    .isEqualTo(expectedTotal);
+        } finally {
+            lockPool.shutdownNow();
+        }
     }
 }

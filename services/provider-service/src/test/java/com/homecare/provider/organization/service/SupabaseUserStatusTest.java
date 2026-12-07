@@ -9,6 +9,14 @@ import java.net.InetSocketAddress;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import com.homecare.common.event.DomainEventContracts;
+import com.homecare.common.web.CorrelationIdSupport;
+import com.homecare.common.web.servlet.ServletApiResponseFactory;
+import com.homecare.provider.config.ProviderAuthProperties;
+import com.homecare.provider.organization.controller.AdminUserController;
+import com.homecare.provider.organization.dto.OrganizationDtos;
+import com.homecare.provider.organization.entity.ProviderOutboxEventEntity;
+import com.homecare.provider.organization.repository.ProviderOutboxEventRepository;
 
 class SupabaseUserStatusTest {
     @Test void suspendAndRestoreUseAuthAdminAndPropagateFailures() throws Exception {
@@ -99,29 +107,29 @@ class SupabaseUserStatusTest {
                 org.mockito.Mockito.mock(org.springframework.beans.factory.ObjectProvider.class);
         org.mockito.Mockito.when(provider.getIfAvailable()).thenReturn(redis);
 
-        var controller = new com.homecare.provider.organization.controller.AdminUserController(
-                roleClient, new com.homecare.common.web.servlet.ServletApiResponseFactory(), provider);
+        var controller = new AdminUserController(
+                roleClient, new ServletApiResponseFactory(), provider);
         UUID target = UUID.randomUUID();
         var jwt = org.springframework.security.oauth2.jwt.Jwt.withTokenValue("tok")
                 .header("alg", "none").subject("admin-1").build();
         var req = new org.springframework.mock.web.MockHttpServletRequest();
-        req.setAttribute(com.homecare.common.web.CorrelationIdSupport.REQUEST_ATTRIBUTE, "test-trace-id");
+        req.setAttribute(CorrelationIdSupport.REQUEST_ATTRIBUTE, "test-trace-id");
 
-        controller.updateStatus(target, new com.homecare.provider.organization.controller.AdminUserController.StatusRequest("SUSPENDED", "Policy violation"), jwt, req);
+        controller.updateStatus(target, new AdminUserController.StatusRequest("SUSPENDED", "Policy violation"), jwt, req);
         org.mockito.Mockito.verify(ops).set("auth:blacklist:user:" + target, "SUSPENDED", java.time.Duration.ofHours(24));
 
-        controller.updateStatus(target, new com.homecare.provider.organization.controller.AdminUserController.StatusRequest("ACTIVE"), jwt, req);
+        controller.updateStatus(target, new AdminUserController.StatusRequest("ACTIVE"), jwt, req);
         org.mockito.Mockito.verify(redis).delete("auth:blacklist:user:" + target);
     }
 
     @Test
     void filterSortAndPaginateUsersFindsMatchBeyondPageOneAndExcludesSelf() {
         java.time.Instant base = java.time.Instant.parse("2026-01-01T00:00:00Z");
-        java.util.List<com.homecare.provider.organization.dto.OrganizationDtos.AdminUserResponse> all = new java.util.ArrayList<>();
-        all.add(new com.homecare.provider.organization.dto.OrganizationDtos.AdminUserResponse(
+        java.util.List<OrganizationDtos.AdminUserResponse> all = new java.util.ArrayList<>();
+        all.add(new OrganizationDtos.AdminUserResponse(
                 "admin-self", "Quản Trị Chính", "admin@homecare.vn", "ADMIN", "ACTIVE", base.plusSeconds(100)));
         for (int i = 1; i <= 25; i++) {
-            all.add(new com.homecare.provider.organization.dto.OrganizationDtos.AdminUserResponse(
+            all.add(new OrganizationDtos.AdminUserResponse(
                     "user-" + i,
                     i == 24 ? "Nguyễn Thanh Sơn Target" : "Người Dùng " + i,
                     i == 24 ? "son.target@homecare.vn" : "user" + i + "@homecare.vn",
@@ -151,15 +159,15 @@ class SupabaseUserStatusTest {
     void suspendUserPersistsOutboxEventWithNonNullRoutingKey() {
         var roleClient = org.mockito.Mockito.mock(SupabaseRoleClient.class);
         var redisProvider = org.mockito.Mockito.mock(org.springframework.beans.factory.ObjectProvider.class);
-        var outboxRepo = org.mockito.Mockito.mock(com.homecare.provider.organization.repository.ProviderOutboxEventRepository.class);
+        var outboxRepo = org.mockito.Mockito.mock(ProviderOutboxEventRepository.class);
         var outboxProvider = org.mockito.Mockito.mock(org.springframework.beans.factory.ObjectProvider.class);
         org.mockito.Mockito.when(outboxProvider.getIfAvailable()).thenReturn(outboxRepo);
 
-        var controller = new com.homecare.provider.organization.controller.AdminUserController(
+        var controller = new AdminUserController(
                 roleClient,
-                new com.homecare.common.web.servlet.ServletApiResponseFactory(),
+                new ServletApiResponseFactory(),
                 redisProvider,
-                new com.homecare.provider.config.ProviderAuthProperties(),
+                new ProviderAuthProperties(),
                 null,
                 null,
                 outboxProvider,
@@ -168,21 +176,21 @@ class SupabaseUserStatusTest {
         var jwt = org.springframework.security.oauth2.jwt.Jwt.withTokenValue("tok")
                 .header("alg", "none").subject("admin-1").build();
         var req = new org.springframework.mock.web.MockHttpServletRequest();
-        req.setAttribute(com.homecare.common.web.CorrelationIdSupport.REQUEST_ATTRIBUTE, "test-trace-id");
+        req.setAttribute(CorrelationIdSupport.REQUEST_ATTRIBUTE, "test-trace-id");
 
         var response = controller.updateStatus(
                 target,
-                new com.homecare.provider.organization.controller.AdminUserController.StatusRequest("SUSPENDED", "Vi phạm"),
+                new AdminUserController.StatusRequest("SUSPENDED", "Vi phạm"),
                 jwt,
                 req);
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().data().id()).isEqualTo(target);
         assertThat(response.getBody().data().status()).isEqualTo("SUSPENDED");
 
-        var captor = org.mockito.ArgumentCaptor.forClass(com.homecare.provider.organization.entity.ProviderOutboxEventEntity.class);
+        var captor = org.mockito.ArgumentCaptor.forClass(ProviderOutboxEventEntity.class);
         org.mockito.Mockito.verify(outboxRepo).save(captor.capture());
         assertThat(captor.getValue().getRoutingKey())
-                .isEqualTo(com.homecare.common.event.DomainEventContracts.USER_SUSPENDED);
+                .isEqualTo(DomainEventContracts.USER_SUSPENDED);
     }
 
     @Test

@@ -21,6 +21,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.homecare.booking.client.CommerceGrpcClientAdapter;
@@ -946,9 +948,9 @@ public class BookingLifecycleService {
                     });
                 }
             };
-            if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
-                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
-                        new org.springframework.transaction.support.TransactionSynchronization() {
+            if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                TransactionSynchronizationManager.registerSynchronization(
+                        new TransactionSynchronization() {
                             @Override
                             public void afterCommit() {
                                 releaseTask.run();
@@ -1068,21 +1070,27 @@ public class BookingLifecycleService {
         String partsClaimOpId = request.partOrderLineId() != null
                 ? BookingPartsService.derivePartsClaimOperationId("wu", bookingId, stablePartOpKey)
                 : null;
+        String partsClaimAttemptToken = request.partOrderLineId() != null
+                ? UUID.randomUUID().toString()
+                : null;
         boolean partsClaimed = false;
         if (request.partOrderLineId() != null) {
             BookingPartsService.claimPartsWithRollbackCompensation(
-                    commerceGrpcClientProvider,
-                    outboxEventRepository,
-                    transactionManager,
-                    objectMapper,
-                    bookingId,
-                    request.partOrderLineId(),
-                    booking.getRequesterProfileId(),
-                    booking.getDeviceId(),
-                    1,
-                    partsClaimOpId,
-                    "WORK_UPDATE_TX_FAILED",
-                    "Part order line cannot be attributed to this booking.");
+                    BookingPartsService.PartsClaimCompensationCommand.builder()
+                            .commerceGrpcClientProvider(commerceGrpcClientProvider)
+                            .outboxRepository(outboxEventRepository)
+                            .transactionManager(transactionManager)
+                            .objectMapper(objectMapper)
+                            .bookingId(bookingId)
+                            .orderLineId(request.partOrderLineId())
+                            .customerProfileId(booking.getRequesterProfileId())
+                            .targetDeviceId(booking.getDeviceId())
+                            .quantity(1)
+                            .claimOperationId(partsClaimOpId)
+                            .attemptToken(partsClaimAttemptToken)
+                            .failureReason("WORK_UPDATE_TX_FAILED")
+                            .conflictFallbackMessage("Part order line cannot be attributed to this booking.")
+                            .build());
             partsClaimed = true;
         }
 
@@ -1131,17 +1139,20 @@ public class BookingLifecycleService {
             BookingEntity saved = bookingRepository.saveAndFlush(booking);
             return toBookingResponse(saved);
         } catch (RuntimeException ex) {
-            if (partsClaimed && !org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            if (partsClaimed && !TransactionSynchronizationManager.isSynchronizationActive()) {
                 BookingPartsService.compensatePartsClaimRelease(
-                        commerceGrpcClientProvider,
-                        outboxEventRepository,
-                        transactionManager,
-                        objectMapper,
-                        bookingId,
-                        request.partOrderLineId(),
-                        partsClaimOpId,
-                        false,
-                        "WORK_UPDATE_TX_FAILED");
+                        BookingPartsService.PartsReleaseCompensationCommand.builder()
+                                .commerceGrpcClientProvider(commerceGrpcClientProvider)
+                                .outboxRepository(outboxEventRepository)
+                                .transactionManager(transactionManager)
+                                .objectMapper(objectMapper)
+                                .bookingId(bookingId)
+                                .orderLineId(request.partOrderLineId())
+                                .claimOperationId(partsClaimOpId)
+                                .attemptToken(partsClaimAttemptToken)
+                                .queueOnNotFound(false)
+                                .reason("WORK_UPDATE_TX_FAILED")
+                                .build());
             }
             throw ex;
         }

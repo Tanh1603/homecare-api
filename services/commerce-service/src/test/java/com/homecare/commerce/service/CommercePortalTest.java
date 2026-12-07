@@ -444,15 +444,15 @@ class CommercePortalTest {
                 .thenReturn(VerifiedMembership.of(merchantOrgId, ownerUser, "ORG_OWNER", true));
         var orgAuth = jwt().jwt(j -> j.subject(ownerUser).claim("user_roles", List.of("ORGANIZATION")));
 
-        var created = mvc.perform(post("/api/v1/products")
+        mvc.perform(post("/api/v1/products")
                         .with(orgAuth)
                         .header("X-Organization-Id", merchantOrgId)
                         .contentType("application/json")
                         .content("""
                                 {
                                   "merchantId": "%s",
-                                  "sku": "SKU-%s",
-                                  "name": "Patch Product",
+                                  "sku": "SKU-BLOCK-%s",
+                                  "name": "Unsupported Activation Product",
                                   "category": "AC",
                                   "brand": "Daikin",
                                   "unitPrice": 500000,
@@ -461,13 +461,26 @@ class CommercePortalTest {
                                   "warrantyStartTrigger": "CUSTOMER_ACTIVATION"
                                 }
                                 """.formatted(merchantOrgId, UUID.randomUUID())))
-                .andExpect(status().isCreated())
-                .andReturn();
-        UUID productId = UUID.fromString(new ObjectMapper()
-                .readTree(created.getResponse().getContentAsString())
-                .path("data")
-                .path("id")
-                .asString());
+                .andExpect(status().isBadRequest());
+
+        ProductEntity legacySeed = products.saveAndFlush(ProductEntity.builder()
+                .id(UUID.randomUUID())
+                .merchantId(merchantOrgId)
+                .sku("SKU-" + UUID.randomUUID())
+                .name("Patch Product")
+                .category("AC")
+                .brand("Daikin")
+                .productType("LARGE_APPLIANCE")
+                .unitPrice(500000L)
+                .warrantyMonths(12)
+                .returnWindowDays(7)
+                .model("Daikin-FTKY25")
+                .deviceEligibility(DeviceEligibility.OPTIONAL)
+                .warrantyStartTrigger(WarrantyStartTrigger.CUSTOMER_ACTIVATION)
+                .status("ACTIVE")
+                .createdAt(Instant.now())
+                .build());
+        UUID productId = legacySeed.getId();
 
         mvc.perform(patch("/api/v1/products/" + productId)
                         .with(orgAuth)

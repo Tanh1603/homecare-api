@@ -35,6 +35,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import com.homecare.booking.dto.BookingExecutionDtos;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -213,7 +214,7 @@ class BookingReassignmentAndEvidenceTest {
         // Cannot complete while extraCost is pending approval
         assertThatThrownBy(() -> executionService.submitCompletionForAcceptance(
                 techActor, created.id(), EtagSupport.format(diagnosed.version()),
-                new com.homecare.booking.dto.BookingExecutionDtos.SubmitCompletionRequest("Xong", List.of(ev.id()))))
+                new BookingExecutionDtos.SubmitCompletionRequest("Xong", List.of(ev.id()))))
                 .isInstanceOf(DomainException.class)
                 .satisfies(ex -> assertThat(((DomainException) ex).status()).isEqualTo(HttpStatus.CONFLICT));
 
@@ -225,7 +226,7 @@ class BookingReassignmentAndEvidenceTest {
 
         BookingResponse completed = executionService.submitCompletionForAcceptance(
                 techActor, created.id(), EtagSupport.format(approved.version()),
-                new com.homecare.booking.dto.BookingExecutionDtos.SubmitCompletionRequest("Hoàn tất", List.of(ev.id())));
+                new BookingExecutionDtos.SubmitCompletionRequest("Hoàn tất", List.of(ev.id())));
         assertThat(completed.status()).isEqualTo("COMPLETED_PENDING_ACCEPTANCE");
     }
 }

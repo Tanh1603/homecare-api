@@ -22,6 +22,7 @@ import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import io.grpc.stub.MetadataUtils;
 import net.devh.boot.grpc.client.inject.GrpcClient;
+import com.homecare.household.v1.VerifyDeviceReferenceRequest;
 
 @Component
 public class HouseholdAddressClient {
@@ -42,7 +43,7 @@ public class HouseholdAddressClient {
             var response = withInternalMetadata(householdStub)
                     .withDeadlineAfter(3, TimeUnit.SECONDS)
                     .verifyDeviceReference(
-                            com.homecare.household.v1.VerifyDeviceReferenceRequest.newBuilder()
+                            VerifyDeviceReferenceRequest.newBuilder()
                                     .setDeviceId(deviceId.toString())
                                     .setRequesterProfileId(ownerProfileId)
                                     .build());
