@@ -57,6 +57,7 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
+import com.homecare.household.dto.HouseholdDtos;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -538,7 +539,7 @@ class HouseholdDomainServiceTest {
     @Test
     void targetedPartDeliveryPopulatesLinkedPartOrdersAndAttachesPartsWarrantyToExistingDevice() {
         String buyer = "part-link-" + UUID.randomUUID();
-        var hh = service.createHousehold(buyer, new com.homecare.household.dto.HouseholdDtos.CreateHouseholdRequest("Nhà", "12 Lê Lợi", "TP. Hồ Chí Minh"));
+        var hh = service.createHousehold(buyer, new HouseholdDtos.CreateHouseholdRequest("Nhà", "12 Lê Lợi", "TP. Hồ Chí Minh"));
         var dev = service.createDevice(buyer, new CreateDeviceRequest(
                 hh.id(), "Máy lạnh phòng khách", "AC", "Daikin", "FTKF25", null, null, null));
 
@@ -573,7 +574,7 @@ class HouseholdDomainServiceTest {
         eventConsumer.onDomainEvent(deliveredJson);
 
         DeviceResponse dev = service.devicesPage(buyer, null, 1, 20).items().getFirst();
-        warranties.saveAndFlush(com.homecare.household.entity.Warranty.builder()
+        warranties.saveAndFlush(Warranty.builder()
                 .id(UUID.randomUUID())
                 .deviceId(dev.id())
                 .ownerProfileId(buyer)
@@ -593,7 +594,7 @@ class HouseholdDomainServiceTest {
                 """.formatted(UUID.randomUUID(), orderId, orderLineId).strip();
         eventConsumer.onDomainEvent(refundJson);
 
-        List<com.homecare.household.entity.Warranty> all = warranties.findByDeviceIdOrderByEndsOnDesc(dev.id());
+        List<Warranty> all = warranties.findByDeviceIdOrderByEndsOnDesc(dev.id());
         assertThat(all).hasSize(2);
         assertThat(all).anySatisfy(w -> {
             assertThat(w.getWarrantyCategory()).isEqualTo("PRODUCT_MANUFACTURER");

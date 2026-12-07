@@ -54,6 +54,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;
+import com.homecare.provider.organization.dto.OrganizationDtos;
 
 @RestController
 @RequestMapping("/api/v1/organizations")
@@ -153,7 +154,7 @@ public class OrganizationController {
     }
 
     @GetMapping("/{id}/install-affiliations")
-    public ResponseEntity<ApiResponse<java.util.List<com.homecare.provider.organization.dto.OrganizationDtos.InstallAffiliationResponse>>> listInstallAffiliations(
+    public ResponseEntity<ApiResponse<java.util.List<OrganizationDtos.InstallAffiliationResponse>>> listInstallAffiliations(
             @PathVariable UUID id,
             @AuthenticationPrincipal Jwt jwt,
             HttpServletRequest httpRequest) {
@@ -166,10 +167,10 @@ public class OrganizationController {
     }
 
     @PostMapping("/{id}/install-affiliations")
-    public ResponseEntity<ApiResponse<com.homecare.provider.organization.dto.OrganizationDtos.InstallAffiliationResponse>> createInstallAffiliation(
+    public ResponseEntity<ApiResponse<OrganizationDtos.InstallAffiliationResponse>> createInstallAffiliation(
             @PathVariable UUID id,
             @AuthenticationPrincipal Jwt jwt,
-            @Valid @RequestBody com.homecare.provider.organization.dto.OrganizationDtos.CreateInstallAffiliationRequest request,
+            @Valid @RequestBody OrganizationDtos.CreateInstallAffiliationRequest request,
             HttpServletRequest httpRequest) {
         boolean isAdmin = SupabaseJwtConverterSupport.hasAnyRoleOrPermission(
                 jwt, new String[]{RbacConstants.ROLE_ADMIN}, RbacConstants.PERM_ORGANIZATION_REVIEW, RbacConstants.PERM_ADMIN_ALL);

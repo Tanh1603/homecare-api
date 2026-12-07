@@ -136,6 +136,6 @@ class CommerceInstallationRabbitConfiguration {
             TopicExchange domainEventsExchange) {
         return BindingBuilder.bind(commerceInstallationQueue)
                 .to(domainEventsExchange)
-                .with(com.homecare.common.event.DomainEventContracts.ORDER_LINE_DELIVERED);
+                .with(DomainEventContracts.ORDER_LINE_DELIVERED);
     }
 }

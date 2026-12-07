@@ -15,6 +15,7 @@ import jakarta.validation.constraints.Size;
 import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.NoArgsConstructor;
+import com.homecare.provider.organization.entity.OrganizationAppealEntity;
 
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class OrganizationDtos {
@@ -176,7 +177,7 @@ public final class OrganizationDtos {
             String reviewNote,
             Instant reviewedAt) {
         public static OrganizationAppealResponse from(
-                com.homecare.provider.organization.entity.OrganizationAppealEntity e) {
+                OrganizationAppealEntity e) {
             return new OrganizationAppealResponse(
                     e.getId(), e.getOrganizationId(), e.getEnforcementId(), e.getAttemptNumber(),
                     e.getAppealReason(), e.getEvidenceRefs(), e.getSubmittedBy(), e.getSubmittedAt(),

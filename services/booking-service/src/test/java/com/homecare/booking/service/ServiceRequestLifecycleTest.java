@@ -42,6 +42,9 @@ import com.homecare.booking.service.ServiceRequestService.ServiceRequestResponse
 import com.homecare.common.error.DomainException;
 import com.homecare.common.security.AccessMode;
 import com.homecare.common.security.ActorContext;
+import com.homecare.booking.dto.BookingDtos;
+import com.homecare.booking.entity.BookingPurpose;
+import com.homecare.common.security.RbacConstants;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -120,7 +123,7 @@ class ServiceRequestLifecycleTest {
     void fixedBookingUsesCatalogPriceAtRequestTime() {
         UUID provider = UUID.randomUUID();
         UUID offering = UUID.randomUUID();
-        when(providerGrpcClient.verifyOffering(offering)).thenReturn(com.homecare.provider.v1.VerifyOfferingResponse
+        when(providerGrpcClient.verifyOffering(offering)).thenReturn(VerifyOfferingResponse
                 .newBuilder().setActive(true).setProviderId(provider.toString()).setPriceType("FIXED")
                 .setBasePrice(225_000L).build());
         var request = createRequestWithSavedAddress("fixed-customer", "Khách hàng",
@@ -313,7 +316,7 @@ class ServiceRequestLifecycleTest {
         when(householdClient.verifyDeviceOrFallback(deviceId, "replacement-customer", "AC"))
                 .thenReturn("AC");
         when(providerGrpcClient.verifyOffering(offeringId)).thenReturn(
-                com.homecare.provider.v1.VerifyOfferingResponse.newBuilder()
+                VerifyOfferingResponse.newBuilder()
                         .setActive(true)
                         .setProviderId(providerId.toString())
                         .setPriceType("FIXED")
@@ -334,7 +337,7 @@ class ServiceRequestLifecycleTest {
         assertThat(savedRequest.getOrderLineId()).isEqualTo(orderLineId);
 
         BookingEntity booking = serviceRequestService.createLinkedBooking(
-                savedRequest, providerId, com.homecare.booking.entity.BookingPurpose.REPLACEMENT,
+                savedRequest, providerId, BookingPurpose.REPLACEMENT,
                 250_000L, Instant.now());
         BookingEntity savedBooking = bookingRepository.findById(booking.getId()).orElseThrow();
         assertThat(savedBooking.getOrderLineId()).isEqualTo(orderLineId);
@@ -348,7 +351,7 @@ class ServiceRequestLifecycleTest {
         UUID highFeeOfferingId = UUID.randomUUID();
         UUID offeringId = UUID.randomUUID();
         when(providerGrpcClient.verifyOffering(highFeeOfferingId)).thenReturn(
-                com.homecare.provider.v1.VerifyOfferingResponse.newBuilder()
+                VerifyOfferingResponse.newBuilder()
                         .setActive(true)
                         .setProviderId(providerId.toString())
                         .setPriceType("QUOTE_REQUIRED")
@@ -356,7 +359,7 @@ class ServiceRequestLifecycleTest {
                         .setInspectionFeePolicy("CREDIT_FULL")
                         .build());
         when(providerGrpcClient.verifyOffering(offeringId)).thenReturn(
-                com.homecare.provider.v1.VerifyOfferingResponse.newBuilder()
+                VerifyOfferingResponse.newBuilder()
                         .setActive(true)
                         .setProviderId(providerId.toString())
                         .setPriceType("QUOTE_REQUIRED")
@@ -633,7 +636,7 @@ class ServiceRequestLifecycleTest {
         UUID fallbackOfferingId = UUID.randomUUID();
 
         when(providerGrpcClient.verifyOffering(offeringId)).thenReturn(
-                com.homecare.provider.v1.VerifyOfferingResponse.newBuilder()
+                VerifyOfferingResponse.newBuilder()
                         .setActive(true)
                         .setProviderId(providerId.toString())
                         .setPriceType("QUOTE_REQUIRED")
@@ -641,7 +644,7 @@ class ServiceRequestLifecycleTest {
                         .setInspectionFeePolicy("CREDIT_FULL")
                         .build());
         when(providerGrpcClient.verifyOffering(fallbackOfferingId)).thenReturn(
-                com.homecare.provider.v1.VerifyOfferingResponse.newBuilder()
+                VerifyOfferingResponse.newBuilder()
                         .setActive(true)
                         .setProviderId(fallbackProviderId.toString())
                         .setPriceType("QUOTE_REQUIRED")
@@ -710,10 +713,10 @@ class ServiceRequestLifecycleTest {
         BookingEntity diag3 = bookingRepository.findById(booked3.diagnosticBookingId()).orElseThrow();
         bookingLifecycleService.cancelBooking(
                 new ActorContext("p1", AccessMode.ORGANIZATION, providerId, Set.of(), Set.of(),
-                        Set.of("ORG_ADMIN"), Set.of(com.homecare.common.security.RbacConstants.PERM_BOOKING_DISPATCH)),
+                        Set.of("ORG_ADMIN"), Set.of(RbacConstants.PERM_BOOKING_DISPATCH)),
                 diag3.getId(),
                 EtagSupport.format(diag3.getVersion()),
-                new com.homecare.booking.dto.BookingDtos.CancelBookingRequest("Hết thợ khảo sát"));
+                new BookingDtos.CancelBookingRequest("Hết thợ khảo sát"));
 
         ServiceRequestResponse awaitingAlt = serviceRequestRepository.findById(created3.id()).orElseThrow().getStatus().equals("AWAITING_ALTERNATIVE")
                 ? serviceRequestService.getRequest(new ActorContext(customer, AccessMode.PERSONAL, null, Set.of("CUSTOMER"), Set.of(), Set.of(), Set.of()), created3.id())
@@ -735,7 +738,7 @@ class ServiceRequestLifecycleTest {
         UUID providerId = UUID.randomUUID();
         UUID offeringId = UUID.randomUUID();
         when(providerGrpcClient.verifyOffering(offeringId)).thenReturn(
-                com.homecare.provider.v1.VerifyOfferingResponse.newBuilder()
+                VerifyOfferingResponse.newBuilder()
                         .setActive(true)
                         .setProviderId(providerId.toString())
                         .setPriceType("QUOTE_REQUIRED")
@@ -769,10 +772,10 @@ class ServiceRequestLifecycleTest {
                 start.await();
                 bookingLifecycleService.cancelBooking(
                         new ActorContext("p1", AccessMode.ORGANIZATION, providerId, Set.of(), Set.of(),
-                                Set.of("ORG_ADMIN"), Set.of(com.homecare.common.security.RbacConstants.PERM_BOOKING_DISPATCH)),
+                                Set.of("ORG_ADMIN"), Set.of(RbacConstants.PERM_BOOKING_DISPATCH)),
                         diag.getId(),
                         EtagSupport.format(diag.getVersion()),
-                        new com.homecare.booking.dto.BookingDtos.CancelBookingRequest("Hủy lịch song song"));
+                        new BookingDtos.CancelBookingRequest("Hủy lịch song song"));
                 return "BK_OK";
             });
             ready.await(5, java.util.concurrent.TimeUnit.SECONDS);
@@ -813,22 +816,22 @@ class ServiceRequestLifecycleTest {
         UUID fallbackOffering = UUID.randomUUID();
 
         when(providerGrpcClient.verifyOffering(noFeeQuoteOffering)).thenReturn(
-                com.homecare.provider.v1.VerifyOfferingResponse.newBuilder()
+                VerifyOfferingResponse.newBuilder()
                         .setActive(true).setProviderId(providerId.toString())
                         .setPriceType("QUOTE_REQUIRED").setInspectionFee(0L).setInspectionFeePolicy("NO_FEE").build());
         when(providerGrpcClient.verifyOffering(fixedOffering)).thenReturn(
-                com.homecare.provider.v1.VerifyOfferingResponse.newBuilder()
+                VerifyOfferingResponse.newBuilder()
                         .setActive(true).setProviderId(providerId.toString())
                         .setPriceType("FIXED").setBasePrice(350_000L).setInspectionFee(50_000L).setInspectionFeePolicy("CREDIT_FULL").build());
         when(providerGrpcClient.verifyOffering(inactiveOffering)).thenReturn(
-                com.homecare.provider.v1.VerifyOfferingResponse.newBuilder()
+                VerifyOfferingResponse.newBuilder()
                         .setActive(false).setProviderId(providerId.toString()).build());
         when(providerGrpcClient.verifyOffering(mismatchOffering)).thenReturn(
-                com.homecare.provider.v1.VerifyOfferingResponse.newBuilder()
+                VerifyOfferingResponse.newBuilder()
                         .setActive(true).setProviderId(otherProviderId.toString()).build());
         when(providerGrpcClient.verifyOffering(downOffering)).thenThrow(new RuntimeException("gRPC down"));
         when(providerGrpcClient.verifyOffering(fallbackOffering)).thenReturn(
-                com.homecare.provider.v1.VerifyOfferingResponse.newBuilder()
+                VerifyOfferingResponse.newBuilder()
                         .setActive(true).setProviderId(otherProviderId.toString())
                         .setPriceType("QUOTE_REQUIRED").setInspectionFee(90_000L).setInspectionFeePolicy("CREDIT_FULL").build());
 
@@ -890,7 +893,7 @@ class ServiceRequestLifecycleTest {
         UUID providerId = UUID.randomUUID();
         UUID offeringId = UUID.randomUUID();
         when(providerGrpcClient.verifyOffering(offeringId)).thenReturn(
-                com.homecare.provider.v1.VerifyOfferingResponse.newBuilder()
+                VerifyOfferingResponse.newBuilder()
                         .setActive(true)
                         .setProviderId(providerId.toString())
                         .setPriceType("QUOTE_REQUIRED")
@@ -943,7 +946,7 @@ class ServiceRequestLifecycleTest {
         UUID offeringId = UUID.randomUUID();
 
         when(providerGrpcClient.getServiceCategory("INACTIVE_CAT")).thenReturn(
-                com.homecare.provider.v1.GetServiceCategoryResponse.newBuilder()
+                GetServiceCategoryResponse.newBuilder()
                         .setFound(true)
                         .setCode("INACTIVE_CAT")
                         .setName("Danh mục tạm ngưng")
@@ -979,7 +982,7 @@ class ServiceRequestLifecycleTest {
         assertThat(warrantyReq.status()).isEqualTo("AWAITING_PROVIDER");
 
         when(providerGrpcClient.getServiceCategory("CUSTOM_MAINT")).thenReturn(
-                com.homecare.provider.v1.GetServiceCategoryResponse.newBuilder()
+                GetServiceCategoryResponse.newBuilder()
                         .setFound(true)
                         .setCode("CUSTOM_MAINT")
                         .setName("Bảo dưỡng đặc biệt")
@@ -989,7 +992,7 @@ class ServiceRequestLifecycleTest {
                         .setDefaultWorkmanshipDays(0)
                         .build());
         when(providerGrpcClient.verifyOffering(offeringId)).thenReturn(
-                com.homecare.provider.v1.VerifyOfferingResponse.newBuilder()
+                VerifyOfferingResponse.newBuilder()
                         .setActive(true)
                         .setProviderId(providerId.toString())
                         .setCategory("CUSTOM_MAINT")
@@ -1028,7 +1031,7 @@ class ServiceRequestLifecycleTest {
 
         // Category is deactivated mid-flight: fallback offering selection is blocked, but accepting the SENT quote succeeds
         when(providerGrpcClient.getServiceCategory("CUSTOM_MAINT")).thenReturn(
-                com.homecare.provider.v1.GetServiceCategoryResponse.newBuilder()
+                GetServiceCategoryResponse.newBuilder()
                         .setFound(true)
                         .setCode("CUSTOM_MAINT")
                         .setName("Bảo dưỡng đặc biệt")
@@ -1118,7 +1121,7 @@ class ServiceRequestLifecycleTest {
 
         // adjustScope selecting a provider on an inactive category must also fail CONFLICT
         when(providerGrpcClient.getServiceCategory("PLUMBING")).thenReturn(
-                com.homecare.provider.v1.GetServiceCategoryResponse.newBuilder()
+                GetServiceCategoryResponse.newBuilder()
                         .setFound(true)
                         .setCode("PLUMBING")
                         .setActive(false)

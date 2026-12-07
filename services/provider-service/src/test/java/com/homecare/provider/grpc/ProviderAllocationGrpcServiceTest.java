@@ -32,6 +32,10 @@ import io.grpc.Metadata;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import io.grpc.stub.StreamObserver;
+import com.homecare.provider.repository.CredentialTypeRepository;
+import com.homecare.provider.service.ProviderDomainService;
+import com.homecare.provider.v1.GetServiceCategoryRequest;
+import com.homecare.provider.v1.GetServiceCategoryResponse;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -44,10 +48,10 @@ class ProviderAllocationGrpcServiceTest {
     private CredentialRepository credentialRepository;
 
     @Autowired
-    private com.homecare.provider.service.ProviderDomainService providerDomainService;
+    private ProviderDomainService providerDomainService;
 
     @Autowired
-    private com.homecare.provider.repository.CredentialTypeRepository credentialTypeRepository;
+    private CredentialTypeRepository credentialTypeRepository;
 
     @Autowired
     private WorkloadAuthServerInterceptor workloadAuthServerInterceptor;
@@ -107,14 +111,14 @@ class ProviderAllocationGrpcServiceTest {
         assertThat(verifyHolder[0].getBasePrice()).isEqualTo(250_000L);
         assertThat(verifyHolder[0].getInspectionFee()).isEqualTo(0L);
 
-        final com.homecare.provider.v1.GetServiceCategoryResponse[] catHolder = new com.homecare.provider.v1.GetServiceCategoryResponse[1];
+        final GetServiceCategoryResponse[] catHolder = new GetServiceCategoryResponse[1];
         grpcService.getServiceCategory(
-                com.homecare.provider.v1.GetServiceCategoryRequest.newBuilder()
+                GetServiceCategoryRequest.newBuilder()
                         .setCode("AC_REPAIR_INSTALL")
                         .build(),
                 new StreamObserver<>() {
                     @Override
-                    public void onNext(com.homecare.provider.v1.GetServiceCategoryResponse value) {
+                    public void onNext(GetServiceCategoryResponse value) {
                         catHolder[0] = value;
                     }
 

@@ -52,6 +52,7 @@ import com.homecare.common.web.PageResponse;
 
 import lombok.RequiredArgsConstructor;
 import tools.jackson.databind.ObjectMapper;
+import com.homecare.common.security.RbacConstants;
 
 /**
  * Independent Dispute aggregate service (D-07, D-11.4, D-27, D-30).
@@ -297,7 +298,7 @@ public class DisputeService {
         if (actor.mode() != AccessMode.ORGANIZATION
                 || actor.organizationId() == null
                 || !actor.organizationId().equals(dispute.getProviderId())
-                || !actor.hasOrgPermission(com.homecare.common.security.RbacConstants.PERM_BOOKING_DISPATCH)) {
+                || !actor.hasOrgPermission(RbacConstants.PERM_BOOKING_DISPATCH)) {
             throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN, "Only authorized organization dispatchers of the assigned provider can respond.");
         }
         EtagSupport.verifyIfMatch(ifMatch, dispute.getVersion());

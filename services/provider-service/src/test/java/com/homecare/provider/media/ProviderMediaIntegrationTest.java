@@ -56,6 +56,7 @@ import com.homecare.provider.service.CredentialService.UpsertCredentialRequest;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import tools.jackson.databind.ObjectMapper;
+import com.homecare.provider.organization.service.SupabaseRoleClient;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -98,7 +99,7 @@ class ProviderMediaIntegrationTest {
     private HomecareSecurityProperties securityProperties;
 
     @MockitoBean
-    private com.homecare.provider.organization.service.SupabaseRoleClient supabaseRoleClient;
+    private SupabaseRoleClient supabaseRoleClient;
 
     @Test
     void reservesAndEnqueuesMediaAttachedOutboxAndProtectsImmutableEvidence() {
@@ -338,7 +339,7 @@ class ProviderMediaIntegrationTest {
         // Persist a credential doc with mediaId on Org A and confirm Org B is blocked
         // from cross-org mediaId read
         var docWithMedia = credentialDocumentRepository.saveAndFlush(
-                com.homecare.provider.entity.CredentialDocumentEntity.builder()
+                CredentialDocumentEntity.builder()
                         .id(UUID.randomUUID())
                         .credentialId(credA.id())
                         .mediaId(mediaA)

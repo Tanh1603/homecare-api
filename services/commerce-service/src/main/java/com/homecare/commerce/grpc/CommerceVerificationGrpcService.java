@@ -3,6 +3,8 @@ package com.homecare.commerce.grpc;
 import java.util.UUID;
 
 import com.homecare.commerce.service.CommerceDomainService;
+import com.homecare.commerce.service.CommerceDomainService.ClaimPartsCommand;
+import com.homecare.commerce.service.CommerceDomainService.ReleasePartsCommand;
 import com.homecare.commerce.v1.ClaimInstallationEntitlementRequest;
 import com.homecare.commerce.v1.ClaimInstallationEntitlementResponse;
 import com.homecare.commerce.v1.ClaimPartsOrderLineRequest;
@@ -145,14 +147,16 @@ public class CommerceVerificationGrpcService extends CommerceVerificationService
             ClaimPartsOrderLineRequest request,
             StreamObserver<ClaimPartsOrderLineResponse> responseObserver) {
         try {
-            var res = domainService.claimPartsOrderLine(
-                    parseUuidOrNull(request.getOrderLineId()),
-                    request.getCustomerProfileId(),
-                    parseUuidOrNull(request.getTargetDeviceId()),
-                    request.getQuantity(),
-                    parseUuidOrNull(request.getBookingId()),
-                    request.getClaimOperationId(),
-                    parseUuidOrNull(request.getExpectedProductId()));
+            var res = domainService.claimPartsOrderLine(ClaimPartsCommand.builder()
+                    .orderLineId(parseUuidOrNull(request.getOrderLineId()))
+                    .customerProfileId(request.getCustomerProfileId())
+                    .targetDeviceId(parseUuidOrNull(request.getTargetDeviceId()))
+                    .quantity(request.getQuantity())
+                    .bookingId(parseUuidOrNull(request.getBookingId()))
+                    .claimOperationId(request.getClaimOperationId())
+                    .expectedProductId(parseUuidOrNull(request.getExpectedProductId()))
+                    .attemptToken(request.getAttemptToken())
+                    .build());
             responseObserver.onNext(ClaimPartsOrderLineResponse.newBuilder()
                     .setClaimed(res.claimed())
                     .setReason(nonNull(res.reason()))
@@ -176,14 +180,17 @@ public class CommerceVerificationGrpcService extends CommerceVerificationService
             ReleasePartsOrderLineRequest request,
             StreamObserver<ReleasePartsOrderLineResponse> responseObserver) {
         try {
-            var res = domainService.releasePartsOrderLine(
-                    parseUuidOrNull(request.getOrderLineId()),
-                    request.getClaimOperationId(),
-                    request.getReason());
+            var res = domainService.releasePartsOrderLine(ReleasePartsCommand.builder()
+                    .orderLineId(parseUuidOrNull(request.getOrderLineId()))
+                    .claimOperationId(request.getClaimOperationId())
+                    .reason(request.getReason())
+                    .expectedAttemptToken(request.getExpectedAttemptToken())
+                    .build());
             responseObserver.onNext(ReleasePartsOrderLineResponse.newBuilder()
                     .setReleased(res.released())
                     .setReason(nonNull(res.reason()))
                     .setRemainingQuantity(res.remainingQuantity())
+                    .setOutcome(res.outcome() != null ? res.outcome().name() : "")
                     .build());
             responseObserver.onCompleted();
         } catch (Exception e) {

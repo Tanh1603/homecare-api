@@ -41,6 +41,8 @@ import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import net.devh.boot.grpc.server.service.GrpcService;
+import com.homecare.provider.v1.VerifyInstallProviderAffiliationRequest;
+import com.homecare.provider.v1.VerifyInstallProviderAffiliationResponse;
 
 @GrpcService
 @RequiredArgsConstructor
@@ -384,12 +386,12 @@ public class ProviderAllocationGrpcService extends ProviderAllocationServiceGrpc
 
     @Override
     public void verifyInstallProviderAffiliation(
-            com.homecare.provider.v1.VerifyInstallProviderAffiliationRequest request,
-            StreamObserver<com.homecare.provider.v1.VerifyInstallProviderAffiliationResponse> responseObserver) {
+            VerifyInstallProviderAffiliationRequest request,
+            StreamObserver<VerifyInstallProviderAffiliationResponse> responseObserver) {
         UUID merchantOrgId = parseUuidOrNull(request.getMerchantOrgId());
         UUID installProviderId = parseUuidOrNull(request.getInstallProviderId());
         var serviceOrgId = organizationService.verifyInstallAffiliation(merchantOrgId, installProviderId);
-        responseObserver.onNext(com.homecare.provider.v1.VerifyInstallProviderAffiliationResponse.newBuilder()
+        responseObserver.onNext(VerifyInstallProviderAffiliationResponse.newBuilder()
                 .setAffiliated(serviceOrgId.isPresent())
                 .setServiceOrgId(serviceOrgId.map(UUID::toString).orElse(""))
                 .build());

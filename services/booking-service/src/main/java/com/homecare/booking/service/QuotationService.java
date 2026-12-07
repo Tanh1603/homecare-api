@@ -50,6 +50,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import tools.jackson.databind.ObjectMapper;
+import com.homecare.provider.v1.GetServiceCategoryResponse;
+import com.homecare.provider.v1.VerifyOfferingResponse;
 
 @Slf4j
 @Service
@@ -830,7 +832,7 @@ public class QuotationService {
                 ? providerGrpcClientProvider.getIfAvailable()
                 : null;
         if (grpc != null && booking.getServiceId() != null) {
-            com.homecare.provider.v1.VerifyOfferingResponse offering;
+            VerifyOfferingResponse offering;
             try {
                 offering = grpc.verifyOffering(booking.getServiceId());
             } catch (DomainException ex) {
@@ -847,7 +849,7 @@ public class QuotationService {
         if (booking.getDeviceType() != null && !booking.getDeviceType().isBlank()) {
             String deviceType = booking.getDeviceType().trim();
             if (grpc != null) {
-                com.homecare.provider.v1.GetServiceCategoryResponse cat;
+                GetServiceCategoryResponse cat;
                 try {
                     cat = grpc.getServiceCategory(deviceType);
                 } catch (DomainException ex) {
@@ -871,7 +873,7 @@ public class QuotationService {
                 ? providerGrpcClientProvider.getIfAvailable()
                 : null;
         if (authoritative && grpc != null && serviceCategory != null && !serviceCategory.isBlank()) {
-            com.homecare.provider.v1.GetServiceCategoryResponse cat;
+            GetServiceCategoryResponse cat;
             try {
                 cat = grpc.getServiceCategory(serviceCategory);
             } catch (DomainException ex) {

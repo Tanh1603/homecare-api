@@ -26,6 +26,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import reactor.core.publisher.Mono;
 import tools.jackson.databind.ObjectMapper;
+import com.homecare.gateway.config.GatewayErrorHandlers;
 
 class TokenBlacklistFilterTest {
 
@@ -41,7 +42,7 @@ class TokenBlacklistFilterTest {
         objectMapper = new ObjectMapper();
         chain = mock(GatewayFilterChain.class);
         when(chain.filter(any())).thenReturn(Mono.empty());
-        filter = new TokenBlacklistFilter(redisTemplate, new com.homecare.gateway.config.GatewayErrorHandlers(objectMapper));
+        filter = new TokenBlacklistFilter(redisTemplate, new GatewayErrorHandlers(objectMapper));
     }
 
     @Test

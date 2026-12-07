@@ -41,6 +41,9 @@ public class PartsClaimOperationEntity {
     @Column(nullable = false, length = 24)
     private String status;
 
+    @Column(name = "last_attempt_token", length = 64)
+    private String lastAttemptToken;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 

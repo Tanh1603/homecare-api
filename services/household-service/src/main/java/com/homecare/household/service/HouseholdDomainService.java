@@ -84,6 +84,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.homecare.household.client.HouseholdMediaAdapter;
 
 @Service
 @RequiredArgsConstructor
@@ -107,7 +108,7 @@ public class HouseholdDomainService {
     private final AddressBookService addressBookService;
     private final BookingUsageGrpcClient bookingUsageGrpcClient;
     private final HouseholdAccessPolicy accessPolicy;
-    private final com.homecare.household.client.HouseholdMediaAdapter householdMediaAdapter;
+    private final HouseholdMediaAdapter householdMediaAdapter;
     private final ObjectMapper objectMapper;
     private final Clock clock;
 

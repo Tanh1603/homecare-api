@@ -52,6 +52,8 @@ import com.homecare.common.security.ActorContext;
 import com.homecare.common.security.RbacConstants;
 import com.homecare.common.storage.MediaPurpose;
 import com.homecare.common.web.EtagSupport;
+import com.homecare.booking.dto.BookingDtos;
+import com.homecare.provider.v1.AllocateTechnicianResponse;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -300,7 +302,7 @@ class ExecutionAcceptanceDisputeFeature4Test {
         BookingEntity unallocated = bookingRepository.saveAndFlush(booking);
 
         when(providerGrpcClient.assignTechnician(any(), any(), any(), any(), any(), any(), any(), any()))
-                .thenReturn(com.homecare.provider.v1.AllocateTechnicianResponse.newBuilder()
+                .thenReturn(AllocateTechnicianResponse.newBuilder()
                         .setAllocated(true)
                         .setTechnicianId(newTechId.toString())
                         .setTechnicianProfileId("tech-g2")
@@ -469,12 +471,12 @@ class ExecutionAcceptanceDisputeFeature4Test {
                 customerActor(customer),
                 reschedBooking.getId(),
                 EtagSupport.format(reschedBooking.getVersion()),
-                new com.homecare.booking.dto.BookingDtos.RescheduleBookingRequest(newStart, newEnd, "Khách bận"));
+                new BookingDtos.RescheduleBookingRequest(newStart, newEnd, "Khách bận"));
         var confRes = lifecycleService.confirmReschedule(
                 orgActor("mgr", providerId),
                 reschedBooking.getId(),
                 EtagSupport.format(reqRes.version()),
-                new com.homecare.booking.dto.BookingDtos.ConfirmRescheduleRequest(true, "Đồng ý đổi"));
+                new BookingDtos.ConfirmRescheduleRequest(true, "Đồng ý đổi"));
         assertThat(outboxRepository.findByStatusOrderByCreatedAtAsc("PENDING"))
                 .anySatisfy(ev -> {
                     assertThat(ev.getAggregateId()).isEqualTo(reschedBooking.getId());
@@ -488,13 +490,13 @@ class ExecutionAcceptanceDisputeFeature4Test {
                 orgActor("mgr", providerId),
                 reschedBooking.getId(),
                 EtagSupport.format(confRes.version()),
-                new com.homecare.booking.dto.BookingDtos.RescheduleBookingRequest(
+                new BookingDtos.RescheduleBookingRequest(
                         newStart.plus(1, ChronoUnit.DAYS), newEnd.plus(1, ChronoUnit.DAYS), "Đổi lại"));
         lifecycleService.confirmReschedule(
                 customerActor(customer),
                 reschedBooking.getId(),
                 EtagSupport.format(req2.version()),
-                new com.homecare.booking.dto.BookingDtos.ConfirmRescheduleRequest(false, "Không tiện"));
+                new BookingDtos.ConfirmRescheduleRequest(false, "Không tiện"));
         assertThat(outboxRepository.findByStatusOrderByCreatedAtAsc("PENDING"))
                 .anySatisfy(ev -> {
                     assertThat(ev.getAggregateId()).isEqualTo(reschedBooking.getId());
@@ -515,12 +517,12 @@ class ExecutionAcceptanceDisputeFeature4Test {
         BookingEntity b1 = seedBooking(customer, providerId, tech, BookingStatus.ASSIGNED.name());
         var first = lifecycleService.requestReschedule(
                 customerActor(customer), b1.getId(), EtagSupport.format(b1.getVersion()),
-                new com.homecare.booking.dto.BookingDtos.RescheduleBookingRequest(futureStart, futureEnd, "Lần 1"));
+                new BookingDtos.RescheduleBookingRequest(futureStart, futureEnd, "Lần 1"));
 
         // Second request with fresh ETag while proposal is still pending MUST fail with CONFLICT
         assertThatThrownBy(() -> lifecycleService.requestReschedule(
                 orgActor("mgr", providerId), b1.getId(), EtagSupport.format(first.version()),
-                new com.homecare.booking.dto.BookingDtos.RescheduleBookingRequest(
+                new BookingDtos.RescheduleBookingRequest(
                         futureStart.plus(1, ChronoUnit.DAYS), futureEnd.plus(1, ChronoUnit.DAYS), "Ghi đè")))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
@@ -538,14 +540,14 @@ class ExecutionAcceptanceDisputeFeature4Test {
                 start.await();
                 return lifecycleService.requestReschedule(
                         customerActor(customer), raceBooking.getId(), initialEtag,
-                        new com.homecare.booking.dto.BookingDtos.RescheduleBookingRequest(futureStart, futureEnd, "Thread A"));
+                        new BookingDtos.RescheduleBookingRequest(futureStart, futureEnd, "Thread A"));
             });
             var rB = pool.submit(() -> {
                 ready.countDown();
                 start.await();
                 return lifecycleService.requestReschedule(
                         orgActor("mgr", providerId), raceBooking.getId(), initialEtag,
-                        new com.homecare.booking.dto.BookingDtos.RescheduleBookingRequest(
+                        new BookingDtos.RescheduleBookingRequest(
                                 futureStart.plus(3, ChronoUnit.HOURS), futureEnd.plus(3, ChronoUnit.HOURS), "Thread B"));
             });
             ready.await(5, java.util.concurrent.TimeUnit.SECONDS);
@@ -567,19 +569,19 @@ class ExecutionAcceptanceDisputeFeature4Test {
         BookingEntity bCancel = bookingRepository.findById(b1.getId()).orElseThrow();
         var cancelled = lifecycleService.cancelBooking(
                 customerActor(customer), bCancel.getId(), EtagSupport.format(bCancel.getVersion()),
-                new com.homecare.booking.dto.BookingDtos.CancelBookingRequest("Hủy lịch"));
+                new BookingDtos.CancelBookingRequest("Hủy lịch"));
         assertThat(cancelled.pendingRescheduleStart()).isNull();
         assertThat(cancelled.pendingRescheduleBy()).isNull();
         assertThatThrownBy(() -> lifecycleService.confirmReschedule(
                 orgActor("mgr", providerId), bCancel.getId(), EtagSupport.format(cancelled.version()),
-                new com.homecare.booking.dto.BookingDtos.ConfirmRescheduleRequest(true, "Cố duyệt")))
+                new BookingDtos.ConfirmRescheduleRequest(true, "Cố duyệt")))
                 .isInstanceOf(DomainException.class);
 
         // 3. appendWorkUpdate(ARRIVED) clears pending reschedule and blocks confirmation
         BookingEntity bArrived = seedBooking(customer, providerId, tech, BookingStatus.ASSIGNED.name());
         var pArr = lifecycleService.requestReschedule(
                 customerActor(customer), bArrived.getId(), EtagSupport.format(bArrived.getVersion()),
-                new com.homecare.booking.dto.BookingDtos.RescheduleBookingRequest(futureStart, futureEnd, "Đổi trước khi thợ đến"));
+                new BookingDtos.RescheduleBookingRequest(futureStart, futureEnd, "Đổi trước khi thợ đến"));
         var afterArrived = lifecycleService.appendWorkUpdate(
                 techActor(tech), bArrived.getId(), EtagSupport.format(pArr.version()),
                 new CreateWorkUpdateRequest("ARRIVED", "Đã đến nhà khách"));
@@ -596,7 +598,7 @@ class ExecutionAcceptanceDisputeFeature4Test {
         String pastEtag = EtagSupport.format(bPast.getVersion());
         assertThatThrownBy(() -> lifecycleService.confirmReschedule(
                 orgActor("mgr", providerId), pastId, pastEtag,
-                new com.homecare.booking.dto.BookingDtos.ConfirmRescheduleRequest(true, "Duyệt lịch quá khứ")))
+                new BookingDtos.ConfirmRescheduleRequest(true, "Duyệt lịch quá khứ")))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo("VALIDATION_FAILED");
@@ -611,7 +613,7 @@ class ExecutionAcceptanceDisputeFeature4Test {
         String maxedEtag = EtagSupport.format(bMaxed.getVersion());
         assertThatThrownBy(() -> lifecycleService.confirmReschedule(
                 customerActor(customer), maxedId, maxedEtag,
-                new com.homecare.booking.dto.BookingDtos.ConfirmRescheduleRequest(true, "Vượt giới hạn")))
+                new BookingDtos.ConfirmRescheduleRequest(true, "Vượt giới hạn")))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo("CONFLICT");
@@ -635,28 +637,28 @@ class ExecutionAcceptanceDisputeFeature4Test {
         BookingEntity b1 = seedBooking(customer, providerId, tech, BookingStatus.REQUESTED.name());
         lifecycleService.requestReschedule(
                 customerActor(customer), b1.getId(), EtagSupport.format(b1.getVersion()),
-                new com.homecare.booking.dto.BookingDtos.RescheduleBookingRequest(
+                new BookingDtos.RescheduleBookingRequest(
                         futureStart, futureEnd, "Khách đổi lịch"));
 
         // 2. Provider proposes reschedule -> customer confirms
         BookingEntity b2 = seedBooking(customer, providerId, tech, BookingStatus.ASSIGNED.name());
         var p2 = lifecycleService.requestReschedule(
                 orgActor("org-owner-1", providerId), b2.getId(), EtagSupport.format(b2.getVersion()),
-                new com.homecare.booking.dto.BookingDtos.RescheduleBookingRequest(
+                new BookingDtos.RescheduleBookingRequest(
                         futureStart, futureEnd, "Đơn vị đề xuất"));
         lifecycleService.confirmReschedule(
                 customerActor(customer), b2.getId(), EtagSupport.format(p2.version()),
-                new com.homecare.booking.dto.BookingDtos.ConfirmRescheduleRequest(true, "Đồng ý"));
+                new BookingDtos.ConfirmRescheduleRequest(true, "Đồng ý"));
 
         // 3. Provider proposes reschedule -> customer declines
         BookingEntity b3 = seedBooking(customer, providerId, tech, BookingStatus.ASSIGNED.name());
         var p3 = lifecycleService.requestReschedule(
                 orgActor("org-owner-1", providerId), b3.getId(), EtagSupport.format(b3.getVersion()),
-                new com.homecare.booking.dto.BookingDtos.RescheduleBookingRequest(
+                new BookingDtos.RescheduleBookingRequest(
                         futureStart, futureEnd, "Đơn vị đề xuất 2"));
         lifecycleService.confirmReschedule(
                 customerActor(customer), b3.getId(), EtagSupport.format(p3.version()),
-                new com.homecare.booking.dto.BookingDtos.ConfirmRescheduleRequest(false, "Không phù hợp"));
+                new BookingDtos.ConfirmRescheduleRequest(false, "Không phù hợp"));
 
         // Booking transactions must NOT block on gRPC recipient lookup
         verify(providerGrpcClient, never()).listProviderNotificationRecipients(providerId);
@@ -702,7 +704,7 @@ class ExecutionAcceptanceDisputeFeature4Test {
         BookingEntity bRetry = seedBooking(customer, retryProviderId, tech, BookingStatus.REQUESTED.name());
         lifecycleService.requestReschedule(
                 customerActor(customer), bRetry.getId(), EtagSupport.format(bRetry.getVersion()),
-                new com.homecare.booking.dto.BookingDtos.RescheduleBookingRequest(
+                new BookingDtos.RescheduleBookingRequest(
                         futureStart, futureEnd, "Retry test"));
 
         worker.relayPendingEvents();
