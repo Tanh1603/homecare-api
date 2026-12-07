@@ -16,12 +16,18 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import reactor.core.publisher.Mono;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
 
 /** Real Gateway HTTP forwarding; the upstream is a transport fixture, not Supabase/IdP. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -29,7 +35,13 @@ class GatewayRoutingTest {
     private static final AtomicInteger calls = new AtomicInteger();
     private static HttpServer upstream;
     private static KeyPair testRsaKeyPair;
+    @MockitoBean private ReactiveStringRedisTemplate redisTemplate;
     @LocalServerPort private int port;
+
+    @BeforeEach
+    void setUpRedis() {
+        when(redisTemplate.hasKey(anyString())).thenReturn(Mono.just(false));
+    }
 
     @DynamicPropertySource
     static void upstream(DynamicPropertyRegistry properties) throws Exception {

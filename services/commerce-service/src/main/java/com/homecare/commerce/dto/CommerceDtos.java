@@ -277,7 +277,22 @@ public final class CommerceDtos {
             boolean installConsentAccepted,
             boolean installProductReady,
             String installEntitlementStatus,
-            UUID installBookingId) {
+            UUID installBookingId,
+            UUID installOrderLineId) {
+        public OrderResponse(UUID id, String buyerProfileId, String buyerName, UUID merchantId,
+                String shippingAddress, long totalAmount, String status, String paymentStatus,
+                Instant quoteExpiresAt, Long version, Instant createdAt, Instant updatedAt,
+                List<OrderLineResponse> lines, List<PaymentAttemptResponse> paymentAttempts,
+                ShippingAddressSnapshotResponse shippingAddressSnapshot,
+                UUID installOfferingId, UUID installProviderId, long installAmount,
+                boolean installConsentAccepted, boolean installProductReady,
+                String installEntitlementStatus, UUID installBookingId) {
+            this(id, buyerProfileId, buyerName, merchantId, shippingAddress, totalAmount, status, paymentStatus,
+                    quoteExpiresAt, version, createdAt, updatedAt, lines, paymentAttempts, shippingAddressSnapshot,
+                    installOfferingId, installProviderId, installAmount, installConsentAccepted,
+                    installProductReady, installEntitlementStatus, installBookingId, null);
+        }
+
         public OrderResponse(UUID id, String buyerProfileId, String buyerName, UUID merchantId,
                 String shippingAddress, long totalAmount, String status, String paymentStatus,
                 Instant quoteExpiresAt, Long version, Instant createdAt, Instant updatedAt,
@@ -285,7 +300,7 @@ public final class CommerceDtos {
                 ShippingAddressSnapshotResponse shippingAddressSnapshot) {
             this(id, buyerProfileId, buyerName, merchantId, shippingAddress, totalAmount, status, paymentStatus,
                     quoteExpiresAt, version, createdAt, updatedAt, lines, paymentAttempts, shippingAddressSnapshot,
-                    null, null, 0L, false, false, null, null);
+                    null, null, 0L, false, false, null, null, null);
         }
 
         public OrderResponse(UUID id, String buyerProfileId, String buyerName, UUID merchantId,
@@ -294,7 +309,7 @@ public final class CommerceDtos {
                 List<OrderLineResponse> lines, List<PaymentAttemptResponse> paymentAttempts) {
             this(id, buyerProfileId, buyerName, merchantId, shippingAddress, totalAmount, status, paymentStatus,
                     quoteExpiresAt, version, createdAt, updatedAt, lines, paymentAttempts, null,
-                    null, null, 0L, false, false, null, null);
+                    null, null, 0L, false, false, null, null, null);
         }
 
         public OrderResponse(UUID id, String buyerProfileId, UUID merchantId, String shippingAddress,
@@ -303,7 +318,7 @@ public final class CommerceDtos {
                 List<PaymentAttemptResponse> paymentAttempts) {
             this(id, buyerProfileId, null, merchantId, shippingAddress, totalAmount, status, paymentStatus,
                     quoteExpiresAt, version, createdAt, updatedAt, lines, paymentAttempts, null,
-                    null, null, 0L, false, false, null, null);
+                    null, null, 0L, false, false, null, null, null);
         }
     }
 
