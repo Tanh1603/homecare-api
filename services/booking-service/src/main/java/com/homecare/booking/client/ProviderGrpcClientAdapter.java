@@ -253,10 +253,6 @@ public class ProviderGrpcClientAdapter implements OrganizationMembershipVerifier
         }
     }
 
-    public boolean verifyOrganizationMembership(UUID organizationId, String userId) {
-        return verify(organizationId, userId).active();
-    }
-
     public AllocateTechnicianResponse assignTechnician(UUID bookingId, UUID serviceId, String deviceType,
             Instant start, Instant end, UUID providerId, UUID technicianId) {
         return assignTechnician(UUID.randomUUID(), bookingId, serviceId, deviceType, start, end, providerId, technicianId);

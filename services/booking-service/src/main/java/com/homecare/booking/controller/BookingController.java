@@ -23,6 +23,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import com.homecare.booking.client.ProviderGrpcClientAdapter;
 import com.homecare.booking.dto.BookingDtos.ApproveExtraCostRequest;
+import com.homecare.booking.dto.BookingDtos.AssignRequest;
 import com.homecare.booking.dto.BookingDtos.AvailabilityPreviewRequest;
 import com.homecare.booking.dto.BookingDtos.AvailabilityPreviewResponse;
 import com.homecare.booking.dto.BookingDtos.BookingResponse;
@@ -31,6 +32,7 @@ import com.homecare.booking.dto.BookingDtos.ConfirmRescheduleRequest;
 import com.homecare.booking.dto.BookingDtos.CreateBookingRequest;
 import com.homecare.booking.dto.BookingDtos.CreateWorkUpdateRequest;
 import com.homecare.booking.dto.BookingDtos.IssueMediaUrlResponse;
+import com.homecare.booking.dto.BookingDtos.LinkDeviceRequest;
 import com.homecare.booking.dto.BookingDtos.ReportNoShowRequest;
 import com.homecare.booking.dto.BookingDtos.RescheduleBookingRequest;
 import com.homecare.booking.dto.BookingDtos.WorkEvidenceResponse;
@@ -64,7 +66,6 @@ import com.homecare.common.web.servlet.ServletApiResponseFactory;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotNull;
 import lombok.RequiredArgsConstructor;
 
 @RestController
@@ -195,12 +196,6 @@ public class BookingController {
                 .body(responseFactory.ok(ApiMessages.CANCELLED, updated, httpRequest));
     }
 
-    public record AssignRequest(@NotNull UUID technicianId, String reason) {
-        public AssignRequest(UUID technicianId) {
-            this(technicianId, null);
-        }
-    }
-
     @PostMapping("/{bookingId}/assign")
     public ResponseEntity<ApiResponse<BookingResponse>> assign(@PathVariable UUID bookingId, @AuthenticationPrincipal Jwt jwt,
             @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
@@ -258,8 +253,6 @@ public class BookingController {
                 .header(HttpHeaders.ETAG, EtagSupport.format(updated.version()))
                 .body(responseFactory.ok(ApiMessages.UPDATED, updated, httpRequest));
     }
-
-    public record LinkDeviceRequest(@NotNull UUID deviceId) {}
 
     @PostMapping("/{bookingId}/link-device")
     public ResponseEntity<ApiResponse<BookingResponse>> linkDevice(

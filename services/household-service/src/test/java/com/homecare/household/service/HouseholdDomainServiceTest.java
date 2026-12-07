@@ -11,6 +11,7 @@ import com.homecare.common.domain.EntityStatus;
 import com.homecare.common.error.DomainException;
 import com.homecare.common.security.AccessMode;
 import com.homecare.common.security.ActorContext;
+import com.homecare.common.security.OrgRolePermissionMapper;
 import com.homecare.common.security.RbacConstants;
 import com.homecare.common.security.VerifiedMembership;
 import com.homecare.common.web.EtagSupport;
@@ -256,13 +257,16 @@ class HouseholdDomainServiceTest {
         assertThat(careRecords.getFirst().serviceCategoryCode()).isEqualTo("APPLIANCE_REPAIR");
         assertThat(careRecords.getFirst().serviceCategoryName()).isEqualTo("Sửa chữa thiết bị");
 
-        assertThatThrownBy(() -> service.warrantiesPage("spoofing-org-user", orgId, false, true, 1, 20))
+        assertThatThrownBy(() -> service.warrantiesPage(personalActor("spoofing-org-user"), orgId, 1, 20))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("RESOURCE_FORBIDDEN");
+        assertThatThrownBy(() -> service.warrantiesPage(orgTechActor("tech-no-read", orgId), orgId, 1, 20))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo("RESOURCE_FORBIDDEN");
 
-        when(providerOrgClient.verifyOrganizationMembership(orgId, "valid-org-user")).thenReturn(true);
-        assertThat(service.warrantiesPage("valid-org-user", orgId, false, true, 1, 20).items()).hasSize(1);
+        assertThat(service.warrantiesPage(orgStaffActor("valid-org-user", orgId), orgId, 1, 20).items()).hasSize(1);
     }
 
     @Test
@@ -285,7 +289,7 @@ class HouseholdDomainServiceTest {
         assertThat(eligibility.status()).isEqualTo("NOT_STORE_WARRANTY");
 
         // Org operator without org scope sees their own personal warranties
-        var personalPage = service.warrantiesPage(owner, null, false, true, 1, 20);
+        var personalPage = service.warrantiesPage(personalActor(owner), null, 1, 20);
         assertThat(personalPage.items()).extracting(WarrantyResponse::id).contains(manualWarranty.id());
 
         // Auto-activated store warranty cannot be updated or deleted by owner
@@ -690,5 +694,38 @@ class HouseholdDomainServiceTest {
         assertThat(lifecycle.warranties()).hasSizeGreaterThanOrEqualTo(3);
         assertThat(lifecycle.warranties().stream().map(WarrantyResponse::warrantyCategory))
                 .contains("PRODUCT_MANUFACTURER", "WORKMANSHIP", "PARTS");
+    }
+
+    private static ActorContext personalActor(String userId) {
+        return new ActorContext(
+                userId,
+                AccessMode.PERSONAL,
+                null,
+                Set.of(RbacConstants.ROLE_CUSTOMER),
+                Set.of(),
+                Set.of(),
+                Set.of());
+    }
+
+    private static ActorContext orgStaffActor(String userId, UUID orgId) {
+        return new ActorContext(
+                userId,
+                AccessMode.ORGANIZATION,
+                orgId,
+                Set.of(RbacConstants.ROLE_ORGANIZATION),
+                Set.of(),
+                Set.of(RbacConstants.ORG_ROLE_STAFF),
+                OrgRolePermissionMapper.permissionsFor(RbacConstants.ORG_ROLE_STAFF));
+    }
+
+    private static ActorContext orgTechActor(String userId, UUID orgId) {
+        return new ActorContext(
+                userId,
+                AccessMode.ORGANIZATION,
+                orgId,
+                Set.of(RbacConstants.ROLE_ORGANIZATION),
+                Set.of(),
+                Set.of(RbacConstants.ORG_ROLE_TECHNICIAN),
+                OrgRolePermissionMapper.permissionsFor(RbacConstants.ORG_ROLE_TECHNICIAN));
     }
 }

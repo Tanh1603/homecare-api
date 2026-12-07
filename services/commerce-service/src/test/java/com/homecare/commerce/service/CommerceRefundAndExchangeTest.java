@@ -74,7 +74,8 @@ class CommerceRefundAndExchangeTest {
         ipnParams.put("vnp_SecureHash", vnpayStrategy.signParamsForTest(ipnParams));
         assertThat(service.handleVnpayIpn(ipnParams).get("RspCode")).isEqualTo("00");
 
-        OrderResponse delivered = service.fulfillOrderLine("admin-1", order.id(), order.lines().getFirst().id());
+        OrderResponse delivered = service.fulfillOrderLine(
+                adminActor("admin-1"), order.id(), order.lines().getFirst().id());
         var lineId = delivered.lines().getFirst().id();
 
         // 1. EXCHANGE is gated off by default
@@ -158,7 +159,8 @@ class CommerceRefundAndExchangeTest {
         ipnParams.put("vnp_SecureHash", vnpayStrategy.signParamsForTest(ipnParams));
         assertThat(service.handleVnpayIpn(ipnParams).get("RspCode")).isEqualTo("00");
 
-        OrderResponse delivered = service.fulfillOrderLine("admin-1", order.id(), order.lines().getFirst().id());
+        OrderResponse delivered = service.fulfillOrderLine(
+                adminActor("admin-1"), order.id(), order.lines().getFirst().id());
         var lineId = delivered.lines().getFirst().id();
         var merchant = merchantRepository.findById(order.merchantId()).orElseThrow();
         ActorContext orgOwner = new ActorContext(
@@ -187,5 +189,16 @@ class CommerceRefundAndExchangeTest {
                 "buyer-cap-1", "Người mua B", order.id(), lineId,
                 new CreateOrderReturnRequest("REFUND", 1, "Vượt số lượng")))
                 .isInstanceOf(DomainException.class);
+    }
+
+    private static ActorContext adminActor(String userId) {
+        return new ActorContext(
+                userId,
+                AccessMode.PERSONAL,
+                null,
+                Set.of(RbacConstants.ROLE_ADMIN),
+                Set.of(),
+                Set.of(),
+                Set.of());
     }
 }

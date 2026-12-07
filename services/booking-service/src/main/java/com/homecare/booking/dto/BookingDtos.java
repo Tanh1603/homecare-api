@@ -113,6 +113,15 @@ public final class BookingDtos {
             String reason) {
     }
 
+    public record AssignRequest(@NotNull UUID technicianId, String reason) {
+        public AssignRequest(UUID technicianId) {
+            this(technicianId, null);
+        }
+    }
+
+    public record LinkDeviceRequest(@NotNull UUID deviceId) {
+    }
+
     public record RescheduleBookingRequest(
             @NotNull Instant preferredStart,
             @NotNull Instant preferredEnd,

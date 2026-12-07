@@ -69,7 +69,8 @@ class BookingPortalTest {
 
     @Test void readOnlyOrganizationMemberCannotDispatch() throws Exception {
         var booking = save("read-only-customer", "REQUESTED");
-        Mockito.when(provider.verifyOrganizationMembership(booking.getProviderId(), "reader")).thenReturn(true);
+        Mockito.when(provider.verify(booking.getProviderId(), "reader"))
+                .thenReturn(VerifiedMembership.of(booking.getProviderId(), "reader", "ORG_TECHNICIAN", true));
         mvc.perform(post("/api/v1/bookings/" + booking.getId() + "/assign")
                 .with(jwt().jwt(j -> j.subject("reader").claim("permissions", List.of("booking:read"))))
                 .header("X-Organization-Id", booking.getProviderId())
