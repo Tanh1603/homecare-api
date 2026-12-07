@@ -101,9 +101,16 @@ class BookingAddressSnapshotTest {
                         106.69));
 
         Instant start = Instant.now().plus(3, ChronoUnit.HOURS);
-        BookingResponse created = service.createBooking("cust-1", new CreateBookingRequest(
-                serviceId, null, "AC", start, start.plus(1, ChronoUnit.HOURS),
-                "Client Fake Address", "note", "STANDARD", null, null, addressId));
+        BookingResponse created = service.createBooking("cust-1", CreateBookingRequest.builder()
+                .serviceId(serviceId)
+                .deviceType("AC")
+                .preferredStart(start)
+                .preferredEnd(start.plus(1, ChronoUnit.HOURS))
+                .address("Client Fake Address")
+                .notes("note")
+                .bookingType("STANDARD")
+                .serviceAddressId(addressId)
+                .build());
 
         assertThat(created.address()).isEqualTo("10 Hai Ba Trung, Phường Tân Định, Thành phố Hồ Chí Minh");
         assertThat(created.addressSnapshot()).isNotNull();
@@ -122,18 +129,32 @@ class BookingAddressSnapshotTest {
                 .thenThrow(new DomainException(BookingErrorCode.HOUSEHOLD_SERVICE_UNAVAILABLE));
 
         Instant start = Instant.now().plus(3, ChronoUnit.HOURS);
-        assertThatThrownBy(() -> service.createBooking("cust-1", new CreateBookingRequest(
-                serviceId, null, "AC", start, start.plus(1, ChronoUnit.HOURS),
-                "Fallback String Should Not Be Used", "note", "STANDARD", null, null, addressId)))
+        assertThatThrownBy(() -> service.createBooking("cust-1", CreateBookingRequest.builder()
+                .serviceId(serviceId)
+                .deviceType("AC")
+                .preferredStart(start)
+                .preferredEnd(start.plus(1, ChronoUnit.HOURS))
+                .address("Fallback String Should Not Be Used")
+                .notes("note")
+                .bookingType("STANDARD")
+                .serviceAddressId(addressId)
+                .build()))
                 .isInstanceOf(DomainException.class)
                 .extracting(e -> ((DomainException) e).errorCode())
                 .isEqualTo(BookingErrorCode.HOUSEHOLD_SERVICE_UNAVAILABLE.name());
 
         doThrow(new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "Service address not found."))
                 .when(householdVerificationClient).resolveUserAddress(addressId, "cust-1");
-        assertThatThrownBy(() -> service.createBooking("cust-1", new CreateBookingRequest(
-                serviceId, null, "AC", start, start.plus(1, ChronoUnit.HOURS),
-                "Fallback String Should Not Be Used", "note", "STANDARD", null, null, addressId)))
+        assertThatThrownBy(() -> service.createBooking("cust-1", CreateBookingRequest.builder()
+                .serviceId(serviceId)
+                .deviceType("AC")
+                .preferredStart(start)
+                .preferredEnd(start.plus(1, ChronoUnit.HOURS))
+                .address("Fallback String Should Not Be Used")
+                .notes("note")
+                .bookingType("STANDARD")
+                .serviceAddressId(addressId)
+                .build()))
                 .isInstanceOf(DomainException.class)
                 .extracting(e -> ((DomainException) e).errorCode())
                 .isEqualTo(CommonErrorCode.RESOURCE_NOT_FOUND.name());
@@ -145,9 +166,14 @@ class BookingAddressSnapshotTest {
     void rejectsNewMarketplaceBookingWithoutSavedAddress() {
         UUID serviceId = stubOfferingAndAllocation();
         Instant start = Instant.now().plus(3, ChronoUnit.HOURS);
-        assertThatThrownBy(() -> service.createBooking("cust-1", new CreateBookingRequest(
-                serviceId, null, "AC", start, start.plus(1, ChronoUnit.HOURS),
-                "Legacy 123 Le Loi", "note")))
+        assertThatThrownBy(() -> service.createBooking("cust-1", CreateBookingRequest.builder()
+                .serviceId(serviceId)
+                .deviceType("AC")
+                .preferredStart(start)
+                .preferredEnd(start.plus(1, ChronoUnit.HOURS))
+                .address("Legacy 123 Le Loi")
+                .notes("note")
+                .build()))
                 .isInstanceOf(DomainException.class)
                 .extracting(e -> ((DomainException) e).errorCode())
                 .isEqualTo(CommonErrorCode.VALIDATION_FAILED.name());
@@ -164,9 +190,16 @@ class BookingAddressSnapshotTest {
                         "10 Hai Ba Trung, Phường Tân Định, Thành phố Hồ Chí Minh", 10.78, 106.69));
 
         Instant start = Instant.now().plus(3, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MICROS);
-        BookingResponse created = service.createBooking("cust-1", new CreateBookingRequest(
-                serviceId, null, "AC", start, start.plus(10, ChronoUnit.MINUTES),
-                "Client address", "note", "STANDARD", null, null, addressId));
+        BookingResponse created = service.createBooking("cust-1", CreateBookingRequest.builder()
+                .serviceId(serviceId)
+                .deviceType("AC")
+                .preferredStart(start)
+                .preferredEnd(start.plus(10, ChronoUnit.MINUTES))
+                .address("Client address")
+                .notes("note")
+                .bookingType("STANDARD")
+                .serviceAddressId(addressId)
+                .build());
 
         assertThat(created.preferredStart()).isEqualTo(start);
         assertThat(created.preferredEnd()).isEqualTo(start.plus(60, ChronoUnit.MINUTES));
@@ -185,9 +218,15 @@ class BookingAddressSnapshotTest {
                         "10 Hai Ba Trung, Phường Tân Định, Thành phố Hồ Chí Minh", 10.78, 106.69));
         long countBefore = bookingRepository.count();
 
-        assertThatThrownBy(() -> service.createBooking("cust-1", new CreateBookingRequest(
-                serviceId, null, "AC", Instant.now().plus(3, ChronoUnit.HOURS), null,
-                "Client address", "note", "STANDARD", null, null, addressId)))
+        assertThatThrownBy(() -> service.createBooking("cust-1", CreateBookingRequest.builder()
+                .serviceId(serviceId)
+                .deviceType("AC")
+                .preferredStart(Instant.now().plus(3, ChronoUnit.HOURS))
+                .address("Client address")
+                .notes("note")
+                .bookingType("STANDARD")
+                .serviceAddressId(addressId)
+                .build()))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo(CommonErrorCode.VALIDATION_FAILED.name());
@@ -214,9 +253,15 @@ class BookingAddressSnapshotTest {
                         .build());
         long countBefore = bookingRepository.count();
 
-        assertThatThrownBy(() -> service.createBooking("cust-1", new CreateBookingRequest(
-                serviceId, null, "AC", Instant.now().plus(3, ChronoUnit.HOURS), null,
-                "Client address", "note", "STANDARD", null, null, addressId)))
+        assertThatThrownBy(() -> service.createBooking("cust-1", CreateBookingRequest.builder()
+                .serviceId(serviceId)
+                .deviceType("AC")
+                .preferredStart(Instant.now().plus(3, ChronoUnit.HOURS))
+                .address("Client address")
+                .notes("note")
+                .bookingType("STANDARD")
+                .serviceAddressId(addressId)
+                .build()))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo("OUTSIDE_COVERAGE");
@@ -242,9 +287,15 @@ class BookingAddressSnapshotTest {
                         .build());
         long countBefore = bookingRepository.count();
 
-        assertThatThrownBy(() -> service.createBooking("cust-1", new CreateBookingRequest(
-                serviceId, null, "AC", Instant.now().plus(3, ChronoUnit.HOURS), null,
-                "Client address", "note", "STANDARD", null, null, addressId)))
+        assertThatThrownBy(() -> service.createBooking("cust-1", CreateBookingRequest.builder()
+                .serviceId(serviceId)
+                .deviceType("AC")
+                .preferredStart(Instant.now().plus(3, ChronoUnit.HOURS))
+                .address("Client address")
+                .notes("note")
+                .bookingType("STANDARD")
+                .serviceAddressId(addressId)
+                .build()))
                 .isInstanceOf(DomainException.class)
                 .extracting(e -> ((DomainException) e).errorCode())
                 .isEqualTo(BookingErrorCode.SERVICE_NOT_AVAILABLE.name());

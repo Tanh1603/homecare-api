@@ -12,12 +12,14 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import lombok.AccessLevel;
+import lombok.Builder;
+import lombok.NoArgsConstructor;
 
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class OrganizationDtos {
 
-    private OrganizationDtos() {
-    }
-
+    @Builder
     public record RegisterOrganizationRequest(
             @NotBlank String name,
             @NotNull OrganizationType type,
@@ -27,30 +29,7 @@ public final class OrganizationDtos {
             @NotBlank String city,
             String address,
             String description,
-            @NotBlank String identityEvidenceRefs) {
-        public RegisterOrganizationRequest(
-                String name,
-                OrganizationType type,
-                LegalEntityType legalEntityType,
-                String taxCode,
-                String phone,
-                String city,
-                String address,
-                String description) {
-            this(name, type, legalEntityType, taxCode, phone, city, address, description, null);
-        }
-
-        public RegisterOrganizationRequest(
-                String name,
-                OrganizationType type,
-                String taxCode,
-                String phone,
-                String city,
-                String address,
-                String description) {
-            this(name, type, null, taxCode, phone, city, address, description, null);
-        }
-    }
+            @NotBlank String identityEvidenceRefs) {}
 
     public record ResubmitOrganizationRequest(
             @NotBlank @Size(max = 255) String name,
@@ -87,6 +66,7 @@ public final class OrganizationDtos {
             String evidenceRefs) {
     }
 
+    @Builder
     public record OrganizationResponse(
             UUID id,
             String name,
@@ -108,97 +88,7 @@ public final class OrganizationDtos {
             String ownerUserId,
             Long version,
             Instant createdAt,
-            Instant updatedAt) {
-        public OrganizationResponse(
-                UUID id,
-                String name,
-                OrganizationType type,
-                LegalEntityType legalEntityType,
-                OrganizationStatus status,
-                String rejectReason,
-                int resubmitCount,
-                boolean identityVerified,
-                Instant identityVerifiedAt,
-                String identityEvidenceRefs,
-                LegalEntityType pendingLegalEntityUpgrade,
-                String taxCode,
-                String phone,
-                String city,
-                String address,
-                String description,
-                String ownerUserId,
-                Long version,
-                Instant createdAt,
-                Instant updatedAt) {
-            this(id, name, type, legalEntityType, status, rejectReason, resubmitCount,
-                    identityVerified, identityVerifiedAt, identityEvidenceRefs, pendingLegalEntityUpgrade, null,
-                    taxCode, phone, city, address, description, ownerUserId, version, createdAt, updatedAt);
-        }
-
-        public OrganizationResponse(
-                UUID id,
-                String name,
-                OrganizationType type,
-                LegalEntityType legalEntityType,
-                OrganizationStatus status,
-                String rejectReason,
-                int resubmitCount,
-                boolean identityVerified,
-                Instant identityVerifiedAt,
-                LegalEntityType pendingLegalEntityUpgrade,
-                String taxCode,
-                String phone,
-                String city,
-                String address,
-                String description,
-                String ownerUserId,
-                Long version,
-                Instant createdAt,
-                Instant updatedAt) {
-            this(id, name, type, legalEntityType, status, rejectReason, resubmitCount,
-                    identityVerified, identityVerifiedAt, null, pendingLegalEntityUpgrade, null,
-                    taxCode, phone, city, address, description, ownerUserId, version, createdAt, updatedAt);
-        }
-
-        public OrganizationResponse(
-                UUID id,
-                String name,
-                OrganizationType type,
-                LegalEntityType legalEntityType,
-                OrganizationStatus status,
-                String rejectReason,
-                String taxCode,
-                String phone,
-                String city,
-                String address,
-                String description,
-                String ownerUserId,
-                Long version,
-                Instant createdAt,
-                Instant updatedAt) {
-            this(id, name, type, legalEntityType, status, rejectReason, 0, false, null, null, null, null,
-                    taxCode, phone, city, address, description, ownerUserId, version, createdAt, updatedAt);
-        }
-
-        public OrganizationResponse(
-                UUID id,
-                String name,
-                OrganizationType type,
-                OrganizationStatus status,
-                String rejectReason,
-                String taxCode,
-                String phone,
-                String city,
-                String address,
-                String description,
-                String ownerUserId,
-                Long version,
-                Instant createdAt,
-                Instant updatedAt) {
-            this(id, name, type, null, status, rejectReason, 0, false, null, null, null, null,
-                    taxCode, phone, city, address, description, ownerUserId, version, createdAt, updatedAt);
-        }
-    }
+            Instant updatedAt) {}
 
     public record PresignEvidenceUploadRequest(
             @NotBlank @Size(max = 255) String fileName,
@@ -225,20 +115,7 @@ public final class OrganizationDtos {
             String rejectReason,
             OrgRole role,
             String memberStatus,
-            Instant joinedAt) {
-        public MyOrganizationMembershipResponse(
-                UUID organizationId,
-                String organizationName,
-                OrganizationType type,
-                OrganizationStatus organizationStatus,
-                String rejectReason,
-                OrgRole role,
-                String memberStatus,
-                Instant joinedAt) {
-            this(organizationId, organizationName, type, null, organizationStatus, rejectReason,
-                    role, memberStatus, joinedAt);
-        }
-    }
+            Instant joinedAt) {}
 
     public record AddMemberRequest(
             @NotBlank String userId,
@@ -257,11 +134,7 @@ public final class OrganizationDtos {
             String email,
             OrgRole role,
             String status,
-            Instant joinedAt) {
-        public OrganizationMemberResponse(UUID id, UUID organizationId, String userId, OrgRole role, String status, Instant joinedAt) {
-            this(id, organizationId, userId, null, null, role, status, joinedAt);
-        }
-    }
+            Instant joinedAt) {}
 
     public record RejectOrganizationRequest(
             @NotBlank String reason) {

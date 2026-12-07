@@ -1,9 +1,10 @@
 package com.homecare.commerce.service;
 
-public final class InventoryFulfillmentPolicy {
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
-    private InventoryFulfillmentPolicy() {
-    }
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
+public final class InventoryFulfillmentPolicy {
 
     public static boolean shouldDecrement(String partSource) {
         return !"CUSTOMER_SUPPLIED".equalsIgnoreCase(partSource);

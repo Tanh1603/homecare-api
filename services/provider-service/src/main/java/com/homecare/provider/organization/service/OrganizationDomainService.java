@@ -1603,28 +1603,29 @@ public class OrganizationDomainService {
     }
 
     private OrganizationResponse toOrgResponse(OrganizationEntity org) {
-        return new OrganizationResponse(
-                org.getId(),
-                org.getName(),
-                org.getType(),
-                org.getLegalEntityType(),
-                org.getStatus(),
-                org.getRejectReason(),
-                org.getResubmitCount(),
-                org.isIdentityVerified(),
-                org.getIdentityVerifiedAt(),
-                org.getIdentityEvidenceRefs(),
-                org.getPendingLegalEntityUpgrade(),
-                org.getPendingTypeUpgrade(),
-                org.getTaxCode(),
-                org.getPhone(),
-                org.getCity(),
-                org.getAddress(),
-                org.getDescription(),
-                org.getOwnerUserId(),
-                org.getVersion(),
-                org.getCreatedAt(),
-                org.getUpdatedAt());
+        return OrganizationResponse.builder()
+                .id(org.getId())
+                .name(org.getName())
+                .type(org.getType())
+                .legalEntityType(org.getLegalEntityType())
+                .status(org.getStatus())
+                .rejectReason(org.getRejectReason())
+                .resubmitCount(org.getResubmitCount())
+                .identityVerified(org.isIdentityVerified())
+                .identityVerifiedAt(org.getIdentityVerifiedAt())
+                .identityEvidenceRefs(org.getIdentityEvidenceRefs())
+                .pendingLegalEntityUpgrade(org.getPendingLegalEntityUpgrade())
+                .pendingTypeUpgrade(org.getPendingTypeUpgrade())
+                .taxCode(org.getTaxCode())
+                .phone(org.getPhone())
+                .city(org.getCity())
+                .address(org.getAddress())
+                .description(org.getDescription())
+                .ownerUserId(org.getOwnerUserId())
+                .version(org.getVersion())
+                .createdAt(org.getCreatedAt())
+                .updatedAt(org.getUpdatedAt())
+                .build();
     }
 
     private OrganizationMemberResponse toMemberResponse(OrganizationMemberEntity m) {

@@ -112,9 +112,14 @@ class BookingCompatibilityEnforcementTest {
 
         assertThatThrownBy(() -> bookingLifecycleService.createBooking(
                 "cust-compat-1",
-                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(
-                        serviceId, deviceId, "AIR_CONDITIONER",
-                        Instant.now().plus(3, ChronoUnit.HOURS), null, "123 Lê Lợi", "Bảo dưỡng"))))
+                MarketplaceBookingTestFixtures.withSavedAddress(CreateBookingRequest.builder()
+                        .serviceId(serviceId)
+                        .deviceId(deviceId)
+                        .deviceType("AIR_CONDITIONER")
+                        .preferredStart(Instant.now().plus(3, ChronoUnit.HOURS))
+                        .address("123 Lê Lợi")
+                        .notes("Bảo dưỡng")
+                        .build())))
                 .isInstanceOf(DomainException.class)
                 .satisfies(ex -> assertThat(((DomainException) ex).errorCode()).isEqualTo("DEVICE_INCOMPATIBLE"));
 
@@ -126,9 +131,14 @@ class BookingCompatibilityEnforcementTest {
 
         assertThatThrownBy(() -> bookingLifecycleService.createBooking(
                 "cust-compat-1",
-                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(
-                        serviceId, deviceId, "AIR_CONDITIONER",
-                        Instant.now().plus(3, ChronoUnit.HOURS), null, "123 Lê Lợi", "Bảo dưỡng"))))
+                MarketplaceBookingTestFixtures.withSavedAddress(CreateBookingRequest.builder()
+                        .serviceId(serviceId)
+                        .deviceId(deviceId)
+                        .deviceType("AIR_CONDITIONER")
+                        .preferredStart(Instant.now().plus(3, ChronoUnit.HOURS))
+                        .address("123 Lê Lợi")
+                        .notes("Bảo dưỡng")
+                        .build())))
                 .isInstanceOf(DomainException.class)
                 .satisfies(ex -> assertThat(((DomainException) ex).errorCode()).isEqualTo("DEVICE_COMPATIBILITY_UNKNOWN"));
 
@@ -147,9 +157,14 @@ class BookingCompatibilityEnforcementTest {
 
         BookingResponse ok = bookingLifecycleService.createBooking(
                 "cust-compat-1",
-                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(
-                        serviceId, deviceId, "AIR_CONDITIONER",
-                        Instant.now().plus(3, ChronoUnit.HOURS), null, "123 Lê Lợi", "Bảo dưỡng")));
+                MarketplaceBookingTestFixtures.withSavedAddress(CreateBookingRequest.builder()
+                        .serviceId(serviceId)
+                        .deviceId(deviceId)
+                        .deviceType("AIR_CONDITIONER")
+                        .preferredStart(Instant.now().plus(3, ChronoUnit.HOURS))
+                        .address("123 Lê Lợi")
+                        .notes("Bảo dưỡng")
+                        .build()));
         assertThat(ok.id()).isNotNull();
 
         // 4. WARRANTY_CLAIM bypasses paid offering compatibility restriction
@@ -171,10 +186,16 @@ class BookingCompatibilityEnforcementTest {
 
         BookingResponse warrantyBooking = bookingLifecycleService.createBooking(
                 "cust-compat-warranty",
-                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(
-                        serviceId, null, "AIR_CONDITIONER",
-                        Instant.now().plus(4, ChronoUnit.HOURS), null, "123 Lê Lợi", "Bảo hành",
-                        "WARRANTY_CLAIM", warrantyId, providerId)));
+                MarketplaceBookingTestFixtures.withSavedAddress(CreateBookingRequest.builder()
+                        .serviceId(serviceId)
+                        .deviceType("AIR_CONDITIONER")
+                        .preferredStart(Instant.now().plus(4, ChronoUnit.HOURS))
+                        .address("123 Lê Lợi")
+                        .notes("Bảo hành")
+                        .bookingType("WARRANTY_CLAIM")
+                        .warrantyId(warrantyId)
+                        .preferredProviderId(providerId)
+                        .build()));
         assertThat(warrantyBooking.id()).isNotNull();
     }
 
@@ -211,23 +232,21 @@ class BookingCompatibilityEnforcementTest {
 
         assertThatThrownBy(() -> serviceRequestService.createRequest(
                 "cust-req-1", "Khách hàng",
-                new CreateServiceRequestInput(
-                        "PAID_REPAIR",
-                        "AC_CLEANING_MAINTENANCE",
-                        serviceOfferingId,
-                        "QUOTE_REQUIRED",
-                        false,
-                        0L,
-                        deviceId,
-                        null,
-                        null,
-                        providerId,
-                        UUID.randomUUID(),
-                        "123 Lê Lợi",
-                        "Khảo sát điều hòa",
-                        Instant.now().plus(2, ChronoUnit.HOURS),
-                        null,
-                        "NO_FEE")))
+                CreateServiceRequestInput.builder()
+                        .requestType("PAID_REPAIR")
+                        .serviceCategory("AC_CLEANING_MAINTENANCE")
+                        .serviceOfferingId(serviceOfferingId)
+                        .priceType("QUOTE_REQUIRED")
+                        .requiresOnsiteSurvey(false)
+                        .inspectionFee(0L)
+                        .deviceId(deviceId)
+                        .preferredProviderId(providerId)
+                        .serviceAddressId(UUID.randomUUID())
+                        .address("123 Lê Lợi")
+                        .issueDescription("Khảo sát điều hòa")
+                        .preferredStart(Instant.now().plus(2, ChronoUnit.HOURS))
+                        .inspectionFeePolicy("NO_FEE")
+                        .build()))
                 .isInstanceOf(DomainException.class)
                 .satisfies(ex -> assertThat(((DomainException) ex).errorCode()).isEqualTo("DEVICE_INCOMPATIBLE"));
 
@@ -240,23 +259,21 @@ class BookingCompatibilityEnforcementTest {
 
         ServiceRequestResponse unknownQuoteReq = serviceRequestService.createRequest(
                 "cust-req-1", "Khách hàng",
-                new CreateServiceRequestInput(
-                        "PAID_REPAIR",
-                        "AC_CLEANING_MAINTENANCE",
-                        serviceOfferingId,
-                        "QUOTE_REQUIRED",
-                        false,
-                        0L,
-                        deviceId,
-                        null,
-                        null,
-                        providerId,
-                        UUID.randomUUID(),
-                        "123 Lê Lợi",
-                        "Khảo sát điều hòa",
-                        Instant.now().plus(2, ChronoUnit.HOURS),
-                        null,
-                        "NO_FEE"));
+                CreateServiceRequestInput.builder()
+                        .requestType("PAID_REPAIR")
+                        .serviceCategory("AC_CLEANING_MAINTENANCE")
+                        .serviceOfferingId(serviceOfferingId)
+                        .priceType("QUOTE_REQUIRED")
+                        .requiresOnsiteSurvey(false)
+                        .inspectionFee(0L)
+                        .deviceId(deviceId)
+                        .preferredProviderId(providerId)
+                        .serviceAddressId(UUID.randomUUID())
+                        .address("123 Lê Lợi")
+                        .issueDescription("Khảo sát điều hòa")
+                        .preferredStart(Instant.now().plus(2, ChronoUnit.HOURS))
+                        .inspectionFeePolicy("NO_FEE")
+                        .build());
         assertThat(unknownQuoteReq.id()).isNotNull();
         // Single authoritative Household verification RPC (no duplicate verifyDeviceOrFallback call)
         verify(householdVerificationClient, times(1)).verifyDeviceDetails(eq(deviceId), eq("cust-req-1"));
@@ -268,11 +285,21 @@ class BookingCompatibilityEnforcementTest {
                 .thenThrow(Status.INTERNAL.withDescription("DB error").asRuntimeException());
         assertThatThrownBy(() -> serviceRequestService.createRequest(
                 "cust-req-err", "Khách hàng",
-                new CreateServiceRequestInput(
-                        "PAID_REPAIR", "AC_CLEANING_MAINTENANCE", serviceOfferingId,
-                        "QUOTE_REQUIRED", false, 0L, deviceId, null, null, providerId, UUID.randomUUID(),
-                        "123 Lê Lợi", "Khảo sát điều hòa",
-                        Instant.now().plus(2, ChronoUnit.HOURS), null, "NO_FEE")))
+                CreateServiceRequestInput.builder()
+                        .requestType("PAID_REPAIR")
+                        .serviceCategory("AC_CLEANING_MAINTENANCE")
+                        .serviceOfferingId(serviceOfferingId)
+                        .priceType("QUOTE_REQUIRED")
+                        .requiresOnsiteSurvey(false)
+                        .inspectionFee(0L)
+                        .deviceId(deviceId)
+                        .preferredProviderId(providerId)
+                        .serviceAddressId(UUID.randomUUID())
+                        .address("123 Lê Lợi")
+                        .issueDescription("Khảo sát điều hòa")
+                        .preferredStart(Instant.now().plus(2, ChronoUnit.HOURS))
+                        .inspectionFeePolicy("NO_FEE")
+                        .build()))
                 .isInstanceOf(DomainException.class)
                 .satisfies(ex -> assertThat(((DomainException) ex).errorCode())
                         .isEqualTo(BookingErrorCode.SERVICE_NOT_AVAILABLE.name()));
@@ -282,11 +309,21 @@ class BookingCompatibilityEnforcementTest {
                 .thenThrow(Status.INVALID_ARGUMENT.withDescription("Malformed device specs JSON.").asRuntimeException());
         assertThatThrownBy(() -> serviceRequestService.createRequest(
                 "cust-req-bad-json", "Khách hàng",
-                new CreateServiceRequestInput(
-                        "PAID_REPAIR", "AC_CLEANING_MAINTENANCE", serviceOfferingId,
-                        "QUOTE_REQUIRED", false, 0L, deviceId, null, null, providerId, UUID.randomUUID(),
-                        "123 Lê Lợi", "Khảo sát điều hòa",
-                        Instant.now().plus(2, ChronoUnit.HOURS), null, "NO_FEE")))
+                CreateServiceRequestInput.builder()
+                        .requestType("PAID_REPAIR")
+                        .serviceCategory("AC_CLEANING_MAINTENANCE")
+                        .serviceOfferingId(serviceOfferingId)
+                        .priceType("QUOTE_REQUIRED")
+                        .requiresOnsiteSurvey(false)
+                        .inspectionFee(0L)
+                        .deviceId(deviceId)
+                        .preferredProviderId(providerId)
+                        .serviceAddressId(UUID.randomUUID())
+                        .address("123 Lê Lợi")
+                        .issueDescription("Khảo sát điều hòa")
+                        .preferredStart(Instant.now().plus(2, ChronoUnit.HOURS))
+                        .inspectionFeePolicy("NO_FEE")
+                        .build()))
                 .isInstanceOf(DomainException.class)
                 .satisfies(ex -> assertThat(((DomainException) ex).errorCode())
                         .isEqualTo(CommonErrorCode.VALIDATION_FAILED.name()));
@@ -294,23 +331,19 @@ class BookingCompatibilityEnforcementTest {
         // Category-only diagnostic ServiceRequest without serviceOfferingId remains allowed
         ServiceRequestResponse categoryOnlyReq = serviceRequestService.createRequest(
                 "cust-req-cat-only", "Khách hàng khảo sát",
-                new CreateServiceRequestInput(
-                        "PAID_REPAIR",
-                        "AC_CLEANING_MAINTENANCE",
-                        null,
-                        "QUOTE_REQUIRED",
-                        true,
-                        0L,
-                        deviceId,
-                        null,
-                        null,
-                        providerId,
-                        null,
-                        "123 Lê Lợi",
-                        "Khảo sát tổng quát chưa chọn gói",
-                        Instant.now().plus(2, ChronoUnit.HOURS),
-                        null,
-                        "NO_FEE"));
+                CreateServiceRequestInput.builder()
+                        .requestType("PAID_REPAIR")
+                        .serviceCategory("AC_CLEANING_MAINTENANCE")
+                        .priceType("QUOTE_REQUIRED")
+                        .requiresOnsiteSurvey(true)
+                        .inspectionFee(0L)
+                        .deviceId(deviceId)
+                        .preferredProviderId(providerId)
+                        .address("123 Lê Lợi")
+                        .issueDescription("Khảo sát tổng quát chưa chọn gói")
+                        .preferredStart(Instant.now().plus(2, ChronoUnit.HOURS))
+                        .inspectionFeePolicy("NO_FEE")
+                        .build());
         assertThat(categoryOnlyReq.id()).isNotNull();
 
         // Warranty claim request still succeeds without blocking compatibility check
@@ -321,23 +354,21 @@ class BookingCompatibilityEnforcementTest {
 
         ServiceRequestResponse warrantyReq = serviceRequestService.createRequest(
                 "cust-req-2", "Khách hàng BH",
-                new CreateServiceRequestInput(
-                        "WARRANTY_CLAIM",
-                        "AC_CLEANING_MAINTENANCE",
-                        serviceOfferingId,
-                        "FIXED",
-                        false,
-                        0L,
-                        deviceId,
-                        null,
-                        warrantyId,
-                        providerId,
-                        null,
-                        "123 Lê Lợi",
-                        "Bảo hành máy lạnh",
-                        Instant.now().plus(2, ChronoUnit.HOURS),
-                        null,
-                        "NO_FEE"));
+                CreateServiceRequestInput.builder()
+                        .requestType("WARRANTY_CLAIM")
+                        .serviceCategory("AC_CLEANING_MAINTENANCE")
+                        .serviceOfferingId(serviceOfferingId)
+                        .priceType("FIXED")
+                        .requiresOnsiteSurvey(false)
+                        .inspectionFee(0L)
+                        .deviceId(deviceId)
+                        .warrantyId(warrantyId)
+                        .preferredProviderId(providerId)
+                        .address("123 Lê Lợi")
+                        .issueDescription("Bảo hành máy lạnh")
+                        .preferredStart(Instant.now().plus(2, ChronoUnit.HOURS))
+                        .inspectionFeePolicy("NO_FEE")
+                        .build());
         assertThat(warrantyReq.id()).isNotNull();
         verify(providerGrpcClient, never()).checkDeviceCompatibility(
                 eq(serviceOfferingId), eq("AIR_CONDITIONER"), anyString(), anyString(), anyString());
@@ -406,8 +437,13 @@ class BookingCompatibilityEnforcementTest {
                         "UNKNOWN", List.of("Thiếu thông số thiết bị xác thực."), List.of()));
         assertThatThrownBy(() -> bookingLifecycleService.createBooking(
                 "cust-mvp05",
-                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(
-                        serviceId, null, "AIR_CONDITIONER", start, null, "123 Lê Lợi", "Không chọn thiết bị"))))
+                MarketplaceBookingTestFixtures.withSavedAddress(CreateBookingRequest.builder()
+                        .serviceId(serviceId)
+                        .deviceType("AIR_CONDITIONER")
+                        .preferredStart(start)
+                        .address("123 Lê Lợi")
+                        .notes("Không chọn thiết bị")
+                        .build())))
                 .isInstanceOf(DomainException.class)
                 .satisfies(ex -> assertThat(((DomainException) ex).errorCode()).isEqualTo("DEVICE_COMPATIBILITY_UNKNOWN"));
 

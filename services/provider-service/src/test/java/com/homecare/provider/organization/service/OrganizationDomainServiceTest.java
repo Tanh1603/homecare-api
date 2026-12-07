@@ -559,9 +559,14 @@ class OrganizationDomainServiceTest {
         // Banned owner cannot register a new org
         assertThatThrownBy(() -> organizationService.registerOrganization(
                 ownerId,
-                new RegisterOrganizationRequest(
-                        "Công Ty Mới", OrganizationType.SERVICE, LegalEntityType.COMPANY,
-                        "031222334", "0902223335", "HCM", null, null)))
+                RegisterOrganizationRequest.builder()
+                        .name("Công Ty Mới")
+                        .type(OrganizationType.SERVICE)
+                        .legalEntityType(LegalEntityType.COMPANY)
+                        .taxCode("031222334")
+                        .phone("0902223335")
+                        .city("HCM")
+                        .build()))
                 .isInstanceOf(DomainException.class)
                 .extracting(ex -> ((DomainException) ex).errorCode())
                 .isEqualTo(CommonErrorCode.OPERATION_FORBIDDEN.name());

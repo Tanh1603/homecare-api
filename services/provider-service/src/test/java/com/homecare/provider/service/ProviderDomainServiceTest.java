@@ -248,18 +248,19 @@ class ProviderDomainServiceTest {
         // 1. High inspectionFee (> 500,000 VND) is allowed with soft warning + Admin post-audit flag (D-22)
         ServiceOfferingResponse highFeeDraft = service.saveOffering(
                 null,
-                new OfferingInput(
-                        ProviderDataInitializer.PROVIDER_1_ID,
-                        "Khảo sát sửa ống nước",
-                        "PLUMBING",
-                        "Test soft-warning fee",
-                        150_000L,
-                        60,
-                        false,
-                        ServicePriceType.QUOTE_REQUIRED,
-                        600_000L,
-                        InspectionFeePolicy.CREDIT_FULL,
-                        14),
+                OfferingInput.builder()
+                        .providerId(ProviderDataInitializer.PROVIDER_1_ID)
+                        .name("Khảo sát sửa ống nước")
+                        .category("PLUMBING")
+                        .description("Test soft-warning fee")
+                        .basePrice(150_000L)
+                        .estimatedDurationMinutes(60)
+                        .active(false)
+                        .priceType(ServicePriceType.QUOTE_REQUIRED)
+                        .inspectionFee(600_000L)
+                        .inspectionFeePolicy(InspectionFeePolicy.CREDIT_FULL)
+                        .workmanshipDurationDays(14)
+                        .build(),
                 adminActor);
         assertThat(highFeeDraft.inspectionFee()).isEqualTo(600_000L);
         assertThat(highFeeDraft.inspectionFeeAuditFlag()).isTrue();
@@ -268,18 +269,19 @@ class ProviderDomainServiceTest {
         // 1b. High-risk category activation blocked without Qualification Verification (D-25)
         ServiceOfferingResponse elecDraft = service.saveOffering(
                 null,
-                new OfferingInput(
-                        ProviderDataInitializer.PROVIDER_1_ID,
-                        "Sửa điện dân dụng",
-                        "ELECTRICAL_REPAIR",
-                        "High-risk electrical",
-                        200_000L,
-                        60,
-                        false,
-                        ServicePriceType.FIXED,
-                        0L,
-                        InspectionFeePolicy.NO_FEE,
-                        14),
+                OfferingInput.builder()
+                        .providerId(ProviderDataInitializer.PROVIDER_1_ID)
+                        .name("Sửa điện dân dụng")
+                        .category("ELECTRICAL_REPAIR")
+                        .description("High-risk electrical")
+                        .basePrice(200_000L)
+                        .estimatedDurationMinutes(60)
+                        .active(false)
+                        .priceType(ServicePriceType.FIXED)
+                        .inspectionFee(0L)
+                        .inspectionFeePolicy(InspectionFeePolicy.NO_FEE)
+                        .workmanshipDurationDays(14)
+                        .build(),
                 adminActor);
         service.replaceOfferingCoverage(
                 elecDraft.id(),
@@ -287,7 +289,7 @@ class ProviderDomainServiceTest {
                 adminActor);
         assertThatThrownBy(() -> service.saveOffering(
                 elecDraft.id(),
-                new OfferingInput(null, null, null, null, null, null, true),
+                OfferingInput.builder().active(true).build(),
                 adminActor))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
@@ -330,7 +332,7 @@ class ProviderDomainServiceTest {
                 "admin-1");
         ServiceOfferingResponse elecActive = service.saveOffering(
                 elecDraft.id(),
-                new OfferingInput(null, null, null, null, null, null, true),
+                OfferingInput.builder().active(true).build(),
                 adminActor);
         assertThat(elecActive.active()).isTrue();
 
@@ -346,18 +348,19 @@ class ProviderDomainServiceTest {
         // 2. Provider 1 offering in Province 79 (HCM); Provider 2 offering in Ward 26734 (HCM)
         ServiceOfferingResponse p1Offering = service.saveOffering(
                 null,
-                new OfferingInput(
-                        ProviderDataInitializer.PROVIDER_1_ID,
-                        "Sửa máy lạnh HCM Tỉnh",
-                        "AC_CLEANING_MAINTENANCE",
-                        "Province coverage",
-                        200_000L,
-                        60,
-                        false,
-                        ServicePriceType.QUOTE_REQUIRED,
-                        120_000L,
-                        InspectionFeePolicy.CREDIT_FULL,
-                        14),
+                OfferingInput.builder()
+                        .providerId(ProviderDataInitializer.PROVIDER_1_ID)
+                        .name("Sửa máy lạnh HCM Tỉnh")
+                        .category("AC_CLEANING_MAINTENANCE")
+                        .description("Province coverage")
+                        .basePrice(200_000L)
+                        .estimatedDurationMinutes(60)
+                        .active(false)
+                        .priceType(ServicePriceType.QUOTE_REQUIRED)
+                        .inspectionFee(120_000L)
+                        .inspectionFeePolicy(InspectionFeePolicy.CREDIT_FULL)
+                        .workmanshipDurationDays(14)
+                        .build(),
                 adminActor);
         assertThat(p1Offering.priceType()).isEqualTo(ServicePriceType.QUOTE_REQUIRED);
         assertThat(p1Offering.inspectionFee()).isEqualTo(120_000L);
@@ -365,18 +368,18 @@ class ProviderDomainServiceTest {
 
         ServiceOfferingResponse p2Offering = service.saveOffering(
                 null,
-                new OfferingInput(
-                        ProviderDataInitializer.PROVIDER_2_ID,
-                        "Sửa máy lạnh Phường Bến Nghé",
-                        "AC_CLEANING_MAINTENANCE",
-                        "Ward coverage",
-                        220_000L,
-                        60,
-                        false,
-                        ServicePriceType.FIXED,
-                        null,
-                        InspectionFeePolicy.NO_FEE,
-                        14),
+                OfferingInput.builder()
+                        .providerId(ProviderDataInitializer.PROVIDER_2_ID)
+                        .name("Sửa máy lạnh Phường Bến Nghé")
+                        .category("AC_CLEANING_MAINTENANCE")
+                        .description("Ward coverage")
+                        .basePrice(220_000L)
+                        .estimatedDurationMinutes(60)
+                        .active(false)
+                        .priceType(ServicePriceType.FIXED)
+                        .inspectionFeePolicy(InspectionFeePolicy.NO_FEE)
+                        .workmanshipDurationDays(14)
+                        .build(),
                 adminActor);
 
         service.replaceOfferingCoverage(
@@ -387,8 +390,8 @@ class ProviderDomainServiceTest {
                 p2Offering.id(),
                 new UpsertServiceCoverageRequest(List.of(new CoverageAreaItem("26734", "WARD", true))),
                 adminActor);
-        service.saveOffering(p1Offering.id(), new OfferingInput(null, null, null, null, null, null, true), adminActor);
-        service.saveOffering(p2Offering.id(), new OfferingInput(null, null, null, null, null, null, true), adminActor);
+        service.saveOffering(p1Offering.id(), OfferingInput.builder().active(true).build(), adminActor);
+        service.saveOffering(p2Offering.id(), OfferingInput.builder().active(true).build(), adminActor);
 
         // Querying HCM + Ward 26734 returns both, with exact WARD match ranked before PROVINCE match
         List<ServiceOfferingResponse> hcmEligible = service.listEligibleOfferings(
@@ -402,7 +405,7 @@ class ProviderDomainServiceTest {
         // Updating price increments priceVersion
         ServiceOfferingResponse updatedP1 = service.saveOffering(
                 p1Offering.id(),
-                new OfferingInput(null, null, null, null, 250_000L, null, null, null, 150_000L),
+                OfferingInput.builder().basePrice(250_000L).inspectionFee(150_000L).build(),
                 adminActor);
         assertThat(updatedP1.priceVersion()).isEqualTo(2);
     }
@@ -427,18 +430,18 @@ class ProviderDomainServiceTest {
 
         ServiceOfferingResponse activeOffering = service.saveOffering(
                 null,
-                new OfferingInput(
-                        ProviderDataInitializer.PROVIDER_1_ID,
-                        "Dịch vụ thử nghiệm",
-                        catCode,
-                        "Mô tả",
-                        180_000L,
-                        45,
-                        false,
-                        ServicePriceType.FIXED,
-                        null,
-                        InspectionFeePolicy.NO_FEE,
-                        14),
+                OfferingInput.builder()
+                        .providerId(ProviderDataInitializer.PROVIDER_1_ID)
+                        .name("Dịch vụ thử nghiệm")
+                        .category(catCode)
+                        .description("Mô tả")
+                        .basePrice(180_000L)
+                        .estimatedDurationMinutes(45)
+                        .active(false)
+                        .priceType(ServicePriceType.FIXED)
+                        .inspectionFeePolicy(InspectionFeePolicy.NO_FEE)
+                        .workmanshipDurationDays(14)
+                        .build(),
                 adminActor);
         UUID activeOfferingId = activeOffering.id();
         service.replaceOfferingCoverage(
@@ -447,7 +450,7 @@ class ProviderDomainServiceTest {
                 adminActor);
         activeOffering = service.saveOffering(
                 activeOfferingId,
-                new OfferingInput(null, null, null, null, null, null, true),
+                OfferingInput.builder().active(true).build(),
                 adminActor);
         assertThat(activeOffering.active()).isTrue();
 
@@ -472,14 +475,14 @@ class ProviderDomainServiceTest {
         // Creating new offering in deactivated category is blocked
         assertThatThrownBy(() -> service.saveOffering(
                 null,
-                new OfferingInput(
-                        ProviderDataInitializer.PROVIDER_1_ID,
-                        "Dịch vụ mới bị chặn",
-                        catCode,
-                        null,
-                        100_000L,
-                        30,
-                        false),
+                OfferingInput.builder()
+                        .providerId(ProviderDataInitializer.PROVIDER_1_ID)
+                        .name("Dịch vụ mới bị chặn")
+                        .category(catCode)
+                        .basePrice(100_000L)
+                        .estimatedDurationMinutes(30)
+                        .active(false)
+                        .build(),
                 adminActor))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
@@ -488,16 +491,16 @@ class ProviderDomainServiceTest {
         // Editing price/description on already-active offering succeeds without mutating active flag
         ServiceOfferingResponse edited = service.saveOffering(
                 activeOfferingId,
-                new OfferingInput(null, null, null, "Mô tả cập nhật", 210_000L, null, null),
+                OfferingInput.builder().description("Mô tả cập nhật").basePrice(210_000L).build(),
                 adminActor);
         assertThat(edited.active()).isTrue();
         assertThat(edited.basePrice()).isEqualTo(210_000L);
 
         // Deactivating offering then attempting false->true reactivation fails while category is inactive
-        service.saveOffering(activeOfferingId, new OfferingInput(null, null, null, null, null, null, false), adminActor);
+        service.saveOffering(activeOfferingId, OfferingInput.builder().active(false).build(), adminActor);
         assertThatThrownBy(() -> service.saveOffering(
                 activeOfferingId,
-                new OfferingInput(null, null, null, null, null, null, true),
+                OfferingInput.builder().active(true).build(),
                 adminActor))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")

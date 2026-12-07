@@ -82,11 +82,30 @@ class CommerceInstallationConsumerTest {
         when(bookingRepository.findAllByOrderLineIdAndPurpose(orderLineId, "INSTALLATION"))
                 .thenReturn(List.of());
         when(lifecycleService.createBooking(eq("buyer-1"), eq("An"), any(CreateBookingRequest.class)))
-                .thenReturn(new BookingResponse(
-                        bookingId, "buyer-1", "An", offeringId, "Lắp máy lạnh", UUID.randomUUID(),
-                        "INSTALLATION", orderId, orderLineId, "INSTALLATION", null, null, null,
-                        null, null, null, Instant.now(), null, "HCM", "Note", "REQUESTED", "UNALLOCATED",
-                        250000L, 0L, Instant.now(), Instant.now(), List.of(), List.of(), null));
+                .thenReturn(BookingResponse.builder()
+                        .id(bookingId)
+                        .requesterProfileId("buyer-1")
+                        .requesterName("An")
+                        .serviceId(offeringId)
+                        .serviceName("Lắp máy lạnh")
+                        .providerId(UUID.randomUUID())
+                        .bookingType("INSTALLATION")
+                        .orderId(orderId)
+                        .orderLineId(orderLineId)
+                        .purpose("INSTALLATION")
+                        .preferredStart(Instant.now())
+                        .address("HCM")
+                        .notes("Note")
+                        .status("REQUESTED")
+                        .allocationStatus("UNALLOCATED")
+                        .quotedPrice(250000L)
+                        .version(0L)
+                        .createdAt(Instant.now())
+                        .updatedAt(Instant.now())
+                        .history(List.of())
+                        .workUpdates(List.of())
+                        .issueMediaIds(List.of())
+                        .build());
         when(bookingRepository.findById(bookingId)).thenReturn(Optional.of(createdEntity));
 
         String requestJson = """

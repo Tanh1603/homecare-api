@@ -1931,33 +1931,34 @@ public class CommerceDomainService {
     }
 
     private ProductResponse toProductResponse(ProductEntity p, String merchantName, InventoryEntity inv) {
-        return new ProductResponse(
-                p.getId(),
-                p.getMerchantId(),
-                merchantName,
-                p.getSku(),
-                p.getName(),
-                p.getCategory(),
-                p.getBrand(),
-                p.getProductType(),
-                p.getWarrantyMonths(),
-                p.getReturnWindowDays(),
-                p.getDescription(),
-                p.getImageUrl(),
-                p.getUnitPrice(),
-                inv != null ? inv.getAvailableQty() : 0,
-                inv != null ? inv.getReservedQty() : 0,
-                p.getStatus(),
-                normalizeOptionalModel(p.getModel()),
-                p.getDeviceEligibility() != null
+        return ProductResponse.builder()
+                .id(p.getId())
+                .merchantId(p.getMerchantId())
+                .merchantName(merchantName)
+                .sku(p.getSku())
+                .name(p.getName())
+                .category(p.getCategory())
+                .brand(p.getBrand())
+                .productType(p.getProductType())
+                .warrantyMonths(p.getWarrantyMonths())
+                .returnWindowDays(p.getReturnWindowDays())
+                .description(p.getDescription())
+                .imageUrl(p.getImageUrl())
+                .unitPrice(p.getUnitPrice())
+                .availableQty(inv != null ? inv.getAvailableQty() : 0)
+                .reservedQty(inv != null ? inv.getReservedQty() : 0)
+                .status(p.getStatus())
+                .model(normalizeOptionalModel(p.getModel()))
+                .deviceEligibility(p.getDeviceEligibility() != null
                         ? p.getDeviceEligibility().name()
-                        : DeviceEligibility.NONE.name(),
-                p.getWarrantyStartTrigger() != null
+                        : DeviceEligibility.NONE.name())
+                .warrantyStartTrigger(p.getWarrantyStartTrigger() != null
                         ? p.getWarrantyStartTrigger().name()
-                        : WarrantyStartTrigger.DELIVERY_DATE.name(),
-                p.isInstallable(),
-                p.getDefaultInstallCategory(),
-                p.getImageMediaId());
+                        : WarrantyStartTrigger.DELIVERY_DATE.name())
+                .installable(p.isInstallable())
+                .defaultInstallCategory(p.getDefaultInstallCategory())
+                .imageMediaId(p.getImageMediaId())
+                .build();
     }
 
     private static String normalizeOptionalModel(String model) {
@@ -1981,19 +1982,20 @@ public class CommerceDomainService {
             List<PaymentAttemptEntity> paymentAttempts) {
         List<OrderLineResponse> lines = orderLines
                 .stream()
-                .map(l -> new OrderLineResponse(
-                        l.getId(),
-                        l.getProductId(),
-                        l.getProductName(),
-                        l.getQuantity(),
-                        l.getUnitPrice(),
-                        l.getLineTotal(),
-                        l.getFulfillmentStatus(),
-                        l.getTargetDeviceId(),
-                        l.getDeliveredQuantity(),
-                        parseUnitKeys(l.getDeliveredUnitKeys()),
-                        l.getCompatibilityStatus(),
-                        l.isCompatibilityAcknowledged()))
+                .map(l -> OrderLineResponse.builder()
+                        .id(l.getId())
+                        .productId(l.getProductId())
+                        .productName(l.getProductName())
+                        .quantity(l.getQuantity())
+                        .unitPrice(l.getUnitPrice())
+                        .lineTotal(l.getLineTotal())
+                        .fulfillmentStatus(l.getFulfillmentStatus())
+                        .targetDeviceId(l.getTargetDeviceId())
+                        .deliveredQuantity(l.getDeliveredQuantity())
+                        .deliveredUnitKeys(parseUnitKeys(l.getDeliveredUnitKeys()))
+                        .compatibilityStatus(l.getCompatibilityStatus())
+                        .compatibilityAcknowledged(l.isCompatibilityAcknowledged())
+                        .build())
                 .toList();
         List<PaymentAttemptResponse> attempts = paymentAttempts
                 .stream()
@@ -2004,22 +2006,22 @@ public class CommerceDomainService {
                         .filter(s -> "INSTALLATION".equals(s.getComponentType()))
                         .findFirst()
                         .orElse(null);
-        return new OrderResponse(
-                o.getId(),
-                o.getBuyerProfileId(),
-                o.getBuyerName(),
-                o.getMerchantId(),
-                o.getShippingAddress(),
-                o.getTotalAmount(),
-                o.getStatus(),
-                o.getPaymentStatus(),
-                o.getQuoteExpiresAt(),
-                o.getVersion(),
-                o.getCreatedAt(),
-                o.getUpdatedAt(),
-                lines,
-                attempts,
-                o.getShippingAddressId() == null ? null
+        return OrderResponse.builder()
+                .id(o.getId())
+                .buyerProfileId(o.getBuyerProfileId())
+                .buyerName(o.getBuyerName())
+                .merchantId(o.getMerchantId())
+                .shippingAddress(o.getShippingAddress())
+                .totalAmount(o.getTotalAmount())
+                .status(o.getStatus())
+                .paymentStatus(o.getPaymentStatus())
+                .quoteExpiresAt(o.getQuoteExpiresAt())
+                .version(o.getVersion())
+                .createdAt(o.getCreatedAt())
+                .updatedAt(o.getUpdatedAt())
+                .lines(lines)
+                .paymentAttempts(attempts)
+                .shippingAddressSnapshot(o.getShippingAddressId() == null ? null
                         : new ShippingAddressSnapshotResponse(
                                 o.getShippingAddressId(),
                                 o.getShippingRecipientName(),
@@ -2031,17 +2033,18 @@ public class CommerceDomainService {
                                 o.getShippingProvinceName(),
                                 o.getShippingFormattedAddress(),
                                 o.getShippingLatitude(),
-                                o.getShippingLongitude()),
-                o.getInstallOfferingId(),
-                installSnap != null && installSnap.getProviderId() != null
+                                o.getShippingLongitude()))
+                .installOfferingId(o.getInstallOfferingId())
+                .installProviderId(installSnap != null && installSnap.getProviderId() != null
                         ? installSnap.getProviderId()
-                        : o.getInstallProviderId(),
-                o.getInstallAmount(),
-                o.isInstallConsentAccepted(),
-                installSnap != null && installSnap.isProductReady(),
-                installSnap != null ? installSnap.getEntitlementStatus() : null,
-                installSnap != null ? installSnap.getInstallationBookingId() : null,
-                installSnap != null ? installSnap.getOrderLineId() : null);
+                        : o.getInstallProviderId())
+                .installAmount(o.getInstallAmount())
+                .installConsentAccepted(o.isInstallConsentAccepted())
+                .installProductReady(installSnap != null && installSnap.isProductReady())
+                .installEntitlementStatus(installSnap != null ? installSnap.getEntitlementStatus() : null)
+                .installBookingId(installSnap != null ? installSnap.getInstallationBookingId() : null)
+                .installOrderLineId(installSnap != null ? installSnap.getOrderLineId() : null)
+                .build();
     }
 
     private PaymentAttemptResponse toPaymentAttemptResponse(PaymentAttemptEntity a) {
@@ -2057,24 +2060,25 @@ public class CommerceDomainService {
     }
 
     private OrderReturnResponse toOrderReturnResponse(OrderReturnRequestEntity r) {
-        return new OrderReturnResponse(
-                r.getId(),
-                r.getOrderId(),
-                r.getOrderLineId(),
-                r.getProductId(),
-                r.getProductName(),
-                r.getBuyerProfileId(),
-                r.getBuyerName(),
-                r.getOrganizationId(),
-                r.getReturnType(),
-                r.getQuantity(),
-                r.getReason(),
-                r.getStatus(),
-                r.getResolutionNote(),
-                r.getCreatedAt(),
-                r.getResolvedAt(),
-                r.getVersion(),
-                parseUnitKeys(r.getReturnedUnitKeys()));
+        return OrderReturnResponse.builder()
+                .id(r.getId())
+                .orderId(r.getOrderId())
+                .orderLineId(r.getOrderLineId())
+                .productId(r.getProductId())
+                .productName(r.getProductName())
+                .buyerProfileId(r.getBuyerProfileId())
+                .buyerName(r.getBuyerName())
+                .organizationId(r.getOrganizationId())
+                .returnType(r.getReturnType())
+                .quantity(r.getQuantity())
+                .reason(r.getReason())
+                .status(r.getStatus())
+                .resolutionNote(r.getResolutionNote())
+                .createdAt(r.getCreatedAt())
+                .resolvedAt(r.getResolvedAt())
+                .version(r.getVersion())
+                .unitKeys(parseUnitKeys(r.getReturnedUnitKeys()))
+                .build();
     }
 
     private static boolean isCountedReturnStatus(String status) {

@@ -12,11 +12,11 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
 import java.util.UUID;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class RecurringScheduleDtos {
-
-    private RecurringScheduleDtos() {
-    }
 
     public record DayTimeIntervalDto(
             @NotNull DayOfWeek dayOfWeek,

@@ -104,46 +104,71 @@ class CatalogSearchPostgresIT {
                 Set.of(RbacConstants.ROLE_ORGANIZATION), Set.of(),
                 Set.of(RbacConstants.ORG_ROLE_OWNER), Set.of(RbacConstants.PERM_SERVICE_MANAGE));
 
-        ServiceOfferingResponse fixedAc = providerDomainService.saveOffering(null, new OfferingInput(
-                ProviderDataInitializer.PROVIDER_1_ID,
-                "Vệ sinh máy lạnh âm trần chuyên sâu",
-                "AC_CLEANING_MAINTENANCE",
-                "Xịt rửa cao áp & khử khuẩn dàn lạnh",
-                320_000L, 75, false, ServicePriceType.FIXED, null,
-                InspectionFeePolicy.NO_FEE, 14, PublicationStatus.DRAFT,
-                "Bảo dưỡng máy lạnh sạch khuẩn", null, null, null, null, false, List.of(),
-                Map.of("ac_type", "CASSETTE", "capacity_btu", 24000, "inverter_supported", true),
-                CompatibilityMode.ALL_OF_SUPPORTED_TYPES,
-                new DeviceCompatibilitySpec(List.of("AIR_CONDITIONER"), List.of(), List.of())), orgActor);
+        ServiceOfferingResponse fixedAc = providerDomainService.saveOffering(null, OfferingInput.builder()
+                .providerId(ProviderDataInitializer.PROVIDER_1_ID)
+                .name("Vệ sinh máy lạnh âm trần chuyên sâu")
+                .category("AC_CLEANING_MAINTENANCE")
+                .description("Xịt rửa cao áp & khử khuẩn dàn lạnh")
+                .basePrice(320_000L)
+                .estimatedDurationMinutes(75)
+                .active(false)
+                .priceType(ServicePriceType.FIXED)
+                .inspectionFeePolicy(InspectionFeePolicy.NO_FEE)
+                .workmanshipDurationDays(14)
+                .publicationStatus(PublicationStatus.DRAFT)
+                .shortDescription("Bảo dưỡng máy lạnh sạch khuẩn")
+                .clearThumbnail(false)
+                .galleryMediaIds(List.of())
+                .attributes(Map.of("ac_type", "CASSETTE", "capacity_btu", 24000, "inverter_supported", true))
+                .compatibilityMode(CompatibilityMode.ALL_OF_SUPPORTED_TYPES)
+                .deviceCompatibility(new DeviceCompatibilitySpec(List.of("AIR_CONDITIONER"), List.of(), List.of()))
+                .build(), orgActor);
         providerDomainService.replaceOfferingCoverage(
                 fixedAc.id(),
                 new UpsertServiceCoverageRequest(List.of(new CoverageAreaItem("79", "PROVINCE", true))),
                 orgActor);
         providerDomainService.publishOffering(fixedAc.id(), orgActor);
 
-        ServiceOfferingResponse quoteAc = providerDomainService.saveOffering(null, new OfferingInput(
-                ProviderDataInitializer.PROVIDER_1_ID,
-                "Khảo sát & vệ sinh hệ thống điều hòa trung tâm",
-                "AC_CLEANING_MAINTENANCE",
-                "Kiểm tra toàn hệ thống VRV",
-                0L, 90, false, ServicePriceType.QUOTE_REQUIRED, 100_000L,
-                InspectionFeePolicy.CREDIT_FULL, 14, PublicationStatus.DRAFT,
-                "Báo giá sau khảo sát", null, null, null, null, false, List.of(),
-                Map.of("ac_type", "DUCTED", "capacity_btu", 48000, "inverter_supported", true)), orgActor);
+        ServiceOfferingResponse quoteAc = providerDomainService.saveOffering(null, OfferingInput.builder()
+                .providerId(ProviderDataInitializer.PROVIDER_1_ID)
+                .name("Khảo sát & vệ sinh hệ thống điều hòa trung tâm")
+                .category("AC_CLEANING_MAINTENANCE")
+                .description("Kiểm tra toàn hệ thống VRV")
+                .basePrice(0L)
+                .estimatedDurationMinutes(90)
+                .active(false)
+                .priceType(ServicePriceType.QUOTE_REQUIRED)
+                .inspectionFee(100_000L)
+                .inspectionFeePolicy(InspectionFeePolicy.CREDIT_FULL)
+                .workmanshipDurationDays(14)
+                .publicationStatus(PublicationStatus.DRAFT)
+                .shortDescription("Báo giá sau khảo sát")
+                .clearThumbnail(false)
+                .galleryMediaIds(List.of())
+                .attributes(Map.of("ac_type", "DUCTED", "capacity_btu", 48000, "inverter_supported", true))
+                .build(), orgActor);
         providerDomainService.replaceOfferingCoverage(
                 quoteAc.id(),
                 new UpsertServiceCoverageRequest(List.of(new CoverageAreaItem("79", "PROVINCE", true))),
                 orgActor);
         providerDomainService.publishOffering(quoteAc.id(), orgActor);
 
-        ServiceOfferingResponse unpublishedDraft = providerDomainService.saveOffering(null, new OfferingInput(
-                ProviderDataInitializer.PROVIDER_1_ID,
-                "Vệ sinh máy lạnh bản nháp bí mật",
-                "AC_CLEANING_MAINTENANCE",
-                "Chưa mở bán",
-                150_000L, 45, false, ServicePriceType.FIXED, null,
-                InspectionFeePolicy.NO_FEE, 14, PublicationStatus.DRAFT,
-                "Draft hidden", null, null, null, null, false, List.of()), orgActor);
+        ServiceOfferingResponse unpublishedDraft = providerDomainService.saveOffering(null, OfferingInput.builder()
+                .providerId(ProviderDataInitializer.PROVIDER_1_ID)
+                .name("Vệ sinh máy lạnh bản nháp bí mật")
+                .category("AC_CLEANING_MAINTENANCE")
+                .description("Chưa mở bán")
+                .basePrice(150_000L)
+                .estimatedDurationMinutes(45)
+                .active(false)
+                .priceType(ServicePriceType.FIXED)
+                .inspectionFeePolicy(InspectionFeePolicy.NO_FEE)
+                .workmanshipDurationDays(14)
+                .publicationStatus(PublicationStatus.DRAFT)
+                .shortDescription("Draft hidden")
+                .clearThumbnail(false)
+                .galleryMediaIds(List.of())
+                .build(), orgActor);
 
         // 1. Vietnamese unaccent search finds accented title & provider, hides DRAFT
         var qPage = searchService.searchPublicCatalog(new CatalogSearchCriteria(

@@ -94,7 +94,14 @@ class BookingReassignmentAndEvidenceTest {
         BookingResponse created = service.createBooking(
                 "cust-1",
                 "Khách A",
-                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(serviceId, null, "AC", start, start.plus(1, ChronoUnit.HOURS), "123 Lê Lợi", "Test")));
+                MarketplaceBookingTestFixtures.withSavedAddress(CreateBookingRequest.builder()
+                        .serviceId(serviceId)
+                        .deviceType("AC")
+                        .preferredStart(start)
+                        .preferredEnd(start.plus(1, ChronoUnit.HOURS))
+                        .address("123 Lê Lợi")
+                        .notes("Test")
+                        .build()));
         assertThat(created.status()).isEqualTo("ASSIGNED");
 
         ActorContext dispatcher = new ActorContext(
@@ -171,7 +178,13 @@ class BookingReassignmentAndEvidenceTest {
         BookingResponse created = service.createBooking(
                 "cust-ev-1",
                 "Khách B",
-                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(serviceId, null, "WASHER", start, start.plus(1, ChronoUnit.HOURS), "456 Nguyễn Huệ", null)));
+                MarketplaceBookingTestFixtures.withSavedAddress(CreateBookingRequest.builder()
+                        .serviceId(serviceId)
+                        .deviceType("WASHER")
+                        .preferredStart(start)
+                        .preferredEnd(start.plus(1, ChronoUnit.HOURS))
+                        .address("456 Nguyễn Huệ")
+                        .build()));
 
         ActorContext techActor = new ActorContext(
                 techProfile, AccessMode.PERSONAL, null, Set.of(RbacConstants.ROLE_TECHNICIAN), Set.of(), Set.of(), Set.of());
@@ -186,7 +199,12 @@ class BookingReassignmentAndEvidenceTest {
                 techActor,
                 created.id(),
                 EtagSupport.format(created.version()),
-                new CreateWorkUpdateRequest("DIAGNOSED", "Thay van cấp nước", 150_000L, List.of(ev.id())));
+                CreateWorkUpdateRequest.builder()
+                        .kind("DIAGNOSED")
+                        .note("Thay van cấp nước")
+                        .extraCost(150_000L)
+                        .evidenceIds(List.of(ev.id()))
+                        .build());
         UUID updateId = diagnosed.workUpdates().getFirst().id();
         assertThat(diagnosed.workUpdates().getFirst().extraCostStatus()).isEqualTo("PENDING_APPROVAL");
         assertThat(diagnosed.workUpdates().getFirst().evidence()).hasSize(1);

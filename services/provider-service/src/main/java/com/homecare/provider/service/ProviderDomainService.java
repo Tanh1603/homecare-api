@@ -2677,36 +2677,37 @@ public class ProviderDomainService {
                 : (o.isActive() ? PublicationStatus.PUBLISHED : PublicationStatus.INACTIVE);
         Map<String, Object> rawAttrs = o.getAttributes() != null ? Map.copyOf(o.getAttributes()) : Map.of();
         List<OfferingAttributeDetailDto> attrDetails = attributeValidator.buildAttributeDetails(fields, rawAttrs);
-        return new ServiceOfferingResponse(
-                o.getId(),
-                o.getProviderId(),
-                providerName,
-                o.getName(),
-                o.getCategory(),
-                o.getDescription(),
-                o.getBasePrice(),
-                o.getEstimatedDurationMinutes(),
-                o.isActive(),
-                o.getPriceType() != null ? o.getPriceType() : ServicePriceType.FIXED,
-                o.getInspectionFee(),
-                o.getInspectionFeePolicy() != null ? o.getInspectionFeePolicy() : InspectionFeePolicy.NO_FEE,
-                o.isInspectionFeeAuditFlag(),
-                warning,
-                o.getWorkmanshipDurationDays(),
-                o.getPriceVersion() > 0 ? o.getPriceVersion() : 1,
-                areas,
-                pubStatus,
-                o.getShortDescription(),
-                o.getIncludedWork(),
-                o.getExcludedWork(),
-                o.getPreparationNotes(),
-                o.getThumbnailMediaId(),
-                o.getThumbnailUrl(),
-                galleryDtos,
-                rawAttrs,
-                attrDetails,
-                o.getCompatibilityMode() != null ? o.getCompatibilityMode() : CompatibilityMode.NOT_APPLICABLE,
-                o.getDeviceCompatibility() != null ? o.getDeviceCompatibility() : DeviceCompatibilitySpec.empty());
+        return ServiceOfferingResponse.builder()
+                .id(o.getId())
+                .providerId(o.getProviderId())
+                .providerName(providerName)
+                .name(o.getName())
+                .category(o.getCategory())
+                .description(o.getDescription())
+                .basePrice(o.getBasePrice())
+                .estimatedDurationMinutes(o.getEstimatedDurationMinutes())
+                .active(o.isActive())
+                .priceType(o.getPriceType() != null ? o.getPriceType() : ServicePriceType.FIXED)
+                .inspectionFee(o.getInspectionFee())
+                .inspectionFeePolicy(o.getInspectionFeePolicy() != null ? o.getInspectionFeePolicy() : InspectionFeePolicy.NO_FEE)
+                .inspectionFeeAuditFlag(o.isInspectionFeeAuditFlag())
+                .inspectionFeeWarning(warning)
+                .workmanshipDurationDays(o.getWorkmanshipDurationDays())
+                .priceVersion(o.getPriceVersion() > 0 ? o.getPriceVersion() : 1)
+                .coverageAreas(areas)
+                .publicationStatus(pubStatus)
+                .shortDescription(o.getShortDescription())
+                .includedWork(o.getIncludedWork())
+                .excludedWork(o.getExcludedWork())
+                .preparationNotes(o.getPreparationNotes())
+                .thumbnailMediaId(o.getThumbnailMediaId())
+                .thumbnailUrl(o.getThumbnailUrl())
+                .galleryMedia(galleryDtos)
+                .attributes(rawAttrs)
+                .attributeDetails(attrDetails)
+                .compatibilityMode(o.getCompatibilityMode() != null ? o.getCompatibilityMode() : CompatibilityMode.NOT_APPLICABLE)
+                .deviceCompatibility(o.getDeviceCompatibility() != null ? o.getDeviceCompatibility() : DeviceCompatibilitySpec.empty())
+                .build();
     }
 
     private ProviderManageProfileResponse toManageProfileResponse(ProviderEntity p) {
@@ -2803,24 +2804,25 @@ public class ProviderDomainService {
         }
 
         return providers.stream()
-                .map(p -> new ProviderResponse(
-                        p.getId(),
-                        p.getName(),
-                        p.getDescription(),
-                        p.getCity(),
-                        null, // Never expose private legal phone in public marketplace DTOs
-                        p.getRatingAvg(),
-                        p.getReviewCount(),
-                        p.getStatus(),
-                        p.getLogoUrl(),
-                        p.getCoverUrl(),
-                        p.getShortIntro(),
-                        p.getDetailedDescription(),
-                        p.getPublicPhone(),
-                        p.getPublicEmail(),
-                        identityByOrgId.getOrDefault(p.getOrganizationId(), false),
-                        verifiedByProvider.getOrDefault(p.getId(), List.of()),
-                        coverageByProvider.getOrDefault(p.getId(), List.of())))
+                .map(p -> ProviderResponse.builder()
+                        .id(p.getId())
+                        .name(p.getName())
+                        .description(p.getDescription())
+                        .city(p.getCity())
+                        .phone(null) // Never expose private legal phone in public marketplace DTOs
+                        .ratingAvg(p.getRatingAvg())
+                        .reviewCount(p.getReviewCount())
+                        .status(p.getStatus())
+                        .logoUrl(p.getLogoUrl())
+                        .coverUrl(p.getCoverUrl())
+                        .shortIntro(p.getShortIntro())
+                        .detailedDescription(p.getDetailedDescription())
+                        .publicPhone(p.getPublicPhone())
+                        .publicEmail(p.getPublicEmail())
+                        .identityVerified(identityByOrgId.getOrDefault(p.getOrganizationId(), false))
+                        .verifiedCategories(verifiedByProvider.getOrDefault(p.getId(), List.of()))
+                        .coverageAreas(coverageByProvider.getOrDefault(p.getId(), List.of()))
+                        .build())
                 .toList();
     }
 

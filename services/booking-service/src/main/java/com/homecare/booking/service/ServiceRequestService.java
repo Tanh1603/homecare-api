@@ -19,6 +19,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import lombok.Builder;
 
 import com.homecare.booking.client.HouseholdVerificationClient;
 import com.homecare.booking.client.HouseholdVerificationClient.ResolvedServiceAddress;
@@ -73,6 +74,7 @@ public class ServiceRequestService {
     private final WorkEvidenceStoragePort workEvidenceStorage;
     private final ObjectMapper objectMapper;
 
+    @Builder
     public record CreateServiceRequestInput(
             @NotBlank String requestType,
             @NotBlank String serviceCategory,
@@ -90,52 +92,7 @@ public class ServiceRequestService {
             Instant preferredStart,
             Instant preferredEnd,
             String inspectionFeePolicy,
-            List<UUID> issueMediaIds) {
-
-        public CreateServiceRequestInput(
-                String requestType,
-                String serviceCategory,
-                UUID serviceOfferingId,
-                String priceType,
-                Boolean requiresOnsiteSurvey,
-                Long inspectionFee,
-                UUID deviceId,
-                UUID orderLineId,
-                UUID warrantyId,
-                UUID preferredProviderId,
-                UUID serviceAddressId,
-                String address,
-                String issueDescription,
-                Instant preferredStart,
-                Instant preferredEnd,
-                String inspectionFeePolicy) {
-            this(requestType, serviceCategory, serviceOfferingId, priceType, requiresOnsiteSurvey,
-                    inspectionFee, deviceId, orderLineId, warrantyId, preferredProviderId,
-                    serviceAddressId, address, issueDescription, preferredStart, preferredEnd,
-                    inspectionFeePolicy, List.of());
-        }
-
-        public CreateServiceRequestInput(
-                String requestType,
-                String serviceCategory,
-                UUID serviceOfferingId,
-                String priceType,
-                Boolean requiresOnsiteSurvey,
-                Long inspectionFee,
-                UUID deviceId,
-                UUID orderLineId,
-                UUID warrantyId,
-                UUID preferredProviderId,
-                UUID serviceAddressId,
-                String address,
-                String issueDescription,
-                Instant preferredStart,
-                Instant preferredEnd) {
-            this(requestType, serviceCategory, serviceOfferingId, priceType, requiresOnsiteSurvey,
-                    inspectionFee, deviceId, orderLineId, warrantyId, preferredProviderId,
-                    serviceAddressId, address, issueDescription, preferredStart, preferredEnd, null);
-        }
-    }
+            List<UUID> issueMediaIds) {}
 
     public record RejectServiceRequestInput(
             @NotBlank String reason) {
@@ -152,23 +109,14 @@ public class ServiceRequestService {
             UUID providerId) {
     }
 
+    @Builder
     public record SelectFallbackProviderInput(
             UUID providerId,
             UUID serviceOfferingId,
             String priceType,
             Boolean requiresOnsiteSurvey,
             @PositiveOrZero Long inspectionFee,
-            String inspectionFeePolicy) {
-
-        public SelectFallbackProviderInput(
-                UUID providerId,
-                UUID serviceOfferingId,
-                String priceType,
-                Boolean requiresOnsiteSurvey,
-                Long inspectionFee) {
-            this(providerId, serviceOfferingId, priceType, requiresOnsiteSurvey, inspectionFee, null);
-        }
-    }
+            String inspectionFeePolicy) {}
 
     public record AcceptedPricing(long itemsTotal, long inspectionFeePaid, long inspectionFeeCredit,
             long totalDueAfterCredit) {
@@ -177,6 +125,7 @@ public class ServiceRequestService {
     public record JourneyPayments(long expected, long collected, long refunded, long outstanding) {
     }
 
+    @Builder
     public record ServiceRequestResponse(
             UUID id,
             String requesterProfileId,
@@ -220,28 +169,7 @@ public class ServiceRequestService {
             Long version,
             Instant createdAt,
             Instant updatedAt,
-            List<UUID> issueMediaIds) {
-        public ServiceRequestResponse(
-                UUID id, String requesterProfileId, String requesterName, String requestType, String serviceCategory,
-                UUID serviceOfferingId, String priceType, Long agreedFixedPrice, boolean requiresOnsiteSurvey,
-                long inspectionFee, String inspectionFeePolicy, boolean inspectionFeeWarningFlag, int fallbackCount,
-                String cancelReason, String policyVersion, UUID deviceId, UUID orderLineId, UUID warrantyId,
-                String warrantyStatus, UUID warrantyResponsibleOrgId, UUID assignedProviderId, String fallbackReason,
-                Instant fallbackNotifiedAt, UUID diagnosticBookingId, UUID repairBookingId, UUID acceptedQuotationId,
-                AcceptedPricing acceptedPricing, JourneyPayments payments, String issueDescription,
-                Instant preferredStart, Instant preferredEnd, String address, UUID serviceAddressId, String wardCode,
-                String wardName, String provinceCode, String provinceName, String formattedAddress, String status,
-                Long version, Instant createdAt, Instant updatedAt) {
-            this(id, requesterProfileId, requesterName, requestType, serviceCategory, serviceOfferingId, priceType,
-                    agreedFixedPrice, requiresOnsiteSurvey, inspectionFee, inspectionFeePolicy,
-                    inspectionFeeWarningFlag, fallbackCount, cancelReason, policyVersion, deviceId, orderLineId,
-                    warrantyId, warrantyStatus, warrantyResponsibleOrgId, assignedProviderId, fallbackReason,
-                    fallbackNotifiedAt, diagnosticBookingId, repairBookingId, acceptedQuotationId, acceptedPricing,
-                    payments, issueDescription, preferredStart, preferredEnd, address, serviceAddressId, wardCode,
-                    wardName, provinceCode, provinceName, formattedAddress, status, version, createdAt, updatedAt,
-                    List.of());
-        }
-    }
+            List<UUID> issueMediaIds) {}
 
     @Transactional
     public ServiceRequestResponse createRequest(String requesterProfileId, String requesterName,
@@ -1165,50 +1093,51 @@ public class ServiceRequestService {
                         ? new AcceptedPricing(quote.getItemsTotal(), quote.getInspectionFeePaid(),
                                 quote.getInspectionFeeCredit(), quote.getTotalDueAfterCredit())
                         : null;
-        return new ServiceRequestResponse(
-                r.getId(),
-                r.getRequesterProfileId(),
-                r.getRequesterName(),
-                r.getRequestType(),
-                r.getServiceCategory(),
-                r.getServiceOfferingId(),
-                r.getPriceType(),
-                r.getAgreedFixedPrice(),
-                r.isRequiresOnsiteSurvey(),
-                r.getInspectionFee(),
-                r.getInspectionFeePolicy(),
-                r.isInspectionFeeWarningFlag(),
-                r.getFallbackCount(),
-                r.getCancelReason(),
-                r.getPolicyVersion(),
-                r.getDeviceId(),
-                r.getOrderLineId(),
-                r.getWarrantyId(),
-                r.getWarrantyStatus(),
-                r.getWarrantyResponsibleOrgId(),
-                r.getAssignedProviderId(),
-                r.getFallbackReason(),
-                r.getFallbackNotifiedAt(),
-                r.getDiagnosticBookingId(),
-                r.getRepairBookingId(),
-                r.getAcceptedQuotationId(),
-                pricing,
-                payments,
-                r.getIssueDescription(),
-                r.getPreferredStart(),
-                r.getPreferredEnd(),
-                r.getAddress(),
-                r.getServiceAddressId(),
-                r.getWardCode(),
-                r.getWardName(),
-                r.getProvinceCode(),
-                r.getProvinceName(),
-                r.getFormattedAddress(),
-                r.getStatus(),
-                r.getVersion(),
-                r.getCreatedAt(),
-                r.getUpdatedAt(),
-                r.getIssueMediaIds() != null ? List.copyOf(r.getIssueMediaIds()) : List.of());
+        return ServiceRequestResponse.builder()
+                .id(r.getId())
+                .requesterProfileId(r.getRequesterProfileId())
+                .requesterName(r.getRequesterName())
+                .requestType(r.getRequestType())
+                .serviceCategory(r.getServiceCategory())
+                .serviceOfferingId(r.getServiceOfferingId())
+                .priceType(r.getPriceType())
+                .agreedFixedPrice(r.getAgreedFixedPrice())
+                .requiresOnsiteSurvey(r.isRequiresOnsiteSurvey())
+                .inspectionFee(r.getInspectionFee())
+                .inspectionFeePolicy(r.getInspectionFeePolicy())
+                .inspectionFeeWarningFlag(r.isInspectionFeeWarningFlag())
+                .fallbackCount(r.getFallbackCount())
+                .cancelReason(r.getCancelReason())
+                .policyVersion(r.getPolicyVersion())
+                .deviceId(r.getDeviceId())
+                .orderLineId(r.getOrderLineId())
+                .warrantyId(r.getWarrantyId())
+                .warrantyStatus(r.getWarrantyStatus())
+                .warrantyResponsibleOrgId(r.getWarrantyResponsibleOrgId())
+                .assignedProviderId(r.getAssignedProviderId())
+                .fallbackReason(r.getFallbackReason())
+                .fallbackNotifiedAt(r.getFallbackNotifiedAt())
+                .diagnosticBookingId(r.getDiagnosticBookingId())
+                .repairBookingId(r.getRepairBookingId())
+                .acceptedQuotationId(r.getAcceptedQuotationId())
+                .acceptedPricing(pricing)
+                .payments(payments)
+                .issueDescription(r.getIssueDescription())
+                .preferredStart(r.getPreferredStart())
+                .preferredEnd(r.getPreferredEnd())
+                .address(r.getAddress())
+                .serviceAddressId(r.getServiceAddressId())
+                .wardCode(r.getWardCode())
+                .wardName(r.getWardName())
+                .provinceCode(r.getProvinceCode())
+                .provinceName(r.getProvinceName())
+                .formattedAddress(r.getFormattedAddress())
+                .status(r.getStatus())
+                .version(r.getVersion())
+                .createdAt(r.getCreatedAt())
+                .updatedAt(r.getUpdatedAt())
+                .issueMediaIds(r.getIssueMediaIds() != null ? List.copyOf(r.getIssueMediaIds()) : List.of())
+                .build();
     }
 
     @Transactional(readOnly = true)

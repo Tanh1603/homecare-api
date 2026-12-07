@@ -264,11 +264,27 @@ class TechnicianCredentialFlowTest {
         // Activating offering MUST fail because 0 technicians hold required TECHNICIAN
         // cert
         assertThatThrownBy(() -> providerDomainService.saveOffering(null,
-                new OfferingInput(providerId, "Kiểm tra tủ điện", catCode, "Desc", 500_000L, 60, true), orgManager))
+                OfferingInput.builder()
+                        .providerId(providerId)
+                        .name("Kiểm tra tủ điện")
+                        .category(catCode)
+                        .description("Desc")
+                        .basePrice(500_000L)
+                        .estimatedDurationMinutes(60)
+                        .active(true)
+                        .build(), orgManager))
                 .isInstanceOf(DomainException.class)
                 .hasMessageContaining("KTV");
         ServiceOfferingResponse draftOffering = providerDomainService.saveOffering(null,
-                new OfferingInput(providerId, "Kiểm tra tủ điện", catCode, "Desc", 500_000L, 60, false), orgManager);
+                OfferingInput.builder()
+                        .providerId(providerId)
+                        .name("Kiểm tra tủ điện")
+                        .category(catCode)
+                        .description("Desc")
+                        .basePrice(500_000L)
+                        .estimatedDurationMinutes(60)
+                        .active(false)
+                        .build(), orgManager);
         assertThat(draftOffering.active()).isFalse();
         providerDomainService.replaceOfferingCoverage(
                 draftOffering.id(),
@@ -321,7 +337,15 @@ class TechnicianCredentialFlowTest {
 
         ServiceOfferingResponse activeOffering = providerDomainService.saveOffering(
                 draftOffering.id(),
-                new OfferingInput(providerId, "Kiểm tra tủ điện", catCode, "Desc", 500_000L, 60, true), orgManager);
+                OfferingInput.builder()
+                        .providerId(providerId)
+                        .name("Kiểm tra tủ điện")
+                        .category(catCode)
+                        .description("Desc")
+                        .basePrice(500_000L)
+                        .estimatedDurationMinutes(60)
+                        .active(true)
+                        .build(), orgManager);
         assertThat(activeOffering.active()).isTrue();
 
         // 6. Dispatch / Manual Pick / Reassign / Availability enforcement
@@ -483,7 +507,15 @@ class TechnicianCredentialFlowTest {
         credentialService.verifyCredential(tech1Refreshed.id(), CredentialStatus.VERIFIED, null, "admin-1");
         ServiceOfferingResponse activeOffering2 = providerDomainService.saveOffering(
                 draftOffering.id(),
-                new OfferingInput(providerId, "Kiểm tra tủ điện", catCode, "Desc", 500_000L, 60, true), orgManager);
+                OfferingInput.builder()
+                        .providerId(providerId)
+                        .name("Kiểm tra tủ điện")
+                        .category(catCode)
+                        .description("Desc")
+                        .basePrice(500_000L)
+                        .estimatedDurationMinutes(60)
+                        .active(true)
+                        .build(), orgManager);
         assertThat(activeOffering2.active()).isTrue();
 
         UUID crossBooking = UUID.randomUUID();

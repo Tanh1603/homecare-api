@@ -240,8 +240,7 @@ class ServiceCategoryServiceTest {
 
         assertThatThrownBy(() -> service.updateCategory(
                 id,
-                new UpdateServiceCategoryRequest(
-                        "OTHER_CODE", null, null, null, null, null, null, null, null, null, null, null, null, null),
+                UpdateServiceCategoryRequest.builder().code("OTHER_CODE").build(),
                 "admin-1"))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
@@ -249,8 +248,11 @@ class ServiceCategoryServiceTest {
 
         AdminServiceCategoryResponse replaced = service.updateCategory(
                 id,
-                new UpdateServiceCategoryRequest(
-                        null, "Điện dân dụng Pro", null, newMediaId, null, null, null, null, null, null, null, false, null, null),
+                UpdateServiceCategoryRequest.builder()
+                        .name("Điện dân dụng Pro")
+                        .thumbnailMediaId(newMediaId)
+                        .clearThumbnail(false)
+                        .build(),
                 "admin-1");
         assertThat(replaced.name()).isEqualTo("Điện dân dụng Pro");
         assertThat(replaced.thumbnailMediaId()).isEqualTo(newMediaId);
@@ -261,8 +263,7 @@ class ServiceCategoryServiceTest {
 
         AdminServiceCategoryResponse cleared = service.updateCategory(
                 id,
-                new UpdateServiceCategoryRequest(
-                        null, null, null, null, null, null, null, null, null, null, null, true, null, null),
+                UpdateServiceCategoryRequest.builder().clearThumbnail(true).build(),
                 "admin-1");
         assertThat(cleared.thumbnailMediaId()).isNull();
         assertThat(cleared.thumbnailUrl()).isNull();
@@ -332,8 +333,7 @@ class ServiceCategoryServiceTest {
 
         assertThatThrownBy(() -> service.updateCategory(
                 catId,
-                new UpdateServiceCategoryRequest(
-                        null, null, null, null, null, null, null, true, null, null, null, null, null, null),
+                UpdateServiceCategoryRequest.builder().requiresQualification(true).build(),
                 "admin-1"))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
@@ -373,8 +373,7 @@ class ServiceCategoryServiceTest {
         // Metadata-only change keeps policyVersion = 1 without deactivating offerings
         AdminServiceCategoryResponse metaOnly = service.updateCategory(
                 catId,
-                new UpdateServiceCategoryRequest(
-                        null, "Sửa điện dân dụng", null, null, null, null, null, null, null, null, null, null, null, null),
+                UpdateServiceCategoryRequest.builder().name("Sửa điện dân dụng").build(),
                 "admin-1");
         assertThat(metaOnly.policyVersion()).isEqualTo(1);
         verifyNoInteractions(reconciliationService);
@@ -382,10 +381,11 @@ class ServiceCategoryServiceTest {
         // Adding required qualification increments policyVersion -> 2 and re-evaluates active offerings
         AdminServiceCategoryResponse stricter = service.updateCategory(
                 catId,
-                new UpdateServiceCategoryRequest(
-                        null, null, null, null, null, null, null, null, null, null, null, null,
-                        CategoryRiskLevel.HIGH,
-                        List.of(new CategoryRequirementInput(certTypeId, CredentialTargetScope.ORGANIZATION, true, true, 1))),
+                UpdateServiceCategoryRequest.builder()
+                        .riskLevel(CategoryRiskLevel.HIGH)
+                        .requirements(List.of(new CategoryRequirementInput(
+                                certTypeId, CredentialTargetScope.ORGANIZATION, true, true, 1)))
+                        .build(),
                 "admin-1");
         assertThat(stricter.policyVersion()).isEqualTo(2);
         assertThat(stricter.requiresQualification()).isTrue();

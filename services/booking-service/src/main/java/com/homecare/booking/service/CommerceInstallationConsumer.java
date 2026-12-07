@@ -93,18 +93,15 @@ public class CommerceInstallationConsumer {
             var created = bookingLifecycleService.createBooking(
                     buyerProfileId,
                     String.valueOf(data.get("buyerName")),
-                    new CreateBookingRequest(
-                            serviceOfferingId,
-                            targetDeviceId,
-                            String.valueOf(data.get("productName")),
-                            preferredStart,
-                            null,
-                            null,
-                            "Installation for order " + data.get("orderId"),
-                            "INSTALLATION",
-                            null,
-                            null,
-                            serviceAddressId));
+                    CreateBookingRequest.builder()
+                            .serviceId(serviceOfferingId)
+                            .deviceId(targetDeviceId)
+                            .deviceType(String.valueOf(data.get("productName")))
+                            .preferredStart(preferredStart)
+                            .notes("Installation for order " + data.get("orderId"))
+                            .bookingType("INSTALLATION")
+                            .serviceAddressId(serviceAddressId)
+                            .build());
             BookingEntity booking = bookingRepository.findById(created.id()).orElseThrow();
             booking.setOrderId(UUID.fromString(String.valueOf(data.get("orderId"))));
             booking.setOrderLineId(orderLineId);

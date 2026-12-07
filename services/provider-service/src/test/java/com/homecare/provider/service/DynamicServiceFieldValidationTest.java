@@ -157,30 +157,63 @@ class DynamicServiceFieldValidationTest {
                 Set.of(RbacConstants.ORG_ROLE_OWNER), Set.of(RbacConstants.PERM_SERVICE_MANAGE));
 
         // Unknown key, inactive key, and out-of-range numeric value fail even on draft
-        assertThatThrownBy(() -> providerDomainService.saveOffering(null, new OfferingInput(
-                ProviderDataInitializer.PROVIDER_1_ID, "Bảo dưỡng máy sấy", catCode,
-                "Mô tả chi tiết", 300_000L, 60, false, ServicePriceType.FIXED, null,
-                InspectionFeePolicy.NO_FEE, 30, PublicationStatus.DRAFT,
-                "Bảo dưỡng máy sấy chuẩn", null, null, null, null, false, List.of(),
-                Map.of("unknown_key", "abc")), orgActor))
+        assertThatThrownBy(() -> providerDomainService.saveOffering(null, OfferingInput.builder()
+                .providerId(ProviderDataInitializer.PROVIDER_1_ID)
+                .name("Bảo dưỡng máy sấy")
+                .category(catCode)
+                .description("Mô tả chi tiết")
+                .basePrice(300_000L)
+                .estimatedDurationMinutes(60)
+                .active(false)
+                .priceType(ServicePriceType.FIXED)
+                .inspectionFeePolicy(InspectionFeePolicy.NO_FEE)
+                .workmanshipDurationDays(30)
+                .publicationStatus(PublicationStatus.DRAFT)
+                .shortDescription("Bảo dưỡng máy sấy chuẩn")
+                .clearThumbnail(false)
+                .galleryMediaIds(List.of())
+                .attributes(Map.of("unknown_key", "abc"))
+                .build(), orgActor))
                 .isInstanceOf(DomainException.class)
                 .satisfies(ex -> assertThat(((DomainException) ex).errorCode()).isEqualTo(CommonErrorCode.VALIDATION_FAILED.name()));
 
-        assertThatThrownBy(() -> providerDomainService.saveOffering(null, new OfferingInput(
-                ProviderDataInitializer.PROVIDER_1_ID, "Bảo dưỡng máy sấy", catCode,
-                "Mô tả chi tiết", 300_000L, 60, false, ServicePriceType.FIXED, null,
-                InspectionFeePolicy.NO_FEE, 30, PublicationStatus.DRAFT,
-                "Bảo dưỡng máy sấy chuẩn", null, null, null, null, false, List.of(),
-                Map.of("floor_level", 99)), orgActor))
+        assertThatThrownBy(() -> providerDomainService.saveOffering(null, OfferingInput.builder()
+                .providerId(ProviderDataInitializer.PROVIDER_1_ID)
+                .name("Bảo dưỡng máy sấy")
+                .category(catCode)
+                .description("Mô tả chi tiết")
+                .basePrice(300_000L)
+                .estimatedDurationMinutes(60)
+                .active(false)
+                .priceType(ServicePriceType.FIXED)
+                .inspectionFeePolicy(InspectionFeePolicy.NO_FEE)
+                .workmanshipDurationDays(30)
+                .publicationStatus(PublicationStatus.DRAFT)
+                .shortDescription("Bảo dưỡng máy sấy chuẩn")
+                .clearThumbnail(false)
+                .galleryMediaIds(List.of())
+                .attributes(Map.of("floor_level", 99))
+                .build(), orgActor))
                 .isInstanceOf(DomainException.class);
 
         // Draft succeeds even when required fields are omitted
-        ServiceOfferingResponse draft = providerDomainService.saveOffering(null, new OfferingInput(
-                ProviderDataInitializer.PROVIDER_1_ID, "Bảo dưỡng máy sấy", catCode,
-                "Mô tả chi tiết", 300_000L, 60, false, ServicePriceType.FIXED, null,
-                InspectionFeePolicy.NO_FEE, 30, PublicationStatus.DRAFT,
-                "Bảo dưỡng máy sấy chuẩn", null, null, null, null, false, List.of(),
-                Map.of("heat_mode", "HEAT_PUMP")), orgActor);
+        ServiceOfferingResponse draft = providerDomainService.saveOffering(null, OfferingInput.builder()
+                .providerId(ProviderDataInitializer.PROVIDER_1_ID)
+                .name("Bảo dưỡng máy sấy")
+                .category(catCode)
+                .description("Mô tả chi tiết")
+                .basePrice(300_000L)
+                .estimatedDurationMinutes(60)
+                .active(false)
+                .priceType(ServicePriceType.FIXED)
+                .inspectionFeePolicy(InspectionFeePolicy.NO_FEE)
+                .workmanshipDurationDays(30)
+                .publicationStatus(PublicationStatus.DRAFT)
+                .shortDescription("Bảo dưỡng máy sấy chuẩn")
+                .clearThumbnail(false)
+                .galleryMediaIds(List.of())
+                .attributes(Map.of("heat_mode", "HEAT_PUMP"))
+                .build(), orgActor);
         assertThat(draft.publicationStatus()).isEqualTo(PublicationStatus.DRAFT);
 
         providerDomainService.replaceOfferingCoverage(
@@ -194,10 +227,10 @@ class DynamicServiceFieldValidationTest {
         assertThat(blockedReadiness.blockingReasons()).anyMatch(r -> r.contains("Tầng lắp đặt tối thiểu"));
 
         // 0 and false MUST be accepted as valid populated values for required fields
-        ServiceOfferingResponse completedDraft = providerDomainService.saveOffering(draft.id(), new OfferingInput(
-                null, null, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, false, null,
-                Map.of("floor_level", 0, "requires_vent", false, "heat_mode", "HEAT_PUMP")), orgActor);
+        ServiceOfferingResponse completedDraft = providerDomainService.saveOffering(draft.id(), OfferingInput.builder()
+                .clearThumbnail(false)
+                .attributes(Map.of("floor_level", 0, "requires_vent", false, "heat_mode", "HEAT_PUMP"))
+                .build(), orgActor);
 
         ServiceOfferingResponse published = providerDomainService.publishOffering(completedDraft.id(), orgActor);
         assertThat(published.publicationStatus()).isEqualTo(PublicationStatus.PUBLISHED);
@@ -205,9 +238,11 @@ class DynamicServiceFieldValidationTest {
                 .contains("Bơm nhiệt", "0 tầng", "Không");
 
         // Category switch clears incompatible keys cleanly
-        ServiceOfferingResponse switched = providerDomainService.saveOffering(published.id(), new OfferingInput(
-                null, null, "PLUMBING", null, null, null, null, null, null, null, 30,
-                null, null, null, null, null, null, false, null, null), orgActor);
+        ServiceOfferingResponse switched = providerDomainService.saveOffering(published.id(), OfferingInput.builder()
+                .category("PLUMBING")
+                .workmanshipDurationDays(30)
+                .clearThumbnail(false)
+                .build(), orgActor);
         assertThat(switched.attributes()).isEmpty();
     }
 
@@ -238,30 +273,52 @@ class DynamicServiceFieldValidationTest {
                 ServiceCategoryFieldType.TEXT, false, true, true, 3, null,
                 null, null, 100, List.of()));
 
-        ServiceOfferingResponse compliant = providerDomainService.saveOffering(null, new OfferingInput(
-                ProviderDataInitializer.PROVIDER_1_ID, "Dịch vụ tuân thủ", catCode,
-                "Mô tả", 300_000L, 60, false, ServicePriceType.FIXED, null,
-                InspectionFeePolicy.NO_FEE, 30, PublicationStatus.DRAFT,
-                "Tóm tắt", null, null, null, null, false, List.of(),
-                Map.of("heat_mode", "HEAT_PUMP", "max_kg", 10, "extra_note", "OK"),
-                com.homecare.provider.entity.CompatibilityMode.RESTRICTED,
-                new com.homecare.provider.entity.DeviceCompatibilitySpec(
+        ServiceOfferingResponse compliant = providerDomainService.saveOffering(null, OfferingInput.builder()
+                .providerId(ProviderDataInitializer.PROVIDER_1_ID)
+                .name("Dịch vụ tuân thủ")
+                .category(catCode)
+                .description("Mô tả")
+                .basePrice(300_000L)
+                .estimatedDurationMinutes(60)
+                .active(false)
+                .priceType(ServicePriceType.FIXED)
+                .inspectionFeePolicy(InspectionFeePolicy.NO_FEE)
+                .workmanshipDurationDays(30)
+                .publicationStatus(PublicationStatus.DRAFT)
+                .shortDescription("Tóm tắt")
+                .clearThumbnail(false)
+                .galleryMediaIds(List.of())
+                .attributes(Map.of("heat_mode", "HEAT_PUMP", "max_kg", 10, "extra_note", "OK"))
+                .compatibilityMode(com.homecare.provider.entity.CompatibilityMode.RESTRICTED)
+                .deviceCompatibility(new com.homecare.provider.entity.DeviceCompatibilitySpec(
                         List.of("WASHING_MACHINE"),
                         List.of(),
                         List.of(new com.homecare.provider.entity.DeviceCompatibilitySpec.DeviceAttributeRule(
-                                "load_capacity_kg", "max_kg", "LTE_LINKED", null, null, null, null)))), orgActor);
+                                "load_capacity_kg", "max_kg", "LTE_LINKED", null, null, null, null))))
+                .build(), orgActor);
         providerDomainService.replaceOfferingCoverage(
                 compliant.id(),
                 new UpsertServiceCoverageRequest(List.of(new CoverageAreaItem("79", "PROVINCE", true))),
                 orgActor);
         providerDomainService.publishOffering(compliant.id(), orgActor);
 
-        ServiceOfferingResponse willBecomeNonCompliant = providerDomainService.saveOffering(null, new OfferingInput(
-                ProviderDataInitializer.PROVIDER_1_ID, "Dịch vụ thiếu ghi chú", catCode,
-                "Mô tả", 320_000L, 60, false, ServicePriceType.FIXED, null,
-                InspectionFeePolicy.NO_FEE, 30, PublicationStatus.DRAFT,
-                "Tóm tắt", null, null, null, null, false, List.of(),
-                Map.of("heat_mode", "CONDENSER", "max_kg", 9)), orgActor);
+        ServiceOfferingResponse willBecomeNonCompliant = providerDomainService.saveOffering(null, OfferingInput.builder()
+                .providerId(ProviderDataInitializer.PROVIDER_1_ID)
+                .name("Dịch vụ thiếu ghi chú")
+                .category(catCode)
+                .description("Mô tả")
+                .basePrice(320_000L)
+                .estimatedDurationMinutes(60)
+                .active(false)
+                .priceType(ServicePriceType.FIXED)
+                .inspectionFeePolicy(InspectionFeePolicy.NO_FEE)
+                .workmanshipDurationDays(30)
+                .publicationStatus(PublicationStatus.DRAFT)
+                .shortDescription("Tóm tắt")
+                .clearThumbnail(false)
+                .galleryMediaIds(List.of())
+                .attributes(Map.of("heat_mode", "CONDENSER", "max_kg", 9))
+                .build(), orgActor);
         providerDomainService.replaceOfferingCoverage(
                 willBecomeNonCompliant.id(),
                 new UpsertServiceCoverageRequest(List.of(new CoverageAreaItem("79", "PROVINCE", true))),
@@ -313,12 +370,23 @@ class DynamicServiceFieldValidationTest {
         assertThat(afterCreate.publicationStatus()).isEqualTo(PublicationStatus.INACTIVE);
 
         // 5. Reactivating an inactive required field reconciles & deactivates newly non-compliant PUBLISHED offering
-        var reactivatedTarget = providerDomainService.saveOffering(null, new OfferingInput(
-                ProviderDataInitializer.PROVIDER_1_ID, "Dịch vụ kiểm tra kích hoạt lại", catCode,
-                "Mô tả", 310_000L, 60, false, ServicePriceType.FIXED, null,
-                InspectionFeePolicy.NO_FEE, 30, PublicationStatus.DRAFT,
-                "Tóm tắt", null, null, null, null, false, List.of(),
-                Map.of("heat_mode", "HEAT_PUMP", "max_kg", 10, "extra_note", "OK", "newly_required_spec", "V1")), orgActor);
+        var reactivatedTarget = providerDomainService.saveOffering(null, OfferingInput.builder()
+                .providerId(ProviderDataInitializer.PROVIDER_1_ID)
+                .name("Dịch vụ kiểm tra kích hoạt lại")
+                .category(catCode)
+                .description("Mô tả")
+                .basePrice(310_000L)
+                .estimatedDurationMinutes(60)
+                .active(false)
+                .priceType(ServicePriceType.FIXED)
+                .inspectionFeePolicy(InspectionFeePolicy.NO_FEE)
+                .workmanshipDurationDays(30)
+                .publicationStatus(PublicationStatus.DRAFT)
+                .shortDescription("Tóm tắt")
+                .clearThumbnail(false)
+                .galleryMediaIds(List.of())
+                .attributes(Map.of("heat_mode", "HEAT_PUMP", "max_kg", 10, "extra_note", "OK", "newly_required_spec", "V1"))
+                .build(), orgActor);
         providerDomainService.replaceOfferingCoverage(
                 reactivatedTarget.id(),
                 new UpsertServiceCoverageRequest(List.of(new CoverageAreaItem("79", "PROVINCE", true))),

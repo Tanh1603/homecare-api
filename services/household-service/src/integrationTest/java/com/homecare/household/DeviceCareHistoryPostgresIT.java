@@ -82,8 +82,13 @@ class DeviceCareHistoryPostgresIT {
 
         String owner = "pg-it-" + UUID.randomUUID();
         var household = service.createHousehold(owner, new CreateHouseholdRequest("PG Home", "123 Street", "Asia/Ho_Chi_Minh"));
-        var device = service.createDevice(owner,
-                new CreateDeviceRequest(household.id(), "Điều hòa", "AIR_CONDITIONER", "Daikin", null, null, LocalDate.now()));
+        var device = service.createDevice(owner, CreateDeviceRequest.builder()
+                .householdId(household.id())
+                .name("Điều hòa")
+                .deviceType("AIR_CONDITIONER")
+                .brand("Daikin")
+                .purchaseDate(LocalDate.now())
+                .build());
         Instant deviceCreatedAt = jdbcTemplate.queryForObject(
                 "SELECT created_at FROM devices WHERE id = ?", Timestamp.class, device.id()).toInstant();
         assertThat(device.createdAt().plusNanos(500).truncatedTo(ChronoUnit.MICROS)).isEqualTo(deviceCreatedAt);
@@ -161,8 +166,13 @@ class DeviceCareHistoryPostgresIT {
     void bookingAcceptancePromotesSelfReportedCareRecordAndPreservesConfirmationTimestamp() {
         String owner = "pg-promotion-" + UUID.randomUUID();
         var household = service.createHousehold(owner, new CreateHouseholdRequest("Promotion Home", "123 Street", null));
-        var device = service.createDevice(owner,
-                new CreateDeviceRequest(household.id(), "Air conditioner", "AIR_CONDITIONER", "Daikin", null, null, LocalDate.now()));
+        var device = service.createDevice(owner, CreateDeviceRequest.builder()
+                .householdId(household.id())
+                .name("Air conditioner")
+                .deviceType("AIR_CONDITIONER")
+                .brand("Daikin")
+                .purchaseDate(LocalDate.now())
+                .build());
         var schedule = scheduleRepository.findByDeviceIdOrderByDueOnAsc(device.id()).getFirst();
         LocalDate occurrenceDueOn = LocalDate.now(HouseholdDomainService.VIETNAM_ZONE).plusDays(2);
         schedule.setDueOn(occurrenceDueOn);
@@ -210,8 +220,13 @@ class DeviceCareHistoryPostgresIT {
     void concurrentSelfReportAndBookingAcceptanceKeepOneRecordAndOneOccurrenceAdvance() throws Exception {
         String owner = "pg-concurrent-promotion-" + UUID.randomUUID();
         var household = service.createHousehold(owner, new CreateHouseholdRequest("Concurrent Home", "123 Street", null));
-        var device = service.createDevice(owner,
-                new CreateDeviceRequest(household.id(), "Air conditioner", "AIR_CONDITIONER", "Daikin", null, null, LocalDate.now()));
+        var device = service.createDevice(owner, CreateDeviceRequest.builder()
+                .householdId(household.id())
+                .name("Air conditioner")
+                .deviceType("AIR_CONDITIONER")
+                .brand("Daikin")
+                .purchaseDate(LocalDate.now())
+                .build());
         var schedule = scheduleRepository.findByDeviceIdOrderByDueOnAsc(device.id()).getFirst();
         LocalDate occurrenceDueOn = LocalDate.now(HouseholdDomainService.VIETNAM_ZONE).plusDays(2);
         schedule.setDueOn(occurrenceDueOn);
@@ -266,7 +281,7 @@ class DeviceCareHistoryPostgresIT {
 
         LocalDate editedDueOn = edited.nextDueOn().plusDays(10);
         service.updateSchedule(edited.owner(), edited.scheduleId(),
-                new UpdateMaintenanceScheduleRequest(null, null, editedDueOn, null));
+                UpdateMaintenanceScheduleRequest.builder().dueOn(editedDueOn).build());
 
         var skippedSchedule = service.skipSchedule(skipped.owner(), skipped.scheduleId());
         Instant skippedAt = scheduleRepository.findById(skipped.scheduleId()).orElseThrow().getLastSkippedAt();
@@ -299,8 +314,13 @@ class DeviceCareHistoryPostgresIT {
     void completionDoesNotMutateScheduleWhenBookingVerificationRejectsOwnerOrDevice() {
         String owner = "pg-invalid-booking-" + UUID.randomUUID();
         var household = service.createHousehold(owner, new CreateHouseholdRequest("Secure Home", "123 Street", null));
-        var device = service.createDevice(owner,
-                new CreateDeviceRequest(household.id(), "Air conditioner", "AIR_CONDITIONER", "Daikin", null, null, LocalDate.now()));
+        var device = service.createDevice(owner, CreateDeviceRequest.builder()
+                .householdId(household.id())
+                .name("Air conditioner")
+                .deviceType("AIR_CONDITIONER")
+                .brand("Daikin")
+                .purchaseDate(LocalDate.now())
+                .build());
         var schedule = scheduleRepository.findByDeviceIdOrderByDueOnAsc(device.id()).getFirst();
         UUID wrongOwnerBooking = UUID.randomUUID();
         UUID wrongDeviceBooking = UUID.randomUUID();
@@ -325,9 +345,13 @@ class DeviceCareHistoryPostgresIT {
     private PromotionFixture createSelfReportedPromotionFixture(String label) {
         String owner = "pg-promotion-" + label + "-" + UUID.randomUUID();
         var household = service.createHousehold(owner, new CreateHouseholdRequest("Promotion Home", "123 Street", null));
-        var device = service.createDevice(owner,
-                new CreateDeviceRequest(household.id(), "Air conditioner", "AIR_CONDITIONER", "Daikin", null, null,
-                        LocalDate.now()));
+        var device = service.createDevice(owner, CreateDeviceRequest.builder()
+                .householdId(household.id())
+                .name("Air conditioner")
+                .deviceType("AIR_CONDITIONER")
+                .brand("Daikin")
+                .purchaseDate(LocalDate.now())
+                .build());
         var schedule = scheduleRepository.findByDeviceIdOrderByDueOnAsc(device.id()).getFirst();
         LocalDate occurrenceDueOn = LocalDate.now(HouseholdDomainService.VIETNAM_ZONE).plusDays(2);
         schedule.setDueOn(occurrenceDueOn);

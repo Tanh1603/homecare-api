@@ -11,12 +11,15 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
  * Pure half-open [start, end) interval math and DST-aware local-to-Instant conversion.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class IntervalMath {
 
     private static final Logger log = LoggerFactory.getLogger(IntervalMath.class);
@@ -43,9 +46,6 @@ public final class IntervalMath {
                 throw new IllegalArgumentException("LocalTimeRange requires end > start");
             }
         }
-    }
-
-    private IntervalMath() {
     }
 
     public static List<TimeRange> merge(List<TimeRange> ranges) {

@@ -8,12 +8,14 @@ import com.fasterxml.jackson.annotation.JsonAlias;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
+import lombok.AccessLevel;
+import lombok.Builder;
+import lombok.NoArgsConstructor;
 
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class BookingDtos {
 
-    private BookingDtos() {
-    }
-
+    @Builder
     public record CreateBookingRequest(
             @JsonAlias({"serviceId", "offeringId"}) @NotNull UUID serviceId,
             UUID deviceId,
@@ -29,71 +31,7 @@ public final class BookingDtos {
             UUID orderId,
             UUID orderLineId,
             String purpose,
-            List<UUID> issueMediaIds) {
-
-        public CreateBookingRequest(
-                UUID serviceId,
-                UUID deviceId,
-                String deviceType,
-                Instant preferredStart,
-                Instant preferredEnd,
-                String address,
-                String notes,
-                String bookingType,
-                UUID warrantyId,
-                UUID preferredProviderId,
-                UUID serviceAddressId,
-                UUID orderId,
-                UUID orderLineId,
-                String purpose) {
-            this(serviceId, deviceId, deviceType, preferredStart, preferredEnd, address, notes,
-                    bookingType, warrantyId, preferredProviderId, serviceAddressId, orderId, orderLineId, purpose,
-                    List.of());
-        }
-
-        public CreateBookingRequest(
-                UUID serviceId,
-                UUID deviceId,
-                String deviceType,
-                Instant preferredStart,
-                Instant preferredEnd,
-                String address,
-                String notes) {
-            this(serviceId, deviceId, deviceType, preferredStart, preferredEnd, address, notes,
-                    "STANDARD", null, null, null, null, null, "REPAIR");
-        }
-
-        public CreateBookingRequest(
-                UUID serviceId,
-                UUID deviceId,
-                String deviceType,
-                Instant preferredStart,
-                Instant preferredEnd,
-                String address,
-                String notes,
-                String bookingType,
-                UUID warrantyId,
-                UUID preferredProviderId) {
-            this(serviceId, deviceId, deviceType, preferredStart, preferredEnd, address, notes,
-                    bookingType, warrantyId, preferredProviderId, null, null, null, "REPAIR");
-        }
-
-        public CreateBookingRequest(
-                UUID serviceId,
-                UUID deviceId,
-                String deviceType,
-                Instant preferredStart,
-                Instant preferredEnd,
-                String address,
-                String notes,
-                String bookingType,
-                UUID warrantyId,
-                UUID preferredProviderId,
-                UUID serviceAddressId) {
-            this(serviceId, deviceId, deviceType, preferredStart, preferredEnd, address, notes,
-                    bookingType, warrantyId, preferredProviderId, serviceAddressId, null, null, "REPAIR");
-        }
-    }
+            List<UUID> issueMediaIds) {}
 
     public record AddressSnapshotResponse(
             UUID addressId,
@@ -113,11 +51,7 @@ public final class BookingDtos {
             String reason) {
     }
 
-    public record AssignRequest(@NotNull UUID technicianId, String reason) {
-        public AssignRequest(UUID technicianId) {
-            this(technicianId, null);
-        }
-    }
+    public record AssignRequest(@NotNull UUID technicianId, String reason) {}
 
     public record LinkDeviceRequest(@NotNull UUID deviceId) {
     }
@@ -138,6 +72,7 @@ public final class BookingDtos {
             String reason) {
     }
 
+    @Builder
     public record CreateWorkUpdateRequest(
             @JsonAlias({"kind", "status"}) @NotBlank String kind,
             @JsonAlias({"note", "notes"}) String note,
@@ -147,10 +82,6 @@ public final class BookingDtos {
             UUID partOrderLineId) {
         public CreateWorkUpdateRequest(String kind, String note) {
             this(kind, note, null, List.of(), null, null);
-        }
-
-        public CreateWorkUpdateRequest(String kind, String note, Long extraCost, List<UUID> evidenceIds) {
-            this(kind, note, extraCost, evidenceIds, null, null);
         }
     }
 
@@ -175,11 +106,7 @@ public final class BookingDtos {
             String actorId,
             String actorName,
             String reason,
-            Instant occurredAt) {
-        public BookingHistoryResponse(UUID id, String fromStatus, String toStatus, String actorId, String reason, Instant occurredAt) {
-            this(id, fromStatus, toStatus, actorId, null, reason, occurredAt);
-        }
-    }
+            Instant occurredAt) {}
 
     public record WorkUpdateResponse(
             UUID id,
@@ -192,13 +119,9 @@ public final class BookingDtos {
             String partSource,
             UUID partOrderLineId,
             List<WorkEvidenceResponse> evidence,
-            Instant createdAt) {
-        public WorkUpdateResponse(UUID id, UUID bookingId, String technicianProfileId,
-                String kind, String note, Instant createdAt) {
-            this(id, bookingId, technicianProfileId, kind, note, null, "NONE", null, null, List.of(), createdAt);
-        }
-    }
+            Instant createdAt) {}
 
+    @Builder
     public record BookingResponse(
             UUID id,
             String requesterProfileId,
@@ -239,72 +162,7 @@ public final class BookingDtos {
             List<UUID> issueMediaIds,
             String providerName,
             String serviceCategoryCode,
-            String serviceCategoryName) {
-        public BookingResponse(
-                UUID id, String requesterProfileId, String requesterName, UUID serviceId, String serviceName,
-                UUID providerId, String bookingType, UUID orderId, UUID orderLineId, String purpose,
-                UUID warrantyId, UUID deviceId, String deviceType,
-                UUID assignedTechnicianId, String assignedTechnicianProfileId, String assignedTechnicianName,
-                Instant preferredStart, Instant preferredEnd, String address, String notes, String status,
-                String allocationStatus, long quotedPrice, Long version, Instant createdAt, Instant updatedAt,
-                List<BookingHistoryResponse> history, List<WorkUpdateResponse> workUpdates,
-                AddressSnapshotResponse addressSnapshot, int rescheduleCount, Instant pendingRescheduleStart,
-                Instant pendingRescheduleEnd, String pendingRescheduleBy, String pendingRescheduleReason,
-                String inspectionFeePolicy, String completionSummary) {
-            this(id, requesterProfileId, requesterName, serviceId, serviceName, providerId, bookingType,
-                    orderId, orderLineId, purpose, warrantyId, deviceId, deviceType, assignedTechnicianId,
-                    assignedTechnicianProfileId, assignedTechnicianName,
-                    preferredStart, preferredEnd, address, notes, status, allocationStatus, quotedPrice, version,
-                    createdAt, updatedAt, history, workUpdates, addressSnapshot, rescheduleCount,
-                    pendingRescheduleStart, pendingRescheduleEnd, pendingRescheduleBy, pendingRescheduleReason,
-                    inspectionFeePolicy, completionSummary, List.of(), null, null, null);
-        }
-        public BookingResponse(
-                UUID id, String requesterProfileId, String requesterName, UUID serviceId, String serviceName,
-                UUID providerId, String bookingType, UUID orderId, UUID orderLineId, String purpose,
-                UUID warrantyId, UUID deviceId, String deviceType,
-                UUID assignedTechnicianId, String assignedTechnicianProfileId, String assignedTechnicianName,
-                Instant preferredStart, Instant preferredEnd, String address, String notes, String status,
-                String allocationStatus, long quotedPrice, Long version, Instant createdAt, Instant updatedAt,
-                List<BookingHistoryResponse> history, List<WorkUpdateResponse> workUpdates,
-                AddressSnapshotResponse addressSnapshot) {
-            this(id, requesterProfileId, requesterName, serviceId, serviceName, providerId, bookingType,
-                    orderId, orderLineId, purpose, warrantyId, deviceId, deviceType, assignedTechnicianId,
-                    assignedTechnicianProfileId, assignedTechnicianName,
-                    preferredStart, preferredEnd, address, notes, status, allocationStatus, quotedPrice, version,
-                    createdAt, updatedAt, history, workUpdates, addressSnapshot,
-                    0, null, null, null, null, null, null, List.of(), null, null, null);
-        }
-
-        public BookingResponse(
-                UUID id, String requesterProfileId, String requesterName, UUID serviceId, String serviceName,
-                UUID providerId, String bookingType, UUID warrantyId, UUID deviceId, String deviceType,
-                UUID assignedTechnicianId, String assignedTechnicianProfileId, String assignedTechnicianName,
-                Instant preferredStart, Instant preferredEnd, String address, String notes, String status,
-                String allocationStatus, long quotedPrice, Long version, Instant createdAt, Instant updatedAt,
-                List<BookingHistoryResponse> history, List<WorkUpdateResponse> workUpdates) {
-            this(id, requesterProfileId, requesterName, serviceId, serviceName, providerId, bookingType,
-                    null, null, "REPAIR", warrantyId, deviceId, deviceType, assignedTechnicianId,
-                    assignedTechnicianProfileId, assignedTechnicianName,
-                    preferredStart, preferredEnd, address, notes, status, allocationStatus, quotedPrice, version,
-                    createdAt, updatedAt, history, workUpdates, null,
-                    0, null, null, null, null, null, null, List.of(), null, null, null);
-        }
-
-        public BookingResponse(
-                UUID id, String requesterProfileId, UUID serviceId, String serviceName, UUID providerId,
-                String bookingType, UUID warrantyId, UUID deviceId, String deviceType, UUID assignedTechnicianId,
-                String assignedTechnicianProfileId, String assignedTechnicianName, Instant preferredStart,
-                Instant preferredEnd, String address, String notes, String status, String allocationStatus,
-                long quotedPrice, Long version, Instant createdAt, Instant updatedAt,
-                List<BookingHistoryResponse> history, List<WorkUpdateResponse> workUpdates) {
-            this(id, requesterProfileId, null, serviceId, serviceName, providerId, bookingType,
-                    null, null, "REPAIR", warrantyId, deviceId, deviceType, assignedTechnicianId,
-                    assignedTechnicianProfileId, assignedTechnicianName,
-                    preferredStart, preferredEnd, address, notes, status, allocationStatus, quotedPrice, version,
-                    createdAt, updatedAt, history, workUpdates, null);
-        }
-    }
+            String serviceCategoryName) {}
 
     public record IssueMediaUrlResponse(
             UUID mediaId,
@@ -341,14 +199,5 @@ public final class BookingDtos {
             UUID serviceId,
             String status,
             Instant acceptedAt,
-            boolean warrantyRework) {
-        public VerifyBookingReviewEligibilityResponse(
-                boolean eligible,
-                UUID bookingId,
-                UUID providerId,
-                UUID serviceId,
-                String status) {
-            this(eligible, bookingId, providerId, serviceId, status, null, false);
-        }
-    }
+            boolean warrantyRework) {}
 }

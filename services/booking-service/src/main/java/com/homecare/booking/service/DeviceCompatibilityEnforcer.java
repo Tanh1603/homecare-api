@@ -13,14 +13,14 @@ import com.homecare.common.error.CommonErrorCode;
 import com.homecare.common.error.DomainException;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * Authoritative device compatibility guard shared by Booking and ServiceRequest creation flows.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class DeviceCompatibilityEnforcer {
-
-    private DeviceCompatibilityEnforcer() {
-    }
 
     static void enforce(
             ProviderGrpcClientAdapter providerGrpcClient,

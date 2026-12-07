@@ -103,33 +103,71 @@ class OfferingPublishingLifecycleTest {
 
         // Gallery > 6 images rejected; duplicate IDs rejected
         List<UUID> sevenImages = IntStream.range(0, 7).mapToObj(i -> UUID.randomUUID()).toList();
-        assertThatThrownBy(() -> providerDomainService.saveOffering(null, new OfferingInput(
-                ProviderDataInitializer.PROVIDER_1_ID, "Vệ sinh điều hòa chuẩn", "AC_REPAIR_INSTALL",
-                "Chi tiết đầy đủ", 250_000L, 60, false, ServicePriceType.FIXED, null,
-                InspectionFeePolicy.NO_FEE, 30, PublicationStatus.DRAFT,
-                "Bảo dưỡng máy lạnh toàn diện", "Xịt rửa dàn lạnh, kiểm tra gas",
-                "Không bao gồm thay linh kiện", "Ngắt nguồn điện trước khi thợ đến",
-                thumbId, false, sevenImages), orgActor))
+        assertThatThrownBy(() -> providerDomainService.saveOffering(null, OfferingInput.builder()
+                .providerId(ProviderDataInitializer.PROVIDER_1_ID)
+                .name("Vệ sinh điều hòa chuẩn")
+                .category("AC_REPAIR_INSTALL")
+                .description("Chi tiết đầy đủ")
+                .basePrice(250_000L)
+                .estimatedDurationMinutes(60)
+                .active(false)
+                .priceType(ServicePriceType.FIXED)
+                .inspectionFeePolicy(InspectionFeePolicy.NO_FEE)
+                .workmanshipDurationDays(30)
+                .publicationStatus(PublicationStatus.DRAFT)
+                .shortDescription("Bảo dưỡng máy lạnh toàn diện")
+                .includedWork("Xịt rửa dàn lạnh, kiểm tra gas")
+                .excludedWork("Không bao gồm thay linh kiện")
+                .preparationNotes("Ngắt nguồn điện trước khi thợ đến")
+                .thumbnailMediaId(thumbId)
+                .clearThumbnail(false)
+                .galleryMediaIds(sevenImages)
+                .build(), orgActor))
                 .isInstanceOf(DomainException.class)
                 .satisfies(ex -> assertThat(((DomainException) ex).errorCode())
                         .isEqualTo(CommonErrorCode.VALIDATION_FAILED.name()));
 
-        assertThatThrownBy(() -> providerDomainService.saveOffering(null, new OfferingInput(
-                ProviderDataInitializer.PROVIDER_1_ID, "Vệ sinh điều hòa chuẩn", "AC_REPAIR_INSTALL",
-                "Chi tiết đầy đủ", 250_000L, 60, false, ServicePriceType.FIXED, null,
-                InspectionFeePolicy.NO_FEE, 30, PublicationStatus.DRAFT,
-                "Bảo dưỡng máy lạnh toàn diện", "Xịt rửa", "Không thay board", "Dọn gọn khu vực",
-                thumbId, false, List.of(g1, g1)), orgActor))
+        assertThatThrownBy(() -> providerDomainService.saveOffering(null, OfferingInput.builder()
+                .providerId(ProviderDataInitializer.PROVIDER_1_ID)
+                .name("Vệ sinh điều hòa chuẩn")
+                .category("AC_REPAIR_INSTALL")
+                .description("Chi tiết đầy đủ")
+                .basePrice(250_000L)
+                .estimatedDurationMinutes(60)
+                .active(false)
+                .priceType(ServicePriceType.FIXED)
+                .inspectionFeePolicy(InspectionFeePolicy.NO_FEE)
+                .workmanshipDurationDays(30)
+                .publicationStatus(PublicationStatus.DRAFT)
+                .shortDescription("Bảo dưỡng máy lạnh toàn diện")
+                .includedWork("Xịt rửa")
+                .excludedWork("Không thay board")
+                .preparationNotes("Dọn gọn khu vực")
+                .thumbnailMediaId(thumbId)
+                .clearThumbnail(false)
+                .galleryMediaIds(List.of(g1, g1))
+                .build(), orgActor))
                 .isInstanceOf(DomainException.class);
 
         // Create enriched DRAFT offering (active = false, hidden from public GET)
-        ServiceOfferingResponse draft = providerDomainService.saveOffering(null, new OfferingInput(
-                ProviderDataInitializer.PROVIDER_1_ID, "Vệ sinh điều hòa chuẩn", "AC_REPAIR_INSTALL",
-                "Chi tiết quy trình", 250_000L, 60, null, ServicePriceType.FIXED, null,
-                InspectionFeePolicy.NO_FEE, 30, null,
-                "Bảo dưỡng máy lạnh toàn diện", "Xịt rửa dàn lạnh, dàn nóng",
-                "Không bao gồm nạp gas R32 bổ sung", "Vui lòng dọn trống khu vực dưới máy lạnh",
-                thumbId, false, List.of(g1, g2)), orgActor);
+        ServiceOfferingResponse draft = providerDomainService.saveOffering(null, OfferingInput.builder()
+                .providerId(ProviderDataInitializer.PROVIDER_1_ID)
+                .name("Vệ sinh điều hòa chuẩn")
+                .category("AC_REPAIR_INSTALL")
+                .description("Chi tiết quy trình")
+                .basePrice(250_000L)
+                .estimatedDurationMinutes(60)
+                .priceType(ServicePriceType.FIXED)
+                .inspectionFeePolicy(InspectionFeePolicy.NO_FEE)
+                .workmanshipDurationDays(30)
+                .shortDescription("Bảo dưỡng máy lạnh toàn diện")
+                .includedWork("Xịt rửa dàn lạnh, dàn nóng")
+                .excludedWork("Không bao gồm nạp gas R32 bổ sung")
+                .preparationNotes("Vui lòng dọn trống khu vực dưới máy lạnh")
+                .thumbnailMediaId(thumbId)
+                .clearThumbnail(false)
+                .galleryMediaIds(List.of(g1, g2))
+                .build(), orgActor);
         assertThat(draft.publicationStatus()).isEqualTo(PublicationStatus.DRAFT);
         assertThat(draft.active()).isFalse();
         assertThat(draft.galleryMedia()).extracting("mediaId").containsExactly(g1, g2);
@@ -158,9 +196,10 @@ class OfferingPublishingLifecycleTest {
 
         // Gallery reorder & replacement detaches removed item
         UUID g3 = UUID.randomUUID();
-        ServiceOfferingResponse updatedGallery = providerDomainService.saveOffering(draft.id(), new OfferingInput(
-                null, null, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, false, List.of(g2, g3)), orgActor);
+        ServiceOfferingResponse updatedGallery = providerDomainService.saveOffering(draft.id(), OfferingInput.builder()
+                .clearThumbnail(false)
+                .galleryMediaIds(List.of(g2, g3))
+                .build(), orgActor);
         assertThat(updatedGallery.galleryMedia()).extracting("mediaId").containsExactly(g2, g3);
         verify(mediaAdapter).enqueueDetached(eq("SERVICE_OFFERING_GALLERY"), eq(draft.id()), eq(List.of(g1)),
                 any(Instant.class));

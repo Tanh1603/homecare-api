@@ -4,15 +4,15 @@ import com.homecare.commerce.entity.OrderEntity;
 import jakarta.persistence.criteria.Predicate;
 import java.util.ArrayList;
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.springframework.data.jpa.domain.Specification;
 
 /**
  * JPA Specifications enforcing {@link OrderReadScope} at the database query level.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class OrderSpecifications {
-
-    private OrderSpecifications() {
-    }
 
     public static Specification<OrderEntity> withScope(OrderReadScope scope, String status, String q) {
         return (root, query, cb) -> {

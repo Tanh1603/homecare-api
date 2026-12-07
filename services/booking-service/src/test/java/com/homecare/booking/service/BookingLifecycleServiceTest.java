@@ -29,7 +29,6 @@ import com.homecare.booking.client.ProviderGrpcClientAdapter;
 import com.homecare.booking.dto.PartsDtos.RecordPartsUsageRequest;
 import com.homecare.commerce.v1.ClaimInstallationEntitlementResponse;
 import com.homecare.commerce.v1.ClaimPartsOrderLineResponse;
-import com.homecare.commerce.v1.MarkInstallationLifecycleResponse;
 import com.homecare.commerce.v1.ReleaseInstallationEntitlementResponse;
 import com.homecare.booking.dto.BookingDtos.BookingResponse;
 import com.homecare.booking.dto.BookingDtos.CancelBookingRequest;
@@ -127,14 +126,14 @@ class BookingLifecycleServiceTest {
 
         BookingResponse created = service.createBooking(
                 "customer-sub-1",
-                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(
-                        serviceId,
-                        UUID.randomUUID(),
-                        "AC",
-                        Instant.now().plus(2, ChronoUnit.HOURS),
-                        null,
-                        "123 Lê Lợi, Q1",
-                        "Máy lạnh chảy nước")));
+                MarketplaceBookingTestFixtures.withSavedAddress(CreateBookingRequest.builder()
+                        .serviceId(serviceId)
+                        .deviceId(UUID.randomUUID())
+                        .deviceType("AC")
+                        .preferredStart(Instant.now().plus(2, ChronoUnit.HOURS))
+                        .address("123 Lê Lợi, Q1")
+                        .notes("Máy lạnh chảy nước")
+                        .build()));
 
         assertThat(created.status()).isEqualTo("ASSIGNED");
         assertThat(created.allocationStatus()).isEqualTo("ALLOCATED");
@@ -256,17 +255,17 @@ class BookingLifecycleServiceTest {
 
         BookingResponse warrantyBooking = service.createBooking(
                 "customer-sub-w",
-                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(
-                        serviceId,
-                        deviceId,
-                        "AC",
-                        Instant.now().plus(3, ChronoUnit.HOURS),
-                        null,
-                        "12 Nguyễn Huệ, Q1",
-                        "Bảo hành bo mạch máy lạnh",
-                        "WARRANTY_CLAIM",
-                        activeWarrantyId,
-                        orgId)));
+                MarketplaceBookingTestFixtures.withSavedAddress(CreateBookingRequest.builder()
+                        .serviceId(serviceId)
+                        .deviceId(deviceId)
+                        .deviceType("AC")
+                        .preferredStart(Instant.now().plus(3, ChronoUnit.HOURS))
+                        .address("12 Nguyễn Huệ, Q1")
+                        .notes("Bảo hành bo mạch máy lạnh")
+                        .bookingType("WARRANTY_CLAIM")
+                        .warrantyId(activeWarrantyId)
+                        .preferredProviderId(orgId)
+                        .build()));
 
         assertThat(warrantyBooking.bookingType()).isEqualTo("WARRANTY_CLAIM");
         assertThat(warrantyBooking.warrantyId()).isEqualTo(activeWarrantyId);
@@ -276,17 +275,17 @@ class BookingLifecycleServiceTest {
 
         assertThatThrownBy(() -> service.createBooking(
                 "customer-sub-w",
-                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(
-                        serviceId,
-                        deviceId,
-                        "AC",
-                        Instant.now().plus(3, ChronoUnit.HOURS),
-                        null,
-                        "12 Nguyễn Huệ, Q1",
-                        "Bảo hành thẻ đã hết hạn",
-                        "WARRANTY_CLAIM",
-                        expiredWarrantyId,
-                        orgId))))
+                MarketplaceBookingTestFixtures.withSavedAddress(CreateBookingRequest.builder()
+                        .serviceId(serviceId)
+                        .deviceId(deviceId)
+                        .deviceType("AC")
+                        .preferredStart(Instant.now().plus(3, ChronoUnit.HOURS))
+                        .address("12 Nguyễn Huệ, Q1")
+                        .notes("Bảo hành thẻ đã hết hạn")
+                        .bookingType("WARRANTY_CLAIM")
+                        .warrantyId(expiredWarrantyId)
+                        .preferredProviderId(orgId)
+                        .build())))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo("WARRANTY_EXPIRED");
@@ -315,14 +314,12 @@ class BookingLifecycleServiceTest {
 
         BookingResponse created = service.createBooking(
                 "customer-sub-2",
-                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(
-                        serviceId,
-                        null,
-                        "AC",
-                        Instant.now().plus(4, ChronoUnit.HOURS),
-                        null,
-                        "45 Nguyễn Huệ, Q1",
-                        null)));
+                MarketplaceBookingTestFixtures.withSavedAddress(CreateBookingRequest.builder()
+                        .serviceId(serviceId)
+                        .deviceType("AC")
+                        .preferredStart(Instant.now().plus(4, ChronoUnit.HOURS))
+                        .address("45 Nguyễn Huệ, Q1")
+                        .build()));
 
         assertThat(created.status()).isEqualTo("REQUESTED");
         assertThat(created.allocationStatus()).isEqualTo("UNALLOCATED");
@@ -356,8 +353,13 @@ class BookingLifecycleServiceTest {
         // (a) VerifyOffering unreachable must fail closed instead of falling back to 250k price
         assertThatThrownBy(() -> service.createBooking(
                 "customer-fail-closed",
-                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(
-                        serviceId, null, "AC", start, start.plus(1, ChronoUnit.HOURS), "123 Le Loi", null))))
+                MarketplaceBookingTestFixtures.withSavedAddress(CreateBookingRequest.builder()
+                        .serviceId(serviceId)
+                        .deviceType("AC")
+                        .preferredStart(start)
+                        .preferredEnd(start.plus(1, ChronoUnit.HOURS))
+                        .address("123 Le Loi")
+                        .build())))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo("SERVICE_NOT_AVAILABLE");
@@ -374,8 +376,13 @@ class BookingLifecycleServiceTest {
 
         BookingResponse assigned = service.createBooking(
                 "customer-sec-1",
-                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(
-                        serviceId, null, "AC", start, start.plus(1, ChronoUnit.HOURS), "123 Le Loi", null)));
+                MarketplaceBookingTestFixtures.withSavedAddress(CreateBookingRequest.builder()
+                        .serviceId(serviceId)
+                        .deviceType("AC")
+                        .preferredStart(start)
+                        .preferredEnd(start.plus(1, ChronoUnit.HOURS))
+                        .address("123 Le Loi")
+                        .build()));
 
         ActorContext demoTech = new ActorContext(
                 "demo-technician", AccessMode.PERSONAL, null,
@@ -426,8 +433,12 @@ class BookingLifecycleServiceTest {
                         .build());
         BookingResponse requested = service.createBooking(
                 "customer-sec-2",
-                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(
-                        serviceId, null, "AC", start.plus(3, ChronoUnit.HOURS), null, "123 Le Loi", null)));
+                MarketplaceBookingTestFixtures.withSavedAddress(CreateBookingRequest.builder()
+                        .serviceId(serviceId)
+                        .deviceType("AC")
+                        .preferredStart(start.plus(3, ChronoUnit.HOURS))
+                        .address("123 Le Loi")
+                        .build()));
         assertThatThrownBy(() -> service.appendWorkUpdate(
                 validOrgOperator, requested.id(),
                 EtagSupport.format(requested.version()),
@@ -454,7 +465,12 @@ class BookingLifecycleServiceTest {
         when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean()))
                 .thenThrow(Status.DEADLINE_EXCEEDED.asRuntimeException());
         BookingResponse pending = service.createBooking("timeout-cust-1",
-                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(serviceId, null, "AC", start, null, "Addr", null)));
+                MarketplaceBookingTestFixtures.withSavedAddress(CreateBookingRequest.builder()
+                        .serviceId(serviceId)
+                        .deviceType("AC")
+                        .preferredStart(start)
+                        .address("Addr")
+                        .build()));
         assertThat(pending.allocationStatus()).isEqualTo("RECONCILIATION_PENDING");
         var pendingAttempts = attemptRepository.findByBookingIdOrderByCreatedAtDesc(pending.id());
         assertThat(pendingAttempts).hasSize(1);
@@ -488,7 +504,12 @@ class BookingLifecycleServiceTest {
         doReturn(AllocateTechnicianResponse.newBuilder().setAllocated(false).setFailureReason("BUSY").build())
                 .when(providerGrpcClient).allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean());
         BookingResponse req2 = service.createBooking("timeout-cust-2",
-                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(serviceId, null, "AC", start.plus(4, ChronoUnit.HOURS), null, "Addr 2", null)));
+                MarketplaceBookingTestFixtures.withSavedAddress(CreateBookingRequest.builder()
+                        .serviceId(serviceId)
+                        .deviceType("AC")
+                        .preferredStart(start.plus(4, ChronoUnit.HOURS))
+                        .address("Addr 2")
+                        .build()));
         assertThat(req2.allocationStatus()).isEqualTo("UNALLOCATED");
 
         when(providerGrpcClient.assignTechnician(any(), eq(req2.id()), any(), anyString(), any(), any(), any(), eq(techId)))
@@ -779,9 +800,14 @@ class BookingLifecycleServiceTest {
         var legacyPart = bookingPartsService.recordPartsUsage(
                 techActor,
                 bookingId,
-                new RecordPartsUsageRequest(
-                        null, "Van gas", "VALVE-1", 1, "CUSTOMER_SUPPLIED",
-                        0L, "NONE", null, null, null, null, null));
+                RecordPartsUsageRequest.builder()
+                        .partName("Van gas")
+                        .partCode("VALVE-1")
+                        .quantity(1)
+                        .partSource("CUSTOMER_SUPPLIED")
+                        .unitPrice(0L)
+                        .partsWarrantyStatus("NONE")
+                        .build());
         assertThat(legacyPart.orderLineId()).isNull();
 
         // Persistent Idempotency-Key replay returns saved record without re-claiming Commerce

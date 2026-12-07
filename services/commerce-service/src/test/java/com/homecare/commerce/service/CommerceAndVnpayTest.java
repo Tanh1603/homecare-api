@@ -127,8 +127,11 @@ class CommerceAndVnpayTest {
         assertThatThrownBy(() -> service.createOrder(
                 "buyer-compat",
                 new CreateOrderRequest(
-                        List.of(new OrderLineRequest(
-                                CommerceDataInitializer.PRODUCT_AC_FILTER_ID, 1, targetDeviceId)),
+                        List.of(OrderLineRequest.builder()
+                                .productId(CommerceDataInitializer.PRODUCT_AC_FILTER_ID)
+                                .quantity(1)
+                                .targetDeviceId(targetDeviceId)
+                                .build()),
                         "100 Nguyễn Thị Minh Khai, Q3")))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
@@ -142,8 +145,11 @@ class CommerceAndVnpayTest {
         assertThatThrownBy(() -> service.createOrder(
                 "buyer-compat",
                 new CreateOrderRequest(
-                        List.of(new OrderLineRequest(
-                                CommerceDataInitializer.PRODUCT_AC_FILTER_ID, 1, unknownDeviceId)),
+                        List.of(OrderLineRequest.builder()
+                                .productId(CommerceDataInitializer.PRODUCT_AC_FILTER_ID)
+                                .quantity(1)
+                                .targetDeviceId(unknownDeviceId)
+                                .build()),
                         "100 Nguyễn Thị Minh Khai, Q3")))
                 .isInstanceOf(DomainException.class)
                 .hasMessageContaining("UNKNOWN");
@@ -579,9 +585,16 @@ class CommerceAndVnpayTest {
         // 2. Qty > 1 rejected (2026-12-05 scope limit)
         assertThatThrownBy(() -> service.createOrder(
                 "buyer-install-1",
-                new CreateOrderRequest(
-                        List.of(new OrderLineRequest(installableProductId, 2)),
-                        "10 Lê Lợi", addrId, installOfferingId, addrId, null, providerId, true, "v0.2-d01", null)))
+                CreateOrderRequest.builder()
+                        .items(List.of(new OrderLineRequest(installableProductId, 2)))
+                        .shippingAddress("10 Lê Lợi")
+                        .shippingAddressId(addrId)
+                        .installOfferingId(installOfferingId)
+                        .serviceAddressId(addrId)
+                        .installProviderId(providerId)
+                        .installConsentAccepted(true)
+                        .installConsentVersion("v0.2-d01")
+                        .build()))
                 .isInstanceOf(DomainException.class)
                 .hasMessageContaining("quantity 1");
 
@@ -590,9 +603,16 @@ class CommerceAndVnpayTest {
                 .thenReturn(false);
         assertThatThrownBy(() -> service.createOrder(
                 "buyer-install-1",
-                new CreateOrderRequest(
-                        List.of(new OrderLineRequest(installableProductId, 1)),
-                        "10 Lê Lợi", addrId, installOfferingId, addrId, null, providerId, true, "v0.2-d01", null)))
+                CreateOrderRequest.builder()
+                        .items(List.of(new OrderLineRequest(installableProductId, 1)))
+                        .shippingAddress("10 Lê Lợi")
+                        .shippingAddressId(addrId)
+                        .installOfferingId(installOfferingId)
+                        .serviceAddressId(addrId)
+                        .installProviderId(providerId)
+                        .installConsentAccepted(true)
+                        .installConsentVersion("v0.2-d01")
+                        .build()))
                 .isInstanceOf(DomainException.class)
                 .hasMessageContaining("affiliated");
 
@@ -602,9 +622,16 @@ class CommerceAndVnpayTest {
                 .thenReturn(true);
         OrderResponse order = service.createOrder(
                 "buyer-install-1",
-                new CreateOrderRequest(
-                        List.of(new OrderLineRequest(installableProductId, 1)),
-                        "10 Lê Lợi", addrId, installOfferingId, addrId, null, providerId, true, "v0.2-d01", null));
+                CreateOrderRequest.builder()
+                        .items(List.of(new OrderLineRequest(installableProductId, 1)))
+                        .shippingAddress("10 Lê Lợi")
+                        .shippingAddressId(addrId)
+                        .installOfferingId(installOfferingId)
+                        .serviceAddressId(addrId)
+                        .installProviderId(providerId)
+                        .installConsentAccepted(true)
+                        .installConsentVersion("v0.2-d01")
+                        .build());
         payOrderViaVnpay("buyer-install-1", order.id());
 
         UUID lineId = order.lines().getFirst().id();
@@ -652,9 +679,16 @@ class CommerceAndVnpayTest {
                         .build());
         OrderResponse zeroOrder = service.createOrder(
                 "buyer-install-2",
-                new CreateOrderRequest(
-                        List.of(new OrderLineRequest(installableProductId, 1)),
-                        "10 Lê Lợi", addrId, freeOfferingId, addrId, null, providerId, true, "v0.2-d01", null));
+                CreateOrderRequest.builder()
+                        .items(List.of(new OrderLineRequest(installableProductId, 1)))
+                        .shippingAddress("10 Lê Lợi")
+                        .shippingAddressId(addrId)
+                        .installOfferingId(freeOfferingId)
+                        .serviceAddressId(addrId)
+                        .installProviderId(providerId)
+                        .installConsentAccepted(true)
+                        .installConsentVersion("v0.2-d01")
+                        .build());
         payOrderViaVnpay("buyer-install-2", zeroOrder.id());
         UUID zeroLineId = zeroOrder.lines().getFirst().id();
         UUID booking1 = UUID.randomUUID();
@@ -727,9 +761,11 @@ class CommerceAndVnpayTest {
 
         OrderResponse order = service.createOrder(
                 "buyer-partial-ret",
-                new CreateOrderRequest(
-                        List.of(new OrderLineRequest(productId, 3)),
-                        "12 Nguyễn Trãi", addrId));
+                CreateOrderRequest.builder()
+                        .items(List.of(new OrderLineRequest(productId, 3)))
+                        .shippingAddress("12 Nguyễn Trãi")
+                        .shippingAddressId(addrId)
+                        .build());
         payOrderViaVnpay("buyer-partial-ret", order.id());
         UUID lineId = order.lines().getFirst().id();
 
@@ -823,22 +859,26 @@ class CommerceAndVnpayTest {
         // Second item shares partId but points to deviceB without UNKNOWN ack -> must be rejected!
         assertThatThrownBy(() -> service.createOrder(
                 "buyer-multi-dev",
-                new CreateOrderRequest(
-                        List.of(
+                CreateOrderRequest.builder()
+                        .items(List.of(
                                 new OrderLineRequest(partId, 1, deviceA, null, true),
-                                new OrderLineRequest(partId, 1, deviceB, null, false)),
-                        "15 Hai Bà Trưng", addrId)))
+                                new OrderLineRequest(partId, 1, deviceB, null, false)))
+                        .shippingAddress("15 Hai Bà Trưng")
+                        .shippingAddressId(addrId)
+                        .build()))
                 .isInstanceOf(DomainException.class)
                 .hasMessageContaining("acknowledgement");
 
         // When both items are acknowledged -> both targetDeviceId rows are persisted distinctly!
         OrderResponse order = service.createOrder(
                 "buyer-multi-dev",
-                new CreateOrderRequest(
-                        List.of(
+                CreateOrderRequest.builder()
+                        .items(List.of(
                                 new OrderLineRequest(partId, 1, deviceA, null, true),
-                                new OrderLineRequest(partId, 1, deviceB, null, true)),
-                        "15 Hai Bà Trưng", addrId));
+                                new OrderLineRequest(partId, 1, deviceB, null, true)))
+                        .shippingAddress("15 Hai Bà Trưng")
+                        .shippingAddressId(addrId)
+                        .build());
         assertThat(order.lines()).hasSize(2);
         assertThat(order.lines()).extracting(l -> l.targetDeviceId())
                 .containsExactlyInAnyOrder(deviceA, deviceB);
@@ -924,11 +964,18 @@ class CommerceAndVnpayTest {
 
         OrderResponse order = service.createOrder(
                 "buyer-mixed",
-                new CreateOrderRequest(
-                        List.of(
+                CreateOrderRequest.builder()
+                        .items(List.of(
                                 new OrderLineRequest(smallPartId, 2),
-                                new OrderLineRequest(installableId, 1)),
-                        "18 Võ Văn Tần", addrId, offeringId, addrId, null, providerId, true, "v0.2-d01", null));
+                                new OrderLineRequest(installableId, 1)))
+                        .shippingAddress("18 Võ Văn Tần")
+                        .shippingAddressId(addrId)
+                        .installOfferingId(offeringId)
+                        .serviceAddressId(addrId)
+                        .installProviderId(providerId)
+                        .installConsentAccepted(true)
+                        .installConsentVersion("v0.2-d01")
+                        .build());
         payOrderViaVnpay("buyer-mixed", order.id());
 
         OrderResponse fetched = service.getOrderForPortal(personalActor("buyer-mixed"), order.id());
@@ -997,11 +1044,13 @@ class CommerceAndVnpayTest {
 
         OrderResponse order = service.createOrder(
                 "buyer-parts-idem",
-                new CreateOrderRequest(
-                        List.of(
+                CreateOrderRequest.builder()
+                        .items(List.of(
                                 new OrderLineRequest(part.getId(), 2, dev1, null, true),
-                                new OrderLineRequest(appliance.getId(), 2)),
-                        "20 Nguyễn Trãi", addrId));
+                                new OrderLineRequest(appliance.getId(), 2)))
+                        .shippingAddress("20 Nguyễn Trãi")
+                        .shippingAddressId(addrId)
+                        .build());
         payOrderViaVnpay("buyer-parts-idem", order.id());
         UUID partLineId = order.lines().stream().filter(l -> part.getId().equals(l.productId())).findFirst().orElseThrow().id();
         UUID appLineId = order.lines().stream().filter(l -> appliance.getId().equals(l.productId())).findFirst().orElseThrow().id();
@@ -1065,7 +1114,11 @@ class CommerceAndVnpayTest {
         try {
             assertThatThrownBy(() -> service.createOrder(
                     "buyer-parts-idem",
-                    new CreateOrderRequest(List.of(new OrderLineRequest(part.getId(), 1)), "20 Nguyễn Trãi", addrId)))
+                    CreateOrderRequest.builder()
+                            .items(List.of(new OrderLineRequest(part.getId(), 1)))
+                            .shippingAddress("20 Nguyễn Trãi")
+                            .shippingAddressId(addrId)
+                            .build()))
                     .isInstanceOf(DomainException.class);
         } finally {
             merchant.setStatus(prevStatus);

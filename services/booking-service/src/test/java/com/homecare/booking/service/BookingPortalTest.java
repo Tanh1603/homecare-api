@@ -86,8 +86,12 @@ class BookingPortalTest {
         UUID serviceId = UUID.randomUUID();
         Mockito.when(provider.verifyOffering(serviceId)).thenReturn(VerifyOfferingResponse.newBuilder()
                 .setActive(true).setPriceType("QUOTE_REQUIRED").build());
-        Assertions.assertThatThrownBy(() -> service.createBooking("quote-customer", MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(
-                serviceId, null, "AC", Instant.now().plusSeconds(3600), null, "Address", null))))
+        Assertions.assertThatThrownBy(() -> service.createBooking("quote-customer", MarketplaceBookingTestFixtures.withSavedAddress(CreateBookingRequest.builder()
+                .serviceId(serviceId)
+                .deviceType("AC")
+                .preferredStart(Instant.now().plusSeconds(3600))
+                .address("Address")
+                .build())))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode").isEqualTo("QUOTATION_REQUIRED");
     }
@@ -106,8 +110,12 @@ class BookingPortalTest {
         Mockito.when(provider.releaseBooking(ArgumentMatchers.any(), ArgumentMatchers.any(), ArgumentMatchers.anyString()))
                 .thenReturn(ReleaseBookingResponse.newBuilder().setReleased(true).build());
         Assertions.assertThatThrownBy(() -> service.createBooking("fallback-customer",
-                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(
-                        serviceId, null, "AC", Instant.now().plusSeconds(3600), null, "Address", null))))
+                MarketplaceBookingTestFixtures.withSavedAddress(CreateBookingRequest.builder()
+                        .serviceId(serviceId)
+                        .deviceType("AC")
+                        .preferredStart(Instant.now().plusSeconds(3600))
+                        .address("Address")
+                        .build())))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode").isEqualTo("SERVICE_NOT_AVAILABLE");
         Mockito.verify(provider).releaseBooking(ArgumentMatchers.any(), ArgumentMatchers.any(), ArgumentMatchers.anyString());

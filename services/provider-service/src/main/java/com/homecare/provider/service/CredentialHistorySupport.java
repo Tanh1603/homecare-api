@@ -10,12 +10,13 @@ import com.homecare.provider.service.QualificationEligibilityService.CredentialD
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class CredentialHistorySupport {
-
-    private CredentialHistorySupport() {}
 
     static void appendHistory(
             CredentialHistoryRepository historyRepository,

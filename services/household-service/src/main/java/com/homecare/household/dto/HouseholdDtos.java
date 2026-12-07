@@ -10,14 +10,14 @@ import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import lombok.AccessLevel;
+import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class HouseholdDtos {
-
-    private HouseholdDtos() {
-    }
 
     public record CreateHouseholdRequest(
             @NotBlank String name,
@@ -60,19 +60,9 @@ public final class HouseholdDtos {
             String timezone,
             UUID defaultServiceAddressId,
             Instant createdAt,
-            Instant updatedAt) {
-        public HouseholdResponse(
-                UUID id,
-                String ownerProfileId,
-                String name,
-                String address,
-                String timezone,
-                Instant createdAt,
-                Instant updatedAt) {
-            this(id, ownerProfileId, name, address, timezone, null, createdAt, updatedAt);
-        }
-    }
+            Instant updatedAt) {}
 
+    @Builder
     public record CreateDeviceRequest(
             UUID householdId,
             @NotBlank String name,
@@ -81,19 +71,9 @@ public final class HouseholdDtos {
             String model,
             String serialNumber,
             LocalDate purchaseDate,
-            Map<String, Object> specs) {
-        public CreateDeviceRequest(
-                UUID householdId,
-                String name,
-                String deviceType,
-                String brand,
-                String model,
-                String serialNumber,
-                LocalDate purchaseDate) {
-            this(householdId, name, deviceType, brand, model, serialNumber, purchaseDate, null);
-        }
-    }
+            Map<String, Object> specs) {}
 
+    @Builder
     public record UpdateDeviceRequest(
             String name,
             @JsonAlias({"type", "deviceType"}) String deviceType,
@@ -103,22 +83,12 @@ public final class HouseholdDtos {
             LocalDate purchaseDate,
             String status,
             Map<String, Object> specs,
-            Boolean clearSpecs) {
-        public UpdateDeviceRequest(
-                String name,
-                String deviceType,
-                String brand,
-                String model,
-                String serialNumber,
-                LocalDate purchaseDate,
-                String status) {
-            this(name, deviceType, brand, model, serialNumber, purchaseDate, status, null, null);
-        }
-    }
+            Boolean clearSpecs) {}
 
     public record RegisterSerialRequest(@NotBlank String serialNumber) {
     }
 
+    @Builder
     public record DeviceResponse(
             UUID id,
             UUID householdId,
@@ -136,70 +106,21 @@ public final class HouseholdDtos {
             Long version,
             Instant createdAt,
             Instant updatedAt,
-            Map<String, Object> specs) {
-        public DeviceResponse(
-                UUID id,
-                UUID householdId,
-                String ownerProfileId,
-                String name,
-                String deviceType,
-                String type,
-                String brand,
-                String model,
-                String serialNumber,
-                LocalDate purchaseDate,
-                String status,
-                String originSource,
-                Instant archivedAt,
-                Long version,
-                Instant createdAt,
-                Instant updatedAt) {
-            this(id, householdId, ownerProfileId, name, deviceType, type, brand, model,
-                    serialNumber, purchaseDate, status, originSource, archivedAt, version, createdAt, updatedAt, null);
-        }
-
-        public DeviceResponse(
-                UUID id,
-                UUID householdId,
-                String ownerProfileId,
-                String name,
-                String deviceType,
-                String type,
-                String brand,
-                String model,
-                String serialNumber,
-                LocalDate purchaseDate,
-                String status,
-                Long version,
-                Instant createdAt,
-                Instant updatedAt) {
-            this(id, householdId, ownerProfileId, name, deviceType, type, brand, model,
-                    serialNumber, purchaseDate, status, "MANUAL", null, version, createdAt, updatedAt, null);
-        }
-    }
+            Map<String, Object> specs) {}
 
     public record DeviceRemovalResponse(
             String outcome,
             DeviceResponse device) {
     }
 
+    @Builder
     public record CreateWarrantyRequest(
             @NotBlank String providerName,
             @JsonAlias({"startsOn", "startDate"}) @NotNull LocalDate startsOn,
             @JsonAlias({"endsOn", "endDate"}) @NotNull LocalDate endsOn,
             @JsonAlias({"notes", "coverageSummary"}) String notes,
             String documentUrl,
-            UUID organizationId) {
-
-        public CreateWarrantyRequest(
-                String providerName,
-                LocalDate startsOn,
-                LocalDate endsOn,
-                String notes,
-                String documentUrl) {
-            this(providerName, startsOn, endsOn, notes, documentUrl, null);
-        }
-    }
+            UUID organizationId) {}
 
     public record UpdateWarrantyRequest(
             String providerName,
@@ -223,6 +144,7 @@ public final class HouseholdDtos {
             String note) {
     }
 
+    @Builder
     public record WarrantyResponse(
             UUID id,
             UUID deviceId,
@@ -253,42 +175,9 @@ public final class HouseholdDtos {
             Instant verifiedAt,
             String verificationNote,
             Long version,
-            UUID authorizationEvidenceMediaId) {
-        public WarrantyResponse(UUID id, UUID deviceId, UUID organizationId, UUID orderId, UUID orderLineId,
-                UUID productId, String source, String providerName, String ownerName, LocalDate startsOn,
-                LocalDate startDate, LocalDate endsOn, LocalDate endDate, String notes, String coverageSummary,
-                String documentUrl, String status, String manufacturerRegistrationStatus, String triggerEvidenceRef,
-                Instant createdAt) {
-            this(id, deviceId, organizationId, orderId, orderLineId, productId, source, providerName, ownerName,
-                    startsOn, startDate, endsOn, endDate, notes, coverageSummary, documentUrl, status,
-                    manufacturerRegistrationStatus, triggerEvidenceRef, createdAt,
-                    "PRODUCT_MANUFACTURER", "MANUFACTURER", "UNVERIFIED", "ACTIVE", null, null, null, null, 0L, null);
-        }
+            UUID authorizationEvidenceMediaId) {}
 
-        public WarrantyResponse(UUID id, UUID deviceId, UUID organizationId, UUID orderId, UUID orderLineId,
-                UUID productId, String source, String providerName, String ownerName, LocalDate startsOn,
-                LocalDate startDate, LocalDate endsOn, LocalDate endDate, String notes, String coverageSummary,
-                String documentUrl, String status, String manufacturerRegistrationStatus, String triggerEvidenceRef,
-                Instant createdAt, String warrantyCategory, String warrantyIssuer, String verificationStatus,
-                String validityStatus, String authorizationEvidenceRef, String verifiedBy, Instant verifiedAt,
-                String verificationNote, Long version) {
-            this(id, deviceId, organizationId, orderId, orderLineId, productId, source, providerName, ownerName,
-                    startsOn, startDate, endsOn, endDate, notes, coverageSummary, documentUrl, status,
-                    manufacturerRegistrationStatus, triggerEvidenceRef, createdAt, warrantyCategory, warrantyIssuer,
-                    verificationStatus, validityStatus, authorizationEvidenceRef, verifiedBy, verifiedAt,
-                    verificationNote, version, null);
-        }
-
-        public WarrantyResponse(UUID id, UUID deviceId, UUID organizationId, UUID orderId, UUID orderLineId,
-                UUID productId, String source, String providerName, LocalDate startsOn, LocalDate startDate,
-                LocalDate endsOn, LocalDate endDate, String notes, String coverageSummary, String documentUrl,
-                String status, Instant createdAt) {
-            this(id, deviceId, organizationId, orderId, orderLineId, productId, source, providerName, null,
-                    startsOn, startDate, endsOn, endDate, notes, coverageSummary, documentUrl, status,
-                    null, null, createdAt);
-        }
-    }
-
+    @Builder
     public record DeviceLifecycleResponse(
             UUID deviceId,
             UUID householdId,
@@ -310,20 +199,7 @@ public final class HouseholdDtos {
             List<MaintenanceScheduleResponse> maintenanceSchedule,
             List<CareRecordResponse> careTimeline,
             List<UUID> linkedPartOrders,
-            List<WarrantyResponse> warranties) {
-        public DeviceLifecycleResponse(
-                UUID deviceId, UUID householdId, String ownerProfileId, String name, String deviceType,
-                String brand, String model, String serialNumber, String installationStatus,
-                Instant installationCompletedAt, UUID installationBookingId, UUID orderId, UUID orderLineId,
-                String warrantyStatus, String warrantySource, String manufacturerRegistrationStatus,
-                String triggerEvidenceRef, List<MaintenanceScheduleResponse> maintenanceSchedule,
-                List<CareRecordResponse> careTimeline, List<UUID> linkedPartOrders) {
-            this(deviceId, householdId, ownerProfileId, name, deviceType, brand, model, serialNumber,
-                    installationStatus, installationCompletedAt, installationBookingId, orderId, orderLineId,
-                    warrantyStatus, warrantySource, manufacturerRegistrationStatus, triggerEvidenceRef,
-                    maintenanceSchedule, careTimeline, linkedPartOrders, List.of());
-        }
-    }
+            List<WarrantyResponse> warranties) {}
 
     public record CreateMaintenanceScheduleRequest(
             @NotBlank String title,
@@ -334,28 +210,18 @@ public final class HouseholdDtos {
         public CreateMaintenanceScheduleRequest(String title, Integer cadenceMonths, LocalDate dueOn) {
             this(title, cadenceMonths, dueOn, true, null);
         }
-        public CreateMaintenanceScheduleRequest(
-                String title, Integer cadenceMonths, LocalDate dueOn, Boolean reminderEnabled) {
-            this(title, cadenceMonths, dueOn, reminderEnabled, null);
-        }
     }
 
+    @Builder
     public record UpdateMaintenanceScheduleRequest(
             String title,
             Integer cadenceMonths,
             LocalDate dueOn,
             String status,
             Boolean reminderEnabled,
-            Integer reminderLeadTimeDays) {
-        public UpdateMaintenanceScheduleRequest(String title, Integer cadenceMonths, LocalDate dueOn, String status) {
-            this(title, cadenceMonths, dueOn, status, null, null);
-        }
-        public UpdateMaintenanceScheduleRequest(
-                String title, Integer cadenceMonths, LocalDate dueOn, String status, Boolean reminderEnabled) {
-            this(title, cadenceMonths, dueOn, status, reminderEnabled, null);
-        }
-    }
+            Integer reminderLeadTimeDays) {}
 
+    @Builder
     public record MaintenanceScheduleResponse(
             UUID id,
             UUID deviceId,
@@ -370,21 +236,7 @@ public final class HouseholdDtos {
             Instant lastSkippedAt,
             Instant createdAt,
             short reminderLeadTimeDays,
-            LocalDate lastCompletedOccurrenceDueOn) {
-        public MaintenanceScheduleResponse(
-                UUID id,
-                UUID deviceId,
-                String title,
-                Integer cadenceMonths,
-                LocalDate dueOn,
-                String status,
-                Instant notifiedAt,
-                Instant completedAt,
-                Instant createdAt) {
-            this(id, deviceId, title, cadenceMonths, dueOn, status, true, notifiedAt, completedAt, null, null,
-                    createdAt, (short) 7, null);
-        }
-    }
+            LocalDate lastCompletedOccurrenceDueOn) {}
 
     public record CreateMaintenancePolicyRequest(
             @NotBlank String category,
@@ -430,6 +282,7 @@ public final class HouseholdDtos {
             String notes) {
     }
 
+    @Builder
     public record CareRecordResponse(
             UUID id,
             UUID deviceId,
@@ -447,14 +300,7 @@ public final class HouseholdDtos {
             String serviceCategoryName,
             UUID maintenanceScheduleId,
             LocalDate scheduleOccurrenceDueOn,
-            Instant selfReportedAt) {
-        public CareRecordResponse(
-                UUID id, UUID deviceId, String kind, String careType, Instant occurredAt, Instant performedAt,
-                String title, String notes, UUID bookingId, Instant createdAt) {
-            this(id, deviceId, kind, careType, occurredAt, performedAt, title, notes, bookingId, createdAt,
-                    bookingId == null ? "SELF_REPORTED" : "BOOKING_VERIFIED", null, null, null, null, null, null);
-        }
-    }
+            Instant selfReportedAt) {}
 
     public record CompleteMaintenanceScheduleRequest(
             @NotBlank String mode,
@@ -468,6 +314,7 @@ public final class HouseholdDtos {
             CareRecordResponse careRecord) {
     }
 
+    @Builder
     public record VerifyDeviceReferenceResponse(
             boolean valid,
             UUID deviceId,
@@ -477,20 +324,9 @@ public final class HouseholdDtos {
             String status,
             String brand,
             String model,
-            String specsJson) {
-        public VerifyDeviceReferenceResponse(
-                boolean valid,
-                UUID deviceId,
-                UUID householdId,
-                String deviceType,
-                String deviceName,
-                String status,
-                String brand,
-                String model) {
-            this(valid, deviceId, householdId, deviceType, deviceName, status, brand, model, null);
-        }
-    }
+            String specsJson) {}
 
+    @Builder
     public record VerifyWarrantyResponse(
             boolean valid,
             boolean expired,
@@ -504,19 +340,5 @@ public final class HouseholdDtos {
             String warrantyCategory,
             String warrantyIssuer,
             String verificationStatus,
-            String referenceSerial) {
-        public VerifyWarrantyResponse(
-                boolean valid,
-                boolean expired,
-                UUID warrantyId,
-                UUID deviceId,
-                String deviceType,
-                UUID organizationId,
-                String providerName,
-                LocalDate endsOn,
-                String status) {
-            this(valid, expired, warrantyId, deviceId, deviceType, organizationId, providerName, endsOn, status,
-                    "PRODUCT_MANUFACTURER", "MANUFACTURER", "UNVERIFIED", null);
-        }
-    }
+            String referenceSerial) {}
 }

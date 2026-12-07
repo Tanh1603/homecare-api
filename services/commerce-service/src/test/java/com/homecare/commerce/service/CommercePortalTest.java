@@ -660,10 +660,10 @@ class CommercePortalTest {
                         106.7012));
 
         var order = service.createOrder(buyer,
-                new CreateOrderRequest(
-                        List.of(new OrderLineRequest(CommerceDataInitializer.PRODUCT_AC_FILTER_ID, 1)),
-                        null,
-                        addressId));
+                CreateOrderRequest.builder()
+                        .items(List.of(new OrderLineRequest(CommerceDataInitializer.PRODUCT_AC_FILTER_ID, 1)))
+                        .shippingAddressId(addressId)
+                        .build());
         payOrderViaVnpay(buyer, order.id());
         UUID lineId = order.lines().getFirst().id();
         service.fulfillOrderLine(orgOwnerActor(ownerUser, merchantOrgId), order.id(), lineId);

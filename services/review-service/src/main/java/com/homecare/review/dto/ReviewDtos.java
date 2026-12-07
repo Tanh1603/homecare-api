@@ -9,11 +9,11 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ReviewDtos {
-
-    private ReviewDtos() {
-    }
 
     public record CreateServiceReviewRequest(
             @NotNull UUID bookingId,
@@ -48,20 +48,7 @@ public final class ReviewDtos {
             Instant editableUntil,
             Long version,
             Instant createdAt,
-            Instant updatedAt) {
-        public ReviewResponse(UUID id, String authorProfileId, String authorName, String targetType,
-                UUID sourceId, UUID targetId, int rating, String comment, String status,
-                Instant createdAt, Instant updatedAt) {
-            this(id, authorProfileId, authorName, targetType, sourceId, targetId, rating, comment, status,
-                    0, null, null, 0L, createdAt, updatedAt);
-        }
-
-        public ReviewResponse(UUID id, String authorProfileId, String targetType, UUID sourceId, UUID targetId,
-                int rating, String comment, String status, Instant createdAt, Instant updatedAt) {
-            this(id, authorProfileId, null, targetType, sourceId, targetId, rating, comment, status,
-                    0, null, null, 0L, createdAt, updatedAt);
-        }
-    }
+            Instant updatedAt) {}
 
     public record ServiceReviewEligibilityResponse(
             boolean eligible,

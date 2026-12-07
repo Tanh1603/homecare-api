@@ -33,8 +33,12 @@ class HouseholdDeviceSpecsTest {
         String ownerId = "cust-specs-" + UUID.randomUUID().toString().substring(0, 8);
 
         // Legacy device without specs stays valid with null specs
-        DeviceResponse legacy = domainService.createDevice(ownerId, new CreateDeviceRequest(
-                null, "Máy giặt cũ", "WASHING_MACHINE", "LG", "WF-100", null, null));
+        DeviceResponse legacy = domainService.createDevice(ownerId, CreateDeviceRequest.builder()
+                .name("Máy giặt cũ")
+                .deviceType("WASHING_MACHINE")
+                .brand("LG")
+                .model("WF-100")
+                .build());
         assertThat(legacy.specs()).isNull();
         var verifyLegacy = domainService.verifyDeviceReference(legacy.id(), ownerId);
         assertThat(verifyLegacy.valid()).isTrue();

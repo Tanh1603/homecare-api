@@ -18,7 +18,11 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import lombok.AccessLevel;
+import lombok.Builder;
+import lombok.NoArgsConstructor;
 
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ProviderDtos {
 
     public record DeviceCompatibilityCheckRequest(
@@ -48,6 +52,7 @@ public final class ProviderDtos {
             boolean readyToPublish,
             List<String> blockingReasons) {}
 
+    @Builder
     public record OfferingInput(UUID providerId,
             @Pattern(regexp = ".*\\S.*") @Size(max = 255) String name,
             @Pattern(regexp = ".*\\S.*") @Size(max = 255) String category,
@@ -69,107 +74,12 @@ public final class ProviderDtos {
             List<UUID> galleryMediaIds,
             Map<String, Object> attributes,
             CompatibilityMode compatibilityMode,
-            DeviceCompatibilitySpec deviceCompatibility) {
-        public OfferingInput(UUID providerId,
-                String name,
-                String category,
-                String description,
-                Long basePrice,
-                Integer estimatedDurationMinutes,
-                Boolean active,
-                ServicePriceType priceType,
-                Long inspectionFee,
-                InspectionFeePolicy inspectionFeePolicy,
-                Integer workmanshipDurationDays,
-                PublicationStatus publicationStatus,
-                String shortDescription,
-                String includedWork,
-                String excludedWork,
-                String preparationNotes,
-                UUID thumbnailMediaId,
-                Boolean clearThumbnail,
-                List<UUID> galleryMediaIds,
-                Map<String, Object> attributes) {
-            this(providerId, name, category, description, basePrice, estimatedDurationMinutes, active,
-                    priceType, inspectionFee, inspectionFeePolicy, workmanshipDurationDays,
-                    publicationStatus, shortDescription, includedWork, excludedWork, preparationNotes,
-                    thumbnailMediaId, clearThumbnail, galleryMediaIds, attributes, null, null);
-        }
-
-        public OfferingInput(UUID providerId,
-                String name,
-                String category,
-                String description,
-                Long basePrice,
-                Integer estimatedDurationMinutes,
-                Boolean active,
-                ServicePriceType priceType,
-                Long inspectionFee,
-                InspectionFeePolicy inspectionFeePolicy,
-                Integer workmanshipDurationDays,
-                PublicationStatus publicationStatus,
-                String shortDescription,
-                String includedWork,
-                String excludedWork,
-                String preparationNotes,
-                UUID thumbnailMediaId,
-                Boolean clearThumbnail,
-                List<UUID> galleryMediaIds) {
-            this(providerId, name, category, description, basePrice, estimatedDurationMinutes, active,
-                    priceType, inspectionFee, inspectionFeePolicy, workmanshipDurationDays,
-                    publicationStatus, shortDescription, includedWork, excludedWork, preparationNotes,
-                    thumbnailMediaId, clearThumbnail, galleryMediaIds, null);
-        }
-
-        public OfferingInput(UUID providerId,
-                String name,
-                String category,
-                String description,
-                Long basePrice,
-                Integer estimatedDurationMinutes,
-                Boolean active,
-                ServicePriceType priceType,
-                Long inspectionFee,
-                InspectionFeePolicy inspectionFeePolicy,
-                Integer workmanshipDurationDays) {
-            this(providerId, name, category, description, basePrice, estimatedDurationMinutes, active,
-                    priceType, inspectionFee, inspectionFeePolicy, workmanshipDurationDays,
-                    null, null, null, null, null, null, null, null, null);
-        }
-
-        public OfferingInput(UUID providerId,
-                String name,
-                String category,
-                String description,
-                Long basePrice,
-                Integer estimatedDurationMinutes,
-                Boolean active,
-                ServicePriceType priceType,
-                Long inspectionFee) {
-            this(providerId, name, category, description, basePrice, estimatedDurationMinutes, active,
-                    priceType, inspectionFee, null, null, null, null, null, null, null, null, null, null, null);
-        }
-
-        public OfferingInput(UUID providerId,
-                String name,
-                String category,
-                String description,
-                Long basePrice,
-                Integer estimatedDurationMinutes,
-                Boolean active) {
-            this(providerId, name, category, description, basePrice, estimatedDurationMinutes, active,
-                    null, null, null, null, null, null, null, null, null, null, null, null, null);
-        }
-    }
+            DeviceCompatibilitySpec deviceCompatibility) {}
 
     public record CoverageAreaItem(
             @NotBlank String locationCode,
             @Pattern(regexp = "PROVINCE|WARD") @NotBlank String level,
-            Boolean active) {
-        public CoverageAreaItem(String locationCode, String level) {
-            this(locationCode, level, true);
-        }
-    }
+            Boolean active) {}
 
     public record UpsertServiceCoverageRequest(
             @NotNull List<CoverageAreaItem> areas) {
@@ -182,6 +92,7 @@ public final class ProviderDtos {
             @PositiveOrZero Integer experienceYears,
             @Pattern(regexp = "ACTIVE|INACTIVE") String status) {}
 
+    @Builder
     public record ProviderInput(
             @Pattern(regexp = ".*\\S.*") @Size(max = 255) String name,
             @Size(max = 1000) String description,
@@ -194,15 +105,9 @@ public final class ProviderDtos {
             @Size(max = 300) String shortIntro,
             @Size(max = 4000) String detailedDescription,
             @Size(max = 50) String publicPhone,
-            @Size(max = 255) String publicEmail) {
-        public ProviderInput(String name, String description, String city, String phone) {
-            this(name, description, city, phone, null, null, null, null, null, null, null, null);
-        }
-    }
+            @Size(max = 255) String publicEmail) {}
 
-    private ProviderDtos() {
-    }
-
+    @Builder
     public record ServiceOfferingResponse(
             UUID id,
             UUID providerId,
@@ -232,133 +137,7 @@ public final class ProviderDtos {
             Map<String, Object> attributes,
             List<OfferingAttributeDetailDto> attributeDetails,
             CompatibilityMode compatibilityMode,
-            DeviceCompatibilitySpec deviceCompatibility) {
-        public ServiceOfferingResponse(
-                UUID id,
-                UUID providerId,
-                String providerName,
-                String name,
-                String category,
-                String description,
-                long basePrice,
-                int estimatedDurationMinutes,
-                boolean active,
-                ServicePriceType priceType,
-                Long inspectionFee,
-                InspectionFeePolicy inspectionFeePolicy,
-                boolean inspectionFeeAuditFlag,
-                String inspectionFeeWarning,
-                int workmanshipDurationDays,
-                int priceVersion,
-                List<CoverageAreaItem> coverageAreas,
-                PublicationStatus publicationStatus,
-                String shortDescription,
-                String includedWork,
-                String excludedWork,
-                String preparationNotes,
-                UUID thumbnailMediaId,
-                String thumbnailUrl,
-                List<OfferingMediaItemDto> galleryMedia,
-                Map<String, Object> attributes,
-                List<OfferingAttributeDetailDto> attributeDetails) {
-            this(id, providerId, providerName, name, category, description, basePrice, estimatedDurationMinutes, active,
-                    priceType, inspectionFee, inspectionFeePolicy, inspectionFeeAuditFlag, inspectionFeeWarning,
-                    workmanshipDurationDays, priceVersion, coverageAreas, publicationStatus,
-                    shortDescription, includedWork, excludedWork, preparationNotes,
-                    thumbnailMediaId, thumbnailUrl, galleryMedia, attributes, attributeDetails,
-                    CompatibilityMode.NOT_APPLICABLE, DeviceCompatibilitySpec.empty());
-        }
-
-        public ServiceOfferingResponse(
-                UUID id,
-                UUID providerId,
-                String providerName,
-                String name,
-                String category,
-                String description,
-                long basePrice,
-                int estimatedDurationMinutes,
-                boolean active,
-                ServicePriceType priceType,
-                Long inspectionFee,
-                InspectionFeePolicy inspectionFeePolicy,
-                boolean inspectionFeeAuditFlag,
-                String inspectionFeeWarning,
-                int workmanshipDurationDays,
-                int priceVersion,
-                List<CoverageAreaItem> coverageAreas,
-                PublicationStatus publicationStatus,
-                String shortDescription,
-                String includedWork,
-                String excludedWork,
-                String preparationNotes,
-                UUID thumbnailMediaId,
-                String thumbnailUrl,
-                List<OfferingMediaItemDto> galleryMedia) {
-            this(id, providerId, providerName, name, category, description, basePrice, estimatedDurationMinutes, active,
-                    priceType, inspectionFee, inspectionFeePolicy, inspectionFeeAuditFlag, inspectionFeeWarning,
-                    workmanshipDurationDays, priceVersion, coverageAreas, publicationStatus,
-                    shortDescription, includedWork, excludedWork, preparationNotes,
-                    thumbnailMediaId, thumbnailUrl, galleryMedia, Map.of(), List.of());
-        }
-
-        public ServiceOfferingResponse(
-                UUID id,
-                UUID providerId,
-                String providerName,
-                String name,
-                String category,
-                String description,
-                long basePrice,
-                int estimatedDurationMinutes,
-                boolean active,
-                ServicePriceType priceType,
-                Long inspectionFee,
-                InspectionFeePolicy inspectionFeePolicy,
-                boolean inspectionFeeAuditFlag,
-                String inspectionFeeWarning,
-                int workmanshipDurationDays,
-                int priceVersion,
-                List<CoverageAreaItem> coverageAreas) {
-            this(id, providerId, providerName, name, category, description, basePrice, estimatedDurationMinutes, active,
-                    priceType, inspectionFee, inspectionFeePolicy, inspectionFeeAuditFlag, inspectionFeeWarning,
-                    workmanshipDurationDays, priceVersion, coverageAreas,
-                    active ? PublicationStatus.PUBLISHED : PublicationStatus.INACTIVE,
-                    null, null, null, null, null, null, List.of());
-        }
-
-        public ServiceOfferingResponse(
-                UUID id,
-                UUID providerId,
-                String providerName,
-                String name,
-                String category,
-                String description,
-                long basePrice,
-                int estimatedDurationMinutes,
-                boolean active,
-                ServicePriceType priceType,
-                Long inspectionFee,
-                int priceVersion,
-                List<CoverageAreaItem> coverageAreas) {
-            this(id, providerId, providerName, name, category, description, basePrice, estimatedDurationMinutes, active,
-                    priceType, inspectionFee, InspectionFeePolicy.NO_FEE, false, null, 7, priceVersion, coverageAreas);
-        }
-
-        public ServiceOfferingResponse(
-                UUID id,
-                UUID providerId,
-                String providerName,
-                String name,
-                String category,
-                String description,
-                long basePrice,
-                int estimatedDurationMinutes,
-                boolean active) {
-            this(id, providerId, providerName, name, category, description, basePrice, estimatedDurationMinutes, active,
-                    ServicePriceType.FIXED, null, InspectionFeePolicy.NO_FEE, false, null, 7, 1, List.of());
-        }
-    }
+            DeviceCompatibilitySpec deviceCompatibility) {}
 
     public record VerifiedCategoryBadge(String code, String name) {}
 
@@ -387,6 +166,7 @@ public final class ProviderDtos {
             List<String> missingProfileFields,
             Long version) {}
 
+    @Builder
     public record ProviderResponse(
             UUID id,
             String name,
@@ -404,31 +184,7 @@ public final class ProviderDtos {
             String publicEmail,
             boolean identityVerified,
             List<VerifiedCategoryBadge> verifiedCategories,
-            List<CoverageAreaItem> coverageAreas) {
-        public ProviderResponse(
-                UUID id,
-                String name,
-                String description,
-                String city,
-                String phone,
-                double ratingAvg,
-                int reviewCount,
-                String status) {
-            this(id, name, description, city, phone, ratingAvg, reviewCount, status,
-                    null, null, null, null, null, null, false, List.of(), List.of());
-        }
-
-        public ProviderResponse(
-                UUID id,
-                String name,
-                String description,
-                String city,
-                String phone,
-                double ratingAvg,
-                String status) {
-            this(id, name, description, city, phone, ratingAvg, 0, status);
-        }
-    }
+            List<CoverageAreaItem> coverageAreas) {}
 
     public record UpdateTechnicianOnlineStatusRequest(
             @NotNull Boolean online) {
@@ -444,20 +200,7 @@ public final class ProviderDtos {
             double ratingAvg,
             int activeAllocations,
             String status,
-            boolean isOnline) {
-        public TechnicianResponse(
-                UUID id,
-                String profileId,
-                UUID providerId,
-                String fullName,
-                List<String> specialties,
-                int experienceYears,
-                double ratingAvg,
-                int activeAllocations,
-                String status) {
-            this(id, profileId, providerId, fullName, specialties, experienceYears, ratingAvg, activeAllocations, status, true);
-        }
-    }
+            boolean isOnline) {}
 
     public record ScheduleWindowResponse(
             UUID id,
@@ -467,18 +210,7 @@ public final class ProviderDtos {
             String status,
             UUID allocatedBookingId,
             Long version,
-            String source) {
-        public ScheduleWindowResponse(
-                UUID id,
-                UUID technicianId,
-                Instant startsAt,
-                Instant endsAt,
-                String status,
-                UUID allocatedBookingId,
-                Long version) {
-            this(id, technicianId, startsAt, endsAt, status, allocatedBookingId, version, "MANUAL");
-        }
-    }
+            String source) {}
 
     public record CreateScheduleWindowRequest(
             @NotNull Instant startsAt,

@@ -509,10 +509,24 @@ public class BookingPartsService {
     }
 
     private PartsUsageResponse toUsageResponse(BookingPartsUsageEntity e) {
-        return new PartsUsageResponse(
-                e.getId(), e.getBookingId(), e.getPartsRequestId(), e.getOrderLineId(), e.getPartName(), e.getPartCode(),
-                e.getQuantity(), e.getPartSource(), e.getUnitPrice(), e.getPartsWarrantyStatus(),
-                e.getWarrantyIssuer(), e.getWarrantyDurationDays(), e.getWarrantyTerms(),
-                e.getEvidenceRef(), e.getPurchaseProofRef(), e.getRecordedByProfileId(), e.getCreatedAt());
+        return PartsUsageResponse.builder()
+                .id(e.getId())
+                .bookingId(e.getBookingId())
+                .partsRequestId(e.getPartsRequestId())
+                .orderLineId(e.getOrderLineId())
+                .partName(e.getPartName())
+                .partCode(e.getPartCode())
+                .quantity(e.getQuantity())
+                .partSource(e.getPartSource())
+                .unitPrice(e.getUnitPrice())
+                .partsWarrantyStatus(e.getPartsWarrantyStatus())
+                .warrantyIssuer(e.getWarrantyIssuer())
+                .warrantyDurationDays(e.getWarrantyDurationDays())
+                .warrantyTerms(e.getWarrantyTerms())
+                .evidenceRef(e.getEvidenceRef())
+                .purchaseProofRef(e.getPurchaseProofRef())
+                .recordedByProfileId(e.getRecordedByProfileId())
+                .createdAt(e.getCreatedAt())
+                .build();
     }
 }

@@ -5,14 +5,15 @@ import java.text.Normalizer;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * Shared specialty matching and parsing helpers used identically by dispatch eligibility
  * and organization-level technician credential qualification checks.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class SpecialtyMatcher {
-
-    private SpecialtyMatcher() {}
 
     public static List<String> parseSpecialties(String specialtiesCsv) {
         if (specialtiesCsv == null || specialtiesCsv.isBlank()) {

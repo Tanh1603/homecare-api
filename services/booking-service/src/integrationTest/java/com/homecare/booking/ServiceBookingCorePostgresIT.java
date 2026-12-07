@@ -84,9 +84,17 @@ class ServiceBookingCorePostgresIT {
 
         var sr = serviceRequestService.createRequest(
                 customer, "PG Customer",
-                new CreateServiceRequestInput("PAID_REPAIR", "AIR_CONDITIONER", null, "QUOTE_REQUIRED",
-                        true, 700_000L, null, null, null, providerId, null, "100 Nguyễn Huệ", "Kêu to",
-                        null, null, "CREDIT_FULL"));
+                CreateServiceRequestInput.builder()
+                        .requestType("PAID_REPAIR")
+                        .serviceCategory("AIR_CONDITIONER")
+                        .priceType("QUOTE_REQUIRED")
+                        .requiresOnsiteSurvey(true)
+                        .inspectionFee(700_000L)
+                        .preferredProviderId(providerId)
+                        .address("100 Nguyễn Huệ")
+                        .issueDescription("Kêu to")
+                        .inspectionFeePolicy("CREDIT_FULL")
+                        .build());
         assertThat(sr.inspectionFeeWarningFlag()).isTrue();
         Instant createdAt = jdbcTemplate.queryForObject(
                 "SELECT created_at FROM service_requests WHERE id = ?", Timestamp.class, sr.id()).toInstant();
@@ -123,10 +131,11 @@ class ServiceBookingCorePostgresIT {
         ActorContext orgActor = new ActorContext("mgr", AccessMode.ORGANIZATION, providerId, Set.of("CUSTOMER"), Set.of("ORG_OWNER"), Set.of(), Set.of());
         var rev = quotationService.issueRevisedQuotation(
                 orgActor, directBooking.getId(),
-                new CreateRevisedQuotationInput(
-                        List.of(new QuotationItemInput("MATERIAL", "Tụ đề", 1, 150_000L)),
-                        "Tụ đề cháy",
-                        Instant.now().plus(48, ChronoUnit.HOURS)));
+                CreateRevisedQuotationInput.builder()
+                        .items(List.of(new QuotationItemInput("MATERIAL", "Tụ đề", 1, 150_000L)))
+                        .revisionReason("Tụ đề cháy")
+                        .validUntil(Instant.now().plus(48, ChronoUnit.HOURS))
+                        .build());
         assertThat(rev.serviceRequestId()).isNull();
         assertThat(rev.bookingId()).isEqualTo(directBooking.getId());
 

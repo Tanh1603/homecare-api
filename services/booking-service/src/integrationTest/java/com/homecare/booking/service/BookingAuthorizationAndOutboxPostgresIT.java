@@ -83,12 +83,22 @@ class BookingAuthorizationAndOutboxPostgresIT {
                 .thenReturn(resolvedAddress(addressA));
         when(householdVerificationClient.resolveUserAddress(addressB, "pg-buyer-b"))
                 .thenReturn(resolvedAddress(addressB));
-        service.createBooking("pg-buyer-a", new CreateBookingRequest(
-                serviceId, null, "AC", Instant.now().plus(2, ChronoUnit.HOURS), null, "Addr A", null,
-                "STANDARD", null, null, addressA));
-        service.createBooking("pg-buyer-b", new CreateBookingRequest(
-                serviceId, null, "AC", Instant.now().plus(3, ChronoUnit.HOURS), null, "Addr B", null,
-                "STANDARD", null, null, addressB));
+        service.createBooking("pg-buyer-a", CreateBookingRequest.builder()
+                .serviceId(serviceId)
+                .deviceType("AC")
+                .preferredStart(Instant.now().plus(2, ChronoUnit.HOURS))
+                .address("Addr A")
+                .bookingType("STANDARD")
+                .serviceAddressId(addressA)
+                .build());
+        service.createBooking("pg-buyer-b", CreateBookingRequest.builder()
+                .serviceId(serviceId)
+                .deviceType("AC")
+                .preferredStart(Instant.now().plus(3, ChronoUnit.HOURS))
+                .address("Addr B")
+                .bookingType("STANDARD")
+                .serviceAddressId(addressB)
+                .build());
 
         ActorContext buyerA = new ActorContext("pg-buyer-a", AccessMode.PERSONAL, null,
                 Set.of(RbacConstants.ROLE_CUSTOMER), Set.of(), Set.of(), Set.of());

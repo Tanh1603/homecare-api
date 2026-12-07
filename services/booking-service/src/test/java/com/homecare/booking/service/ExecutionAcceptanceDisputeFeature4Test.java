@@ -437,10 +437,11 @@ class ExecutionAcceptanceDisputeFeature4Test {
         assertThatThrownBy(() -> quotationService.issueRevisedQuotation(
                 orgActor("mgr", providerId),
                 diagId,
-                new QuotationService.CreateRevisedQuotationInput(
-                        List.of(new QuotationService.QuotationItemInput("LABOR", "Phát sinh", 1, 100_000L)),
-                        "Thử gửi trên lịch khảo sát",
-                        Instant.now().plus(24, ChronoUnit.HOURS))))
+                QuotationService.CreateRevisedQuotationInput.builder()
+                        .items(List.of(new QuotationService.QuotationItemInput("LABOR", "Phát sinh", 1, 100_000L)))
+                        .revisionReason("Thử gửi trên lịch khảo sát")
+                        .validUntil(Instant.now().plus(24, ChronoUnit.HOURS))
+                        .build()))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo("CONFLICT");
@@ -452,10 +453,11 @@ class ExecutionAcceptanceDisputeFeature4Test {
         var revised = quotationService.issueRevisedQuotation(
                 orgActor("mgr", providerId),
                 partsBooking.getId(),
-                new QuotationService.CreateRevisedQuotationInput(
-                        List.of(new QuotationService.QuotationItemInput("MATERIAL", "Van tiết lưu", 1, 220_000L)),
-                        "Cần thay thêm van khi chờ linh kiện",
-                        Instant.now().plus(24, ChronoUnit.HOURS)));
+                QuotationService.CreateRevisedQuotationInput.builder()
+                        .items(List.of(new QuotationService.QuotationItemInput("MATERIAL", "Van tiết lưu", 1, 220_000L)))
+                        .revisionReason("Cần thay thêm van khi chờ linh kiện")
+                        .validUntil(Instant.now().plus(24, ChronoUnit.HOURS))
+                        .build());
         assertThat(revised.quoteKind()).isEqualTo(QuotationService.QUOTE_KIND_REVISED);
         assertThat(revised.totalDueAfterCredit()).isEqualTo(220_000L);
 

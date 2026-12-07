@@ -87,36 +87,58 @@ class DeviceCompatibilityEvaluatorTest {
                 null, null, null, List.of()));
 
         // Linked field code that does not exist in category must be rejected
-        assertThatThrownBy(() -> providerDomainService.saveOffering(null, new OfferingInput(
-                ProviderDataInitializer.PROVIDER_1_ID, "Vệ sinh AC chuyên sâu", catCode,
-                "Chi tiết", 280_000L, 60, false, ServicePriceType.FIXED, null,
-                InspectionFeePolicy.NO_FEE, 14, PublicationStatus.DRAFT,
-                "Vệ sinh AC công suất lớn", null, null, null, null, false, List.of(),
-                Map.of("capacity_btu", 18000),
-                CompatibilityMode.RESTRICTED,
-                new DeviceCompatibilitySpec(
+        assertThatThrownBy(() -> providerDomainService.saveOffering(null, OfferingInput.builder()
+                .providerId(ProviderDataInitializer.PROVIDER_1_ID)
+                .name("Vệ sinh AC chuyên sâu")
+                .category(catCode)
+                .description("Chi tiết")
+                .basePrice(280_000L)
+                .estimatedDurationMinutes(60)
+                .active(false)
+                .priceType(ServicePriceType.FIXED)
+                .inspectionFeePolicy(InspectionFeePolicy.NO_FEE)
+                .workmanshipDurationDays(14)
+                .publicationStatus(PublicationStatus.DRAFT)
+                .shortDescription("Vệ sinh AC công suất lớn")
+                .clearThumbnail(false)
+                .galleryMediaIds(List.of())
+                .attributes(Map.of("capacity_btu", 18000))
+                .compatibilityMode(CompatibilityMode.RESTRICTED)
+                .deviceCompatibility(new DeviceCompatibilitySpec(
                         List.of("AIR_CONDITIONER"),
                         List.of("Daikin", "Panasonic"),
                         List.of(new DeviceAttributeRule(
                                 "cooling_capacity_btu", "nonexistent_field", "LTE_LINKED",
-                                null, null, null, null)))), orgActor))
+                                null, null, null, null))))
+                .build(), orgActor))
                 .isInstanceOf(DomainException.class)
                 .satisfies(ex -> assertThat(((DomainException) ex).errorCode()).isEqualTo(CommonErrorCode.VALIDATION_FAILED.name()));
 
         // Valid restricted configuration linking dynamic field 'capacity_btu' and 'inverter_supported'
-        ServiceOfferingResponse draft = providerDomainService.saveOffering(null, new OfferingInput(
-                ProviderDataInitializer.PROVIDER_1_ID, "Vệ sinh AC Inverter ≤ 18000 BTU", catCode,
-                "Chi tiết vệ sinh dàn lạnh/dàn nóng", 280_000L, 60, false, ServicePriceType.FIXED, null,
-                InspectionFeePolicy.NO_FEE, 14, PublicationStatus.DRAFT,
-                "Vệ sinh AC Inverter chuyên dụng", null, null, null, null, false, List.of(),
-                Map.of("capacity_btu", 18000, "inverter_supported", false),
-                CompatibilityMode.RESTRICTED,
-                new DeviceCompatibilitySpec(
+        ServiceOfferingResponse draft = providerDomainService.saveOffering(null, OfferingInput.builder()
+                .providerId(ProviderDataInitializer.PROVIDER_1_ID)
+                .name("Vệ sinh AC Inverter ≤ 18000 BTU")
+                .category(catCode)
+                .description("Chi tiết vệ sinh dàn lạnh/dàn nóng")
+                .basePrice(280_000L)
+                .estimatedDurationMinutes(60)
+                .active(false)
+                .priceType(ServicePriceType.FIXED)
+                .inspectionFeePolicy(InspectionFeePolicy.NO_FEE)
+                .workmanshipDurationDays(14)
+                .publicationStatus(PublicationStatus.DRAFT)
+                .shortDescription("Vệ sinh AC Inverter chuyên dụng")
+                .clearThumbnail(false)
+                .galleryMediaIds(List.of())
+                .attributes(Map.of("capacity_btu", 18000, "inverter_supported", false))
+                .compatibilityMode(CompatibilityMode.RESTRICTED)
+                .deviceCompatibility(new DeviceCompatibilitySpec(
                         List.of("AIR_CONDITIONER"),
                         List.of("Daikin", "Panasonic"),
                         List.of(
                                 new DeviceAttributeRule("cooling_capacity_btu", "capacity_btu", null, null, null, null, null),
-                                new DeviceAttributeRule("inverter", "inverter_supported", null, null, null, null, null)))), orgActor);
+                                new DeviceAttributeRule("inverter", "inverter_supported", null, null, null, null, null))))
+                .build(), orgActor);
 
         providerDomainService.replaceOfferingCoverage(
                 draft.id(),
@@ -151,14 +173,25 @@ class DeviceCompatibilityEvaluatorTest {
         assertThat(missingSpecs.missingSpecKeys()).containsExactlyInAnyOrder("cooling_capacity_btu", "inverter");
 
         // 5. Offering with ALL_OF_SUPPORTED_TYPES matches deviceType without extra specs
-        ServiceOfferingResponse broad = providerDomainService.saveOffering(null, new OfferingInput(
-                ProviderDataInitializer.PROVIDER_1_ID, "Vệ sinh mọi máy lạnh", catCode,
-                "Chi tiết", 220_000L, 45, false, ServicePriceType.FIXED, null,
-                InspectionFeePolicy.NO_FEE, 14, PublicationStatus.DRAFT,
-                "Áp dụng mọi hãng điều hòa", null, null, null, null, false, List.of(),
-                Map.of(),
-                CompatibilityMode.ALL_OF_SUPPORTED_TYPES,
-                new DeviceCompatibilitySpec(List.of("AIR_CONDITIONER"), List.of(), List.of())), orgActor);
+        ServiceOfferingResponse broad = providerDomainService.saveOffering(null, OfferingInput.builder()
+                .providerId(ProviderDataInitializer.PROVIDER_1_ID)
+                .name("Vệ sinh mọi máy lạnh")
+                .category(catCode)
+                .description("Chi tiết")
+                .basePrice(220_000L)
+                .estimatedDurationMinutes(45)
+                .active(false)
+                .priceType(ServicePriceType.FIXED)
+                .inspectionFeePolicy(InspectionFeePolicy.NO_FEE)
+                .workmanshipDurationDays(14)
+                .publicationStatus(PublicationStatus.DRAFT)
+                .shortDescription("Áp dụng mọi hãng điều hòa")
+                .clearThumbnail(false)
+                .galleryMediaIds(List.of())
+                .attributes(Map.of())
+                .compatibilityMode(CompatibilityMode.ALL_OF_SUPPORTED_TYPES)
+                .deviceCompatibility(new DeviceCompatibilitySpec(List.of("AIR_CONDITIONER"), List.of(), List.of()))
+                .build(), orgActor);
         var matchBroad = providerDomainService.checkOfferingCompatibility(broad.id(),
                 new DeviceCompatibilityCheckRequest("AIR_CONDITIONER", "Casper", null, null), orgActor);
         assertThat(matchBroad.status()).isEqualTo(CompatibilityEvaluationStatus.COMPATIBLE);
@@ -193,69 +226,113 @@ class DeviceCompatibilityEvaluatorTest {
                 null, null, null, List.of()));
 
         // Incompatible unit/semantic linked fields (kg vs BTU for cooling_capacity_btu) must fail validation at save
-        assertThatThrownBy(() -> providerDomainService.saveOffering(null, new OfferingInput(
-                ProviderDataInitializer.PROVIDER_1_ID, "Mismatched unit bounds", catCode,
-                "Chi tiết", 280_000L, 60, false, ServicePriceType.FIXED, null,
-                InspectionFeePolicy.NO_FEE, 14, PublicationStatus.DRAFT,
-                "Mô tả", null, null, null, null, false, List.of(),
-                Map.of("load_capacity_kg", 10, "max_btu", 18000),
-                CompatibilityMode.RESTRICTED,
-                new DeviceCompatibilitySpec(
+        assertThatThrownBy(() -> providerDomainService.saveOffering(null, OfferingInput.builder()
+                .providerId(ProviderDataInitializer.PROVIDER_1_ID)
+                .name("Mismatched unit bounds")
+                .category(catCode)
+                .description("Chi tiết")
+                .basePrice(280_000L)
+                .estimatedDurationMinutes(60)
+                .active(false)
+                .priceType(ServicePriceType.FIXED)
+                .inspectionFeePolicy(InspectionFeePolicy.NO_FEE)
+                .workmanshipDurationDays(14)
+                .publicationStatus(PublicationStatus.DRAFT)
+                .shortDescription("Mô tả")
+                .clearThumbnail(false)
+                .galleryMediaIds(List.of())
+                .attributes(Map.of("load_capacity_kg", 10, "max_btu", 18000))
+                .compatibilityMode(CompatibilityMode.RESTRICTED)
+                .deviceCompatibility(new DeviceCompatibilitySpec(
                         List.of("AIR_CONDITIONER"),
                         List.of(),
                         List.of(new DeviceAttributeRule(
                                 "cooling_capacity_btu", null, "load_capacity_kg", "max_btu", "RANGE_LINKED",
-                                null, null, null, null)))), orgActor))
+                                null, null, null, null))))
+                .build(), orgActor))
                 .isInstanceOf(DomainException.class)
                 .satisfies(ex -> assertThat(((DomainException) ex).errorCode()).isEqualTo(CommonErrorCode.VALIDATION_FAILED.name()));
 
         // Single linked field with incompatible unit (kg linked to cooling_capacity_btu) must also fail validation
-        assertThatThrownBy(() -> providerDomainService.saveOffering(null, new OfferingInput(
-                ProviderDataInitializer.PROVIDER_1_ID, "Mismatched single unit", catCode,
-                "Chi tiết", 280_000L, 60, false, ServicePriceType.FIXED, null,
-                InspectionFeePolicy.NO_FEE, 14, PublicationStatus.DRAFT,
-                "Mô tả", null, null, null, null, false, List.of(),
-                Map.of("load_capacity_kg", 10),
-                CompatibilityMode.RESTRICTED,
-                new DeviceCompatibilitySpec(
+        assertThatThrownBy(() -> providerDomainService.saveOffering(null, OfferingInput.builder()
+                .providerId(ProviderDataInitializer.PROVIDER_1_ID)
+                .name("Mismatched single unit")
+                .category(catCode)
+                .description("Chi tiết")
+                .basePrice(280_000L)
+                .estimatedDurationMinutes(60)
+                .active(false)
+                .priceType(ServicePriceType.FIXED)
+                .inspectionFeePolicy(InspectionFeePolicy.NO_FEE)
+                .workmanshipDurationDays(14)
+                .publicationStatus(PublicationStatus.DRAFT)
+                .shortDescription("Mô tả")
+                .clearThumbnail(false)
+                .galleryMediaIds(List.of())
+                .attributes(Map.of("load_capacity_kg", 10))
+                .compatibilityMode(CompatibilityMode.RESTRICTED)
+                .deviceCompatibility(new DeviceCompatibilitySpec(
                         List.of("AIR_CONDITIONER"),
                         List.of(),
                         List.of(new DeviceAttributeRule(
                                 "cooling_capacity_btu", "load_capacity_kg", "LTE_LINKED",
-                                null, null, null, null)))), orgActor))
+                                null, null, null, null))))
+                .build(), orgActor))
                 .isInstanceOf(DomainException.class)
                 .satisfies(ex -> assertThat(((DomainException) ex).errorCode()).isEqualTo(CommonErrorCode.VALIDATION_FAILED.name()));
 
         // Unsupported comparator combination (LTE_LINKED on BOOLEAN field) must fail validation
-        assertThatThrownBy(() -> providerDomainService.saveOffering(null, new OfferingInput(
-                ProviderDataInitializer.PROVIDER_1_ID, "Invalid comparator", catCode,
-                "Chi tiết", 280_000L, 60, false, ServicePriceType.FIXED, null,
-                InspectionFeePolicy.NO_FEE, 14, PublicationStatus.DRAFT,
-                "Mô tả", null, null, null, null, false, List.of(),
-                Map.of("inverter_supported", true),
-                CompatibilityMode.RESTRICTED,
-                new DeviceCompatibilitySpec(
+        assertThatThrownBy(() -> providerDomainService.saveOffering(null, OfferingInput.builder()
+                .providerId(ProviderDataInitializer.PROVIDER_1_ID)
+                .name("Invalid comparator")
+                .category(catCode)
+                .description("Chi tiết")
+                .basePrice(280_000L)
+                .estimatedDurationMinutes(60)
+                .active(false)
+                .priceType(ServicePriceType.FIXED)
+                .inspectionFeePolicy(InspectionFeePolicy.NO_FEE)
+                .workmanshipDurationDays(14)
+                .publicationStatus(PublicationStatus.DRAFT)
+                .shortDescription("Mô tả")
+                .clearThumbnail(false)
+                .galleryMediaIds(List.of())
+                .attributes(Map.of("inverter_supported", true))
+                .compatibilityMode(CompatibilityMode.RESTRICTED)
+                .deviceCompatibility(new DeviceCompatibilitySpec(
                         List.of("AIR_CONDITIONER"),
                         List.of(),
                         List.of(new DeviceAttributeRule(
                                 "inverter", "inverter_supported", "LTE_LINKED",
-                                null, null, null, null)))), orgActor))
+                                null, null, null, null))))
+                .build(), orgActor))
                 .isInstanceOf(DomainException.class);
 
         // Missing linked value on draft: publish readiness must block AND evaluation must be UNKNOWN (never COMPATIBLE)
-        ServiceOfferingResponse missingLinkedDraft = providerDomainService.saveOffering(null, new OfferingInput(
-                ProviderDataInitializer.PROVIDER_1_ID, "Missing linked value", catCode,
-                "Chi tiết", 280_000L, 60, false, ServicePriceType.FIXED, null,
-                InspectionFeePolicy.NO_FEE, 14, PublicationStatus.DRAFT,
-                "Mô tả", null, null, null, null, false, List.of(),
-                Map.of("min_btu", 9000),
-                CompatibilityMode.RESTRICTED,
-                new DeviceCompatibilitySpec(
+        ServiceOfferingResponse missingLinkedDraft = providerDomainService.saveOffering(null, OfferingInput.builder()
+                .providerId(ProviderDataInitializer.PROVIDER_1_ID)
+                .name("Missing linked value")
+                .category(catCode)
+                .description("Chi tiết")
+                .basePrice(280_000L)
+                .estimatedDurationMinutes(60)
+                .active(false)
+                .priceType(ServicePriceType.FIXED)
+                .inspectionFeePolicy(InspectionFeePolicy.NO_FEE)
+                .workmanshipDurationDays(14)
+                .publicationStatus(PublicationStatus.DRAFT)
+                .shortDescription("Mô tả")
+                .clearThumbnail(false)
+                .galleryMediaIds(List.of())
+                .attributes(Map.of("min_btu", 9000))
+                .compatibilityMode(CompatibilityMode.RESTRICTED)
+                .deviceCompatibility(new DeviceCompatibilitySpec(
                         List.of("AIR_CONDITIONER"),
                         List.of(),
                         List.of(new DeviceAttributeRule(
                                 "cooling_capacity_btu", null, "min_btu", "max_btu", "RANGE_LINKED",
-                                null, null, null, null)))), orgActor);
+                                null, null, null, null))))
+                .build(), orgActor);
         providerDomainService.replaceOfferingCoverage(
                 missingLinkedDraft.id(),
                 new UpsertServiceCoverageRequest(List.of(new CoverageAreaItem("79", "PROVINCE", true))),
@@ -271,10 +348,10 @@ class DeviceCompatibilityEvaluatorTest {
         assertThat(evalMissingLinked.status()).isEqualTo(CompatibilityEvaluationStatus.UNKNOWN);
 
         // Populate both bounds [9000, 18000] -> publish succeeds and RANGE_LINKED evaluates accurately
-        ServiceOfferingResponse populated = providerDomainService.saveOffering(missingLinkedDraft.id(), new OfferingInput(
-                null, null, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, false, null,
-                Map.of("min_btu", 9000, "max_btu", 18000)), orgActor);
+        ServiceOfferingResponse populated = providerDomainService.saveOffering(missingLinkedDraft.id(), OfferingInput.builder()
+                .clearThumbnail(false)
+                .attributes(Map.of("min_btu", 9000, "max_btu", 18000))
+                .build(), orgActor);
         ServiceOfferingResponse published = providerDomainService.publishOffering(populated.id(), orgActor);
 
         assertThat(providerDomainService.checkOfferingCompatibility(published.id(),
@@ -297,19 +374,30 @@ class DeviceCompatibilityEvaluatorTest {
                 .satisfies(ex -> assertThat(((DomainException) ex).errorCode()).isEqualTo(CommonErrorCode.CONFLICT.name()));
 
         // DRAFT offering referencing a field that Admin later deactivates must fail publish readiness and publish
-        ServiceOfferingResponse draftWithWeight = providerDomainService.saveOffering(null, new OfferingInput(
-                ProviderDataInitializer.PROVIDER_1_ID, "Draft with soon-inactive field", catCode,
-                "Chi tiết", 250_000L, 60, false, ServicePriceType.FIXED, null,
-                InspectionFeePolicy.NO_FEE, 14, PublicationStatus.DRAFT,
-                "Mô tả", null, null, null, null, false, List.of(),
-                Map.of("load_capacity_kg", 10),
-                CompatibilityMode.RESTRICTED,
-                new DeviceCompatibilitySpec(
+        ServiceOfferingResponse draftWithWeight = providerDomainService.saveOffering(null, OfferingInput.builder()
+                .providerId(ProviderDataInitializer.PROVIDER_1_ID)
+                .name("Draft with soon-inactive field")
+                .category(catCode)
+                .description("Chi tiết")
+                .basePrice(250_000L)
+                .estimatedDurationMinutes(60)
+                .active(false)
+                .priceType(ServicePriceType.FIXED)
+                .inspectionFeePolicy(InspectionFeePolicy.NO_FEE)
+                .workmanshipDurationDays(14)
+                .publicationStatus(PublicationStatus.DRAFT)
+                .shortDescription("Mô tả")
+                .clearThumbnail(false)
+                .galleryMediaIds(List.of())
+                .attributes(Map.of("load_capacity_kg", 10))
+                .compatibilityMode(CompatibilityMode.RESTRICTED)
+                .deviceCompatibility(new DeviceCompatibilitySpec(
                         List.of("WASHING_MACHINE"),
                         List.of(),
                         List.of(new DeviceAttributeRule(
                                 "load_capacity_kg", "load_capacity_kg", "LTE_LINKED",
-                                null, null, null, null)))), orgActor);
+                                null, null, null, null))))
+                .build(), orgActor);
         providerDomainService.replaceOfferingCoverage(
                 draftWithWeight.id(),
                 new UpsertServiceCoverageRequest(List.of(new CoverageAreaItem("79", "PROVINCE", true))),

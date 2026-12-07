@@ -77,36 +77,36 @@ public class BookingResponseMapper {
                         finalEvidenceByUpdate.getOrDefault(u.getId(), List.of()),
                         u.getCreatedAt()))
                 .toList();
-        return new BookingResponse(
-                b.getId(),
-                b.getRequesterProfileId(),
-                b.getRequesterName(),
-                b.getServiceId(),
-                b.getServiceName(),
-                b.getProviderId(),
-                b.getBookingType(),
-                b.getOrderId(),
-                b.getOrderLineId(),
-                b.getPurpose(),
-                b.getWarrantyId(),
-                b.getDeviceId(),
-                b.getDeviceType(),
-                b.getAssignedTechnicianId(),
-                b.getAssignedTechnicianProfileId(),
-                b.getAssignedTechnicianName(),
-                b.getPreferredStart(),
-                b.getPreferredEnd(),
-                b.getAddress(),
-                b.getNotes(),
-                b.getStatus(),
-                b.getAllocationStatus(),
-                b.getQuotedPrice(),
-                b.getVersion(),
-                b.getCreatedAt(),
-                b.getUpdatedAt(),
-                history,
-                updates,
-                b.getServiceAddressId() == null ? null : new AddressSnapshotResponse(
+        return BookingResponse.builder()
+                .id(b.getId())
+                .requesterProfileId(b.getRequesterProfileId())
+                .requesterName(b.getRequesterName())
+                .serviceId(b.getServiceId())
+                .serviceName(b.getServiceName())
+                .providerId(b.getProviderId())
+                .bookingType(b.getBookingType())
+                .orderId(b.getOrderId())
+                .orderLineId(b.getOrderLineId())
+                .purpose(b.getPurpose())
+                .warrantyId(b.getWarrantyId())
+                .deviceId(b.getDeviceId())
+                .deviceType(b.getDeviceType())
+                .assignedTechnicianId(b.getAssignedTechnicianId())
+                .assignedTechnicianProfileId(b.getAssignedTechnicianProfileId())
+                .assignedTechnicianName(b.getAssignedTechnicianName())
+                .preferredStart(b.getPreferredStart())
+                .preferredEnd(b.getPreferredEnd())
+                .address(b.getAddress())
+                .notes(b.getNotes())
+                .status(b.getStatus())
+                .allocationStatus(b.getAllocationStatus())
+                .quotedPrice(b.getQuotedPrice())
+                .version(b.getVersion())
+                .createdAt(b.getCreatedAt())
+                .updatedAt(b.getUpdatedAt())
+                .history(history)
+                .workUpdates(updates)
+                .addressSnapshot(b.getServiceAddressId() == null ? null : new AddressSnapshotResponse(
                         b.getServiceAddressId(),
                         b.getRecipientName(),
                         b.getPhoneNumber(),
@@ -117,17 +117,18 @@ public class BookingResponseMapper {
                         b.getProvinceName(),
                         b.getFormattedAddress(),
                         b.getLatitude(),
-                        b.getLongitude()),
-                b.getRescheduleCount(),
-                b.getPendingRescheduleStart(),
-                b.getPendingRescheduleEnd(),
-                b.getPendingRescheduleBy(),
-                b.getPendingRescheduleReason(),
-                b.getInspectionFeePolicy(),
-                b.getCompletionSummary(),
-                b.getIssueMediaIds() != null ? List.copyOf(b.getIssueMediaIds()) : List.of(),
-                b.getProviderName(),
-                b.getServiceCategoryCode(),
-                b.getServiceCategoryName());
+                        b.getLongitude()))
+                .rescheduleCount(b.getRescheduleCount())
+                .pendingRescheduleStart(b.getPendingRescheduleStart())
+                .pendingRescheduleEnd(b.getPendingRescheduleEnd())
+                .pendingRescheduleBy(b.getPendingRescheduleBy())
+                .pendingRescheduleReason(b.getPendingRescheduleReason())
+                .inspectionFeePolicy(b.getInspectionFeePolicy())
+                .completionSummary(b.getCompletionSummary())
+                .issueMediaIds(b.getIssueMediaIds() != null ? List.copyOf(b.getIssueMediaIds()) : List.of())
+                .providerName(b.getProviderName())
+                .serviceCategoryCode(b.getServiceCategoryCode())
+                .serviceCategoryName(b.getServiceCategoryName())
+                .build();
     }
 }

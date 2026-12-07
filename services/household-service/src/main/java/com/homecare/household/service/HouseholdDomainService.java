@@ -789,22 +789,35 @@ public class HouseholdDomainService {
         Device device = requireOwnedDevice(ownerProfileId, deviceId);
         List<Warranty> allWarranties = warrantyRepository.findByDeviceIdOrderByEndsOnDesc(deviceId);
         Warranty warranty = allWarranties.stream().findFirst().orElse(null);
-        return new DeviceLifecycleResponse(
-                device.getId(), device.getHouseholdId(), device.getOwnerProfileId(), device.getName(),
-                device.getDeviceType(), device.getBrand(), device.getModel(), device.getSerialNumber(),
-                device.getInstallationStatus(), device.getInstallationCompletedAt(), device.getInstallationBookingId(),
-                warranty == null ? null : warranty.getOrderId(), warranty == null ? null : warranty.getOrderLineId(),
-                warranty == null ? null : warranty.getStatus(), warranty == null ? null : warranty.getSource(),
-                warranty == null || warranty.getManufacturerRegistrationStatus() == null
-                        ? null : warranty.getManufacturerRegistrationStatus().name(),
-                warranty == null ? null : warranty.getTriggerEvidenceRef(),
-                scheduleRepository.findByDeviceIdOrderByDueOnAsc(deviceId).stream().map(this::toScheduleResponse).toList(),
-                careRecordRepository.findByDeviceIdOrderByOccurredAtDesc(deviceId).stream().map(this::toCareRecordResponse).toList(),
-                linkedPartOrderRepository.findByDeviceIdOrderByDeliveredAtDesc(deviceId).stream()
+        return DeviceLifecycleResponse.builder()
+                .deviceId(device.getId())
+                .householdId(device.getHouseholdId())
+                .ownerProfileId(device.getOwnerProfileId())
+                .name(device.getName())
+                .deviceType(device.getDeviceType())
+                .brand(device.getBrand())
+                .model(device.getModel())
+                .serialNumber(device.getSerialNumber())
+                .installationStatus(device.getInstallationStatus())
+                .installationCompletedAt(device.getInstallationCompletedAt())
+                .installationBookingId(device.getInstallationBookingId())
+                .orderId(warranty == null ? null : warranty.getOrderId())
+                .orderLineId(warranty == null ? null : warranty.getOrderLineId())
+                .warrantyStatus(warranty == null ? null : warranty.getStatus())
+                .warrantySource(warranty == null ? null : warranty.getSource())
+                .manufacturerRegistrationStatus(warranty == null || warranty.getManufacturerRegistrationStatus() == null
+                        ? null : warranty.getManufacturerRegistrationStatus().name())
+                .triggerEvidenceRef(warranty == null ? null : warranty.getTriggerEvidenceRef())
+                .maintenanceSchedule(scheduleRepository.findByDeviceIdOrderByDueOnAsc(deviceId).stream()
+                        .map(this::toScheduleResponse).toList())
+                .careTimeline(careRecordRepository.findByDeviceIdOrderByOccurredAtDesc(deviceId).stream()
+                        .map(this::toCareRecordResponse).toList())
+                .linkedPartOrders(linkedPartOrderRepository.findByDeviceIdOrderByDeliveredAtDesc(deviceId).stream()
                         .map(DeviceLinkedPartOrderEntity::getOrderId)
                         .distinct()
-                        .toList(),
-                allWarranties.stream().map(this::toWarrantyResponse).toList());
+                        .toList())
+                .warranties(allWarranties.stream().map(this::toWarrantyResponse).toList())
+                .build();
     }
 
     @Transactional
@@ -1434,89 +1447,79 @@ public class HouseholdDomainService {
         Optional<Device> deviceOpt = deviceRepository.findById(deviceId)
                 .filter(d -> d.getOwnerProfileId().equals(requesterProfileId));
         if (deviceOpt.isEmpty()) {
-            return new VerifyDeviceReferenceResponse(
-                    false, deviceId, null, null, null, "NOT_FOUND_OR_FORBIDDEN", null, null);
+            return VerifyDeviceReferenceResponse.builder()
+                    .valid(false)
+                    .deviceId(deviceId)
+                    .status("NOT_FOUND_OR_FORBIDDEN")
+                    .build();
         }
         Device d = deviceOpt.get();
         boolean active = EntityStatus.ACTIVE.name().equalsIgnoreCase(d.getStatus());
-        return new VerifyDeviceReferenceResponse(
-                active,
-                d.getId(),
-                d.getHouseholdId(),
-                d.getDeviceType(),
-                d.getName(),
-                d.getStatus(),
-                d.getBrand(),
-                d.getModel(),
-                serializeDeviceSpecs(d.getSpecs()));
+        return VerifyDeviceReferenceResponse.builder()
+                .valid(active)
+                .deviceId(d.getId())
+                .householdId(d.getHouseholdId())
+                .deviceType(d.getDeviceType())
+                .deviceName(d.getName())
+                .status(d.getStatus())
+                .brand(d.getBrand())
+                .model(d.getModel())
+                .specsJson(serializeDeviceSpecs(d.getSpecs()))
+                .build();
     }
 
     @Transactional(readOnly = true)
     public VerifyWarrantyResponse verifyWarrantyEligibility(UUID warrantyId, String requesterProfileId) {
         Optional<Warranty> warrantyOpt = warrantyRepository.findById(warrantyId);
         if (warrantyOpt.isEmpty() || !warrantyOpt.get().getOwnerProfileId().equals(requesterProfileId)) {
-            return new VerifyWarrantyResponse(
-                    false,
-                    false,
-                    warrantyId,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
+            return verifyWarrantyResult(false, false, warrantyId, null, null, null, null, null,
                     "NOT_FOUND_OR_FORBIDDEN");
         }
         Warranty w = warrantyOpt.get();
         Device device = w.getDeviceId() != null ? deviceRepository.findById(w.getDeviceId()).orElse(null) : null;
         String deviceType = device != null ? device.getDeviceType() : "AC";
         if (!"ORDER_AUTO_ACTIVATED".equalsIgnoreCase(w.getSource()) || w.getOrganizationId() == null) {
-            return new VerifyWarrantyResponse(
-                    false,
-                    false,
-                    w.getId(),
-                    w.getDeviceId(),
-                    deviceType,
-                    null,
-                    w.getProviderName(),
-                    w.getEndsOn(),
-                    "NOT_STORE_WARRANTY");
+            return verifyWarrantyResult(false, false, w.getId(), w.getDeviceId(), deviceType,
+                    null, w.getProviderName(), w.getEndsOn(), "NOT_STORE_WARRANTY");
         }
         if ("PENDING_TRIGGER".equalsIgnoreCase(w.getStatus())) {
-            return new VerifyWarrantyResponse(
-                    false,
-                    false,
-                    w.getId(),
-                    w.getDeviceId(),
-                    deviceType,
-                    w.getOrganizationId(),
-                    w.getProviderName(),
-                    w.getEndsOn(),
-                    "PENDING_TRIGGER");
+            return verifyWarrantyResult(false, false, w.getId(), w.getDeviceId(), deviceType,
+                    w.getOrganizationId(), w.getProviderName(), w.getEndsOn(), "PENDING_TRIGGER");
         }
         boolean isExpired = (w.getEndsOn() == null || w.getEndsOn().isBefore(LocalDate.now()))
                 || !EntityStatus.ACTIVE.name().equalsIgnoreCase(w.getStatus());
         if (isExpired) {
-            return new VerifyWarrantyResponse(
-                    false,
-                    true,
-                    w.getId(),
-                    w.getDeviceId(),
-                    deviceType,
-                    w.getOrganizationId(),
-                    w.getProviderName(),
-                    w.getEndsOn(),
-                    "EXPIRED");
+            return verifyWarrantyResult(false, true, w.getId(), w.getDeviceId(), deviceType,
+                    w.getOrganizationId(), w.getProviderName(), w.getEndsOn(), "EXPIRED");
         }
-        return new VerifyWarrantyResponse(
-                true,
-                false,
-                w.getId(),
-                w.getDeviceId(),
-                deviceType,
-                w.getOrganizationId(),
-                w.getProviderName(),
-                w.getEndsOn(),
-                w.getStatus());
+        return verifyWarrantyResult(true, false, w.getId(), w.getDeviceId(), deviceType,
+                w.getOrganizationId(), w.getProviderName(), w.getEndsOn(), w.getStatus());
+    }
+
+    private static VerifyWarrantyResponse verifyWarrantyResult(
+            boolean valid,
+            boolean expired,
+            UUID warrantyId,
+            UUID deviceId,
+            String deviceType,
+            UUID organizationId,
+            String providerName,
+            LocalDate endsOn,
+            String status) {
+        return VerifyWarrantyResponse.builder()
+                .valid(valid)
+                .expired(expired)
+                .warrantyId(warrantyId)
+                .deviceId(deviceId)
+                .deviceType(deviceType)
+                .organizationId(organizationId)
+                .providerName(providerName)
+                .endsOn(endsOn)
+                .status(status)
+                .warrantyCategory("PRODUCT_MANUFACTURER")
+                .warrantyIssuer("MANUFACTURER")
+                .verificationStatus("UNVERIFIED")
+                .build();
     }
 
     @Transactional
@@ -1665,24 +1668,25 @@ public class HouseholdDomainService {
     }
 
     private DeviceResponse toDeviceResponse(Device d) {
-        return new DeviceResponse(
-                d.getId(),
-                d.getHouseholdId(),
-                d.getOwnerProfileId(),
-                d.getName(),
-                d.getDeviceType(),
-                d.getDeviceType(),
-                d.getBrand(),
-                d.getModel(),
-                d.getSerialNumber(),
-                d.getPurchaseDate(),
-                d.getStatus(),
-                d.getOriginSource(),
-                d.getArchivedAt(),
-                d.getVersion(),
-                d.getCreatedAt(),
-                d.getUpdatedAt(),
-                d.getSpecs() != null ? Map.copyOf(d.getSpecs()) : null);
+        return DeviceResponse.builder()
+                .id(d.getId())
+                .householdId(d.getHouseholdId())
+                .ownerProfileId(d.getOwnerProfileId())
+                .name(d.getName())
+                .deviceType(d.getDeviceType())
+                .type(d.getDeviceType())
+                .brand(d.getBrand())
+                .model(d.getModel())
+                .serialNumber(d.getSerialNumber())
+                .purchaseDate(d.getPurchaseDate())
+                .status(d.getStatus())
+                .originSource(d.getOriginSource())
+                .archivedAt(d.getArchivedAt())
+                .version(d.getVersion())
+                .createdAt(d.getCreatedAt())
+                .updatedAt(d.getUpdatedAt())
+                .specs(d.getSpecs() != null ? Map.copyOf(d.getSpecs()) : null)
+                .build();
     }
 
     private static final Pattern DEVICE_SPEC_KEY_PATTERN = Pattern.compile("^[a-z][a-z0-9_]{1,59}$");
@@ -1840,55 +1844,58 @@ public class HouseholdDomainService {
     }
 
     private WarrantyResponse toWarrantyResponse(Warranty w) {
-        return new WarrantyResponse(
-                w.getId(),
-                w.getDeviceId(),
-                w.getOrganizationId(),
-                w.getOrderId(),
-                w.getOrderLineId(),
-                w.getProductId(),
-                w.getSource(),
-                w.getProviderName(),
-                w.getOwnerName(),
-                w.getStartsOn(),
-                w.getStartsOn(),
-                w.getEndsOn(),
-                w.getEndsOn(),
-                w.getNotes(),
-                w.getNotes(),
-                w.getDocumentUrl(),
-                w.getStatus(),
-                w.getManufacturerRegistrationStatus() == null ? null : w.getManufacturerRegistrationStatus().name(),
-                w.getTriggerEvidenceRef(),
-                w.getCreatedAt(),
-                w.getWarrantyCategory(),
-                w.getWarrantyIssuer(),
-                w.getVerificationStatus(),
-                w.getValidityStatus(),
-                w.getAuthorizationEvidenceRef(),
-                w.getVerifiedBy(),
-                w.getVerifiedAt(),
-                w.getVerificationNote(),
-                w.getVersion(),
-                w.getAuthorizationEvidenceMediaId());
+        return WarrantyResponse.builder()
+                .id(w.getId())
+                .deviceId(w.getDeviceId())
+                .organizationId(w.getOrganizationId())
+                .orderId(w.getOrderId())
+                .orderLineId(w.getOrderLineId())
+                .productId(w.getProductId())
+                .source(w.getSource())
+                .providerName(w.getProviderName())
+                .ownerName(w.getOwnerName())
+                .startsOn(w.getStartsOn())
+                .startDate(w.getStartsOn())
+                .endsOn(w.getEndsOn())
+                .endDate(w.getEndsOn())
+                .notes(w.getNotes())
+                .coverageSummary(w.getNotes())
+                .documentUrl(w.getDocumentUrl())
+                .status(w.getStatus())
+                .manufacturerRegistrationStatus(w.getManufacturerRegistrationStatus() == null
+                        ? null : w.getManufacturerRegistrationStatus().name())
+                .triggerEvidenceRef(w.getTriggerEvidenceRef())
+                .createdAt(w.getCreatedAt())
+                .warrantyCategory(w.getWarrantyCategory())
+                .warrantyIssuer(w.getWarrantyIssuer())
+                .verificationStatus(w.getVerificationStatus())
+                .validityStatus(w.getValidityStatus())
+                .authorizationEvidenceRef(w.getAuthorizationEvidenceRef())
+                .verifiedBy(w.getVerifiedBy())
+                .verifiedAt(w.getVerifiedAt())
+                .verificationNote(w.getVerificationNote())
+                .version(w.getVersion())
+                .authorizationEvidenceMediaId(w.getAuthorizationEvidenceMediaId())
+                .build();
     }
 
     private MaintenanceScheduleResponse toScheduleResponse(MaintenanceSchedule s) {
-        return new MaintenanceScheduleResponse(
-                s.getId(),
-                s.getDeviceId(),
-                s.getTitle(),
-                s.getCadenceMonths(),
-                s.getDueOn(),
-                s.getStatus(),
-                s.isReminderEnabled(),
-                s.getNotifiedAt(),
-                s.getCompletedAt(),
-                s.getLastServicedAt(),
-                s.getLastSkippedAt(),
-                s.getCreatedAt(),
-                s.getReminderLeadTimeDays(),
-                s.getLastCompletedOccurrenceDueOn());
+        return MaintenanceScheduleResponse.builder()
+                .id(s.getId())
+                .deviceId(s.getDeviceId())
+                .title(s.getTitle())
+                .cadenceMonths(s.getCadenceMonths())
+                .dueOn(s.getDueOn())
+                .status(s.getStatus())
+                .reminderEnabled(s.isReminderEnabled())
+                .notifiedAt(s.getNotifiedAt())
+                .completedAt(s.getCompletedAt())
+                .lastServicedAt(s.getLastServicedAt())
+                .lastSkippedAt(s.getLastSkippedAt())
+                .createdAt(s.getCreatedAt())
+                .reminderLeadTimeDays(s.getReminderLeadTimeDays())
+                .lastCompletedOccurrenceDueOn(s.getLastCompletedOccurrenceDueOn())
+                .build();
     }
 
     private MaintenancePolicyResponse toPolicyResponse(MaintenancePolicyEntity p) {
@@ -1906,23 +1913,24 @@ public class HouseholdDomainService {
     }
 
     private CareRecordResponse toCareRecordResponse(CareRecord r) {
-        return new CareRecordResponse(
-                r.getId(),
-                r.getDeviceId(),
-                r.getKind(),
-                r.getKind(),
-                r.getOccurredAt(),
-                r.getOccurredAt(),
-                r.getTitle(),
-                r.getNotes(),
-                r.getBookingId(),
-                r.getCreatedAt(),
-                r.getSource(),
-                r.getProviderNameSnapshot(),
-                r.getServiceCategoryCodeSnapshot(),
-                r.getServiceCategoryNameSnapshot(),
-                r.getMaintenanceScheduleId(),
-                r.getScheduleOccurrenceDueOn(),
-                r.getSelfReportedAt());
+        return CareRecordResponse.builder()
+                .id(r.getId())
+                .deviceId(r.getDeviceId())
+                .kind(r.getKind())
+                .careType(r.getKind())
+                .occurredAt(r.getOccurredAt())
+                .performedAt(r.getOccurredAt())
+                .title(r.getTitle())
+                .notes(r.getNotes())
+                .bookingId(r.getBookingId())
+                .createdAt(r.getCreatedAt())
+                .source(r.getSource())
+                .providerName(r.getProviderNameSnapshot())
+                .serviceCategoryCode(r.getServiceCategoryCodeSnapshot())
+                .serviceCategoryName(r.getServiceCategoryNameSnapshot())
+                .maintenanceScheduleId(r.getMaintenanceScheduleId())
+                .scheduleOccurrenceDueOn(r.getScheduleOccurrenceDueOn())
+                .selfReportedAt(r.getSelfReportedAt())
+                .build();
     }
 }

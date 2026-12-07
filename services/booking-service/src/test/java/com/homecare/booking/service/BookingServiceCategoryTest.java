@@ -85,14 +85,14 @@ class BookingServiceCategoryTest {
 
         BookingResponse created = service.createBooking(
                 "customer-zero-days",
-                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(
-                        serviceId,
-                        UUID.randomUUID(),
-                        "AC_CLEANING_MAINTENANCE",
-                        Instant.now().plus(2, ChronoUnit.HOURS),
-                        null,
-                        "123 Lê Lợi, Q1",
-                        "Vệ sinh máy lạnh")));
+                MarketplaceBookingTestFixtures.withSavedAddress(CreateBookingRequest.builder()
+                        .serviceId(serviceId)
+                        .deviceId(UUID.randomUUID())
+                        .deviceType("AC_CLEANING_MAINTENANCE")
+                        .preferredStart(Instant.now().plus(2, ChronoUnit.HOURS))
+                        .address("123 Lê Lợi, Q1")
+                        .notes("Vệ sinh máy lạnh")
+                        .build()));
 
         assertThat(commitmentRepository.findTopByBookingIdOrderByQuotationVersionDesc(created.id())
                 .orElseThrow()
@@ -139,35 +139,30 @@ class BookingServiceCategoryTest {
 
         assertThatThrownBy(() -> service.createBooking(
                 "customer-std",
-                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(
-                        serviceId,
-                        UUID.randomUUID(),
-                        "LEGACY_CAT",
-                        Instant.now().plus(2, ChronoUnit.HOURS),
-                        null,
-                        "123 Lê Lợi, Q1",
-                        "Không hoạt động"))))
+                MarketplaceBookingTestFixtures.withSavedAddress(CreateBookingRequest.builder()
+                        .serviceId(serviceId)
+                        .deviceId(UUID.randomUUID())
+                        .deviceType("LEGACY_CAT")
+                        .preferredStart(Instant.now().plus(2, ChronoUnit.HOURS))
+                        .address("123 Lê Lợi, Q1")
+                        .notes("Không hoạt động")
+                        .build())))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo("SERVICE_NOT_AVAILABLE");
 
         BookingResponse claim = service.createBooking(
                 "customer-warranty",
-                MarketplaceBookingTestFixtures.withSavedAddress(new CreateBookingRequest(
-                        serviceId,
-                        null,
-                        "LEGACY_CAT",
-                        Instant.now().plus(2, ChronoUnit.HOURS),
-                        null,
-                        "123 Lê Lợi, Q1",
-                        "Bảo hành thiết bị cũ",
-                        "WARRANTY_CLAIM",
-                        warrantyId,
-                        null,
-                        null,
-                        null,
-                        null,
-                        "REPAIR")));
+                MarketplaceBookingTestFixtures.withSavedAddress(CreateBookingRequest.builder()
+                        .serviceId(serviceId)
+                        .deviceType("LEGACY_CAT")
+                        .preferredStart(Instant.now().plus(2, ChronoUnit.HOURS))
+                        .address("123 Lê Lợi, Q1")
+                        .notes("Bảo hành thiết bị cũ")
+                        .bookingType("WARRANTY_CLAIM")
+                        .warrantyId(warrantyId)
+                        .purpose("REPAIR")
+                        .build()));
 
         assertThat(claim.bookingType()).isEqualTo("WARRANTY_CLAIM");
         assertThat(claim.quotedPrice()).isZero();

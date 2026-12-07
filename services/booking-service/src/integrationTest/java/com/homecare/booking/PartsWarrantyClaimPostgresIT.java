@@ -121,9 +121,19 @@ class PartsWarrantyClaimPostgresIT {
                 "Relay Block", "RL-01", 1, "EXTERNAL_SUPPLIER", "External Supply Co",
                 null, 200_000L, "Compatible", null));
         assertThat(extReq.status()).isEqualTo("PENDING_PROVIDER_APPROVAL");
-        assertThatThrownBy(() -> partsService.recordPartsUsage(tech, booking.getId(), new RecordPartsUsageRequest(
-                extReq.id(), "Relay Block", "RL-01", 1, "EXTERNAL_SUPPLIER", 200_000L,
-                "AVAILABLE", "SUPPLIER", 90, "3 months", "https://evidence/1.jpg", null)))
+        assertThatThrownBy(() -> partsService.recordPartsUsage(tech, booking.getId(), RecordPartsUsageRequest.builder()
+                .partsRequestId(extReq.id())
+                .partName("Relay Block")
+                .partCode("RL-01")
+                .quantity(1)
+                .partSource("EXTERNAL_SUPPLIER")
+                .unitPrice(200_000L)
+                .partsWarrantyStatus("AVAILABLE")
+                .warrantyIssuer("SUPPLIER")
+                .warrantyDurationDays(90)
+                .warrantyTerms("3 months")
+                .evidenceRef("https://evidence/1.jpg")
+                .build()))
                 .isInstanceOf(DomainException.class);
 
         // 2. Org Admin approves with private costPrice; Customer list omits costPrice
@@ -140,9 +150,15 @@ class PartsWarrantyClaimPostgresIT {
                 booking.getId(), null, 1, "AC_REPAIR_INSTALL", 30,
                 List.of(Map.of("partName", "Relay Block", "quantity", 1, "partsWarrantyStatus", "AVAILABLE")),
                 "Committed 30d", customerId);
-        var usage = partsService.recordPartsUsage(tech, booking.getId(), new RecordPartsUsageRequest(
-                extReq.id(), "Relay Block", "RL-01", 1, "EXTERNAL_SUPPLIER", 200_000L,
-                "NONE", null, null, null, null, null));
+        var usage = partsService.recordPartsUsage(tech, booking.getId(), RecordPartsUsageRequest.builder()
+                .partsRequestId(extReq.id())
+                .partName("Relay Block")
+                .partCode("RL-01")
+                .quantity(1)
+                .partSource("EXTERNAL_SUPPLIER")
+                .unitPrice(200_000L)
+                .partsWarrantyStatus("NONE")
+                .build());
         assertThat(usage.partsWarrantyStatus()).isEqualTo("NONE");
 
         // 4. CUSTOMER_SUPPLIED refusal transitions IN_PROGRESS -> WAITING_FOR_PARTS

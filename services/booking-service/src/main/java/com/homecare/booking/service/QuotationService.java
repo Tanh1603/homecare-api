@@ -18,6 +18,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
+import lombok.Builder;
 
 import com.homecare.booking.client.ProviderGrpcClientAdapter;
 import com.homecare.booking.entity.BookingEntity;
@@ -81,46 +82,20 @@ public class QuotationService {
             @PositiveOrZero long unitPrice) {
     }
 
+    @Builder
     public record CreateQuotationInput(
             @NotEmpty List<QuotationItemInput> items,
             Instant validUntil,
             Boolean applyInspectionFeeCredit,
             String supersedeReason,
-            Integer workmanshipDurationDays, String notes) {
+            Integer workmanshipDurationDays, String notes) {}
 
-        public CreateQuotationInput(
-                List<QuotationItemInput> items,
-                Instant validUntil,
-                Boolean applyInspectionFeeCredit) {
-            this(items, validUntil, applyInspectionFeeCredit, null, null, null);
-        }
-
-        public CreateQuotationInput(
-                List<QuotationItemInput> items,
-                Instant validUntil,
-                Boolean applyInspectionFeeCredit,
-                String supersedeReason) {
-            this(items, validUntil, applyInspectionFeeCredit, supersedeReason, null, null);
-        }
-        public CreateQuotationInput(List<QuotationItemInput> items, Instant validUntil,
-                Boolean applyInspectionFeeCredit, String supersedeReason, Integer workmanshipDurationDays) {
-            this(items, validUntil, applyInspectionFeeCredit, supersedeReason, workmanshipDurationDays, null);
-        }
-    }
-
+    @Builder
     public record CreateRevisedQuotationInput(
             @NotEmpty List<QuotationItemInput> items,
             @NotBlank String revisionReason,
             Instant validUntil,
-            Integer workmanshipDurationDays) {
-
-        public CreateRevisedQuotationInput(
-                List<QuotationItemInput> items,
-                String revisionReason,
-                Instant validUntil) {
-            this(items, revisionReason, validUntil, null);
-        }
-    }
+            Integer workmanshipDurationDays) {}
 
     public record AcceptQuotationInput(
             @NotNull Integer version,

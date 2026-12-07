@@ -45,9 +45,16 @@ class HouseholdVerificationGrpcServiceTest {
         String requester = "user-profile-123";
 
         when(domainService.verifyDeviceReference(eq(deviceId), eq(requester)))
-                .thenReturn(new VerifyDeviceReferenceResponse(
-                        true, deviceId, householdId, "AIR_CONDITIONER", "Panasonic Inverter",
-                        EntityStatus.ACTIVE.name(), "Panasonic", "FTKF25"));
+                .thenReturn(VerifyDeviceReferenceResponse.builder()
+                        .valid(true)
+                        .deviceId(deviceId)
+                        .householdId(householdId)
+                        .deviceType("AIR_CONDITIONER")
+                        .deviceName("Panasonic Inverter")
+                        .status(EntityStatus.ACTIVE.name())
+                        .brand("Panasonic")
+                        .model("FTKF25")
+                        .build());
 
         final com.homecare.household.v1.VerifyDeviceReferenceResponse[] holder = new com.homecare.household.v1.VerifyDeviceReferenceResponse[1];
 
@@ -118,8 +125,20 @@ class HouseholdVerificationGrpcServiceTest {
         LocalDate endsOn = LocalDate.now().plusMonths(6);
 
         when(domainService.verifyWarrantyEligibility(eq(warrantyId), eq(requester)))
-                .thenReturn(new VerifyWarrantyResponse(
-                        true, false, warrantyId, deviceId, "WASHING_MACHINE", orgId, "LG Service", endsOn, EntityStatus.ACTIVE.name()));
+                .thenReturn(VerifyWarrantyResponse.builder()
+                        .valid(true)
+                        .expired(false)
+                        .warrantyId(warrantyId)
+                        .deviceId(deviceId)
+                        .deviceType("WASHING_MACHINE")
+                        .organizationId(orgId)
+                        .providerName("LG Service")
+                        .endsOn(endsOn)
+                        .status(EntityStatus.ACTIVE.name())
+                        .warrantyCategory("PRODUCT_MANUFACTURER")
+                        .warrantyIssuer("MANUFACTURER")
+                        .verificationStatus("UNVERIFIED")
+                        .build());
 
         final com.homecare.household.v1.VerifyWarrantyResponse[] holder = new com.homecare.household.v1.VerifyWarrantyResponse[1];
 

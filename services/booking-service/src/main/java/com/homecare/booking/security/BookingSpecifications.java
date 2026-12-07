@@ -4,15 +4,15 @@ import com.homecare.booking.entity.BookingEntity;
 import jakarta.persistence.criteria.Predicate;
 import java.util.ArrayList;
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.springframework.data.jpa.domain.Specification;
 
 /**
  * JPA Specifications enforcing {@link BookingReadScope} at the database query level.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class BookingSpecifications {
-
-    private BookingSpecifications() {
-    }
 
     public static Specification<BookingEntity> withScope(BookingReadScope scope, String status, String purpose, Boolean historical) {
         return (root, query, cb) -> {

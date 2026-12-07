@@ -76,31 +76,26 @@ class QuotationConcurrencyPostgresIT {
         ServiceRequestResponse req = serviceRequestService.createRequest(
                 customer,
                 "Khách Hàng",
-                new CreateServiceRequestInput(
-                        "PAID_REPAIR",
-                        "AC",
-                        null,
-                        "QUOTE_REQUIRED",
-                        false,
-                        0L,
-                        null,
-                        null,
-                        null,
-                        providerId,
-                        null,
-                        "100 Điện Biên Phủ, TP. Hồ Chí Minh",
-                        "Sửa bo mạch",
-                        null,
-                        null));
+                CreateServiceRequestInput.builder()
+                        .requestType("PAID_REPAIR")
+                        .serviceCategory("AC")
+                        .priceType("QUOTE_REQUIRED")
+                        .requiresOnsiteSurvey(false)
+                        .inspectionFee(0L)
+                        .preferredProviderId(providerId)
+                        .address("100 Điện Biên Phủ, TP. Hồ Chí Minh")
+                        .issueDescription("Sửa bo mạch")
+                        .build());
         serviceRequestService.providerAccept(providerActor, req.id(), 0L);
 
         QuotationResponse quote = quotationService.issueQuotation(
                 providerActor,
                 req.id(),
-                new CreateQuotationInput(
-                        List.of(new QuotationItemInput("LABOR", "Sửa bo mạch inverter", 1, 450_000L)),
-                        Instant.now().plus(2, ChronoUnit.DAYS),
-                        true));
+                CreateQuotationInput.builder()
+                        .items(List.of(new QuotationItemInput("LABOR", "Sửa bo mạch inverter", 1, 450_000L)))
+                        .validUntil(Instant.now().plus(2, ChronoUnit.DAYS))
+                        .applyInspectionFeeCredit(true)
+                        .build());
         Instant quoteCreatedAt = jdbcTemplate.queryForObject(
                 "SELECT created_at FROM quotations WHERE id = ?", Timestamp.class, quote.id()).toInstant();
         assertThat(quote.createdAt().plusNanos(500).truncatedTo(ChronoUnit.MICROS)).isEqualTo(quoteCreatedAt);

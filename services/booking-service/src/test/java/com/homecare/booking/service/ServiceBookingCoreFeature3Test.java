@@ -79,16 +79,33 @@ class ServiceBookingCoreFeature3Test {
         // FR-001: Missing preferredProviderId rejected
         assertThatThrownBy(() -> serviceRequestService.createRequest(
                 customer, "Khách A",
-                new CreateServiceRequestInput("PAID_REPAIR", "AIR_CONDITIONER", null, "QUOTE_REQUIRED",
-                        true, 100_000L, null, null, null, null, null, "123 Lê Lợi", "Không mát", null, null, "CREDIT_FULL")))
+                CreateServiceRequestInput.builder()
+                        .requestType("PAID_REPAIR")
+                        .serviceCategory("AIR_CONDITIONER")
+                        .priceType("QUOTE_REQUIRED")
+                        .requiresOnsiteSurvey(true)
+                        .inspectionFee(100_000L)
+                        .address("123 Lê Lợi")
+                        .issueDescription("Không mát")
+                        .inspectionFeePolicy("CREDIT_FULL")
+                        .build()))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode").isEqualTo("VALIDATION_FAILED");
 
         // FR-002: Fee > 500,000 sets warning flag without blocking; NON_CREDITABLE policy locked
         ServiceRequestResponse sr = serviceRequestService.createRequest(
                 customer, "Khách A",
-                new CreateServiceRequestInput("PAID_REPAIR", "AIR_CONDITIONER", null, "QUOTE_REQUIRED",
-                        true, 650_000L, null, null, null, provider1, null, "123 Lê Lợi", "Không mát", null, null, "NON_CREDITABLE"));
+                CreateServiceRequestInput.builder()
+                        .requestType("PAID_REPAIR")
+                        .serviceCategory("AIR_CONDITIONER")
+                        .priceType("QUOTE_REQUIRED")
+                        .requiresOnsiteSurvey(true)
+                        .inspectionFee(650_000L)
+                        .preferredProviderId(provider1)
+                        .address("123 Lê Lợi")
+                        .issueDescription("Không mát")
+                        .inspectionFeePolicy("NON_CREDITABLE")
+                        .build());
         assertThat(sr.inspectionFeeWarningFlag()).isTrue();
         assertThat(sr.inspectionFeePolicy()).isEqualTo("NON_CREDITABLE");
 
@@ -106,22 +123,22 @@ class ServiceBookingCoreFeature3Test {
         // FR-003: Provider cannot override NON_CREDITABLE policy with applyInspectionFeeCredit=true
         QuotationResponse q1 = quotationService.issueQuotation(
                 p1Actor, sr.id(),
-                new CreateQuotationInput(
-                        List.of(new QuotationItemInput("LABOR", "Sửa board", 1, 900_000L)),
-                        Instant.now().plus(48, ChronoUnit.HOURS),
-                        true,
-                        null));
+                CreateQuotationInput.builder()
+                        .items(List.of(new QuotationItemInput("LABOR", "Sửa board", 1, 900_000L)))
+                        .validUntil(Instant.now().plus(48, ChronoUnit.HOURS))
+                        .applyInspectionFeeCredit(true)
+                        .build());
         assertThat(q1.inspectionFeeCredit()).isZero();
         assertThat(q1.totalDueAfterCredit()).isEqualTo(900_000L);
 
         // FR-005: Superseding active SENT quote without reason fails
         assertThatThrownBy(() -> quotationService.issueQuotation(
                 p1Actor, sr.id(),
-                new CreateQuotationInput(
-                        List.of(new QuotationItemInput("LABOR", "Sửa board v2", 1, 850_000L)),
-                        Instant.now().plus(48, ChronoUnit.HOURS),
-                        true,
-                        null)))
+                CreateQuotationInput.builder()
+                        .items(List.of(new QuotationItemInput("LABOR", "Sửa board v2", 1, 850_000L)))
+                        .validUntil(Instant.now().plus(48, ChronoUnit.HOURS))
+                        .applyInspectionFeeCredit(true)
+                        .build()))
                 .isInstanceOf(DomainException.class);
 
         // FR-007: Reject quotation preserves ServiceRequest in QUOTATION_REJECTED and blocks same provider
@@ -132,11 +149,11 @@ class ServiceBookingCoreFeature3Test {
 
         assertThatThrownBy(() -> quotationService.issueQuotation(
                 p1Actor, sr.id(),
-                new CreateQuotationInput(
-                        List.of(new QuotationItemInput("LABOR", "Báo lại", 1, 800_000L)),
-                        Instant.now().plus(48, ChronoUnit.HOURS),
-                        false,
-                        null)))
+                CreateQuotationInput.builder()
+                        .items(List.of(new QuotationItemInput("LABOR", "Báo lại", 1, 800_000L)))
+                        .validUntil(Instant.now().plus(48, ChronoUnit.HOURS))
+                        .applyInspectionFeeCredit(false)
+                        .build()))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode").isEqualTo("RESOURCE_FORBIDDEN");
 
@@ -197,7 +214,12 @@ class ServiceBookingCoreFeature3Test {
         // Submitting WorkUpdate with extraCost > 0 auto-creates REVISED Quotation
         var updated = bookingLifecycleService.appendWorkUpdate(
                 techActor, booking.getId(), EtagSupport.format(booking.getVersion()),
-                new CreateWorkUpdateRequest("DIAGNOSED", "Thay tụ đề", 180_000L, List.of()));
+                CreateWorkUpdateRequest.builder()
+                        .kind("DIAGNOSED")
+                        .note("Thay tụ đề")
+                        .extraCost(180_000L)
+                        .evidenceIds(List.of())
+                        .build());
 
         var revisedList = quotationService.listRevisedQuotations(customerActor(customer), booking.getId());
         assertThat(revisedList).hasSize(1);
@@ -231,8 +253,17 @@ class ServiceBookingCoreFeature3Test {
         UUID providerId = UUID.randomUUID();
         ServiceRequestResponse sr = serviceRequestService.createRequest(
                 customer, "Khách B",
-                new CreateServiceRequestInput("PAID_REPAIR", "PLUMBING", null, "FIXED",
-                        false, 0L, null, null, null, providerId, null, "45 Lê Duẩn", "Rò nước", null, null, "NO_FEE"));
+                CreateServiceRequestInput.builder()
+                        .requestType("PAID_REPAIR")
+                        .serviceCategory("PLUMBING")
+                        .priceType("FIXED")
+                        .requiresOnsiteSurvey(false)
+                        .inspectionFee(0L)
+                        .preferredProviderId(providerId)
+                        .address("45 Lê Duẩn")
+                        .issueDescription("Rò nước")
+                        .inspectionFeePolicy("NO_FEE")
+                        .build());
         ServiceRequestResponse bookedSr = serviceRequestService.providerAccept(orgActor("p-mgr", providerId), sr.id(), 200_000L);
         UUID bookingId = bookedSr.repairBookingId();
 
@@ -305,9 +336,17 @@ class ServiceBookingCoreFeature3Test {
 
         var sr = serviceRequestService.createRequest(
                 customer, "Khách Conv",
-                new CreateServiceRequestInput("PAID_REPAIR", "AIR_CONDITIONER", null, "QUOTE_REQUIRED",
-                        false, 0L, null, null, null, providerId, null, "99 Võ Văn Tần", "Kiểm tra",
-                        null, null, "NO_FEE"));
+                CreateServiceRequestInput.builder()
+                        .requestType("PAID_REPAIR")
+                        .serviceCategory("AIR_CONDITIONER")
+                        .priceType("QUOTE_REQUIRED")
+                        .requiresOnsiteSurvey(false)
+                        .inspectionFee(0L)
+                        .preferredProviderId(providerId)
+                        .address("99 Võ Văn Tần")
+                        .issueDescription("Kiểm tra")
+                        .inspectionFeePolicy("NO_FEE")
+                        .build());
 
         // PERSONAL actor MUST NOT bypass org RBAC on providerAccept / providerReject / issueQuotation
         assertThatThrownBy(() -> serviceRequestService.providerAccept(customerActor(customer), sr.id(), 0L))
@@ -318,14 +357,20 @@ class ServiceBookingCoreFeature3Test {
                 .hasMessageContaining("Organization context");
         assertThatThrownBy(() -> quotationService.issueQuotation(
                 customerActor(customer), sr.id(),
-                new CreateQuotationInput(List.of(new QuotationItemInput("LABOR", "Fake", 1, 1000L)), null, false)))
+                CreateQuotationInput.builder()
+                        .items(List.of(new QuotationItemInput("LABOR", "Fake", 1, 1000L)))
+                        .applyInspectionFeeCredit(false)
+                        .build()))
                 .isInstanceOf(DomainException.class);
 
         // Provider accepts properly and issues quote; force validUntil in the past
         serviceRequestService.providerAccept(orgActor("mgr", providerId), sr.id(), 0L);
         var quote = quotationService.issueQuotation(
                 orgActor("mgr", providerId), sr.id(),
-                new CreateQuotationInput(List.of(new QuotationItemInput("LABOR", "Sửa", 1, 300_000L)), null, false));
+                CreateQuotationInput.builder()
+                        .items(List.of(new QuotationItemInput("LABOR", "Sửa", 1, 300_000L)))
+                        .applyInspectionFeeCredit(false)
+                        .build());
         var quoteEntity = quotationRepository.findById(quote.id()).orElseThrow();
         quoteEntity.setValidUntil(Instant.now().minus(1, ChronoUnit.HOURS));
         quotationRepository.saveAndFlush(quoteEntity);

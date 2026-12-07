@@ -5,11 +5,11 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.UUID;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class MediaDtos {
-
-    private MediaDtos() {
-    }
 
     public record InitUploadRequest(
             @NotBlank @Size(max = 64) String purpose,

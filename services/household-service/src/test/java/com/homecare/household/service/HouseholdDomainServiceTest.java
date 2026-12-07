@@ -70,8 +70,19 @@ class HouseholdDomainServiceTest {
     void customerListsAndHouseholdDeleteAreOwnerScopedAndCascade() throws Exception {
         String owner = UUID.randomUUID().toString();
         var household = service.createHousehold(owner, new CreateHouseholdRequest("Home", "Address", null));
-        var device = service.createDevice(owner, new CreateDeviceRequest(household.id(), "AC", "AC", "Brand", "Model", null, LocalDate.now()));
-        var warranty = service.createWarranty(owner, device.id(), new CreateWarrantyRequest("Vendor", LocalDate.now(), LocalDate.now().plusYears(1), null, null));
+        var device = service.createDevice(owner, CreateDeviceRequest.builder()
+                .householdId(household.id())
+                .name("AC")
+                .deviceType("AC")
+                .brand("Brand")
+                .model("Model")
+                .purchaseDate(LocalDate.now())
+                .build());
+        var warranty = service.createWarranty(owner, device.id(), CreateWarrantyRequest.builder()
+                .providerName("Vendor")
+                .startsOn(LocalDate.now())
+                .endsOn(LocalDate.now().plusYears(1))
+                .build());
         service.createSchedule(owner, device.id(), new CreateMaintenanceScheduleRequest("Maintenance", 1, LocalDate.now().plusDays(1)));
         var mvc = MockMvcBuilders.webAppContextSetup(webContext)
                 .apply(SecurityMockMvcConfigurers.springSecurity()).build();
@@ -132,20 +143,21 @@ class HouseholdDomainServiceTest {
 
         DeviceResponse device = service.createDevice(
                 ownerA,
-                new CreateDeviceRequest(
-                        household.id(),
-                        "Máy lạnh phòng khách",
-                        "AC",
-                        "Daikin",
-                        "FTKC25UAVMV",
-                        "SN-1001",
-                        LocalDate.of(2025, 1, 15)));
+                CreateDeviceRequest.builder()
+                        .householdId(household.id())
+                        .name("Máy lạnh phòng khách")
+                        .deviceType("AC")
+                        .brand("Daikin")
+                        .model("FTKC25UAVMV")
+                        .serialNumber("SN-1001")
+                        .purchaseDate(LocalDate.of(2025, 1, 15))
+                        .build());
 
         assertThatThrownBy(() -> service.updateDevice(
                 ownerA,
                 device.id(),
                 "\"v99\"",
-                new UpdateDeviceRequest("Tên mới", null, null, null, null, null, null)))
+                UpdateDeviceRequest.builder().name("Tên mới").build()))
                 .isInstanceOf(EtagSupport.PreconditionException.class)
                 .extracting("errorCode")
                 .isEqualTo("RESOURCE_VERSION_MISMATCH");
@@ -154,18 +166,18 @@ class HouseholdDomainServiceTest {
                 ownerA,
                 device.id(),
                 EtagSupport.format(device.version()),
-                new UpdateDeviceRequest("Máy lạnh Inverter", null, null, null, null, null, null));
+                UpdateDeviceRequest.builder().name("Máy lạnh Inverter").build());
         assertThat(updatedDevice.name()).isEqualTo("Máy lạnh Inverter");
 
         assertThatThrownBy(() -> service.createWarranty(
                 ownerA,
                 device.id(),
-                new CreateWarrantyRequest(
-                        "Daikin VN",
-                        LocalDate.of(2026, 5, 10),
-                        LocalDate.of(2026, 5, 1),
-                        "Invalid dates",
-                        null)))
+                CreateWarrantyRequest.builder()
+                        .providerName("Daikin VN")
+                        .startsOn(LocalDate.of(2026, 5, 10))
+                        .endsOn(LocalDate.of(2026, 5, 1))
+                        .notes("Invalid dates")
+                        .build()))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo("DATE_ORDER_INVALID");
@@ -196,7 +208,7 @@ class HouseholdDomainServiceTest {
         assertThatThrownBy(() -> service.updateSchedule(
                 ownerA,
                 schedule.id(),
-                new UpdateMaintenanceScheduleRequest(null, null, LocalDate.now().plusDays(15), null)))
+                UpdateMaintenanceScheduleRequest.builder().dueOn(LocalDate.now().plusDays(15)).build()))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo("SCHEDULE_ALREADY_NOTIFIED");
@@ -274,7 +286,14 @@ class HouseholdDomainServiceTest {
         String owner = "kc-warranty-security-user";
         UUID fakeOrgId = UUID.randomUUID();
         var household = service.createHousehold(owner, new CreateHouseholdRequest("Home", "Address", null));
-        var device = service.createDevice(owner, new CreateDeviceRequest(household.id(), "AC", "AC", "Daikin", "M1", null, LocalDate.now()));
+        var device = service.createDevice(owner, CreateDeviceRequest.builder()
+                .householdId(household.id())
+                .name("AC")
+                .deviceType("AC")
+                .brand("Daikin")
+                .model("M1")
+                .purchaseDate(LocalDate.now())
+                .build());
 
         WarrantyResponse manualWarranty = service.createWarranty(
                 owner,
@@ -335,8 +354,14 @@ class HouseholdDomainServiceTest {
                 .isEqualTo("RESOURCE_FORBIDDEN");
         service.createMaintenancePolicyForAdmin(adminActor, policyReq);
 
-        DeviceResponse manualDevice = service.createDevice(owner,
-                new CreateDeviceRequest(household.id(), "Bình nóng lạnh", "WATER_HEATER", "Ariston", null, "SN-99", LocalDate.now()));
+        DeviceResponse manualDevice = service.createDevice(owner, CreateDeviceRequest.builder()
+                .householdId(household.id())
+                .name("Bình nóng lạnh")
+                .deviceType("WATER_HEATER")
+                .brand("Ariston")
+                .serialNumber("SN-99")
+                .purchaseDate(LocalDate.now())
+                .build());
         assertThat(manualDevice.originSource()).isEqualTo("MANUAL");
         assertThat(service.listSchedules(owner, manualDevice.id())).isNotEmpty();
 
@@ -353,7 +378,7 @@ class HouseholdDomainServiceTest {
 
         // ARCHIVED device rejects updates and new manual CareRecords
         assertThatThrownBy(() -> service.updateDevice(owner, manualDevice.id(), null,
-                new UpdateDeviceRequest("Edited", null, null, null, null, null, null)))
+                UpdateDeviceRequest.builder().name("Edited").build()))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo("DEVICE_ARCHIVED");
@@ -364,8 +389,15 @@ class HouseholdDomainServiceTest {
                 .isEqualTo("DEVICE_ARCHIVED");
 
         // Active device: manual CareRecord rejects client-supplied bookingId; booking-backed CareRecord is immutable
-        DeviceResponse activeDevice = service.createDevice(owner,
-                new CreateDeviceRequest(household.id(), "Máy giặt", "WASHING_MACHINE", "LG", "FV1409", "SN-100", LocalDate.now()));
+        DeviceResponse activeDevice = service.createDevice(owner, CreateDeviceRequest.builder()
+                .householdId(household.id())
+                .name("Máy giặt")
+                .deviceType("WASHING_MACHINE")
+                .brand("LG")
+                .model("FV1409")
+                .serialNumber("SN-100")
+                .purchaseDate(LocalDate.now())
+                .build());
         assertThatThrownBy(() -> service.createCareRecord(owner, activeDevice.id(),
                 new CreateCareRecordRequest("PAID_REPAIR", Instant.now(), "Fake", "spoof", UUID.randomUUID())))
                 .isInstanceOf(DomainException.class)
@@ -473,8 +505,12 @@ class HouseholdDomainServiceTest {
         String user = "paged-hh-" + UUID.randomUUID();
         var h1 = service.createHousehold(user, new CreateHouseholdRequest("Home 1", "Addr 1", null));
         service.createHousehold(user, new CreateHouseholdRequest("Home 2", "Addr 2", null));
-        service.createDevice(user, new CreateDeviceRequest(h1.id(), "D1", "AC", "B", "M1", null, LocalDate.now()));
-        service.createDevice(user, new CreateDeviceRequest(h1.id(), "D2", "AC", "B", "M2", null, LocalDate.now()));
+        service.createDevice(user, CreateDeviceRequest.builder()
+                .householdId(h1.id()).name("D1").deviceType("AC").brand("B").model("M1")
+                .purchaseDate(LocalDate.now()).build());
+        service.createDevice(user, CreateDeviceRequest.builder()
+                .householdId(h1.id()).name("D2").deviceType("AC").brand("B").model("M2")
+                .purchaseDate(LocalDate.now()).build());
 
         var hPage = service.householdsPage(user, 1, 1);
         assertThat(hPage.items()).hasSize(1);

@@ -29,6 +29,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import lombok.Builder;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -200,6 +201,7 @@ public class ServiceCategoryService {
             CategoryRiskLevel riskLevel,
             List<CategoryRequirementInput> requirements) {}
 
+    @Builder
     public record UpdateServiceCategoryRequest(
             String code,
             String name,
@@ -215,27 +217,7 @@ public class ServiceCategoryService {
             Boolean clearThumbnail,
             CategoryRiskLevel riskLevel,
             List<CategoryRequirementInput> requirements,
-            Long version) {
-        public UpdateServiceCategoryRequest(
-                String code,
-                String name,
-                String description,
-                UUID thumbnailMediaId,
-                String thumbnailUrl,
-                String iconName,
-                Integer displayOrder,
-                Boolean requiresQualification,
-                Integer minWorkmanshipDays,
-                Integer maxWorkmanshipDays,
-                Integer defaultWorkmanshipDays,
-                Boolean clearThumbnail,
-                CategoryRiskLevel riskLevel,
-                List<CategoryRequirementInput> requirements) {
-            this(code, name, description, thumbnailMediaId, thumbnailUrl, iconName, displayOrder,
-                    requiresQualification, minWorkmanshipDays, maxWorkmanshipDays, defaultWorkmanshipDays,
-                    clearThumbnail, riskLevel, requirements, null);
-        }
-    }
+            Long version) {}
 
     @Transactional(readOnly = true)
     public List<ServiceCategoryResponse> listActiveCategories() {

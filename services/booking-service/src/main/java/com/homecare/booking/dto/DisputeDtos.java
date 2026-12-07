@@ -5,11 +5,11 @@ import java.util.List;
 import java.util.UUID;
 
 import jakarta.validation.constraints.NotBlank;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class DisputeDtos {
-
-    private DisputeDtos() {
-    }
 
     public record OpenDisputeRequest(
             @NotBlank String category,

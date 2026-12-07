@@ -33,10 +33,17 @@ class ReplacementPartLinkageTest {
         UUID orderId = UUID.randomUUID();
         UUID orderLineId = UUID.randomUUID();
 
-        CreateBookingRequest request = new CreateBookingRequest(
-                UUID.randomUUID(), UUID.randomUUID(), "AC", null, null,
-                "address", "replacement", "STANDARD", null, null, null,
-                orderId, orderLineId, "REPLACEMENT");
+        CreateBookingRequest request = CreateBookingRequest.builder()
+                .serviceId(UUID.randomUUID())
+                .deviceId(UUID.randomUUID())
+                .deviceType("AC")
+                .address("address")
+                .notes("replacement")
+                .bookingType("STANDARD")
+                .orderId(orderId)
+                .orderLineId(orderLineId)
+                .purpose("REPLACEMENT")
+                .build();
 
         assertThat(request.orderId()).isEqualTo(orderId);
         assertThat(request.orderLineId()).isEqualTo(orderLineId);

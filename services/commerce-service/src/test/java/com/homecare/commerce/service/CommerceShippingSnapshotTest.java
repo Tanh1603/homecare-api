@@ -108,10 +108,11 @@ class CommerceShippingSnapshotTest {
                         10.77,
                         106.70));
 
-        OrderResponse order = service.createOrder("buyer-1", new CreateOrderRequest(
-                List.of(new OrderLineRequest(productId, 1)),
-                "Fake Client String",
-                addressId));
+        OrderResponse order = service.createOrder("buyer-1", CreateOrderRequest.builder()
+                .items(List.of(new OrderLineRequest(productId, 1)))
+                .shippingAddress("Fake Client String")
+                .shippingAddressId(addressId)
+                .build());
 
         assertThat(order.shippingAddress()).isEqualTo("45 Nguyen Hue, Phường Bến Nghé, Thành phố Hồ Chí Minh");
         assertThat(order.shippingAddressSnapshot()).isNotNull();
@@ -122,10 +123,11 @@ class CommerceShippingSnapshotTest {
         long ordersBefore = orderRepository.count();
         when(householdAddressClient.resolveUserAddress(addressId, "buyer-1"))
                 .thenThrow(new DomainException(CommerceErrorCode.HOUSEHOLD_SERVICE_UNAVAILABLE));
-        assertThatThrownBy(() -> service.createOrder("buyer-1", new CreateOrderRequest(
-                List.of(new OrderLineRequest(productId, 1)),
-                "Should Not Fallback",
-                addressId)))
+        assertThatThrownBy(() -> service.createOrder("buyer-1", CreateOrderRequest.builder()
+                .items(List.of(new OrderLineRequest(productId, 1)))
+                .shippingAddress("Should Not Fallback")
+                .shippingAddressId(addressId)
+                .build()))
                 .isInstanceOf(DomainException.class)
                 .extracting(e -> ((DomainException) e).errorCode())
                 .isEqualTo(CommerceErrorCode.HOUSEHOLD_SERVICE_UNAVAILABLE.name());

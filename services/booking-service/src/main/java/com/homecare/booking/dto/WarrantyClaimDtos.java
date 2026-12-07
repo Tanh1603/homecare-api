@@ -7,11 +7,11 @@ import java.util.UUID;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class WarrantyClaimDtos {
-
-    private WarrantyClaimDtos() {
-    }
 
     public record CommitmentSnapshotResponse(
             UUID id,

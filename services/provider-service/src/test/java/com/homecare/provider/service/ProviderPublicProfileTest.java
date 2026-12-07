@@ -120,19 +120,19 @@ class ProviderPublicProfileTest {
 
         UUID logoId1 = UUID.randomUUID();
         UUID coverId1 = UUID.randomUUID();
-        ProviderResponse updated = providerDomainService.updateProvider(org.id(), new ProviderInput(
-                "Attempted Spoof Name",
-                null,
-                "Spoof City",
-                "0999888777",
-                logoId1,
-                false,
-                coverId1,
-                false,
-                "Chuyên bảo dưỡng điều hòa dân dụng tại TP.HCM",
-                "Đội ngũ kỹ thuật viên có chứng chỉ an toàn điện và bảo hành 30 ngày.",
-                "02838221100",
-                "support@minhtam.vn"), orgOwner, null);
+        ProviderResponse updated = providerDomainService.updateProvider(org.id(), ProviderInput.builder()
+                .name("Attempted Spoof Name")
+                .city("Spoof City")
+                .phone("0999888777")
+                .logoMediaId(logoId1)
+                .clearLogo(false)
+                .coverMediaId(coverId1)
+                .clearCover(false)
+                .shortIntro("Chuyên bảo dưỡng điều hòa dân dụng tại TP.HCM")
+                .detailedDescription("Đội ngũ kỹ thuật viên có chứng chỉ an toàn điện và bảo hành 30 ngày.")
+                .publicPhone("02838221100")
+                .publicEmail("support@minhtam.vn")
+                .build(), orgOwner, null);
 
         // Legal identity remains governed by OrganizationEntity
         assertThat(updated.name()).isEqualTo("Công ty Điện Lạnh Minh Tâm");
@@ -163,10 +163,12 @@ class ProviderPublicProfileTest {
 
         // Replacing logo & clearing cover detaches old media assets
         UUID logoId2 = UUID.randomUUID();
-        ProviderResponse replaced = providerDomainService.updateProvider(org.id(), new ProviderInput(
-                null, null, null, null,
-                logoId2, false, null, true,
-                null, null, "", null), orgOwner, null);
+        ProviderResponse replaced = providerDomainService.updateProvider(org.id(), ProviderInput.builder()
+                .logoMediaId(logoId2)
+                .clearLogo(false)
+                .clearCover(true)
+                .publicPhone("")
+                .build(), orgOwner, null);
         assertThat(replaced.logoUrl()).isEqualTo("/api/v1/media/" + logoId2 + "/public");
         assertThat(replaced.coverUrl()).isNull();
         assertThat(replaced.publicPhone()).isNull();

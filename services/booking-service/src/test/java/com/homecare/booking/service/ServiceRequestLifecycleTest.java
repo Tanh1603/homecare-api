@@ -124,8 +124,10 @@ class ServiceRequestLifecycleTest {
                 .newBuilder().setActive(true).setProviderId(provider.toString()).setPriceType("FIXED")
                 .setBasePrice(225_000L).build());
         var request = createRequestWithSavedAddress("fixed-customer", "Khách hàng",
-                new CreateServiceRequestInput("PAID_REPAIR", "AC", offering, "FIXED", false, 0L,
-                        null, null, null, provider, null, "Địa chỉ", "Sửa máy lạnh", null, null));
+                CreateServiceRequestInput.builder()
+                        .requestType("PAID_REPAIR").serviceCategory("AC").serviceOfferingId(offering)
+                        .priceType("FIXED").requiresOnsiteSurvey(false).inspectionFee(0L)
+                        .preferredProviderId(provider).address("Địa chỉ").issueDescription("Sửa máy lạnh").build());
         assertThat(request.agreedFixedPrice()).isEqualTo(225_000L);
         assertThatThrownBy(() -> serviceRequestService.providerAccept(orgActor("admin", provider), request.id(), 300_000L))
                 .isInstanceOf(DomainException.class).extracting("errorCode").isEqualTo("CONFLICT");
@@ -150,8 +152,10 @@ class ServiceRequestLifecycleTest {
         long before = serviceRequestRepository.count();
 
         assertThatThrownBy(() -> serviceRequestService.createRequest("fixed-customer", "Khách hàng",
-                new CreateServiceRequestInput("PAID_REPAIR", "AC", offering, "FIXED", false, 0L,
-                        null, null, null, provider, null, "Địa chỉ chuỗi", "Sửa máy lạnh", null, null)))
+                CreateServiceRequestInput.builder()
+                        .requestType("PAID_REPAIR").serviceCategory("AC").serviceOfferingId(offering)
+                        .priceType("FIXED").requiresOnsiteSurvey(false).inspectionFee(0L)
+                        .preferredProviderId(provider).address("Địa chỉ chuỗi").issueDescription("Sửa máy lạnh").build()))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo("VALIDATION_FAILED");
@@ -163,8 +167,10 @@ class ServiceRequestLifecycleTest {
     void categoryOnlyDiagnosticRequestKeepsLegacyAddressPolicy() {
         ServiceRequestResponse request = serviceRequestService.createRequest(
                 "diagnostic-customer", "Khách hàng",
-                new CreateServiceRequestInput("PAID_REPAIR", "AC", null, "QUOTE_REQUIRED", true, 0L,
-                        null, null, null, UUID.randomUUID(), null, "Địa chỉ chuỗi", "Cần khảo sát", null, null));
+                CreateServiceRequestInput.builder()
+                        .requestType("PAID_REPAIR").serviceCategory("AC")
+                        .priceType("QUOTE_REQUIRED").requiresOnsiteSurvey(true).inspectionFee(0L)
+                        .preferredProviderId(UUID.randomUUID()).address("Địa chỉ chuỗi").issueDescription("Cần khảo sát").build());
 
         assertThat(request.serviceOfferingId()).isNull();
         assertThat(request.serviceAddressId()).isNull();
@@ -183,8 +189,11 @@ class ServiceRequestLifecycleTest {
         long before = serviceRequestRepository.count();
 
         assertThatThrownBy(() -> serviceRequestService.createRequest("fixed-customer", "Khách hàng",
-                new CreateServiceRequestInput("PAID_REPAIR", "AC", offering, "FIXED", false, 0L,
-                        null, null, null, provider, addressId, "Địa chỉ", "Sửa máy lạnh", null, null)))
+                CreateServiceRequestInput.builder()
+                        .requestType("PAID_REPAIR").serviceCategory("AC").serviceOfferingId(offering)
+                        .priceType("FIXED").requiresOnsiteSurvey(false).inspectionFee(0L)
+                        .preferredProviderId(provider).serviceAddressId(addressId)
+                        .address("Địa chỉ").issueDescription("Sửa máy lạnh").build()))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo("VALIDATION_FAILED");
@@ -212,8 +221,11 @@ class ServiceRequestLifecycleTest {
         long before = serviceRequestRepository.count();
 
         assertThatThrownBy(() -> serviceRequestService.createRequest("coverage-customer", "Khách hàng",
-                new CreateServiceRequestInput("PAID_REPAIR", "AC", offering, "FIXED", false, 0L,
-                        null, null, null, provider, addressId, "Địa chỉ", "Sửa máy lạnh", null, null)))
+                CreateServiceRequestInput.builder()
+                        .requestType("PAID_REPAIR").serviceCategory("AC").serviceOfferingId(offering)
+                        .priceType("FIXED").requiresOnsiteSurvey(false).inspectionFee(0L)
+                        .preferredProviderId(provider).serviceAddressId(addressId)
+                        .address("Địa chỉ").issueDescription("Sửa máy lạnh").build()))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo("OUTSIDE_COVERAGE");
@@ -240,8 +252,11 @@ class ServiceRequestLifecycleTest {
         long before = serviceRequestRepository.count();
 
         assertThatThrownBy(() -> serviceRequestService.createRequest("coverage-unchecked-customer", "Khách hàng",
-                new CreateServiceRequestInput("PAID_REPAIR", "AC", offering, "FIXED", false, 0L,
-                        null, null, null, provider, addressId, "Địa chỉ", "Sửa máy lạnh", null, null)))
+                CreateServiceRequestInput.builder()
+                        .requestType("PAID_REPAIR").serviceCategory("AC").serviceOfferingId(offering)
+                        .priceType("FIXED").requiresOnsiteSurvey(false).inspectionFee(0L)
+                        .preferredProviderId(provider).serviceAddressId(addressId)
+                        .address("Địa chỉ").issueDescription("Sửa máy lạnh").build()))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo("SERVICE_NOT_AVAILABLE");
@@ -263,8 +278,10 @@ class ServiceRequestLifecycleTest {
                 .setBasePrice(200_000L)
                 .build());
         ServiceRequestResponse request = createRequestWithSavedAddress(customer, "Khách hàng",
-                new CreateServiceRequestInput("PAID_REPAIR", "AC", originalOffering, "FIXED", false, 0L,
-                        null, null, null, originalProvider, null, "Địa chỉ", "Sửa máy lạnh", null, null));
+                CreateServiceRequestInput.builder()
+                        .requestType("PAID_REPAIR").serviceCategory("AC").serviceOfferingId(originalOffering)
+                        .priceType("FIXED").requiresOnsiteSurvey(false).inspectionFee(0L)
+                        .preferredProviderId(originalProvider).address("Địa chỉ").issueDescription("Sửa máy lạnh").build());
         serviceRequestService.providerReject(orgActor("original-provider", originalProvider), request.id(), "Hết thợ");
         doReturn(VerifyOfferingResponse.newBuilder()
                 .setActive(true)
@@ -278,7 +295,9 @@ class ServiceRequestLifecycleTest {
 
         assertThatThrownBy(() -> serviceRequestService.customerSelectFallbackProvider(
                 customer, request.id(),
-                new SelectFallbackProviderInput(fallbackProvider, fallbackOffering, "FIXED", false, 0L)))
+                SelectFallbackProviderInput.builder()
+                        .providerId(fallbackProvider).serviceOfferingId(fallbackOffering)
+                        .priceType("FIXED").requiresOnsiteSurvey(false).inspectionFee(0L).build()))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo("OUTSIDE_COVERAGE");
@@ -305,10 +324,11 @@ class ServiceRequestLifecycleTest {
         ServiceRequestResponse request = createRequestWithSavedAddress(
                 "replacement-customer",
                 "Replacement Customer",
-                new CreateServiceRequestInput(
-                        "PAID_REPAIR", "AC", offeringId, "FIXED", false, 0L,
-                        deviceId, orderLineId, null, providerId, null,
-                        "1 Replacement Street", "Replace incompatible part", null, null));
+                CreateServiceRequestInput.builder()
+                        .requestType("PAID_REPAIR").serviceCategory("AC").serviceOfferingId(offeringId)
+                        .priceType("FIXED").requiresOnsiteSurvey(false).inspectionFee(0L)
+                        .deviceId(deviceId).orderLineId(orderLineId).preferredProviderId(providerId)
+                        .address("1 Replacement Street").issueDescription("Replace incompatible part").build());
 
         var savedRequest = serviceRequestRepository.findById(request.id()).orElseThrow();
         assertThat(savedRequest.getOrderLineId()).isEqualTo(orderLineId);
@@ -348,44 +368,22 @@ class ServiceRequestLifecycleTest {
         ServiceRequestResponse highFeeReq = createRequestWithSavedAddress(
                 customer,
                 "Nguyễn Văn A",
-                new CreateServiceRequestInput(
-                        "PAID_REPAIR",
-                        "PLUMBING",
-                        highFeeOfferingId,
-                        "QUOTE_REQUIRED",
-                        true,
-                        600_000L,
-                        null,
-                        null,
-                        null,
-                        providerId,
-                        null,
-                        "12 Lê Lợi, Phường Bến Nghé, TP. Hồ Chí Minh",
-                        "Rò ống nước âm tường",
-                        null,
-                        null));
+                CreateServiceRequestInput.builder()
+                        .requestType("PAID_REPAIR").serviceCategory("PLUMBING").serviceOfferingId(highFeeOfferingId)
+                        .priceType("QUOTE_REQUIRED").requiresOnsiteSurvey(true).inspectionFee(600_000L)
+                        .preferredProviderId(providerId).address("12 Lê Lợi, Phường Bến Nghé, TP. Hồ Chí Minh")
+                        .issueDescription("Rò ống nước âm tường").build());
         assertThat(highFeeReq.inspectionFeeWarningFlag()).isTrue();
 
         // 2. Service-only QUOTE_REQUIRED with onsite survey (150,000 VND) and no deviceId
         ServiceRequestResponse created = createRequestWithSavedAddress(
                 customer,
                 "Nguyễn Văn A",
-                new CreateServiceRequestInput(
-                        "PAID_REPAIR",
-                        "PLUMBING",
-                        offeringId,
-                        "QUOTE_REQUIRED",
-                        true,
-                        150_000L,
-                        null,
-                        null,
-                        null,
-                        providerId,
-                        null,
-                        "12 Lê Lợi, Phường Bến Nghé, TP. Hồ Chí Minh",
-                        "Rò ống nước âm tường",
-                        null,
-                        null));
+                CreateServiceRequestInput.builder()
+                        .requestType("PAID_REPAIR").serviceCategory("PLUMBING").serviceOfferingId(offeringId)
+                        .priceType("QUOTE_REQUIRED").requiresOnsiteSurvey(true).inspectionFee(150_000L)
+                        .preferredProviderId(providerId).address("12 Lê Lợi, Phường Bến Nghé, TP. Hồ Chí Minh")
+                        .issueDescription("Rò ống nước âm tường").build());
         assertThat(created.status()).isEqualTo("AWAITING_PROVIDER");
         assertThat(created.repairBookingId()).isNull();
 
@@ -402,8 +400,10 @@ class ServiceRequestLifecycleTest {
         assertThat(diagnosticBooking.getQuotedPrice()).isEqualTo(150_000L);
 
         assertThatThrownBy(() -> quotationService.issueQuotation(providerActor, created.id(),
-                new CreateQuotationInput(List.of(new QuotationItemInput("LABOR", "Khảo sát", 1, 300_000L)),
-                        Instant.now().plus(2, ChronoUnit.DAYS), true)))
+                CreateQuotationInput.builder()
+                        .items(List.of(new QuotationItemInput("LABOR", "Khảo sát", 1, 300_000L)))
+                        .validUntil(Instant.now().plus(2, ChronoUnit.DAYS))
+                        .applyInspectionFeeCredit(true).build()))
                 .isInstanceOf(DomainException.class).extracting("errorCode")
                 .isEqualTo("ONSITE_SURVEY_REQUIRED");
 
@@ -425,10 +425,10 @@ class ServiceRequestLifecycleTest {
         QuotationResponse q1 = quotationService.issueQuotation(
                 providerActor,
                 created.id(),
-                new CreateQuotationInput(
-                        List.of(new QuotationItemInput("LABOR", "Đục tường dò ống", 1, 300_000L)),
-                        Instant.now().plus(2, ChronoUnit.DAYS),
-                        true));
+                CreateQuotationInput.builder()
+                        .items(List.of(new QuotationItemInput("LABOR", "Đục tường dò ống", 1, 300_000L)))
+                        .validUntil(Instant.now().plus(2, ChronoUnit.DAYS))
+                        .applyInspectionFeeCredit(true).build());
         assertThat(q1.version()).isEqualTo(1);
 
         assertThat(q1.inspectionFeePaid()).isZero();
@@ -452,21 +452,23 @@ class ServiceRequestLifecycleTest {
                 .isInstanceOf(DomainException.class).extracting("errorCode").isEqualTo("INSPECTION_PAYMENT_UNVERIFIED");
 
         assertThatThrownBy(() -> quotationService.issueQuotation(providerActor, created.id(),
-                new CreateQuotationInput(
-                        List.of(new QuotationItemInput("LABOR", "Lắp đặt", 1, 0L)),
-                        Instant.now().plus(2, ChronoUnit.DAYS), true, "Cập nhật phạm vi")))
+                CreateQuotationInput.builder()
+                        .items(List.of(new QuotationItemInput("LABOR", "Lắp đặt", 1, 0L)))
+                        .validUntil(Instant.now().plus(2, ChronoUnit.DAYS))
+                        .applyInspectionFeeCredit(true).supersedeReason("Cập nhật phạm vi").build()))
                 .isInstanceOf(DomainException.class).extracting("errorCode").isEqualTo("VALIDATION_FAILED");
 
         QuotationResponse q2 = quotationService.issueQuotation(
                 providerActor,
                 created.id(),
-                new CreateQuotationInput(
-                        List.of(
+                CreateQuotationInput.builder()
+                        .items(List.of(
                                 new QuotationItemInput("LABOR", "Thay đoạn ống", 1, 400_000L),
-                                new QuotationItemInput("MATERIAL", "Ống PPR", 2, 50_000L)),
-                        Instant.now().plus(2, ChronoUnit.DAYS),
-                        true,
-                        "Cập nhật vật tư ống PPR"));
+                                new QuotationItemInput("MATERIAL", "Ống PPR", 2, 50_000L)))
+                        .validUntil(Instant.now().plus(2, ChronoUnit.DAYS))
+                        .applyInspectionFeeCredit(true)
+                        .supersedeReason("Cập nhật vật tư ống PPR")
+                        .build());
         assertThat(q2.version()).isEqualTo(2);
         assertThat(q2.itemsTotal()).isEqualTo(500_000L);
         assertThat(q2.inspectionFeePaid()).isEqualTo(50_000L);
@@ -538,22 +540,11 @@ class ServiceRequestLifecycleTest {
         ServiceRequestResponse warrantyReq = createRequestWithSavedAddress(
                 customer,
                 "Trần Thị B",
-                new CreateServiceRequestInput(
-                        "WARRANTY_CLAIM",
-                        "AC",
-                        null,
-                        "FIXED",
-                        false,
-                        0L,
-                        deviceId,
-                        null,
-                        warrantyId,
-                        null,
-                        null,
-                        "45 Nguyễn Huệ, TP. Hồ Chí Minh",
-                        "Máy lạnh không mát",
-                        null,
-                        null));
+                CreateServiceRequestInput.builder()
+                        .requestType("WARRANTY_CLAIM").serviceCategory("AC")
+                        .priceType("FIXED").requiresOnsiteSurvey(false).inspectionFee(0L)
+                        .deviceId(deviceId).warrantyId(warrantyId)
+                        .address("45 Nguyễn Huệ, TP. Hồ Chí Minh").issueDescription("Máy lạnh không mát").build());
         assertThat(warrantyReq.status()).isEqualTo("AWAITING_PROVIDER");
         assertThat(warrantyReq.assignedProviderId()).isEqualTo(originalOrgId);
 
@@ -577,7 +568,9 @@ class ServiceRequestLifecycleTest {
         ServiceRequestResponse rerouted = serviceRequestService.customerSelectFallbackProvider(
                 customer,
                 warrantyReq.id(),
-                new SelectFallbackProviderInput(fallbackOrgId, null, "FIXED", false, 0L));
+                SelectFallbackProviderInput.builder()
+                        .providerId(fallbackOrgId).priceType("FIXED")
+                        .requiresOnsiteSurvey(false).inspectionFee(0L).build());
         assertThat(rerouted.status()).isEqualTo("AWAITING_PROVIDER");
         assertThat(rerouted.assignedProviderId()).isEqualTo(fallbackOrgId);
 
@@ -594,29 +587,20 @@ class ServiceRequestLifecycleTest {
         ServiceRequestResponse expiredReq = createRequestWithSavedAddress(
                 customer,
                 "Trần Thị B",
-                new CreateServiceRequestInput(
-                        "WARRANTY_CLAIM",
-                        "AC",
-                        null,
-                        "QUOTE_REQUIRED",
-                        true,
-                        100_000L,
-                        deviceId,
-                        null,
-                        expiredWarrantyId,
-                        null,
-                        null,
-                        "45 Nguyễn Huệ, TP. Hồ Chí Minh",
-                        "Hết hạn bảo hành",
-                        null,
-                        null));
+                CreateServiceRequestInput.builder()
+                        .requestType("WARRANTY_CLAIM").serviceCategory("AC")
+                        .priceType("QUOTE_REQUIRED").requiresOnsiteSurvey(true).inspectionFee(100_000L)
+                        .deviceId(deviceId).warrantyId(expiredWarrantyId)
+                        .address("45 Nguyễn Huệ, TP. Hồ Chí Minh").issueDescription("Hết hạn bảo hành").build());
         assertThat(expiredReq.status()).isEqualTo("AWAITING_PAID_REPAIR_CONSENT");
         assertThat(expiredReq.assignedProviderId()).isNull();
 
         ServiceRequestResponse consentedPaid = serviceRequestService.customerSelectFallbackProvider(
                 customer,
                 expiredReq.id(),
-                new SelectFallbackProviderInput(fallbackOrgId, null, "QUOTE_REQUIRED", true, 100_000L));
+                SelectFallbackProviderInput.builder()
+                        .providerId(fallbackOrgId).priceType("QUOTE_REQUIRED")
+                        .requiresOnsiteSurvey(true).inspectionFee(100_000L).build());
         assertThat(consentedPaid.requestType()).isEqualTo("PAID_REPAIR");
         assertThat(consentedPaid.status()).isEqualTo("AWAITING_PROVIDER");
     }
@@ -630,22 +614,11 @@ class ServiceRequestLifecycleTest {
         assertThatThrownBy(() -> createRequestWithSavedAddress(
                 memberUserId,
                 "Member User",
-                new CreateServiceRequestInput(
-                        "PAID_REPAIR",
-                        "AC",
-                        null,
-                        "FIXED",
-                        false,
-                        0L,
-                        null,
-                        null,
-                        null,
-                        providerId,
-                        null,
-                        "12 Lê Lợi, TP. Hồ Chí Minh",
-                        "Tự đặt dịch vụ cho tổ chức của mình",
-                        null,
-                        null)))
+                CreateServiceRequestInput.builder()
+                        .requestType("PAID_REPAIR").serviceCategory("AC")
+                        .priceType("FIXED").requiresOnsiteSurvey(false).inspectionFee(0L)
+                        .preferredProviderId(providerId).address("12 Lê Lợi, TP. Hồ Chí Minh")
+                        .issueDescription("Tự đặt dịch vụ cho tổ chức của mình").build()))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo("OPERATION_FORBIDDEN");
@@ -680,10 +653,11 @@ class ServiceRequestLifecycleTest {
         ServiceRequestResponse created = createRequestWithSavedAddress(
                 customer,
                 "Khách Đồng Bộ",
-                new CreateServiceRequestInput(
-                        "PAID_REPAIR", "AC", offeringId, "QUOTE_REQUIRED",
-                        true, 0L, null, null, null, providerId, null,
-                        "10 Nguyễn Trãi, TP. HCM", "Hư block lạnh", null, null, "NON_CREDITABLE"));
+                CreateServiceRequestInput.builder()
+                        .requestType("PAID_REPAIR").serviceCategory("AC").serviceOfferingId(offeringId)
+                        .priceType("QUOTE_REQUIRED").requiresOnsiteSurvey(true).inspectionFee(0L)
+                        .preferredProviderId(providerId).address("10 Nguyễn Trãi, TP. HCM")
+                        .issueDescription("Hư block lạnh").inspectionFeePolicy("NON_CREDITABLE").build());
         assertThat(created.inspectionFee()).isEqualTo(180_000L);
         assertThat(created.inspectionFeePolicy()).isEqualTo("CREDIT_FULL");
 
@@ -707,10 +681,11 @@ class ServiceRequestLifecycleTest {
         ServiceRequestResponse created2 = createRequestWithSavedAddress(
                 customer,
                 "Khách Đồng Bộ 2",
-                new CreateServiceRequestInput(
-                        "PAID_REPAIR", "AC", offeringId, "QUOTE_REQUIRED",
-                        true, 0L, null, null, null, providerId, null,
-                        "10 Nguyễn Trãi, TP. HCM", "Máy lạnh kêu to", null, null));
+                CreateServiceRequestInput.builder()
+                        .requestType("PAID_REPAIR").serviceCategory("AC").serviceOfferingId(offeringId)
+                        .priceType("QUOTE_REQUIRED").requiresOnsiteSurvey(true).inspectionFee(0L)
+                        .preferredProviderId(providerId).address("10 Nguyễn Trãi, TP. HCM")
+                        .issueDescription("Máy lạnh kêu to").build());
         ServiceRequestResponse booked2 = serviceRequestService.providerAccept(orgActor("p1", providerId), created2.id(), 0L);
         BookingEntity diag2 = bookingRepository.findById(booked2.diagnosticBookingId()).orElseThrow();
         diag2.setStatus("IN_PROGRESS");
@@ -726,10 +701,11 @@ class ServiceRequestLifecycleTest {
         ServiceRequestResponse created3 = createRequestWithSavedAddress(
                 customer,
                 "Khách Đồng Bộ 3",
-                new CreateServiceRequestInput(
-                        "PAID_REPAIR", "AC", offeringId, "QUOTE_REQUIRED",
-                        true, 0L, null, null, null, providerId, null,
-                        "10 Nguyễn Trãi, TP. HCM", "Chảy nước", null, null));
+                CreateServiceRequestInput.builder()
+                        .requestType("PAID_REPAIR").serviceCategory("AC").serviceOfferingId(offeringId)
+                        .priceType("QUOTE_REQUIRED").requiresOnsiteSurvey(true).inspectionFee(0L)
+                        .preferredProviderId(providerId).address("10 Nguyễn Trãi, TP. HCM")
+                        .issueDescription("Chảy nước").build());
         ServiceRequestResponse booked3 = serviceRequestService.providerAccept(orgActor("p1", providerId), created3.id(), 0L);
         BookingEntity diag3 = bookingRepository.findById(booked3.diagnosticBookingId()).orElseThrow();
         bookingLifecycleService.cancelBooking(
@@ -770,10 +746,11 @@ class ServiceRequestLifecycleTest {
         ServiceRequestResponse created = createRequestWithSavedAddress(
                 customer,
                 "Khách Race",
-                new CreateServiceRequestInput(
-                        "PAID_REPAIR", "AC", offeringId, "QUOTE_REQUIRED",
-                        true, 0L, null, null, null, providerId, null,
-                        "22 Hai Bà Trưng, TP. HCM", "Kiểm tra đồng thời", null, null));
+                CreateServiceRequestInput.builder()
+                        .requestType("PAID_REPAIR").serviceCategory("AC").serviceOfferingId(offeringId)
+                        .priceType("QUOTE_REQUIRED").requiresOnsiteSurvey(true).inspectionFee(0L)
+                        .preferredProviderId(providerId).address("22 Hai Bà Trưng, TP. HCM")
+                        .issueDescription("Kiểm tra đồng thời").build());
         ServiceRequestResponse booked = serviceRequestService.providerAccept(orgActor("p1", providerId), created.id(), 0L);
         BookingEntity diag = bookingRepository.findById(booked.diagnosticBookingId()).orElseThrow();
 
@@ -857,15 +834,21 @@ class ServiceRequestLifecycleTest {
 
         // 1. Zero-fee offering overrides spoofed client inspectionFee
         var noFeeRes = createRequestWithSavedAddress(customer, "Khách",
-                new CreateServiceRequestInput("PAID_REPAIR", "AC", noFeeQuoteOffering, "QUOTE_REQUIRED",
-                        true, 500_000L, null, null, null, providerId, null, "Địa chỉ", "Sửa", null, null, "CREDIT_FULL"));
+                CreateServiceRequestInput.builder()
+                        .requestType("PAID_REPAIR").serviceCategory("AC").serviceOfferingId(noFeeQuoteOffering)
+                        .priceType("QUOTE_REQUIRED").requiresOnsiteSurvey(true).inspectionFee(500_000L)
+                        .preferredProviderId(providerId).address("Địa chỉ").issueDescription("Sửa")
+                        .inspectionFeePolicy("CREDIT_FULL").build());
         assertThat(noFeeRes.inspectionFee()).isZero();
         assertThat(noFeeRes.inspectionFeePolicy()).isEqualTo("NO_FEE");
 
         // 2. FIXED offering clears spoofed inspectionFee
         var fixedRes = createRequestWithSavedAddress(customer, "Khách",
-                new CreateServiceRequestInput("PAID_REPAIR", "AC", fixedOffering, "QUOTE_REQUIRED",
-                        false, 250_000L, null, null, null, providerId, null, "Địa chỉ", "Sửa", null, null, "CREDIT_FULL"));
+                CreateServiceRequestInput.builder()
+                        .requestType("PAID_REPAIR").serviceCategory("AC").serviceOfferingId(fixedOffering)
+                        .priceType("QUOTE_REQUIRED").requiresOnsiteSurvey(false).inspectionFee(250_000L)
+                        .preferredProviderId(providerId).address("Địa chỉ").issueDescription("Sửa")
+                        .inspectionFeePolicy("CREDIT_FULL").build());
         assertThat(fixedRes.priceType()).isEqualTo("FIXED");
         assertThat(fixedRes.agreedFixedPrice()).isEqualTo(350_000L);
         assertThat(fixedRes.inspectionFee()).isZero();
@@ -873,16 +856,22 @@ class ServiceRequestLifecycleTest {
 
         // 3. Reject inactive, provider mismatch, and RPC failure (fail-closed)
         assertThatThrownBy(() -> createRequestWithSavedAddress(customer, "Khách",
-                new CreateServiceRequestInput("PAID_REPAIR", "AC", inactiveOffering, "FIXED",
-                        false, 0L, null, null, null, providerId, null, "Địa chỉ", "Sửa", null, null)))
+                CreateServiceRequestInput.builder()
+                        .requestType("PAID_REPAIR").serviceCategory("AC").serviceOfferingId(inactiveOffering)
+                        .priceType("FIXED").requiresOnsiteSurvey(false).inspectionFee(0L)
+                        .preferredProviderId(providerId).address("Địa chỉ").issueDescription("Sửa").build()))
                 .isInstanceOf(DomainException.class).extracting("errorCode").isEqualTo("CONFLICT");
         assertThatThrownBy(() -> createRequestWithSavedAddress(customer, "Khách",
-                new CreateServiceRequestInput("PAID_REPAIR", "AC", mismatchOffering, "FIXED",
-                        false, 0L, null, null, null, providerId, null, "Địa chỉ", "Sửa", null, null)))
+                CreateServiceRequestInput.builder()
+                        .requestType("PAID_REPAIR").serviceCategory("AC").serviceOfferingId(mismatchOffering)
+                        .priceType("FIXED").requiresOnsiteSurvey(false).inspectionFee(0L)
+                        .preferredProviderId(providerId).address("Địa chỉ").issueDescription("Sửa").build()))
                 .isInstanceOf(DomainException.class).extracting("errorCode").isEqualTo("VALIDATION_FAILED");
         assertThatThrownBy(() -> createRequestWithSavedAddress(customer, "Khách",
-                new CreateServiceRequestInput("PAID_REPAIR", "AC", downOffering, "FIXED",
-                        false, 0L, null, null, null, providerId, null, "Địa chỉ", "Sửa", null, null)))
+                CreateServiceRequestInput.builder()
+                        .requestType("PAID_REPAIR").serviceCategory("AC").serviceOfferingId(downOffering)
+                        .priceType("FIXED").requiresOnsiteSurvey(false).inspectionFee(0L)
+                        .preferredProviderId(providerId).address("Địa chỉ").issueDescription("Sửa").build()))
                 .isInstanceOf(DomainException.class).extracting("errorCode").isEqualTo("SERVICE_NOT_AVAILABLE");
 
         // 4. Fallback selection invokes verifyOffering exactly once
@@ -912,23 +901,14 @@ class ServiceRequestLifecycleTest {
         var created = createRequestWithSavedAddress(
                 customer,
                 "Khách",
-                new CreateServiceRequestInput(
-                        "PAID_REPAIR",
-                        "AC",
-                        offeringId,
-                        "QUOTE_REQUIRED",
-                        true,
-                        50_000L,
-                        null,
-                        null,
-                        null,
-                        providerId,
-                        null,
-                        "789 Hai Bà Trưng, TP. Hồ Chí Minh",
-                        "Cần khảo sát trước",
-                        Instant.now().plus(2, ChronoUnit.HOURS),
-                        Instant.now().plus(4, ChronoUnit.HOURS),
-                        "CREDIT_FULL"));
+                CreateServiceRequestInput.builder()
+                        .requestType("PAID_REPAIR").serviceCategory("AC").serviceOfferingId(offeringId)
+                        .priceType("QUOTE_REQUIRED").requiresOnsiteSurvey(true).inspectionFee(50_000L)
+                        .preferredProviderId(providerId).address("789 Hai Bà Trưng, TP. Hồ Chí Minh")
+                        .issueDescription("Cần khảo sát trước")
+                        .preferredStart(Instant.now().plus(2, ChronoUnit.HOURS))
+                        .preferredEnd(Instant.now().plus(4, ChronoUnit.HOURS))
+                        .inspectionFeePolicy("CREDIT_FULL").build());
         var accepted = serviceRequestService.providerAccept(orgActor("org-1", providerId), created.id(), 0L);
         assertThat(accepted.status()).isEqualTo("DIAGNOSTIC_BOOKED");
         assertThat(accepted.diagnosticBookingId()).isNotNull();
@@ -976,9 +956,10 @@ class ServiceRequestLifecycleTest {
         assertThatThrownBy(() -> createRequestWithSavedAddress(
                 "cat-cust-1",
                 "Customer",
-                new CreateServiceRequestInput(
-                        "PAID_REPAIR", "INACTIVE_CAT", null, "QUOTE_REQUIRED", false, 0L,
-                        null, null, null, providerId, null, "123 Đường A", "Hỏng", null, null)))
+                CreateServiceRequestInput.builder()
+                        .requestType("PAID_REPAIR").serviceCategory("INACTIVE_CAT")
+                        .priceType("QUOTE_REQUIRED").requiresOnsiteSurvey(false).inspectionFee(0L)
+                        .preferredProviderId(providerId).address("123 Đường A").issueDescription("Hỏng").build()))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo("CONFLICT");
@@ -990,9 +971,11 @@ class ServiceRequestLifecycleTest {
         ServiceRequestResponse warrantyReq = createRequestWithSavedAddress(
                 "cat-cust-w",
                 "Customer",
-                new CreateServiceRequestInput(
-                        "WARRANTY_CLAIM", "INACTIVE_CAT", null, "FIXED", false, 0L,
-                        null, null, warrantyId, providerId, null, "123 Đường A", "Bảo hành", null, null));
+                CreateServiceRequestInput.builder()
+                        .requestType("WARRANTY_CLAIM").serviceCategory("INACTIVE_CAT")
+                        .priceType("FIXED").requiresOnsiteSurvey(false).inspectionFee(0L)
+                        .warrantyId(warrantyId).preferredProviderId(providerId)
+                        .address("123 Đường A").issueDescription("Bảo hành").build());
         assertThat(warrantyReq.status()).isEqualTo("AWAITING_PROVIDER");
 
         when(providerGrpcClient.getServiceCategory("CUSTOM_MAINT")).thenReturn(
@@ -1022,10 +1005,12 @@ class ServiceRequestLifecycleTest {
         ServiceRequestResponse sr = createRequestWithSavedAddress(
                 "cat-cust-2",
                 "Customer 2",
-                new CreateServiceRequestInput(
-                        "PAID_REPAIR", "CUSTOM_MAINT", offeringId, "QUOTE_REQUIRED", false, 0L,
-                        null, null, null, providerId, null, "123 Đường B", "Bảo dưỡng",
-                        Instant.now().plus(3, ChronoUnit.HOURS), Instant.now().plus(4, ChronoUnit.HOURS)));
+                CreateServiceRequestInput.builder()
+                        .requestType("PAID_REPAIR").serviceCategory("CUSTOM_MAINT").serviceOfferingId(offeringId)
+                        .priceType("QUOTE_REQUIRED").requiresOnsiteSurvey(false).inspectionFee(0L)
+                        .preferredProviderId(providerId).address("123 Đường B").issueDescription("Bảo dưỡng")
+                        .preferredStart(Instant.now().plus(3, ChronoUnit.HOURS))
+                        .preferredEnd(Instant.now().plus(4, ChronoUnit.HOURS)).build());
         serviceRequestService.providerAccept(orgActor("org-op", providerId), sr.id(), 0L);
 
         // 0-day workmanship succeeds using category [0, 14] bounds even though code lacks CLEAN/MAINT heuristic
@@ -1070,10 +1055,12 @@ class ServiceRequestLifecycleTest {
         ServiceRequestResponse openReq = createRequestWithSavedAddress(
                 "cat-cust-3",
                 "Customer 3",
-                new CreateServiceRequestInput(
-                        "PAID_REPAIR", "PLUMBING", null, "QUOTE_REQUIRED", false, 0L,
-                        null, null, null, providerId, null, "123 Đường C", "Rò nước",
-                        Instant.now().plus(3, ChronoUnit.HOURS), Instant.now().plus(4, ChronoUnit.HOURS)));
+                CreateServiceRequestInput.builder()
+                        .requestType("PAID_REPAIR").serviceCategory("PLUMBING")
+                        .priceType("QUOTE_REQUIRED").requiresOnsiteSurvey(false).inspectionFee(0L)
+                        .preferredProviderId(providerId).address("123 Đường C").issueDescription("Rò nước")
+                        .preferredStart(Instant.now().plus(3, ChronoUnit.HOURS))
+                        .preferredEnd(Instant.now().plus(4, ChronoUnit.HOURS)).build());
         serviceRequestService.providerAccept(orgActor("org-op", providerId), openReq.id(), 0L);
 
         // Active DB category bounds [14, 30]: issueQuotation with 45 days must fail VALIDATION_FAILED (not fall back to [7, 90])
@@ -1122,7 +1109,9 @@ class ServiceRequestLifecycleTest {
         assertThatThrownBy(() -> serviceRequestService.customerSelectFallbackProvider(
                 "cat-cust-3",
                 openReq.id(),
-                new SelectFallbackProviderInput(fallbackProvider, fallbackOffering, "QUOTE_REQUIRED", false, 0L)))
+                SelectFallbackProviderInput.builder()
+                        .providerId(fallbackProvider).serviceOfferingId(fallbackOffering)
+                        .priceType("QUOTE_REQUIRED").requiresOnsiteSurvey(false).inspectionFee(0L).build()))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo("CONFLICT");
@@ -1176,10 +1165,12 @@ class ServiceRequestLifecycleTest {
         assertThatThrownBy(() -> createRequestWithSavedAddress(
                 customer,
                 "Customer Mismatch",
-                new CreateServiceRequestInput(
-                        "PAID_REPAIR", "PLUMBING", acOffering, "QUOTE_REQUIRED", false, 0L,
-                        null, null, null, providerId, null, "123 Đường A", "Rò nước",
-                        Instant.now().plus(2, ChronoUnit.HOURS), Instant.now().plus(3, ChronoUnit.HOURS))))
+                CreateServiceRequestInput.builder()
+                        .requestType("PAID_REPAIR").serviceCategory("PLUMBING").serviceOfferingId(acOffering)
+                        .priceType("QUOTE_REQUIRED").requiresOnsiteSurvey(false).inspectionFee(0L)
+                        .preferredProviderId(providerId).address("123 Đường A").issueDescription("Rò nước")
+                        .preferredStart(Instant.now().plus(2, ChronoUnit.HOURS))
+                        .preferredEnd(Instant.now().plus(3, ChronoUnit.HOURS)).build()))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo("VALIDATION_FAILED");
@@ -1187,10 +1178,12 @@ class ServiceRequestLifecycleTest {
         ServiceRequestResponse openReq = createRequestWithSavedAddress(
                 customer,
                 "Customer Mismatch",
-                new CreateServiceRequestInput(
-                        "PAID_REPAIR", "PLUMBING", null, "QUOTE_REQUIRED", false, 0L,
-                        null, null, null, providerId, null, "123 Đường A", "Rò nước",
-                        Instant.now().plus(2, ChronoUnit.HOURS), Instant.now().plus(3, ChronoUnit.HOURS)));
+                CreateServiceRequestInput.builder()
+                        .requestType("PAID_REPAIR").serviceCategory("PLUMBING")
+                        .priceType("QUOTE_REQUIRED").requiresOnsiteSurvey(false).inspectionFee(0L)
+                        .preferredProviderId(providerId).address("123 Đường A").issueDescription("Rò nước")
+                        .preferredStart(Instant.now().plus(2, ChronoUnit.HOURS))
+                        .preferredEnd(Instant.now().plus(3, ChronoUnit.HOURS)).build());
         serviceRequestService.providerReject(orgActor("org-p1", providerId), openReq.id(), "Bận");
 
         when(providerGrpcClient.verifyOffering(acOffering)).thenReturn(
@@ -1206,7 +1199,9 @@ class ServiceRequestLifecycleTest {
         assertThatThrownBy(() -> serviceRequestService.customerSelectFallbackProvider(
                 customer,
                 openReq.id(),
-                new SelectFallbackProviderInput(fallbackProviderId, acOffering, "QUOTE_REQUIRED", false, 0L)))
+                SelectFallbackProviderInput.builder()
+                        .providerId(fallbackProviderId).serviceOfferingId(acOffering)
+                        .priceType("QUOTE_REQUIRED").requiresOnsiteSurvey(false).inspectionFee(0L).build()))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo("VALIDATION_FAILED");
@@ -1237,10 +1232,13 @@ class ServiceRequestLifecycleTest {
         ServiceRequestResponse req = createRequestWithSavedAddress(
                 customer,
                 "Customer Revise",
-                new CreateServiceRequestInput(
-                        "PAID_REPAIR", "AC_CLEANING_MAINTENANCE", null, "QUOTE_REQUIRED", false, 0L,
-                        null, deviceId, null, providerId, null, "123 Đường B", "Vệ sinh máy lạnh",
-                        Instant.now().plus(2, ChronoUnit.HOURS), Instant.now().plus(3, ChronoUnit.HOURS)));
+                CreateServiceRequestInput.builder()
+                        .requestType("PAID_REPAIR").serviceCategory("AC_CLEANING_MAINTENANCE")
+                        .priceType("QUOTE_REQUIRED").requiresOnsiteSurvey(false).inspectionFee(0L)
+                        .orderLineId(deviceId).preferredProviderId(providerId)
+                        .address("123 Đường B").issueDescription("Vệ sinh máy lạnh")
+                        .preferredStart(Instant.now().plus(2, ChronoUnit.HOURS))
+                        .preferredEnd(Instant.now().plus(3, ChronoUnit.HOURS)).build());
         serviceRequestService.providerAccept(orgActor("org-p1", providerId), req.id(), 0L);
 
         QuotationResponse initialQuote = quotationService.issueQuotation(

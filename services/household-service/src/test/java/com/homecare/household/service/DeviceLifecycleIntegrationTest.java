@@ -74,8 +74,13 @@ class DeviceLifecycleIntegrationTest {
     @Test
     void lifecycleIsOwnerScoped() {
         String owner = "lifecycle-" + UUID.randomUUID();
-        DeviceResponse device = service.createDevice(owner,
-                new CreateDeviceRequest(null, "AC", "AC", "Brand", "Model", null, LocalDate.now()));
+        DeviceResponse device = service.createDevice(owner, CreateDeviceRequest.builder()
+                .name("AC")
+                .deviceType("AC")
+                .brand("Brand")
+                .model("Model")
+                .purchaseDate(LocalDate.now())
+                .build());
         assertThatThrownBy(() -> service.getDeviceLifecycle("other-" + UUID.randomUUID(), device.id()))
                 .isInstanceOf(DomainException.class);
     }

@@ -7,11 +7,12 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import lombok.AccessLevel;
+import lombok.Builder;
+import lombok.NoArgsConstructor;
 
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class PartsDtos {
-
-    private PartsDtos() {
-    }
 
     public record CreatePartsRequest(
             @NotBlank @Size(max = 255) String partName,
@@ -41,6 +42,7 @@ public final class PartsDtos {
             @Size(max = 1000) String reason) {
     }
 
+    @Builder
     public record RecordPartsUsageRequest(
             UUID partsRequestId,
             UUID orderLineId,
@@ -54,15 +56,7 @@ public final class PartsDtos {
             @Min(0) Integer warrantyDurationDays,
             @Size(max = 1000) String warrantyTerms,
             @Size(max = 1000) String evidenceRef,
-            @Size(max = 1000) String purchaseProofRef) {
-        public RecordPartsUsageRequest(
-                UUID partsRequestId, String partName, String partCode, int quantity, String partSource,
-                Long unitPrice, String partsWarrantyStatus, String warrantyIssuer,
-                Integer warrantyDurationDays, String warrantyTerms, String evidenceRef, String purchaseProofRef) {
-            this(partsRequestId, null, partName, partCode, quantity, partSource, unitPrice,
-                    partsWarrantyStatus, warrantyIssuer, warrantyDurationDays, warrantyTerms, evidenceRef, purchaseProofRef);
-        }
-    }
+            @Size(max = 1000) String purchaseProofRef) {}
 
     public record PartsRequestResponse(
             UUID id,
@@ -87,6 +81,7 @@ public final class PartsDtos {
             Instant updatedAt) {
     }
 
+    @Builder
     public record PartsUsageResponse(
             UUID id,
             UUID bookingId,
@@ -104,15 +99,5 @@ public final class PartsDtos {
             String evidenceRef,
             String purchaseProofRef,
             String recordedByProfileId,
-            Instant createdAt) {
-        public PartsUsageResponse(
-                UUID id, UUID bookingId, UUID partsRequestId, String partName, String partCode,
-                int quantity, String partSource, long unitPrice, String partsWarrantyStatus,
-                String warrantyIssuer, Integer warrantyDurationDays, String warrantyTerms,
-                String evidenceRef, String purchaseProofRef, String recordedByProfileId, Instant createdAt) {
-            this(id, bookingId, partsRequestId, null, partName, partCode, quantity, partSource, unitPrice,
-                    partsWarrantyStatus, warrantyIssuer, warrantyDurationDays, warrantyTerms, evidenceRef,
-                    purchaseProofRef, recordedByProfileId, createdAt);
-        }
-    }
+            Instant createdAt) {}
 }

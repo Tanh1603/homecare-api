@@ -220,9 +220,16 @@ class CommerceV02MigrationAndBrokerPostgresRabbitIT {
         when(providerOfferingClient.isInstallProviderAffiliated(CommerceDataInitializer.MERCHANT_1_ID, providerId))
                 .thenReturn(true);
 
-        OrderResponse order = service.createOrder("it-buyer", new CreateOrderRequest(
-                List.of(new OrderLineRequest(installableId, 1), new OrderLineRequest(partId, 2)),
-                "10 Le Loi", addrId, offeringId, addrId, null, providerId, true, "v0.2-d01", null));
+        OrderResponse order = service.createOrder("it-buyer", CreateOrderRequest.builder()
+                .items(List.of(new OrderLineRequest(installableId, 1), new OrderLineRequest(partId, 2)))
+                .shippingAddress("10 Le Loi")
+                .shippingAddressId(addrId)
+                .installOfferingId(offeringId)
+                .serviceAddressId(addrId)
+                .installProviderId(providerId)
+                .installConsentAccepted(true)
+                .installConsentVersion("v0.2-d01")
+                .build());
         PaymentAttemptResponse attempt = service.createPaymentAttempt("it-buyer", order.id());
         Map<String, String> ipn = new HashMap<>();
         ipn.put("vnp_TxnRef", attempt.txnRef());

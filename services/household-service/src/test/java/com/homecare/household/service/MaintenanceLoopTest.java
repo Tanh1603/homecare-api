@@ -63,8 +63,9 @@ class MaintenanceLoopTest {
     void onlyApprovedPolicyCreatesScheduleAndFallsBackToCategoryDefault() {
         String owner = "maintenance-" + UUID.randomUUID();
         var household = service.createHousehold(owner, new CreateHouseholdRequest("Home", "Address", null));
-        var device = service.createDevice(owner,
-                new CreateDeviceRequest(household.id(), "AC", "AC", "Brand", "Model", null, LocalDate.now()));
+        var device = service.createDevice(owner, CreateDeviceRequest.builder()
+                .householdId(household.id()).name("AC").deviceType("AC").brand("Brand").model("Model")
+                .purchaseDate(LocalDate.now()).build());
 
         assertThat(service.createScheduleFromApprovedPolicy(device.id())).isNull();
         policies.save(MaintenancePolicyEntity.builder()
@@ -89,10 +90,12 @@ class MaintenanceLoopTest {
     void reminderReplayIsIdempotentSkipsPausedAndArchivedDevicesAndNeverCreatesBooking() {
         String owner = "maintenance-" + UUID.randomUUID();
         var household = service.createHousehold(owner, new CreateHouseholdRequest("Home", "Address", null));
-        var activeDevice = service.createDevice(owner,
-                new CreateDeviceRequest(household.id(), "AC", "AC", "Brand", "Model", null, LocalDate.now()));
-        var archivedDevice = service.createDevice(owner,
-                new CreateDeviceRequest(household.id(), "Old AC", "AC", "Brand", "Model", null, LocalDate.now()));
+        var activeDevice = service.createDevice(owner, CreateDeviceRequest.builder()
+                .householdId(household.id()).name("AC").deviceType("AC").brand("Brand").model("Model")
+                .purchaseDate(LocalDate.now()).build());
+        var archivedDevice = service.createDevice(owner, CreateDeviceRequest.builder()
+                .householdId(household.id()).name("Old AC").deviceType("AC").brand("Brand").model("Model")
+                .purchaseDate(LocalDate.now()).build());
         service.archiveDevice(owner, archivedDevice.id());
 
         LocalDate todayVn = LocalDate.now(HouseholdDomainService.VIETNAM_ZONE);
@@ -142,8 +145,9 @@ class MaintenanceLoopTest {
     void acceptedMaintenanceHistoryDoesNotAdvanceAnUnselectedScheduleAndSkipCreatesZeroCareRecords() throws Exception {
         String owner = "maintenance-" + UUID.randomUUID();
         var household = service.createHousehold(owner, new CreateHouseholdRequest("Home", "Address", null));
-        var device = service.createDevice(owner,
-                new CreateDeviceRequest(household.id(), "AC", "AC", "Brand", "Model", null, LocalDate.now()));
+        var device = service.createDevice(owner, CreateDeviceRequest.builder()
+                .householdId(household.id()).name("AC").deviceType("AC").brand("Brand").model("Model")
+                .purchaseDate(LocalDate.now()).build());
         LocalDate due = LocalDate.now(HouseholdDomainService.VIETNAM_ZONE).minusDays(2);
         var schedule = schedules.save(MaintenanceSchedule.builder().id(UUID.randomUUID()).deviceId(device.id())
                 .ownerProfileId(owner).title("Filter").cadenceMonths(6).dueOn(due).status("SCHEDULED")
@@ -176,7 +180,7 @@ class MaintenanceLoopTest {
 
         // Toggle reminderEnabled off
         var muted = service.updateSchedule(owner, schedule.getId(),
-                new UpdateMaintenanceScheduleRequest(null, null, null, null, false));
+                UpdateMaintenanceScheduleRequest.builder().reminderEnabled(false).build());
         assertThat(muted.reminderEnabled()).isFalse();
     }
 
@@ -184,8 +188,9 @@ class MaintenanceLoopTest {
     void concurrentAcceptanceReplayCreatesOneRecordWithoutAdvancingUnselectedSchedule() throws Exception {
         String owner = "maintenance-" + UUID.randomUUID();
         var household = service.createHousehold(owner, new CreateHouseholdRequest("Home", "Address", null));
-        var device = service.createDevice(owner,
-                new CreateDeviceRequest(household.id(), "AC", "AC", "Brand", "Model", null, LocalDate.now()));
+        var device = service.createDevice(owner, CreateDeviceRequest.builder()
+                .householdId(household.id()).name("AC").deviceType("AC").brand("Brand").model("Model")
+                .purchaseDate(LocalDate.now()).build());
         LocalDate due = LocalDate.now(HouseholdDomainService.VIETNAM_ZONE).minusDays(1);
         var schedule = schedules.save(MaintenanceSchedule.builder().id(UUID.randomUUID()).deviceId(device.id())
                 .ownerProfileId(owner).title("Filter").cadenceMonths(6).dueOn(due).status("SCHEDULED")
@@ -220,8 +225,9 @@ class MaintenanceLoopTest {
     void validatesReminderLeadTimeBoundsPauseResumeMonthEndLeapYearAndBookingVerifiedReuse() {
         String owner = "maint-edge-" + UUID.randomUUID();
         var household = service.createHousehold(owner, new CreateHouseholdRequest("Home", "Address", null));
-        var device = service.createDevice(owner,
-                new CreateDeviceRequest(household.id(), "AC", "AC", "Daikin", "FTKC", null, LocalDate.now()));
+        var device = service.createDevice(owner, CreateDeviceRequest.builder()
+                .householdId(household.id()).name("AC").deviceType("AC").brand("Daikin").model("FTKC")
+                .purchaseDate(LocalDate.now()).build());
 
         // Invalid lead time bounds (must be 1..365) must reject explicitly
         assertThatThrownBy(() -> service.createSchedule(owner, device.id(),
@@ -242,11 +248,11 @@ class MaintenanceLoopTest {
 
         // Pause excludes from due reminders; Resume restores eligibility
         var paused = service.updateSchedule(owner, defaultSchedule.id(),
-                new UpdateMaintenanceScheduleRequest(null, null, null, "PAUSED", null));
+                UpdateMaintenanceScheduleRequest.builder().status("PAUSED").build());
         assertThat(paused.status()).isEqualTo("PAUSED");
         assertThat(service.enqueueDueMaintenanceReminders(LocalDate.of(2024, 2, 25))).isZero();
         var resumed = service.updateSchedule(owner, defaultSchedule.id(),
-                new UpdateMaintenanceScheduleRequest(null, null, null, "SCHEDULED", null));
+                UpdateMaintenanceScheduleRequest.builder().status("SCHEDULED").build());
         assertThat(resumed.status()).isEqualTo("SCHEDULED");
         assertThat(service.enqueueDueMaintenanceReminders(LocalDate.of(2024, 2, 25))).isEqualTo(1);
 
@@ -273,7 +279,7 @@ class MaintenanceLoopTest {
 
         // Next 12-month cadence from leap day 2024-02-29 lands on 2025-02-28
         service.updateSchedule(owner, leapSchedule.getId(),
-                new UpdateMaintenanceScheduleRequest(null, 12, null, null, null));
+                UpdateMaintenanceScheduleRequest.builder().cadenceMonths(12).build());
         UUID feb29BookingId = UUID.randomUUID();
         Instant feb29AcceptedAt = Instant.parse("2024-02-29T03:00:00Z");
         service.recordCareHistoryFromBookingAccepted(
