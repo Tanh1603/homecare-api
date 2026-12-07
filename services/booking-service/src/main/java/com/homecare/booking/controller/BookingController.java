@@ -215,10 +215,18 @@ public class BookingController {
             @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
             @PathVariable UUID bookingId,
             @RequestHeader(value = HttpHeaders.IF_MATCH, required = false) String ifMatch,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody CreateWorkUpdateRequest request,
             HttpServletRequest httpRequest) {
         ActorContext actor = resolveActor(jwt, rawOrgId);
-        BookingResponse updated = service.appendWorkUpdate(actor, bookingId, ifMatch, request);
+        BookingResponse updated = (idempotencyKey != null && !idempotencyKey.isBlank())
+                ? idempotencyService.execute(
+                        actor.userId(),
+                        "POST:/api/v1/bookings/" + bookingId + "/work-updates",
+                        idempotencyKey,
+                        request.toString(),
+                        () -> service.appendWorkUpdate(actor, bookingId, ifMatch, request, idempotencyKey))
+                : service.appendWorkUpdate(actor, bookingId, ifMatch, request, null);
         return ResponseEntity.ok()
                 .header(HttpHeaders.ETAG, EtagSupport.format(updated.version()))
                 .body(responseFactory.ok(ApiMessages.UPDATED, updated, httpRequest));

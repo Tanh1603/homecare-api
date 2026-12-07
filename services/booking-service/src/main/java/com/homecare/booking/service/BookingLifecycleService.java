@@ -972,8 +972,27 @@ public class BookingLifecycleService {
             UUID bookingId,
             String ifMatchHeader,
             CreateWorkUpdateRequest request) {
+        return appendWorkUpdate(actor, bookingId, ifMatchHeader, request, null);
+    }
+
+    @Transactional
+    public BookingResponse appendWorkUpdate(
+            ActorContext actor,
+            UUID bookingId,
+            String ifMatchHeader,
+            CreateWorkUpdateRequest request,
+            String idempotencyKey) {
         BookingEntity booking = lockBookingWithServiceRequestOrder(bookingId);
         accessPolicy.assertCanAppendWorkUpdate(actor, booking);
+        String normalizedIdem = idempotencyKey == null || idempotencyKey.isBlank()
+                ? null
+                : idempotencyKey.trim();
+        if (normalizedIdem != null && request.partOrderLineId() != null) {
+            String replayOpId = BookingPartsService.derivePartsClaimOperationId("wu", bookingId, normalizedIdem);
+            if (workUpdateRepository.existsByClaimOperationId(replayOpId)) {
+                return toBookingResponse(booking);
+            }
+        }
         EtagSupport.verifyIfMatch(ifMatchHeader, booking.getVersion());
         String kind = request.kind().trim().toUpperCase();
         String previous = booking.getStatus();
@@ -1043,29 +1062,27 @@ public class BookingLifecycleService {
         }
         Instant now = Instant.now();
         UUID workUpdateId = UUID.randomUUID();
-        String partsClaimOpId = request.partOrderLineId() != null ? "wu:" + workUpdateId : null;
+        String stablePartOpKey = normalizedIdem != null
+                ? normalizedIdem
+                : (booking.getVersion() != null ? "ver:" + booking.getVersion() + ":" + request.partOrderLineId() : null);
+        String partsClaimOpId = request.partOrderLineId() != null
+                ? BookingPartsService.derivePartsClaimOperationId("wu", bookingId, stablePartOpKey)
+                : null;
         boolean partsClaimed = false;
         if (request.partOrderLineId() != null) {
-            CommerceGrpcClientAdapter commerceClient = commerceGrpcClientProvider != null
-                    ? commerceGrpcClientProvider.getIfAvailable()
-                    : null;
-            if (commerceClient == null) {
-                throw new DomainException(CommonErrorCode.INTERNAL_ERROR,
-                        "Commerce verification client unavailable.");
-            }
-            var partClaim = commerceClient.claimPartsOrderLine(
+            BookingPartsService.claimPartsWithRollbackCompensation(
+                    commerceGrpcClientProvider,
+                    outboxEventRepository,
+                    transactionManager,
+                    objectMapper,
+                    bookingId,
                     request.partOrderLineId(),
                     booking.getRequesterProfileId(),
                     booking.getDeviceId(),
                     1,
-                    bookingId,
-                    partsClaimOpId);
-            if (!partClaim.getClaimed()) {
-                throw new DomainException(CommonErrorCode.CONFLICT,
-                        partClaim.getReason().isBlank()
-                                ? "Part order line cannot be attributed to this booking."
-                                : partClaim.getReason());
-            }
+                    partsClaimOpId,
+                    "WORK_UPDATE_TX_FAILED",
+                    "Part order line cannot be attributed to this booking.");
             partsClaimed = true;
         }
 
@@ -1085,6 +1102,7 @@ public class BookingLifecycleService {
                     .note(request.note())
                     .partSource(partSource)
                     .partOrderLineId(request.partOrderLineId())
+                    .claimOperationId(partsClaimOpId)
                     .extraCost(hasExtraCost ? extraCost : null)
                     .extraCostStatus(hasExtraCost ? "PENDING_APPROVAL" : "NONE")
                     .revisedQuotationId(revisedQuotationId)
@@ -1113,8 +1131,17 @@ public class BookingLifecycleService {
             BookingEntity saved = bookingRepository.saveAndFlush(booking);
             return toBookingResponse(saved);
         } catch (RuntimeException ex) {
-            if (partsClaimed) {
-                safeReleasePartsOrderLine(request.partOrderLineId(), partsClaimOpId, "WORK_UPDATE_TX_FAILED");
+            if (partsClaimed && !org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+                BookingPartsService.compensatePartsClaimRelease(
+                        commerceGrpcClientProvider,
+                        outboxEventRepository,
+                        transactionManager,
+                        objectMapper,
+                        bookingId,
+                        request.partOrderLineId(),
+                        partsClaimOpId,
+                        false,
+                        "WORK_UPDATE_TX_FAILED");
             }
             throw ex;
         }
@@ -1921,22 +1948,6 @@ public class BookingLifecycleService {
         } catch (Exception ex) {
             log.warn("ReleaseInstallationEntitlement failed for line {} booking {}: {}",
                     orderLineId, bookingId, ex.getMessage());
-        }
-    }
-
-    private void safeReleasePartsOrderLine(UUID orderLineId, String claimOperationId, String reason) {
-        if (orderLineId == null || claimOperationId == null || commerceGrpcClientProvider == null) {
-            return;
-        }
-        CommerceGrpcClientAdapter client = commerceGrpcClientProvider.getIfAvailable();
-        if (client == null) {
-            return;
-        }
-        try {
-            client.releasePartsOrderLine(orderLineId, claimOperationId, reason);
-        } catch (Exception ex) {
-            log.warn("ReleasePartsOrderLine failed for line {} op {}: {}",
-                    orderLineId, claimOperationId, ex.getMessage());
         }
     }
 

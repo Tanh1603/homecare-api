@@ -8,6 +8,7 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -16,17 +17,17 @@ import org.springframework.transaction.annotation.Transactional;
 import com.homecare.booking.client.ProviderGrpcClientAdapter;
 import com.homecare.booking.entity.BookingOutboxEventEntity;
 import com.homecare.booking.repository.BookingOutboxEventRepository;
+import com.homecare.booking.repository.BookingPartsUsageRepository;
+import com.homecare.booking.repository.WorkUpdateRepository;
 import com.homecare.common.domain.EntityStatus;
 import com.homecare.common.event.DomainEventContracts;
 
-import lombok.RequiredArgsConstructor;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 @Component
-@RequiredArgsConstructor
 @ConditionalOnProperty(name = "homecare.outbox.relay.enabled", havingValue = "true", matchIfMissing = true)
 public class BookingOutboxRelayWorker {
 
@@ -41,6 +42,32 @@ public class BookingOutboxRelayWorker {
     private final RabbitTemplate rabbitTemplate;
     private final ProviderGrpcClientAdapter providerGrpcClient;
     private final ObjectMapper objectMapper;
+    private final BookingPartsUsageRepository partsUsageRepository;
+    private final WorkUpdateRepository workUpdateRepository;
+
+    public BookingOutboxRelayWorker(
+            BookingOutboxEventRepository repository,
+            RabbitTemplate rabbitTemplate,
+            ProviderGrpcClientAdapter providerGrpcClient,
+            ObjectMapper objectMapper) {
+        this(repository, rabbitTemplate, providerGrpcClient, objectMapper, null, null);
+    }
+
+    @Autowired
+    public BookingOutboxRelayWorker(
+            BookingOutboxEventRepository repository,
+            RabbitTemplate rabbitTemplate,
+            ProviderGrpcClientAdapter providerGrpcClient,
+            ObjectMapper objectMapper,
+            BookingPartsUsageRepository partsUsageRepository,
+            WorkUpdateRepository workUpdateRepository) {
+        this.repository = repository;
+        this.rabbitTemplate = rabbitTemplate;
+        this.providerGrpcClient = providerGrpcClient;
+        this.objectMapper = objectMapper;
+        this.partsUsageRepository = partsUsageRepository;
+        this.workUpdateRepository = workUpdateRepository;
+    }
 
     @Scheduled(fixedDelayString = "${homecare.outbox.relay-interval-ms}")
     @Transactional
@@ -51,6 +78,12 @@ public class BookingOutboxRelayWorker {
         }
         for (BookingOutboxEventEntity event : pending) {
             try {
+                if (isCommittedPartsClaimRecoveryObsolete(event)) {
+                    event.setStatus(EntityStatus.PUBLISHED.name());
+                    event.setPublishedAt(Instant.now());
+                    repository.save(event);
+                    continue;
+                }
                 String payload = enrichProviderRecipientsIfNeeded(event);
                 rabbitTemplate.convertAndSend(BookingLifecycleService.EXCHANGE, event.getRoutingKey(), payload);
                 event.setStatus(EntityStatus.PUBLISHED.name());
@@ -69,6 +102,31 @@ public class BookingOutboxRelayWorker {
                 }
                 repository.save(event);
             }
+        }
+    }
+
+    private boolean isCommittedPartsClaimRecoveryObsolete(BookingOutboxEventEntity event) {
+        if (!DomainEventContracts.BOOKING_PARTS_CLAIM_RELEASE_RETRY.equals(event.getEventType())
+                || objectMapper == null
+                || (partsUsageRepository == null && workUpdateRepository == null)) {
+            return false;
+        }
+        try {
+            JsonNode root = objectMapper.readTree(event.getPayloadJson());
+            String opId = root.path(DomainEventContracts.FIELD_DATA).path("claimOperationId").asString("");
+            if (opId.isBlank()) {
+                return false;
+            }
+            boolean committed = (partsUsageRepository != null && partsUsageRepository.existsByClaimOperationId(opId))
+                    || (workUpdateRepository != null && workUpdateRepository.existsByClaimOperationId(opId));
+            if (committed) {
+                log.info("Skipping parts release retry {} because booking already committed claimOperationId={}",
+                        event.getId(), opId);
+            }
+            return committed;
+        } catch (Exception ex) {
+            log.warn("Unable to inspect parts release retry event {}: {}", event.getId(), ex.getMessage());
+            return false;
         }
     }
 

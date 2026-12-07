@@ -48,6 +48,7 @@ public final class DomainEventContracts {
     public static final String BOOKING_RESCHEDULE_DECLINED = "booking.reschedule.declined.v1";
     public static final String BOOKING_TECHNICIAN_NO_SHOW = "booking.technician.no_show.v1";
     public static final String BOOKING_ALLOCATION_RELEASE_RETRY = "booking.allocation.release.retry.v1";
+    public static final String BOOKING_PARTS_CLAIM_RELEASE_RETRY = "booking.parts.claim.release.retry.v1";
     public static final String BOOKING_WAITING_FOR_PARTS = "booking.waiting_for_parts.v1";
     public static final String BOOKING_WAITING_FOR_PARTS_REMINDER = "booking.waiting_for_parts.reminder.v1";
     public static final String BOOKING_CUSTOMER_NO_SHOW = "booking.customer_no_show.v1";

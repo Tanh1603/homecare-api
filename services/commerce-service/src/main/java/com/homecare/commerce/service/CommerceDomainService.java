@@ -963,14 +963,15 @@ public class CommerceDomainService {
         String normalizedOpId = (claimOperationId == null || claimOperationId.isBlank())
                 ? null
                 : claimOperationId.trim();
-        PartsClaimOperationEntity existingOp = normalizedOpId != null
-                ? partsClaimOperationRepository.lockByOperationId(normalizedOpId).orElse(null)
-                : null;
 
         var lineOpt = orderLineRepository.lockById(orderLineId);
         if (lineOpt.isEmpty()) {
             return new ClaimPartsResult(false, "Order line not found.", null, null, 0);
         }
+        // Check/lock existing operation under the order-line write lock so concurrent identical retries serialize cleanly.
+        PartsClaimOperationEntity existingOp = normalizedOpId != null
+                ? partsClaimOperationRepository.lockByOperationId(normalizedOpId).orElse(null)
+                : null;
         OrderLineEntity line = lineOpt.get();
         OrderEntity order = orderRepository.findById(line.getOrderId()).orElse(null);
         if (order == null || !order.getBuyerProfileId().equals(customerProfileId)) {

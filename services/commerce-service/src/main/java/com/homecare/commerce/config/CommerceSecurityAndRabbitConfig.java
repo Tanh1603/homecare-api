@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import com.homecare.commerce.service.CommerceDomainService;
 import com.homecare.commerce.service.CommerceOrganizationConsumer;
+import com.homecare.commerce.service.CommercePartsClaimRecoveryConsumer;
 import com.homecare.common.config.HomecareSecurityProperties;
 import com.homecare.common.event.DomainEventContracts;
 import com.homecare.common.idempotency.IdempotencyService;
@@ -91,6 +92,36 @@ public class CommerceSecurityAndRabbitConfig {
         return BindingBuilder.bind(commerceOrganizationQueue)
                 .to(domainEventsExchange)
                 .with(DomainEventContracts.ORG_UPDATED);
+    }
+
+    @Bean
+    public Queue commercePartsClaimRecoveryQueue() {
+        return QueueBuilder.durable(CommercePartsClaimRecoveryConsumer.QUEUE)
+                .withArgument("x-dead-letter-exchange", DomainEventContracts.DLX)
+                .withArgument("x-dead-letter-routing-key",
+                        DomainEventContracts.dlqName(CommercePartsClaimRecoveryConsumer.QUEUE))
+                .build();
+    }
+
+    @Bean
+    public Queue commercePartsClaimRecoveryDlq() {
+        return QueueBuilder.durable(DomainEventContracts.dlqName(CommercePartsClaimRecoveryConsumer.QUEUE)).build();
+    }
+
+    @Bean
+    public Binding bindCommercePartsClaimRecoveryDlq(
+            Queue commercePartsClaimRecoveryDlq, DirectExchange commerceEventsDlx) {
+        return BindingBuilder.bind(commercePartsClaimRecoveryDlq)
+                .to(commerceEventsDlx)
+                .with(DomainEventContracts.dlqName(CommercePartsClaimRecoveryConsumer.QUEUE));
+    }
+
+    @Bean
+    public Binding bindCommercePartsClaimRecovery(
+            Queue commercePartsClaimRecoveryQueue, TopicExchange domainEventsExchange) {
+        return BindingBuilder.bind(commercePartsClaimRecoveryQueue)
+                .to(domainEventsExchange)
+                .with(DomainEventContracts.BOOKING_PARTS_CLAIM_RELEASE_RETRY);
     }
 
     @Bean

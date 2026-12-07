@@ -40,6 +40,9 @@ public class WorkUpdateEntity {
     @Column(name = "part_order_line_id")
     private UUID partOrderLineId;
 
+    @Column(name = "claim_operation_id", length = 128)
+    private String claimOperationId;
+
     @Column(length = 1500)
     private String note;
 
