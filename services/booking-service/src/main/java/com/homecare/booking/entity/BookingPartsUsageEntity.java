@@ -71,6 +71,9 @@ public class BookingPartsUsageEntity {
     @Column(name = "idempotency_key", length = 128)
     private String idempotencyKey;
 
+    @Column(name = "claim_operation_id", length = 128)
+    private String claimOperationId;
+
     @Column(name = "recorded_by_profile_id", nullable = false, length = 255)
     private String recordedByProfileId;
 

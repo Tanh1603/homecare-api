@@ -14,5 +14,7 @@ public interface BookingPartsUsageRepository extends JpaRepository<BookingPartsU
 
     Optional<BookingPartsUsageEntity> findByBookingIdAndIdempotencyKey(UUID bookingId, String idempotencyKey);
 
+    boolean existsByClaimOperationId(String claimOperationId);
+
     boolean existsByPartsRequestId(UUID partsRequestId);
 }

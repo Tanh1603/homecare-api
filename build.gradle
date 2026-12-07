@@ -5,7 +5,7 @@ plugins {
 
 allprojects {
 	group = 'com.homecare'
-	version = '0.1.0-SNAPSHOT'
+	version = '0.2.0-rc.1'
 	repositories {
 		maven {
 			url = 'https://maven-central.storage-download.googleapis.com/maven2'

@@ -35,6 +35,7 @@ import com.homecare.commerce.client.HouseholdAddressClient;
 import com.homecare.commerce.client.ProviderOfferingClient;
 import com.homecare.commerce.client.ProviderOrgClient;
 import com.homecare.commerce.dto.CommerceDtos.CreateOrderRequest;
+import com.homecare.commerce.dto.CommerceDtos.CreateOrderReturnRequest;
 import com.homecare.commerce.dto.CommerceDtos.OrderLineRequest;
 import com.homecare.commerce.dto.CommerceDtos.OrderResponse;
 import com.homecare.commerce.dto.CommerceDtos.PaymentAttemptResponse;
@@ -45,6 +46,7 @@ import com.homecare.commerce.repository.InventoryRepository;
 import com.homecare.commerce.repository.MerchantRepository;
 import com.homecare.commerce.repository.OrderComponentSnapshotRepository;
 import com.homecare.commerce.repository.OrderLineRepository;
+import com.homecare.commerce.repository.PartsClaimOperationRepository;
 import com.homecare.commerce.repository.ProductRepository;
 import com.homecare.common.domain.EntityStatus;
 import com.homecare.common.event.DomainEventContracts;
@@ -74,6 +76,7 @@ class CommerceV02MigrationAndBrokerPostgresRabbitIT {
     @Autowired MerchantRepository merchantRepository;
     @Autowired OrderComponentSnapshotRepository componentSnapshotRepository;
     @Autowired OrderLineRepository orderLineRepository;
+    @Autowired PartsClaimOperationRepository partsClaimOperationRepository;
     @Autowired JdbcTemplate jdbcTemplate;
     @Autowired RabbitTemplate rabbitTemplate;
     @Autowired ObjectMapper objectMapper;
@@ -327,5 +330,125 @@ class CommerceV02MigrationAndBrokerPostgresRabbitIT {
                                 "appealRestored", true))));
         Awaitility.await().atMost(10, TimeUnit.SECONDS).untilAsserted(() ->
                 assertThat(merchantRepository.findByOrganizationId(orgId).orElseThrow().getStatus()).isEqualTo("ACTIVE"));
+    }
+
+    @Test
+    void enforcesConcurrentIdempotentPartsClaimReturnRaceAndRabbitRecoveryOnRealPostgresAndBroker() throws Exception {
+        UUID partId = UUID.randomUUID();
+        UUID addrId = UUID.randomUUID();
+        UUID targetDeviceId = UUID.randomUUID();
+        productRepository.saveAndFlush(ProductEntity.builder()
+                .id(partId).merchantId(CommerceDataInitializer.MERCHANT_1_ID)
+                .sku("IT-REC-" + UUID.randomUUID().toString().substring(0, 6))
+                .name("Relay Recovery IT").category("OTHER").brand("Daikin").productType("SMALL_PART")
+                .unitPrice(120_000L).warrantyMonths(6).returnWindowDays(7)
+                .installable(false).status(EntityStatus.ACTIVE.name()).createdAt(Instant.now()).build());
+        inventoryRepository.saveAndFlush(InventoryEntity.builder()
+                .id(UUID.randomUUID()).productId(partId).availableQty(10).reservedQty(0).updatedAt(Instant.now()).build());
+
+        when(householdAddressClient.resolveUserAddress(addrId, "it-rec-buyer"))
+                .thenReturn(new HouseholdAddressClient.ResolvedShippingAddress(
+                        addrId, "Binh", "0900002233", "20 Tran Phu", "001", "P1", "79", "HCM",
+                        "20 Tran Phu, HCM", 10.7, 106.6));
+        when(householdAddressClient.verifyDevice(targetDeviceId, "it-rec-buyer"))
+                .thenReturn(new HouseholdAddressClient.ResolvedDevice(
+                        targetDeviceId, "AIR_CONDITIONER", "Daikin", "FTKZ35"));
+
+        OrderResponse order = service.createOrder("it-rec-buyer", CreateOrderRequest.builder()
+                .items(List.of(new OrderLineRequest(partId, 2, targetDeviceId, null, true)))
+                .shippingAddress("20 Tran Phu")
+                .shippingAddressId(addrId)
+                .build());
+        PaymentAttemptResponse attempt = service.createPaymentAttempt("it-rec-buyer", order.id());
+        Map<String, String> ipn = new HashMap<>();
+        ipn.put("vnp_TxnRef", attempt.txnRef());
+        ipn.put("vnp_Amount", String.valueOf(attempt.amount() * 100L));
+        ipn.put("vnp_ResponseCode", "00");
+        ipn.put("vnp_TmnCode", "HOMECARE01");
+        ipn.put("vnp_SecureHash", vnpayStrategy.signParamsForTest(ipn));
+        service.handleVnpayIpn(ipn);
+
+        UUID partLineId = order.lines().getFirst().id();
+        ActorContext adminActor = new ActorContext(
+                "admin-rec-it", AccessMode.PERSONAL, null, Set.of(RbacConstants.ROLE_ADMIN), Set.of(), Set.of(), Set.of());
+        service.fulfillOrderLine(adminActor, order.id(), partLineId);
+
+        // 1. Concurrent identical claimOperationId retries serialize cleanly -> strictly 1 unit consumed
+        UUID bookingId = UUID.randomUUID();
+        String sameOpId = "pu:" + UUID.randomUUID();
+        var pool = Executors.newFixedThreadPool(4);
+        try {
+            CountDownLatch gateSame = new CountDownLatch(1);
+            List<Future<Boolean>> sameFutures = new ArrayList<>();
+            for (int i = 0; i < 4; i++) {
+                sameFutures.add(pool.submit(() -> {
+                    gateSame.await();
+                    return service.claimPartsOrderLine(
+                            partLineId, "it-rec-buyer", targetDeviceId, 1, bookingId, sameOpId, partId).claimed();
+                }));
+            }
+            gateSame.countDown();
+            for (var f : sameFutures) {
+                assertThat(f.get(15, TimeUnit.SECONDS)).isTrue();
+            }
+            assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(1);
+            assertThat(partsClaimOperationRepository.findById(sameOpId).orElseThrow().getStatus()).isEqualTo("CLAIMED");
+
+            // 2. Concurrent second claim (1 unit) vs full-line return (2 units) -> mutually bounded by delivered qty (2)
+            CountDownLatch gateRace = new CountDownLatch(1);
+            Future<Boolean> secondClaimFuture = pool.submit(() -> {
+                gateRace.await();
+                return service.claimPartsOrderLine(
+                        partLineId, "it-rec-buyer", targetDeviceId, 1, bookingId, "pu:" + UUID.randomUUID(), partId).claimed();
+            });
+            Future<Boolean> returnFuture = pool.submit(() -> {
+                gateRace.await();
+                try {
+                    service.createOrderReturnRequest("it-rec-buyer", "Binh", order.id(), partLineId,
+                            new CreateOrderReturnRequest("REFUND", 2, "Damaged"));
+                    return true;
+                } catch (RuntimeException ex) {
+                    return false;
+                }
+            });
+            gateRace.countDown();
+            boolean secondClaimed = secondClaimFuture.get(15, TimeUnit.SECONDS);
+            boolean returnCreated = returnFuture.get(15, TimeUnit.SECONDS);
+            assertThat(returnCreated).isFalse();
+            assertThat(secondClaimed).isTrue();
+            assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(2);
+        } finally {
+            pool.shutdownNow();
+        }
+
+        // 3. RabbitMQ parts claim release recovery message decrements consumed qty cleanly & is idempotent on replay
+        UUID recoveryEventId = UUID.randomUUID();
+        String recoveryPayload = objectMapper.writeValueAsString(Map.of(
+                DomainEventContracts.FIELD_EVENT_ID, recoveryEventId.toString(),
+                DomainEventContracts.FIELD_EVENT_TYPE, DomainEventContracts.BOOKING_PARTS_CLAIM_RELEASE_RETRY,
+                DomainEventContracts.FIELD_OCCURRED_AT, Instant.now().toString(),
+                DomainEventContracts.FIELD_PRODUCER, "booking-service",
+                DomainEventContracts.FIELD_DATA, Map.of(
+                        "bookingId", bookingId.toString(),
+                        "orderLineId", partLineId.toString(),
+                        "claimOperationId", sameOpId,
+                        "reason", "BOOKING_TX_FAILED")));
+        rabbitTemplate.convertAndSend(
+                DomainEventContracts.EXCHANGE,
+                DomainEventContracts.BOOKING_PARTS_CLAIM_RELEASE_RETRY,
+                recoveryPayload);
+
+        Awaitility.await().atMost(10, TimeUnit.SECONDS).untilAsserted(() -> {
+            assertThat(partsClaimOperationRepository.findById(sameOpId).orElseThrow().getStatus()).isEqualTo("RELEASED");
+            assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(1);
+        });
+
+        // Replay duplicate recovery event -> no double decrement
+        rabbitTemplate.convertAndSend(
+                DomainEventContracts.EXCHANGE,
+                DomainEventContracts.BOOKING_PARTS_CLAIM_RELEASE_RETRY,
+                recoveryPayload);
+        Thread.sleep(300);
+        assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(1);
     }
 }

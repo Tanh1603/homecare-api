@@ -1,0 +1,253 @@
+package com.homecare.booking.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.Set;
+import java.util.UUID;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import com.homecare.booking.client.CommerceGrpcClientAdapter;
+import com.homecare.booking.client.HouseholdVerificationClient;
+import com.homecare.booking.client.ProviderGrpcClientAdapter;
+import com.homecare.booking.dto.BookingDtos.CreateWorkUpdateRequest;
+import com.homecare.booking.dto.PartsDtos.RecordPartsUsageRequest;
+import com.homecare.booking.entity.BookingEntity;
+import com.homecare.booking.entity.BookingStatus;
+import com.homecare.booking.repository.BookingOutboxEventRepository;
+import com.homecare.booking.repository.BookingPartsUsageRepository;
+import com.homecare.booking.repository.BookingRepository;
+import com.homecare.booking.repository.WorkUpdateRepository;
+import com.homecare.common.domain.EntityStatus;
+import com.homecare.common.event.DomainEventContracts;
+import com.homecare.common.security.AccessMode;
+import com.homecare.common.security.ActorContext;
+import com.homecare.common.security.RbacConstants;
+import com.homecare.common.web.EtagSupport;
+import com.homecare.commerce.v1.ClaimPartsOrderLineResponse;
+import com.homecare.commerce.v1.ReleasePartsOrderLineResponse;
+
+import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
+import tools.jackson.databind.ObjectMapper;
+
+@SpringBootTest
+@ActiveProfiles("test")
+class BookingPartsRecoveryRegressionTest {
+
+    @Autowired BookingPartsService partsService;
+    @Autowired BookingLifecycleService lifecycleService;
+    @Autowired BookingRepository bookingRepository;
+    @Autowired BookingPartsUsageRepository partsUsageRepository;
+    @Autowired WorkUpdateRepository workUpdateRepository;
+    @Autowired BookingOutboxEventRepository outboxEventRepository;
+    @Autowired PlatformTransactionManager transactionManager;
+    @Autowired ObjectMapper objectMapper;
+
+    @MockitoBean ProviderGrpcClientAdapter providerGrpcClient;
+    @MockitoBean HouseholdVerificationClient householdVerificationClient;
+    @MockitoBean CommerceGrpcClientAdapter commerceGrpcClient;
+
+    private ActorContext techActor;
+
+    @BeforeEach
+    void setup() {
+        outboxEventRepository.deleteAll();
+        MarketplaceBookingTestFixtures.stubSavedAddressAndCoverage(householdVerificationClient, providerGrpcClient);
+        techActor = new ActorContext(
+                "tech-rec-1", AccessMode.PERSONAL, null,
+                Set.of(RbacConstants.ROLE_TECHNICIAN), Set.of(), Set.of(), Set.of());
+    }
+
+    private BookingEntity saveActiveBooking(UUID deviceId) {
+        return bookingRepository.saveAndFlush(BookingEntity.builder()
+                .id(UUID.randomUUID())
+                .requesterProfileId("cust-rec-1")
+                .serviceId(UUID.randomUUID())
+                .serviceName("Thay bo mạch")
+                .deviceId(deviceId)
+                .providerId(UUID.randomUUID())
+                .assignedTechnicianProfileId("tech-rec-1")
+                .preferredStart(Instant.now().plus(1, ChronoUnit.HOURS))
+                .preferredEnd(Instant.now().plus(3, ChronoUnit.HOURS))
+                .address("123 Nguyễn Trãi")
+                .status(BookingStatus.IN_PROGRESS.name())
+                .allocationStatus("ALLOCATED")
+                .quotedPrice(450_000L)
+                .createdAt(Instant.now())
+                .updatedAt(Instant.now())
+                .build());
+    }
+
+    @Test
+    void recordPartsUsageUsesDeterministicOperationIdAndCompensatesTimeoutAndCommitRollback() {
+        UUID deviceId = UUID.randomUUID();
+        UUID orderLineId = UUID.randomUUID();
+        BookingEntity booking = saveActiveBooking(deviceId);
+        String idemKey = "parts-timeout-retry-key-0001";
+
+        // 1. Commerce commits claim internally, then gRPC times out -> immediate release + outbox backup queued if not found
+        when(commerceGrpcClient.claimPartsOrderLine(
+                eq(orderLineId), eq("cust-rec-1"), eq(deviceId), eq(1), eq(booking.getId()), anyString()))
+                .thenThrow(new StatusRuntimeException(Status.DEADLINE_EXCEEDED));
+        when(commerceGrpcClient.releasePartsOrderLine(eq(orderLineId), anyString(), eq("BOOKING_TX_FAILED")))
+                .thenReturn(ReleasePartsOrderLineResponse.newBuilder().setReleased(false).setReason("not found").build());
+
+        assertThatThrownBy(() -> partsService.recordPartsUsage(
+                techActor, booking.getId(),
+                RecordPartsUsageRequest.builder()
+                        .orderLineId(orderLineId).partName("Bo mạch").partCode("PCB-1")
+                        .quantity(1).partSource("PROVIDER_SUPPLIER").unitPrice(200_000L)
+                        .partsWarrantyStatus("NONE").build(),
+                idemKey))
+                .isInstanceOf(StatusRuntimeException.class);
+
+        ArgumentCaptor<String> opCaptor = ArgumentCaptor.forClass(String.class);
+        verify(commerceGrpcClient).claimPartsOrderLine(
+                eq(orderLineId), eq("cust-rec-1"), eq(deviceId), eq(1), eq(booking.getId()), opCaptor.capture());
+        String firstOpId = opCaptor.getValue();
+        verify(commerceGrpcClient).releasePartsOrderLine(eq(orderLineId), eq(firstOpId), eq("BOOKING_TX_FAILED"));
+        assertThat(outboxEventRepository.findAll())
+                .anySatisfy(e -> {
+                    assertThat(e.getEventType()).isEqualTo(DomainEventContracts.BOOKING_PARTS_CLAIM_RELEASE_RETRY);
+                    assertThat(e.getStatus()).isEqualTo(EntityStatus.PENDING.name());
+                    assertThat(e.getPayloadJson()).contains(firstOpId);
+                });
+
+        // 2. Retry with the same Idempotency-Key sends the exact same deterministic claimOperationId
+        outboxEventRepository.deleteAll();
+        when(commerceGrpcClient.claimPartsOrderLine(
+                eq(orderLineId), eq("cust-rec-1"), eq(deviceId), eq(1), eq(booking.getId()), anyString()))
+                .thenReturn(ClaimPartsOrderLineResponse.newBuilder()
+                        .setClaimed(true).setProductName("Bo mạch").setProductSku("PCB-1").setRemainingQuantity(0).build());
+
+        // Simulate post-method transaction rollback at commit boundary (method returns normally, TX rolls back)
+        TransactionTemplate outerTx = new TransactionTemplate(transactionManager);
+        outerTx.executeWithoutResult(status -> {
+            partsService.recordPartsUsage(
+                    techActor, booking.getId(),
+                    RecordPartsUsageRequest.builder()
+                            .orderLineId(orderLineId).partName("Bo mạch").partCode("PCB-1")
+                            .quantity(1).partSource("PROVIDER_SUPPLIER").unitPrice(200_000L)
+                            .partsWarrantyStatus("NONE").build(),
+                    idemKey);
+            status.setRollbackOnly();
+        });
+
+        verify(commerceGrpcClient, times(2)).claimPartsOrderLine(
+                eq(orderLineId), eq("cust-rec-1"), eq(deviceId), eq(1), eq(booking.getId()), eq(firstOpId));
+        verify(commerceGrpcClient, times(2)).releasePartsOrderLine(eq(orderLineId), eq(firstOpId), eq("BOOKING_TX_FAILED"));
+        assertThat(partsUsageRepository.findByBookingIdAndIdempotencyKey(booking.getId(), idemKey)).isEmpty();
+    }
+
+    @Test
+    void outboxRelaySkipsReleaseRetryWhenRetryCommittedClaimAndPublishesWhenUncommitted() {
+        UUID deviceId = UUID.randomUUID();
+        UUID committedLine = UUID.randomUUID();
+        BookingEntity booking = saveActiveBooking(deviceId);
+        String idemKey = "parts-retry-wins-key-0002";
+
+        // Attempt 1 claim succeeds, Booking commit fails AND immediate release fails -> outbox row saved
+        when(commerceGrpcClient.claimPartsOrderLine(
+                eq(committedLine), eq("cust-rec-1"), eq(deviceId), eq(1), eq(booking.getId()), anyString()))
+                .thenReturn(ClaimPartsOrderLineResponse.newBuilder()
+                        .setClaimed(true).setProductName("Quạt dàn lạnh").setProductSku("FAN-2").setRemainingQuantity(1).build());
+        when(commerceGrpcClient.releasePartsOrderLine(eq(committedLine), anyString(), eq("BOOKING_TX_FAILED")))
+                .thenThrow(new StatusRuntimeException(Status.UNAVAILABLE));
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            partsService.recordPartsUsage(
+                    techActor, booking.getId(),
+                    RecordPartsUsageRequest.builder()
+                            .orderLineId(committedLine).partName("Quạt").partCode("FAN-2")
+                            .quantity(1).partSource("PROVIDER_SUPPLIER").unitPrice(120_000L)
+                            .partsWarrantyStatus("NONE").build(),
+                    idemKey);
+            status.setRollbackOnly();
+        });
+
+        assertThat(outboxEventRepository.findByStatusOrderByCreatedAtAsc(EntityStatus.PENDING.name())).hasSize(1);
+
+        // Retry with same Idempotency-Key now commits cleanly
+        var saved = partsService.recordPartsUsage(
+                techActor, booking.getId(),
+                RecordPartsUsageRequest.builder()
+                        .orderLineId(committedLine).partName("Quạt").partCode("FAN-2")
+                        .quantity(1).partSource("PROVIDER_SUPPLIER").unitPrice(120_000L)
+                        .partsWarrantyStatus("NONE").build(),
+                idemKey);
+        assertThat(partsUsageRepository.findById(saved.id()).orElseThrow().getClaimOperationId()).isNotBlank();
+
+        // Relay worker sees claimOperationId already committed in Booking DB -> marks PUBLISHED without messaging RabbitMQ
+        RabbitTemplate rabbitMock = mock(RabbitTemplate.class);
+        BookingOutboxRelayWorker worker = new BookingOutboxRelayWorker(
+                outboxEventRepository, rabbitMock, providerGrpcClient, objectMapper,
+                partsUsageRepository, workUpdateRepository);
+        worker.relayPendingEvents();
+
+        verify(rabbitMock, never()).convertAndSend(anyString(), eq(DomainEventContracts.BOOKING_PARTS_CLAIM_RELEASE_RETRY), anyString());
+        assertThat(outboxEventRepository.findByStatusOrderByCreatedAtAsc(EntityStatus.PENDING.name())).isEmpty();
+    }
+
+    @Test
+    void appendWorkUpdateMaintainsStableOperationIdAcrossRetriesAndRecoversOnRollback() {
+        UUID deviceId = UUID.randomUUID();
+        UUID orderLineId = UUID.randomUUID();
+        BookingEntity booking = saveActiveBooking(deviceId);
+        String etag = EtagSupport.format(booking.getVersion());
+
+        when(commerceGrpcClient.claimPartsOrderLine(
+                eq(orderLineId), eq("cust-rec-1"), eq(deviceId), eq(1), eq(booking.getId()), anyString()))
+                .thenThrow(new StatusRuntimeException(Status.UNAVAILABLE));
+        when(commerceGrpcClient.releasePartsOrderLine(eq(orderLineId), anyString(), eq("WORK_UPDATE_TX_FAILED")))
+                .thenThrow(new StatusRuntimeException(Status.UNAVAILABLE));
+
+        assertThatThrownBy(() -> lifecycleService.appendWorkUpdate(
+                techActor, booking.getId(), etag,
+                CreateWorkUpdateRequest.builder()
+                        .kind("NOTE").note("Lắp cảm biến").partSource("HOMECARE_ORDER").partOrderLineId(orderLineId).build(),
+                "wu-retry-idem-key-0001"))
+                .isInstanceOf(StatusRuntimeException.class);
+
+        ArgumentCaptor<String> opCaptor = ArgumentCaptor.forClass(String.class);
+        verify(commerceGrpcClient).claimPartsOrderLine(
+                eq(orderLineId), eq("cust-rec-1"), eq(deviceId), eq(1), eq(booking.getId()), opCaptor.capture());
+        String stableOpId = opCaptor.getValue();
+
+        // Second attempt with same Idempotency-Key (or same version fallback) sends exact same claimOperationId
+        when(commerceGrpcClient.claimPartsOrderLine(
+                eq(orderLineId), eq("cust-rec-1"), eq(deviceId), eq(1), eq(booking.getId()), anyString()))
+                .thenReturn(ClaimPartsOrderLineResponse.newBuilder()
+                        .setClaimed(true).setProductName("Cảm biến").setRemainingQuantity(0).build());
+
+        lifecycleService.appendWorkUpdate(
+                techActor, booking.getId(), etag,
+                CreateWorkUpdateRequest.builder()
+                        .kind("NOTE").note("Lắp cảm biến").partSource("HOMECARE_ORDER").partOrderLineId(orderLineId).build(),
+                "wu-retry-idem-key-0001");
+
+        verify(commerceGrpcClient, times(2)).claimPartsOrderLine(
+                eq(orderLineId), eq("cust-rec-1"), eq(deviceId), anyInt(), eq(booking.getId()), eq(stableOpId));
+        assertThat(workUpdateRepository.existsByClaimOperationId(stableOpId)).isTrue();
+    }
+}

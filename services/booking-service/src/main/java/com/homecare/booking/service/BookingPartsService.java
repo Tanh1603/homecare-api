@@ -1,5 +1,6 @@
 package com.homecare.booking.service;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
@@ -7,12 +8,19 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.homecare.booking.client.CommerceGrpcClientAdapter;
+import com.homecare.commerce.v1.ClaimPartsOrderLineResponse;
 import com.homecare.booking.dto.PartsDtos.CreatePartsRequest;
 import com.homecare.booking.dto.PartsDtos.PartsRequestResponse;
 import com.homecare.booking.dto.PartsDtos.PartsUsageResponse;
@@ -67,6 +75,7 @@ public class BookingPartsService {
     private final BookingAccessPolicy accessPolicy;
     private final BookingLifecycleService lifecycleService;
     private final ObjectProvider<CommerceGrpcClientAdapter> commerceGrpcClientProvider;
+    private final PlatformTransactionManager transactionManager;
     private final ObjectMapper objectMapper;
 
     @Transactional
@@ -316,32 +325,27 @@ public class BookingPartsService {
         long unitPrice = "CUSTOMER_SUPPLIED".equals(source) ? 0L : (request.unitPrice() != null ? request.unitPrice() : 0L);
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         UUID usageId = UUID.randomUUID();
-        String claimOperationId = "pu:" + usageId;
+        String claimOperationId = request.orderLineId() != null
+                ? derivePartsClaimOperationId("pu", bookingId, normalizedIdem)
+                : null;
         String resolvedPartName = request.partName().trim();
         String resolvedPartCode = trimOrNull(request.partCode());
         boolean commerceClaimed = false;
 
         if (request.orderLineId() != null) {
-            CommerceGrpcClientAdapter commerceClient = commerceGrpcClientProvider != null
-                    ? commerceGrpcClientProvider.getIfAvailable()
-                    : null;
-            if (commerceClient == null) {
-                throw new DomainException(CommonErrorCode.INTERNAL_ERROR,
-                        "Commerce verification client unavailable.");
-            }
-            var claim = commerceClient.claimPartsOrderLine(
+            var claim = claimPartsWithRollbackCompensation(
+                    commerceGrpcClientProvider,
+                    outboxRepository,
+                    transactionManager,
+                    objectMapper,
+                    bookingId,
                     request.orderLineId(),
                     booking.getRequesterProfileId(),
                     booking.getDeviceId(),
                     request.quantity(),
-                    bookingId,
-                    claimOperationId);
-            if (!claim.getClaimed()) {
-                throw new DomainException(CommonErrorCode.CONFLICT,
-                        claim.getReason().isBlank()
-                                ? "Order line cannot be attributed to this parts usage."
-                                : claim.getReason());
-            }
+                    claimOperationId,
+                    "BOOKING_TX_FAILED",
+                    "Order line cannot be attributed to this parts usage.");
             commerceClaimed = true;
             if (!claim.getProductName().isBlank()) {
                 resolvedPartName = claim.getProductName();
@@ -369,6 +373,7 @@ public class BookingPartsService {
                     .evidenceRef(evidenceRef)
                     .purchaseProofRef(trimOrNull(request.purchaseProofRef()))
                     .idempotencyKey(normalizedIdem)
+                    .claimOperationId(claimOperationId)
                     .recordedByProfileId(actor.userId())
                     .createdAt(now)
                     .build());
@@ -379,26 +384,193 @@ public class BookingPartsService {
             }
             return toUsageResponse(saved);
         } catch (RuntimeException ex) {
-            if (commerceClaimed) {
-                safeReleasePartsOrderLine(request.orderLineId(), claimOperationId, "BOOKING_TX_FAILED");
+            if (commerceClaimed && !TransactionSynchronizationManager.isSynchronizationActive()) {
+                compensatePartsClaimRelease(
+                        commerceGrpcClientProvider,
+                        outboxRepository,
+                        transactionManager,
+                        objectMapper,
+                        bookingId,
+                        request.orderLineId(),
+                        claimOperationId,
+                        false,
+                        "BOOKING_TX_FAILED");
             }
             throw ex;
         }
     }
 
-    private void safeReleasePartsOrderLine(UUID orderLineId, String claimOperationId, String reason) {
-        if (orderLineId == null || claimOperationId == null || commerceGrpcClientProvider == null) {
-            return;
+    static String derivePartsClaimOperationId(String prefix, UUID bookingId, String stableKey) {
+        if (stableKey != null && !stableKey.isBlank()) {
+            UUID derived = UUID.nameUUIDFromBytes(
+                    (prefix + ":" + bookingId + ":" + stableKey.trim()).getBytes(StandardCharsets.UTF_8));
+            return prefix + ":" + derived;
         }
-        CommerceGrpcClientAdapter commerceClient = commerceGrpcClientProvider.getIfAvailable();
+        return prefix + ":" + UUID.randomUUID();
+    }
+
+    static ClaimPartsOrderLineResponse claimPartsWithRollbackCompensation(
+            ObjectProvider<CommerceGrpcClientAdapter> commerceGrpcClientProvider,
+            BookingOutboxEventRepository outboxRepository,
+            PlatformTransactionManager transactionManager,
+            ObjectMapper objectMapper,
+            UUID bookingId,
+            UUID orderLineId,
+            String customerProfileId,
+            UUID targetDeviceId,
+            int quantity,
+            String claimOperationId,
+            String failureReason,
+            String conflictFallbackMessage) {
+        CommerceGrpcClientAdapter commerceClient = commerceGrpcClientProvider != null
+                ? commerceGrpcClientProvider.getIfAvailable()
+                : null;
         if (commerceClient == null) {
+            throw new DomainException(CommonErrorCode.INTERNAL_ERROR,
+                    "Commerce verification client unavailable.");
+        }
+        AtomicBoolean ambiguousClaimFailure = new AtomicBoolean(false);
+        AtomicBoolean needsRelease = new AtomicBoolean(false);
+        AtomicBoolean syncRegistered = new AtomicBoolean(false);
+
+        Runnable compensate = () -> compensatePartsClaimRelease(
+                commerceGrpcClientProvider,
+                outboxRepository,
+                transactionManager,
+                objectMapper,
+                bookingId,
+                orderLineId,
+                claimOperationId,
+                ambiguousClaimFailure.get(),
+                failureReason);
+
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            syncRegistered.set(true);
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCompletion(int status) {
+                    if (status != STATUS_COMMITTED && needsRelease.get()) {
+                        compensate.run();
+                    }
+                }
+            });
+        }
+
+        final ClaimPartsOrderLineResponse claim;
+        try {
+            claim = commerceClient.claimPartsOrderLine(
+                    orderLineId,
+                    customerProfileId,
+                    targetDeviceId,
+                    quantity,
+                    bookingId,
+                    claimOperationId);
+        } catch (RuntimeException ex) {
+            // Timeout or transport interruption may occur after Commerce committed the claim.
+            ambiguousClaimFailure.set(true);
+            needsRelease.set(true);
+            if (!syncRegistered.get()) {
+                compensate.run();
+            }
+            throw ex;
+        }
+
+        if (!claim.getClaimed()) {
+            throw new DomainException(CommonErrorCode.CONFLICT,
+                    claim.getReason().isBlank() ? conflictFallbackMessage : claim.getReason());
+        }
+        needsRelease.set(true);
+        return claim;
+    }
+
+    static void compensatePartsClaimRelease(
+            ObjectProvider<CommerceGrpcClientAdapter> commerceGrpcClientProvider,
+            BookingOutboxEventRepository outboxRepository,
+            PlatformTransactionManager transactionManager,
+            ObjectMapper objectMapper,
+            UUID bookingId,
+            UUID orderLineId,
+            String claimOperationId,
+            boolean queueOnNotFound,
+            String reason) {
+        if (orderLineId == null || claimOperationId == null) {
             return;
         }
-        try {
-            commerceClient.releasePartsOrderLine(orderLineId, claimOperationId, reason);
-        } catch (Exception releaseEx) {
-            log.warn("ReleasePartsOrderLine failed for line {} op {}: {}",
-                    orderLineId, claimOperationId, releaseEx.getMessage());
+        boolean shouldQueueRetry = false;
+        CommerceGrpcClientAdapter commerceClient = commerceGrpcClientProvider != null
+                ? commerceGrpcClientProvider.getIfAvailable()
+                : null;
+        if (commerceClient == null) {
+            shouldQueueRetry = true;
+        } else {
+            try {
+                var released = commerceClient.releasePartsOrderLine(orderLineId, claimOperationId, reason);
+                if (!released.getReleased() && queueOnNotFound) {
+                    // Slow Commerce commit may finish slightly after immediate rollback compensation probed it.
+                    shouldQueueRetry = true;
+                }
+            } catch (Exception releaseEx) {
+                log.warn("ReleasePartsOrderLine failed for line {} op {} — queuing outbox recovery: {}",
+                        orderLineId, claimOperationId, releaseEx.getMessage());
+                shouldQueueRetry = true;
+            }
+        }
+        if (shouldQueueRetry) {
+            enqueuePartsReleaseRecovery(
+                    outboxRepository, transactionManager, objectMapper,
+                    bookingId, orderLineId, claimOperationId, reason);
+        }
+    }
+
+    private static void enqueuePartsReleaseRecovery(
+            BookingOutboxEventRepository outboxRepository,
+            PlatformTransactionManager transactionManager,
+            ObjectMapper objectMapper,
+            UUID bookingId,
+            UUID orderLineId,
+            String claimOperationId,
+            String reason) {
+        if (outboxRepository == null || objectMapper == null) {
+            return;
+        }
+        Runnable saveTask = () -> {
+            UUID eventId = UUID.randomUUID();
+            Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+            Map<String, Object> envelope = new LinkedHashMap<>();
+            envelope.put(DomainEventContracts.FIELD_EVENT_ID, eventId.toString());
+            envelope.put(DomainEventContracts.FIELD_EVENT_TYPE, DomainEventContracts.BOOKING_PARTS_CLAIM_RELEASE_RETRY);
+            envelope.put(DomainEventContracts.FIELD_OCCURRED_AT, now.toString());
+            envelope.put(DomainEventContracts.FIELD_PRODUCER, "booking-service");
+            envelope.put(DomainEventContracts.FIELD_DATA, Map.of(
+                    "bookingId", bookingId.toString(),
+                    "orderLineId", orderLineId.toString(),
+                    "claimOperationId", claimOperationId,
+                    "reason", reason != null ? reason : "BOOKING_TX_FAILED"));
+            String payload;
+            try {
+                payload = objectMapper.writeValueAsString(envelope);
+            } catch (Exception ex) {
+                throw new IllegalStateException("Failed to serialize parts claim release recovery payload", ex);
+            }
+            outboxRepository.saveAndFlush(BookingOutboxEventEntity.builder()
+                    .id(eventId)
+                    .aggregateType("BOOKING")
+                    .aggregateId(bookingId)
+                    .eventType(DomainEventContracts.BOOKING_PARTS_CLAIM_RELEASE_RETRY)
+                    .routingKey(DomainEventContracts.BOOKING_PARTS_CLAIM_RELEASE_RETRY)
+                    .payloadJson(payload)
+                    .status(EntityStatus.PENDING.name())
+                    .retryCount(0)
+                    .nextAttemptAt(now)
+                    .createdAt(now)
+                    .build());
+        };
+        if (transactionManager != null) {
+            TransactionTemplate retryTx = new TransactionTemplate(transactionManager);
+            retryTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            retryTx.executeWithoutResult(status -> saveTask.run());
+        } else {
+            saveTask.run();
         }
     }
 
