@@ -1908,7 +1908,8 @@ public class CommerceDomainService {
                 o.isInstallConsentAccepted(),
                 installSnap != null && installSnap.isProductReady(),
                 installSnap != null ? installSnap.getEntitlementStatus() : null,
-                installSnap != null ? installSnap.getInstallationBookingId() : null);
+                installSnap != null ? installSnap.getInstallationBookingId() : null,
+                installSnap != null ? installSnap.getOrderLineId() : null);
     }
 
     private PaymentAttemptResponse toPaymentAttemptResponse(PaymentAttemptEntity a) {
