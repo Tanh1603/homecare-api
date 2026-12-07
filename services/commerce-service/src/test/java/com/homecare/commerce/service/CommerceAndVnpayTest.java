@@ -36,6 +36,7 @@ import com.homecare.common.domain.EntityStatus;
 import com.homecare.common.event.DomainEventContracts;
 import com.homecare.common.security.AccessMode;
 import com.homecare.common.security.ActorContext;
+import com.homecare.common.security.OrgRolePermissionMapper;
 import com.homecare.common.security.RbacConstants;
 import com.homecare.common.web.EtagSupport;
 import java.time.Instant;
@@ -179,7 +180,10 @@ class CommerceAndVnpayTest {
                                 CommerceDataInitializer.PRODUCT_AC_FILTER_ID, 1, targetDeviceId, null, true)),
                         "100 Nguyễn Thị Minh Khai, Q3"));
         payOrderViaVnpay("buyer-delivery-link", order.id());
-        service.fulfillOrderLine("demo-organization", order.id(), order.lines().getFirst().id());
+        service.fulfillOrderLine(
+                orgOwnerActor("demo-organization", CommerceDataInitializer.MERCHANT_1_ID),
+                order.id(),
+                order.lines().getFirst().id());
 
         CommerceOutboxEventEntity delivered = outboxEventRepository.findAll().stream()
                 .filter(event -> order.id().equals(event.getAggregateId())
@@ -248,7 +252,7 @@ class CommerceAndVnpayTest {
         Map<String, String> ipnResult = service.handleVnpayIpn(ipnParams);
         assertThat(ipnResult.get("RspCode")).isEqualTo("00");
 
-        OrderResponse paidOrder = service.getOrder("buyer-1", order.id());
+        OrderResponse paidOrder = service.getOrderForPortal(personalActor("buyer-1"), order.id());
         assertThat(paidOrder.paymentStatus()).isEqualTo("PAID");
         assertThat(paidOrder.status()).isEqualTo("CONFIRMED");
 
@@ -257,7 +261,7 @@ class CommerceAndVnpayTest {
         assertThat(outboxEventRepository.findAll()).isNotEmpty();
 
         OrderResponse delivered = service.fulfillOrderLine(
-                "admin-1", order.id(), paidOrder.lines().getFirst().id());
+                adminActor("admin-1"), order.id(), paidOrder.lines().getFirst().id());
         assertThat(delivered.status()).isEqualTo("DELIVERED");
         assertThat(service.verifyOrderLineReviewEligibility(
                 paidOrder.lines().getFirst().id(), "buyer-1").eligible()).isTrue();
@@ -287,7 +291,8 @@ class CommerceAndVnpayTest {
                 .extracting("errorCode")
                 .isEqualTo("ORDER_LINE_NOT_DELIVERED");
 
-        assertThatThrownBy(() -> service.fulfillOrderLine("demo-organization", order.id(), lineId))
+        ActorContext merchantOwner = orgOwnerActor("demo-organization", CommerceDataInitializer.MERCHANT_1_ID);
+        assertThatThrownBy(() -> service.fulfillOrderLine(merchantOwner, order.id(), lineId))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo("ORDER_INVALID_STATE");
@@ -301,8 +306,8 @@ class CommerceAndVnpayTest {
         ipnParams.put("vnp_SecureHash", vnpayStrategy.signParamsForTest(ipnParams));
         assertThat(service.handleVnpayIpn(ipnParams).get("RspCode")).isEqualTo("00");
 
-        service.fulfillOrderLine("demo-organization", order.id(), lineId);
-        assertThatThrownBy(() -> service.fulfillOrderLine("demo-organization", order.id(), lineId))
+        service.fulfillOrderLine(merchantOwner, order.id(), lineId);
+        assertThatThrownBy(() -> service.fulfillOrderLine(merchantOwner, order.id(), lineId))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo("ORDER_INVALID_STATE");
@@ -339,7 +344,7 @@ class CommerceAndVnpayTest {
         assertThat(returnRequestRepository.backfillNullVersions()).isEqualTo(1);
 
         OrderReturnResponse approved = service.resolveOrderReturnRequest(
-                "demo-organization",
+                merchantOwner,
                 order.id(),
                 createdReturn.id(),
                 new ResolveOrderReturnRequest("APPROVE", "Cửa hàng đồng ý hoàn tiền 100% và nhận lại bộ ốc vít"));
@@ -348,7 +353,7 @@ class CommerceAndVnpayTest {
         ProductResponse afterRefund = service.getProduct(CommerceDataInitializer.PRODUCT_WRENCH_SCREW_KIT_ID);
         assertThat(afterRefund.availableQty()).isEqualTo(initialStock);
         assertThatThrownBy(() -> service.resolveOrderReturnRequest(
-                "demo-organization",
+                merchantOwner,
                 order.id(),
                 createdReturn.id(),
                 new ResolveOrderReturnRequest("APPROVE", "Retry must not restock twice")))
@@ -358,9 +363,9 @@ class CommerceAndVnpayTest {
         assertThat(service.getProduct(CommerceDataInitializer.PRODUCT_WRENCH_SCREW_KIT_ID).availableQty())
                 .isEqualTo(initialStock);
 
-        OrderResponse updatedOrder = service.getOrder("buyer-return-1", order.id());
+        OrderResponse updatedOrder = service.getOrderForPortal(personalActor("buyer-return-1"), order.id());
         assertThat(updatedOrder.lines().getFirst().fulfillmentStatus()).isEqualTo("RETURNED");
-        assertThatThrownBy(() -> service.fulfillOrderLine("demo-organization", order.id(), lineId))
+        assertThatThrownBy(() -> service.fulfillOrderLine(merchantOwner, order.id(), lineId))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo("ORDER_INVALID_STATE");
@@ -395,13 +400,18 @@ class CommerceAndVnpayTest {
                         List.of(new OrderLineRequest(CommerceDataInitializer.PRODUCT_WRENCH_SCREW_KIT_ID, 1)),
                         "123 Nguyễn Huệ, Q1"));
 
-        assertThatThrownBy(() -> service.listOrderReturns("stranger-user", false, order.id()))
+        assertThatThrownBy(() -> service.listOrderReturnsPage(personalActor("stranger-user"), order.id(), 1, 20))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("RESOURCE_FORBIDDEN");
+        assertThatThrownBy(() -> service.listOrderReturnsPage(
+                orgOwnerActor("other-merchant-user", CommerceDataInitializer.MERCHANT_2_ID), order.id(), 1, 20))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo("RESOURCE_FORBIDDEN");
 
-        assertThat(service.listOrderReturns("buyer-owner-xyz", false, order.id())).isEmpty();
-        assertThat(service.listOrderReturns("admin-user", true, order.id())).isEmpty();
+        assertThat(service.listOrderReturnsPage(personalActor("buyer-owner-xyz"), order.id(), 1, 20).items()).isEmpty();
+        assertThat(service.listOrderReturnsPage(adminActor("admin-user"), order.id(), 1, 20).items()).isEmpty();
     }
 
     @Test
@@ -435,7 +445,8 @@ class CommerceAndVnpayTest {
         badAmount.put("vnp_TmnCode", "HOMECARE01");
         badAmount.put("vnp_SecureHash", vnpayStrategy.signParamsForTest(badAmount));
         assertThat(service.handleVnpayIpn(badAmount).get("RspCode")).isEqualTo("04");
-        assertThat(service.getOrder("buyer-sec-1", order.id()).status()).isEqualTo("AWAITING_PAYMENT");
+        assertThat(service.getOrderForPortal(personalActor("buyer-sec-1"), order.id()).status())
+                .isEqualTo("AWAITING_PAYMENT");
 
         // Non-00 IPN fails only the attempt and keeps the order AWAITING_PAYMENT for retry
         Map<String, String> failedIpn = new HashMap<>();
@@ -445,7 +456,8 @@ class CommerceAndVnpayTest {
         failedIpn.put("vnp_TmnCode", "HOMECARE01");
         failedIpn.put("vnp_SecureHash", vnpayStrategy.signParamsForTest(failedIpn));
         assertThat(service.handleVnpayIpn(failedIpn).get("RspCode")).isEqualTo("00");
-        assertThat(service.getOrder("buyer-sec-1", order.id()).status()).isEqualTo("AWAITING_PAYMENT");
+        assertThat(service.getOrderForPortal(personalActor("buyer-sec-1"), order.id()).status())
+                .isEqualTo("AWAITING_PAYMENT");
 
         PaymentAttemptResponse retryAttempt = service.createPaymentAttempt("buyer-sec-1", order.id());
         Map<String, String> retrySuccessIpn = new HashMap<>();
@@ -455,20 +467,49 @@ class CommerceAndVnpayTest {
         retrySuccessIpn.put("vnp_TmnCode", "HOMECARE01");
         retrySuccessIpn.put("vnp_SecureHash", vnpayStrategy.signParamsForTest(retrySuccessIpn));
         assertThat(service.handleVnpayIpn(retrySuccessIpn).get("RspCode")).isEqualTo("00");
-        assertThat(service.getOrder("buyer-sec-1", order.id()).status()).isEqualTo("CONFIRMED");
+        assertThat(service.getOrderForPortal(personalActor("buyer-sec-1"), order.id()).status())
+                .isEqualTo("CONFIRMED");
 
-        assertThatThrownBy(() -> service.ordersPage(
-                "stranger-org-user", CommerceDataInitializer.MERCHANT_1_ID, false, true, null, null, null, 1, 20))
+        ActorContext unknownOrgActor = orgOwnerActor("stranger-org-user", UUID.randomUUID());
+        assertThatThrownBy(() -> service.ordersPage(unknownOrgActor, null, null, null, 1, 20))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("RESOURCE_FORBIDDEN");
+
+        ActorContext techWithoutReadPerm = new ActorContext(
+                "tech-user",
+                AccessMode.ORGANIZATION,
+                CommerceDataInitializer.MERCHANT_1_ID,
+                Set.of(RbacConstants.ROLE_ORGANIZATION),
+                Set.of(),
+                Set.of(RbacConstants.ORG_ROLE_TECHNICIAN),
+                OrgRolePermissionMapper.permissionsFor(RbacConstants.ORG_ROLE_TECHNICIAN));
+        assertThatThrownBy(() -> service.ordersPage(techWithoutReadPerm, null, null, null, 1, 20))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("RESOURCE_FORBIDDEN");
+
+        ActorContext otherMerchantActor = orgOwnerActor("other-org-user", CommerceDataInitializer.MERCHANT_2_ID);
+        assertThatThrownBy(() -> service.fulfillOrderLine(
+                otherMerchantActor,
+                order.id(),
+                order.lines().getFirst().id()))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo("RESOURCE_FORBIDDEN");
 
         assertThatThrownBy(() -> service.fulfillOrderLine(
-                "stranger-org-user",
+                personalActor("stranger-org-user"),
                 order.id(),
-                order.lines().getFirst().id(),
-                CommerceDataInitializer.MERCHANT_1_ID,
-                false))
+                order.lines().getFirst().id()))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("RESOURCE_FORBIDDEN");
+
+        assertThatThrownBy(() -> service.fulfillOrderLine(
+                techWithoutReadPerm,
+                order.id(),
+                order.lines().getFirst().id()))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo("RESOURCE_FORBIDDEN");
@@ -571,7 +612,7 @@ class CommerceAndVnpayTest {
         assertThat(installSnap.isProviderConsentAccepted()).isTrue();
         assertThat(installSnap.getRefundableRemainingAmount()).isEqualTo(350_000L);
 
-        service.fulfillOrderLine("admin-1", order.id(), lineId);
+        service.fulfillOrderLine(adminActor("admin-1"), order.id(), lineId);
         var readySnap = componentSnapshotRepository.findByOrderLineIdAndComponentType(lineId, "INSTALLATION")
                 .orElseThrow();
         assertThat(readySnap.isProductReady()).isTrue();
@@ -617,7 +658,7 @@ class CommerceAndVnpayTest {
         assertThat(beforeDeliveryClaim.reason()).contains("delivered");
 
         // After delivery -> claim succeeds (even with 0 VND fee), duplicate fails, release restores ACTIVE
-        service.fulfillOrderLine("admin-1", zeroOrder.id(), zeroLineId);
+        service.fulfillOrderLine(adminActor("admin-1"), zeroOrder.id(), zeroLineId);
         var firstClaim = service.claimInstallationEntitlement(
                 zeroLineId, "buyer-install-2", booking1, providerId, freeOfferingId);
         assertThat(firstClaim.claimed()).isTrue();
@@ -709,8 +750,8 @@ class CommerceAndVnpayTest {
                 admin, order.id(), ret.id(), new ResolveOrderReturnRequest("APPROVE", "OK"),
                 EtagSupport.format(ret.version()));
         assertThat(resolved.status()).isEqualTo("APPROVED_PENDING_MANUAL_REFUND");
-        assertThat(service.getOrder("buyer-partial-ret", order.id()).lines().getFirst().fulfillmentStatus())
-                .isEqualTo("PARTIALLY_RETURNED");
+        assertThat(service.getOrderForPortal(personalActor("buyer-partial-ret"), order.id())
+                .lines().getFirst().fulfillmentStatus()).isEqualTo("PARTIALLY_RETURNED");
 
         // Remaining 3rd unit can still be fulfilled after partial return approval!
         OrderResponse after3rdDelivery = service.fulfillOrderLine(
@@ -798,7 +839,7 @@ class CommerceAndVnpayTest {
         payOrderViaVnpay("buyer-multi-dev", order.id());
         UUID lineA = order.lines().stream().filter(l -> deviceA.equals(l.targetDeviceId())).findFirst().orElseThrow().id();
         assertThat(service.claimPartsOrderLine(lineA, "buyer-multi-dev", deviceA, 1, UUID.randomUUID()).claimed()).isFalse();
-        service.fulfillOrderLine("admin-1", order.id(), lineA);
+        service.fulfillOrderLine(adminActor("admin-1"), order.id(), lineA);
         assertThat(service.claimPartsOrderLine(lineA, "other-buyer", deviceA, 1, UUID.randomUUID()).claimed()).isFalse();
         assertThat(service.claimPartsOrderLine(lineA, "buyer-multi-dev", deviceB, 1, UUID.randomUUID()).claimed()).isFalse();
         assertThat(service.claimPartsOrderLine(lineA, "buyer-multi-dev", deviceA, 1, UUID.randomUUID()).claimed()).isTrue();
@@ -882,7 +923,7 @@ class CommerceAndVnpayTest {
                         "18 Võ Văn Tần", addrId, offeringId, addrId, null, providerId, true, "v0.2-d01", null));
         payOrderViaVnpay("buyer-mixed", order.id());
 
-        OrderResponse fetched = service.getOrder("buyer-mixed", order.id());
+        OrderResponse fetched = service.getOrderForPortal(personalActor("buyer-mixed"), order.id());
         assertThat(fetched.installOfferingId()).isEqualTo(offeringId);
         assertThat(fetched.installProviderId()).isEqualTo(providerId);
         assertThat(fetched.installAmount()).isEqualTo(400_000L);
@@ -892,8 +933,41 @@ class CommerceAndVnpayTest {
 
         UUID installLineId = fetched.lines().stream()
                 .filter(l -> installableId.equals(l.productId())).findFirst().orElseThrow().id();
-        service.fulfillOrderLine("admin-1", order.id(), installLineId);
-        OrderResponse afterDeliver = service.getOrder("buyer-mixed", order.id());
+        service.fulfillOrderLine(adminActor("admin-1"), order.id(), installLineId);
+        OrderResponse afterDeliver = service.getOrderForPortal(personalActor("buyer-mixed"), order.id());
         assertThat(afterDeliver.installProductReady()).isTrue();
+    }
+
+    private static ActorContext adminActor(String userId) {
+        return new ActorContext(
+                userId,
+                AccessMode.PERSONAL,
+                null,
+                Set.of(RbacConstants.ROLE_ADMIN),
+                Set.of(),
+                Set.of(),
+                Set.of());
+    }
+
+    private static ActorContext personalActor(String userId) {
+        return new ActorContext(
+                userId,
+                AccessMode.PERSONAL,
+                null,
+                Set.of(RbacConstants.ROLE_CUSTOMER),
+                Set.of(),
+                Set.of(),
+                Set.of());
+    }
+
+    private static ActorContext orgOwnerActor(String userId, UUID orgId) {
+        return new ActorContext(
+                userId,
+                AccessMode.ORGANIZATION,
+                orgId,
+                Set.of(RbacConstants.ROLE_ORGANIZATION),
+                Set.of(),
+                Set.of(RbacConstants.ORG_ROLE_OWNER),
+                OrgRolePermissionMapper.permissionsFor(RbacConstants.ORG_ROLE_OWNER));
     }
 }

@@ -23,6 +23,8 @@ import com.homecare.common.web.servlet.ServletApiResponseFactory;
 import com.homecare.provider.organization.dto.OrganizationDtos.OrganizationAppealResponse;
 import com.homecare.provider.organization.dto.OrganizationDtos.OrganizationResponse;
 import com.homecare.provider.organization.dto.OrganizationDtos.RejectOrganizationRequest;
+import com.homecare.provider.organization.dto.OrganizationDtos.ResolveAppealRequest;
+import com.homecare.provider.organization.dto.OrganizationDtos.SanctionOrganizationRequest;
 import com.homecare.provider.organization.entity.LegalEntityType;
 import com.homecare.provider.organization.entity.OrganizationAppealEntity;
 import com.homecare.provider.organization.entity.OrganizationStatus;
@@ -30,7 +32,6 @@ import com.homecare.provider.organization.service.OrganizationDomainService;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;
 
 @RestController
@@ -100,16 +101,6 @@ public class AdminOrganizationController {
         OrganizationResponse rejected = organizationService.rejectOrganization(id, request.reason(), adminId);
         return ResponseEntity.ok(responseFactory.ok(ApiMessages.REJECTED, rejected, httpRequest));
     }
-
-    public record SanctionOrganizationRequest(
-            @NotBlank String reason,
-            String evidenceRefs,
-            Boolean safetyInterventionFlag) {}
-
-    public record ResolveAppealRequest(
-            boolean approved,
-            String reviewNote,
-            OrganizationStatus targetStatus) {}
 
     @PostMapping("/{id}/suspend")
     public ResponseEntity<ApiResponse<OrganizationResponse>> suspendOrganization(

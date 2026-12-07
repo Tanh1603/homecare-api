@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -47,6 +48,9 @@ import com.homecare.commerce.repository.OrderLineRepository;
 import com.homecare.commerce.repository.ProductRepository;
 import com.homecare.common.domain.EntityStatus;
 import com.homecare.common.event.DomainEventContracts;
+import com.homecare.common.security.AccessMode;
+import com.homecare.common.security.ActorContext;
+import com.homecare.common.security.RbacConstants;
 import com.homecare.provider.v1.VerifyOfferingResponse;
 
 import tools.jackson.databind.ObjectMapper;
@@ -230,8 +234,10 @@ class CommerceV02MigrationAndBrokerPostgresRabbitIT {
 
         UUID installLineId = order.lines().stream().filter(l -> installableId.equals(l.productId())).findFirst().orElseThrow().id();
         UUID partLineId = order.lines().stream().filter(l -> partId.equals(l.productId())).findFirst().orElseThrow().id();
-        service.fulfillOrderLine("admin-it", order.id(), installLineId);
-        service.fulfillOrderLine("admin-it", order.id(), partLineId);
+        ActorContext adminActor = new ActorContext(
+                "admin-it", AccessMode.PERSONAL, null, Set.of(RbacConstants.ROLE_ADMIN), Set.of(), Set.of(), Set.of());
+        service.fulfillOrderLine(adminActor, order.id(), installLineId);
+        service.fulfillOrderLine(adminActor, order.id(), partLineId);
 
         // Concurrent installation claim race on PostgreSQL FOR UPDATE lock -> exactly 1 wins
         var pool = Executors.newFixedThreadPool(4);

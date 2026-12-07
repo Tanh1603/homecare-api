@@ -71,6 +71,22 @@ public final class OrganizationDtos {
             @Size(max = 1500) String description) {
     }
 
+    public record UpgradeLegalEntityRequest(
+            @NotNull LegalEntityType targetLegalEntityType,
+            @NotBlank String taxCode,
+            @NotBlank String identityEvidenceRefs) {
+    }
+
+    public record UpgradeOrganizationTypeRequest(
+            @NotNull OrganizationType targetType) {
+    }
+
+    public record SubmitAppealRequest(
+            @NotNull UUID enforcementId,
+            @NotBlank String appealReason,
+            String evidenceRefs) {
+    }
+
     public record OrganizationResponse(
             UUID id,
             String name,
@@ -249,6 +265,18 @@ public final class OrganizationDtos {
 
     public record RejectOrganizationRequest(
             @NotBlank String reason) {
+    }
+
+    public record SanctionOrganizationRequest(
+            @NotBlank String reason,
+            String evidenceRefs,
+            Boolean safetyInterventionFlag) {
+    }
+
+    public record ResolveAppealRequest(
+            boolean approved,
+            String reviewNote,
+            OrganizationStatus targetStatus) {
     }
 
     public record AdminUserResponse(

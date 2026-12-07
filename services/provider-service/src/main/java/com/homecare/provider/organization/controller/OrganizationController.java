@@ -35,11 +35,13 @@ import com.homecare.provider.organization.dto.OrganizationDtos.PresignEvidenceUp
 import com.homecare.provider.organization.dto.OrganizationDtos.PresignedEvidenceUploadResponse;
 import com.homecare.provider.organization.dto.OrganizationDtos.RegisterOrganizationRequest;
 import com.homecare.provider.organization.dto.OrganizationDtos.ResubmitOrganizationRequest;
+import com.homecare.provider.organization.dto.OrganizationDtos.SubmitAppealRequest;
 import com.homecare.provider.organization.dto.OrganizationDtos.UpdateMemberRoleRequest;
 import com.homecare.provider.organization.dto.OrganizationDtos.UpdateOrganizationRequest;
+import com.homecare.provider.organization.dto.OrganizationDtos.UpgradeLegalEntityRequest;
+import com.homecare.provider.organization.dto.OrganizationDtos.UpgradeOrganizationTypeRequest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.web.bind.annotation.RequestHeader;
-import com.homecare.provider.organization.entity.LegalEntityType;
 import com.homecare.provider.organization.entity.OrgRole;
 import com.homecare.provider.organization.entity.OrganizationAppealEntity;
 import com.homecare.provider.media.ProviderMediaAdapter;
@@ -51,7 +53,6 @@ import com.homecare.provider.organization.service.OrganizationEvidenceStorageSer
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import lombok.RequiredArgsConstructor;
 
 @RestController
@@ -137,14 +138,6 @@ public class OrganizationController {
                 .body(responseFactory.created(ApiMessages.CREATED, created, httpRequest));
     }
 
-    public record UpgradeLegalEntityRequest(
-            @NotNull LegalEntityType targetLegalEntityType,
-            @NotBlank String taxCode,
-            @NotBlank String identityEvidenceRefs) {}
-
-    public record UpgradeOrganizationTypeRequest(
-            @NotNull com.homecare.provider.organization.entity.OrganizationType targetType) {}
-
     @PostMapping("/{id}/upgrade-type")
     public ResponseEntity<ApiResponse<OrganizationResponse>> upgradeOrganizationType(
             @PathVariable UUID id,
@@ -200,11 +193,6 @@ public class OrganizationController {
                 .header(HttpHeaders.ETAG, EtagSupport.format(updated.version()))
                 .body(responseFactory.ok(ApiMessages.UPDATED, updated, httpRequest));
     }
-
-    public record SubmitAppealRequest(
-            @NotNull UUID enforcementId,
-            @NotBlank String appealReason,
-            String evidenceRefs) {}
 
     @PostMapping("/{id}/appeals")
     public ResponseEntity<ApiResponse<OrganizationAppealResponse>> submitAppeal(

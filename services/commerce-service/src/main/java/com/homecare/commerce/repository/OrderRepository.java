@@ -16,14 +16,6 @@ import org.springframework.data.jpa.repository.Query;
 import com.homecare.commerce.entity.OrderEntity;
 
 public interface OrderRepository extends JpaRepository<OrderEntity, UUID>, JpaSpecificationExecutor<OrderEntity> {
-    @Query("""
-            select o from OrderEntity o where (:buyer is null or o.buyerProfileId = :buyer)
-            and (:merchant is null or o.merchantId = :merchant)
-            and (:status is null or o.status = :status)
-            and (:q is null or lower(o.shippingAddress) like lower(concat('%', cast(:q as string), '%')))
-            """)
-    Page<OrderEntity> search(String buyer, UUID merchant, String status, String q, Pageable pageable);
-
     @Lock(PESSIMISTIC_WRITE)
     @Query("select o from OrderEntity o where o.id = :id")
     Optional<OrderEntity> lockById(UUID id);

@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import org.hamcrest.Matchers;
@@ -40,6 +41,10 @@ import com.homecare.commerce.repository.CommerceOutboxEventRepository;
 import com.homecare.commerce.repository.OrderRepository;
 import com.homecare.commerce.repository.ProductRepository;
 import com.homecare.common.event.DomainEventContracts;
+import com.homecare.common.security.AccessMode;
+import com.homecare.common.security.ActorContext;
+import com.homecare.common.security.OrgRolePermissionMapper;
+import com.homecare.common.security.RbacConstants;
 import com.homecare.common.security.VerifiedMembership;
 import com.homecare.provider.v1.ProviderAllocationServiceGrpc.ProviderAllocationServiceBlockingStub;
 
@@ -192,7 +197,7 @@ class CommercePortalTest {
         params.put("vnp_TmnCode", "HOMECARE01");
         params.put("vnp_SecureHash", vnpay.signParamsForTest(params));
         assertThat(service.handleVnpayIpn(params).get("RspCode")).isEqualTo("02");
-        assertThat(service.getOrder(user, order.id()).status()).isEqualTo("CANCELLED");
+        assertThat(service.getOrderForPortal(personalActor(user), order.id()).status()).isEqualTo("CANCELLED");
         assertThat(service.getProduct(product).availableQty()).isEqualTo(initial);
     }
 
@@ -497,7 +502,6 @@ class CommercePortalTest {
         String ownerUser = "m2-no-infer-" + UUID.randomUUID();
         Mockito.when(membership.verify(merchantOrgId, ownerUser))
                 .thenReturn(VerifiedMembership.of(merchantOrgId, ownerUser, "ORG_OWNER", true));
-        Mockito.when(membership.canOperate(merchantOrgId, ownerUser)).thenReturn(true);
         var orgAuth = jwt().jwt(j -> j.subject(ownerUser).claim("user_roles", List.of("ORGANIZATION")));
 
         var largeApplianceCreated = mvc.perform(post("/api/v1/products")
@@ -561,7 +565,7 @@ class CommercePortalTest {
                 new CreateOrderRequest(List.of(new OrderLineRequest(productId, 1)), "Address"));
         payOrderViaVnpay(buyer, order.id());
         UUID lineId = order.lines().getFirst().id();
-        service.fulfillOrderLine(ownerUser, order.id(), lineId, merchantOrgId);
+        service.fulfillOrderLine(orgOwnerActor(ownerUser, merchantOrgId), order.id(), lineId);
 
         CommerceOutboxEventEntity outbox = findDeliveredOutboxEvent(order.id());
         JsonNode data = new ObjectMapper().readTree(outbox.getPayloadJson()).path("data");
@@ -578,7 +582,6 @@ class CommercePortalTest {
         String ownerUser = "m2-missing-product-" + UUID.randomUUID();
         Mockito.when(membership.verify(merchantOrgId, ownerUser))
                 .thenReturn(VerifiedMembership.of(merchantOrgId, ownerUser, "ORG_OWNER", true));
-        Mockito.when(membership.canOperate(merchantOrgId, ownerUser)).thenReturn(true);
         var orgAuth = jwt().jwt(j -> j.subject(ownerUser).claim("user_roles", List.of("ORGANIZATION")));
 
         var created = mvc.perform(post("/api/v1/products")
@@ -620,7 +623,7 @@ class CommercePortalTest {
         products.flush();
 
         UUID lineId = order.lines().getFirst().id();
-        service.fulfillOrderLine(ownerUser, order.id(), lineId, merchantOrgId);
+        service.fulfillOrderLine(orgOwnerActor(ownerUser, merchantOrgId), order.id(), lineId);
 
         CommerceOutboxEventEntity outbox = findDeliveredOutboxEvent(order.id());
         JsonNode data = new ObjectMapper().readTree(outbox.getPayloadJson()).path("data");
@@ -639,7 +642,6 @@ class CommercePortalTest {
         String ownerUser = "m2-pii-" + UUID.randomUUID();
         Mockito.when(membership.verify(merchantOrgId, ownerUser))
                 .thenReturn(VerifiedMembership.of(merchantOrgId, ownerUser, "ORG_OWNER", true));
-        Mockito.when(membership.canOperate(merchantOrgId, ownerUser)).thenReturn(true);
 
         String buyer = "buyer-pii-" + UUID.randomUUID();
         UUID addressId = UUID.randomUUID();
@@ -664,7 +666,7 @@ class CommercePortalTest {
                         addressId));
         payOrderViaVnpay(buyer, order.id());
         UUID lineId = order.lines().getFirst().id();
-        service.fulfillOrderLine(ownerUser, order.id(), lineId, merchantOrgId);
+        service.fulfillOrderLine(orgOwnerActor(ownerUser, merchantOrgId), order.id(), lineId);
 
         CommerceOutboxEventEntity outbox = findDeliveredOutboxEvent(order.id());
         String payloadJson = outbox.getPayloadJson();
@@ -757,7 +759,6 @@ class CommercePortalTest {
         String ownerUser = "m2-large-qty-" + UUID.randomUUID();
         Mockito.when(membership.verify(merchantOrgId, ownerUser))
                 .thenReturn(VerifiedMembership.of(merchantOrgId, ownerUser, "ORG_OWNER", true));
-        Mockito.when(membership.canOperate(merchantOrgId, ownerUser)).thenReturn(true);
         var orgAuth = jwt().jwt(j -> j.subject(ownerUser).claim("user_roles", List.of("ORGANIZATION")));
 
         var created = mvc.perform(post("/api/v1/products")
@@ -798,7 +799,7 @@ class CommercePortalTest {
         payOrderViaVnpay(buyer, order.id());
         UUID lineId = order.lines().getFirst().id();
 
-        service.fulfillOrderLine(ownerUser, order.id(), lineId, merchantOrgId);
+        service.fulfillOrderLine(orgOwnerActor(ownerUser, merchantOrgId), order.id(), lineId);
 
         CommerceOutboxEventEntity outbox = findDeliveredOutboxEvent(order.id());
         assertThat(outbox.getPayloadJson().length()).isGreaterThan(4000);
@@ -913,5 +914,27 @@ class CommercePortalTest {
                         && DomainEventContracts.ORDER_LINE_DELIVERED.equals(e.getEventType()))
                 .findFirst()
                 .orElseThrow();
+    }
+
+    private static ActorContext orgOwnerActor(String userId, UUID orgId) {
+        return new ActorContext(
+                userId,
+                AccessMode.ORGANIZATION,
+                orgId,
+                Set.of(RbacConstants.ROLE_ORGANIZATION),
+                Set.of(),
+                Set.of(RbacConstants.ORG_ROLE_OWNER),
+                OrgRolePermissionMapper.permissionsFor(RbacConstants.ORG_ROLE_OWNER));
+    }
+
+    private static ActorContext personalActor(String userId) {
+        return new ActorContext(
+                userId,
+                AccessMode.PERSONAL,
+                null,
+                Set.of(RbacConstants.ROLE_CUSTOMER),
+                Set.of(),
+                Set.of(),
+                Set.of());
     }
 }

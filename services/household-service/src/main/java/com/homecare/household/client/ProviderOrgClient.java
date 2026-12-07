@@ -65,8 +65,4 @@ public class ProviderOrgClient implements OrganizationMembershipVerifier {
             return VerifiedMembership.of(organizationId, userId, null, false);
         }
     }
-
-    public boolean verifyOrganizationMembership(UUID organizationId, String userId) {
-        return verify(organizationId, userId).active();
-    }
 }

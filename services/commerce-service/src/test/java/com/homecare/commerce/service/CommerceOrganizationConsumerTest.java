@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
+import java.util.Set;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -18,6 +19,10 @@ import com.homecare.commerce.repository.MerchantRepository;
 import com.homecare.commerce.repository.OrderRepository;
 import com.homecare.common.domain.EntityStatus;
 import com.homecare.common.error.DomainException;
+import com.homecare.common.security.AccessMode;
+import com.homecare.common.security.ActorContext;
+import com.homecare.common.security.OrgRolePermissionMapper;
+import com.homecare.common.security.RbacConstants;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -135,7 +140,8 @@ class CommerceOrganizationConsumerTest {
                 .updatedAt(Instant.now())
                 .build());
 
-        assertThatThrownBy(() -> commerceDomainService.fulfillOrderLine("actor-1", order.getId(), UUID.randomUUID(), orgId))
+        assertThatThrownBy(() -> commerceDomainService.fulfillOrderLine(
+                        orgOwnerActor("actor-1", orgId), order.getId(), UUID.randomUUID()))
                 .isInstanceOf(DomainException.class)
                 .extracting(ex -> ((DomainException) ex).status())
                 .isEqualTo(HttpStatus.FORBIDDEN);
@@ -144,12 +150,14 @@ class CommerceOrganizationConsumerTest {
         merchantRepository.save(merchant);
 
         UUID otherOrgId = UUID.randomUUID();
-        assertThatThrownBy(() -> commerceDomainService.fulfillOrderLine("actor-1", order.getId(), UUID.randomUUID(), otherOrgId))
+        assertThatThrownBy(() -> commerceDomainService.fulfillOrderLine(
+                        orgOwnerActor("actor-1", otherOrgId), order.getId(), UUID.randomUUID()))
                 .isInstanceOf(DomainException.class)
                 .extracting(ex -> ((DomainException) ex).status())
                 .isEqualTo(HttpStatus.FORBIDDEN);
 
-        assertThatThrownBy(() -> commerceDomainService.fulfillOrderLine("actor-1", order.getId(), UUID.randomUUID(), null, false))
+        assertThatThrownBy(() -> commerceDomainService.fulfillOrderLine(
+                        personalActor("actor-1"), order.getId(), UUID.randomUUID()))
                 .isInstanceOf(DomainException.class)
                 .extracting(ex -> ((DomainException) ex).status())
                 .isEqualTo(HttpStatus.FORBIDDEN);
@@ -188,5 +196,27 @@ class CommerceOrganizationConsumerTest {
         consumer.onOrganizationEvent(appealRestoreT3);
         assertThat(merchantRepository.findByOrganizationId(orgId).orElseThrow().getStatus())
                 .isEqualTo(EntityStatus.ACTIVE.name());
+    }
+
+    private static ActorContext orgOwnerActor(String userId, UUID orgId) {
+        return new ActorContext(
+                userId,
+                AccessMode.ORGANIZATION,
+                orgId,
+                Set.of(RbacConstants.ROLE_ORGANIZATION),
+                Set.of(),
+                Set.of(RbacConstants.ORG_ROLE_OWNER),
+                OrgRolePermissionMapper.permissionsFor(RbacConstants.ORG_ROLE_OWNER));
+    }
+
+    private static ActorContext personalActor(String userId) {
+        return new ActorContext(
+                userId,
+                AccessMode.PERSONAL,
+                null,
+                Set.of(RbacConstants.ROLE_CUSTOMER),
+                Set.of(),
+                Set.of(),
+                Set.of());
     }
 }

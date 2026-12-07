@@ -377,11 +377,6 @@ public class OrganizationDomainService {
         return toOrgResponse(loadAuthorizedOrganization(orgId, userId, isAdmin));
     }
 
-    @Transactional(readOnly = true)
-    public void assertEvidenceObjectKeyAuthorized(UUID orgId, String userId, boolean isAdmin, String objectKey) {
-        resolveAuthorizedEvidenceBucket(orgId, userId, isAdmin, objectKey);
-    }
-
     /**
      * Authorizes read access for a non-mediaId evidence object key and returns the server-stored bucket
      * associated with that evidence (or {@code null} to use the default evidence bucket for uncommitted
@@ -451,7 +446,7 @@ public class OrganizationDomainService {
             throw new DomainException(ProviderErrorCode.ORG_ROLE_FORBIDDEN,
                     "Organization management permission is required to delete evidence.");
         }
-        assertEvidenceObjectKeyAuthorized(orgId, userId, isAdmin, objectKey);
+        resolveAuthorizedEvidenceBucket(orgId, userId, isAdmin, objectKey);
         OrganizationEntity org = authorized.org();
         if (findObjectKeyMatch(org.getIdentityEvidenceRefs(), objectKey).matched()
                 || isImmutableCredentialEvidence(orgId, objectKey)) {

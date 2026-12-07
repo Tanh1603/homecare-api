@@ -12,7 +12,6 @@ import com.homecare.common.event.DomainEventContracts;
 import com.homecare.common.web.EtagSupport;
 import com.homecare.common.web.PageResponse;
 import com.homecare.household.client.BookingUsageGrpcClient;
-import com.homecare.household.client.ProviderOrgClient;
 import com.homecare.household.dto.HouseholdDtos.CareRecordResponse;
 import com.homecare.household.dto.HouseholdDtos.CreateCareRecordRequest;
 import com.homecare.household.dto.HouseholdDtos.CreateDeviceRequest;
@@ -106,7 +105,6 @@ public class HouseholdDomainService {
     private final HouseholdOutboxEventRepository outboxEventRepository;
     private final UserAddressRepository userAddressRepository;
     private final AddressBookService addressBookService;
-    private final ProviderOrgClient providerOrgClient;
     private final BookingUsageGrpcClient bookingUsageGrpcClient;
     private final HouseholdAccessPolicy accessPolicy;
     private final com.homecare.household.client.HouseholdMediaAdapter householdMediaAdapter;
@@ -343,11 +341,6 @@ public class HouseholdDomainService {
         return new DeviceRemovalResponse("DELETED", null);
     }
 
-    @Transactional
-    public void deleteDevice(String ownerProfileId, UUID deviceId) {
-        removeDevice(ownerProfileId, deviceId);
-    }
-
     @Transactional(readOnly = true)
     public PageResponse<WarrantyResponse> warrantiesPage(ActorContext actor, UUID requestedOrgId, int page, int size) {
         var pageable = pageRequest(page, size, "endsOn");
@@ -355,18 +348,6 @@ public class HouseholdDomainService {
         var result = orgScope != null
                 ? warrantyRepository.search(null, orgScope, pageable)
                 : warrantyRepository.search(actor.isGlobalAdmin() ? null : actor.userId(), null, pageable);
-        return PageResponse.of(result.map(this::toWarrantyResponse).getContent(), page, size, result.getTotalElements());
-    }
-
-    @Transactional(readOnly = true)
-    public PageResponse<WarrantyResponse> warrantiesPage(String user, UUID org, boolean admin, boolean operator, int page, int size) {
-        var pageable = pageRequest(page, size, "endsOn");
-        if (org != null && !admin && (!operator || !providerOrgClient.verifyOrganizationMembership(org, user))) {
-            throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN);
-        }
-        var result = org != null
-                ? warrantyRepository.search(null, org, pageable)
-                : warrantyRepository.search(admin ? null : user, null, pageable);
         return PageResponse.of(result.map(this::toWarrantyResponse).getContent(), page, size, result.getTotalElements());
     }
 

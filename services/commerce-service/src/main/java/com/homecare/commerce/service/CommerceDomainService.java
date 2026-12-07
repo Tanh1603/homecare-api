@@ -27,7 +27,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import com.homecare.commerce.client.HouseholdAddressClient;
 import com.homecare.commerce.client.ProviderOfferingClient;
-import com.homecare.commerce.client.ProviderOrgClient;
 import com.homecare.commerce.config.CommerceAppProperties;
 import com.homecare.commerce.dto.CommerceDtos.ConfirmManualRefundRequest;
 import com.homecare.commerce.dto.CommerceDtos.CreateOrderRequest;
@@ -110,7 +109,6 @@ public class CommerceDomainService {
     private final CommerceOutboxEventRepository outboxEventRepository;
     private final VnpaySandboxStrategy vnpayStrategy;
     private final ObjectMapper objectMapper;
-    private final ProviderOrgClient providerOrgClient;
     private final ProviderOfferingClient providerOfferingClient;
     private final HouseholdAddressClient householdAddressClient;
     private final PlatformTransactionManager transactionManager;
@@ -119,17 +117,6 @@ public class CommerceDomainService {
     private final PartCompatibilityService partCompatibilityService;
     private final com.homecare.commerce.client.CommerceMediaAdapter commerceMediaAdapter;
     private final InstallationRefundRepository installationRefundRepository;
-
-    private MerchantEntity requireMerchant(UUID merchantId, UUID organizationId, String user, boolean admin) {
-        var merchant = merchantRepository.findById(merchantId)
-                .orElseThrow(() -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND));
-        if (!EntityStatus.ACTIVE.name().equals(merchant.getStatus()))
-            throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN);
-        if (!admin && (organizationId == null || !organizationId.equals(merchant.getOrganizationId())
-                || !providerOrgClient.canOperate(organizationId, user)))
-            throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN);
-        return merchant;
-    }
 
     private Pageable pageRequest(int page, int size, String sort, boolean products) {
         PageResponse.validate(page, size);
@@ -215,39 +202,6 @@ public class CommerceDomainService {
             throw new DomainException(CommerceErrorCode.ORDER_NOT_FOUND);
         }
         return toOrderResponse(order);
-    }
-
-    @Transactional(readOnly = true)
-    public PageResponse<OrderResponse> ordersPage(String user, UUID organizationId, boolean admin,
-            boolean operator, String status, String q, String sort, int page, int size) {
-        UUID merchant = null;
-        if (organizationId != null) {
-            if (!admin && !operator) {
-                throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN);
-            }
-            var m = merchantRepository.findByOrganizationId(organizationId)
-                    .orElseThrow(() -> new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN));
-            requireMerchant(m.getId(), organizationId, user, admin);
-            merchant = m.getId();
-        }
-        boolean orgOrAdminScope = admin || (operator && merchant != null);
-        var result = orderRepository.search(orgOrAdminScope ? null : user, merchant, status, q,
-                pageRequest(page, size, sort, false));
-        List<OrderEntity> content = result.getContent();
-        if (content.isEmpty()) {
-            return PageResponse.of(List.of(), page, size, result.getTotalElements());
-        }
-        List<UUID> orderIds = content.stream().map(OrderEntity::getId).toList();
-        var linesByOrder = orderLineRepository.findByOrderIdIn(orderIds).stream()
-                .collect(Collectors.groupingBy(OrderLineEntity::getOrderId));
-        var attemptsByOrder = paymentAttemptRepository.findByOrderIdInOrderByCreatedAtDesc(orderIds).stream()
-                .collect(Collectors.groupingBy(PaymentAttemptEntity::getOrderId));
-        var items = content.stream()
-                .map(o -> toOrderResponse(o,
-                        linesByOrder.getOrDefault(o.getId(), List.of()),
-                        attemptsByOrder.getOrDefault(o.getId(), List.of())))
-                .toList();
-        return PageResponse.of(items, page, size, result.getTotalElements());
     }
 
     @Transactional
@@ -685,12 +639,6 @@ public class CommerceDomainService {
         reservationRepository.saveAll(reservationsToSave);
         publishDomainEvent(DomainEventContracts.ORDER_CREATED, savedOrder);
         return toOrderResponse(savedOrder);
-    }
-
-    @Transactional(readOnly = true)
-    public OrderResponse getOrder(String buyerProfileId, UUID orderId) {
-        OrderEntity order = requireOwnedOrder(buyerProfileId, orderId);
-        return toOrderResponse(order);
     }
 
     @Transactional
@@ -1167,16 +1115,6 @@ public class CommerceDomainService {
     }
 
     @Transactional
-    public OrderResponse fulfillOrderLine(String actorProfileId, UUID orderId, UUID lineId) {
-        return fulfillOrderLine(actorProfileId, orderId, lineId, null, true);
-    }
-
-    @Transactional
-    public OrderResponse fulfillOrderLine(String actorProfileId, UUID orderId, UUID lineId, UUID orgIdHeader) {
-        return fulfillOrderLine(actorProfileId, orderId, lineId, orgIdHeader, orgIdHeader == null);
-    }
-
-    @Transactional
     public OrderResponse fulfillOrderLine(ActorContext actor, UUID orderId, UUID lineId) {
         return fulfillOrderLine(actor, orderId, lineId, null);
     }
@@ -1192,19 +1130,6 @@ public class CommerceDomainService {
         MerchantEntity merchant = merchantRepository.findById(order.getMerchantId()).orElse(null);
         accessPolicy.assertCanFulfillOrder(actor, merchant);
         return fulfillOrderLineInternal(order, lineId, request);
-    }
-
-    @Transactional
-    public OrderResponse fulfillOrderLine(
-            String actorProfileId,
-            UUID orderId,
-            UUID lineId,
-            UUID orgIdHeader,
-            boolean isGlobalAdmin) {
-        OrderEntity order = orderRepository.lockById(orderId)
-                .orElseThrow(() -> new DomainException(CommerceErrorCode.ORDER_NOT_FOUND));
-        verifyActiveMerchantScope(actorProfileId, order, orgIdHeader, isGlobalAdmin);
-        return fulfillOrderLineInternal(order, lineId, null);
     }
 
     private OrderResponse fulfillOrderLineInternal(
@@ -1465,45 +1390,6 @@ public class CommerceDomainService {
         return toOrderReturnResponse(saved);
     }
 
-    private void verifyActiveMerchantScope(
-            String actorProfileId,
-            OrderEntity order,
-            UUID orgIdHeader,
-            boolean isGlobalAdmin) {
-        MerchantEntity merchant = merchantRepository.findById(order.getMerchantId()).orElse(null);
-        if (merchant != null && EntityStatus.INACTIVE.name().equalsIgnoreCase(merchant.getStatus())) {
-            throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN);
-        }
-        if (!isGlobalAdmin) {
-            if (orgIdHeader == null
-                    || merchant == null
-                    || !orgIdHeader.equals(merchant.getOrganizationId())
-                    || actorProfileId == null
-                    || !providerOrgClient.canOperate(orgIdHeader, actorProfileId)) {
-                throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN);
-            }
-        }
-    }
-
-    @Transactional
-    public OrderReturnResponse resolveOrderReturnRequest(
-            String actorProfileId,
-            UUID orderId,
-            UUID returnId,
-            ResolveOrderReturnRequest request) {
-        return resolveOrderReturnRequest(actorProfileId, orderId, returnId, request, null, true);
-    }
-
-    @Transactional
-    public OrderReturnResponse resolveOrderReturnRequest(
-            String actorProfileId,
-            UUID orderId,
-            UUID returnId,
-            ResolveOrderReturnRequest request,
-            UUID orgIdHeader) {
-        return resolveOrderReturnRequest(actorProfileId, orderId, returnId, request, orgIdHeader, orgIdHeader == null);
-    }
-
     @Transactional
     public OrderReturnResponse resolveOrderReturnRequest(
             ActorContext actor,
@@ -1525,20 +1411,6 @@ public class CommerceDomainService {
         MerchantEntity merchant = merchantRepository.findById(order.getMerchantId()).orElse(null);
         accessPolicy.assertCanResolveReturn(actor, merchant);
         return resolveOrderReturnRequestInternal(order, returnId, request, ifMatch);
-    }
-
-    @Transactional
-    public OrderReturnResponse resolveOrderReturnRequest(
-            String actorProfileId,
-            UUID orderId,
-            UUID returnId,
-            ResolveOrderReturnRequest request,
-            UUID orgIdHeader,
-            boolean isGlobalAdmin) {
-        OrderEntity order = orderRepository.lockById(orderId)
-                .orElseThrow(() -> new DomainException(CommerceErrorCode.ORDER_NOT_FOUND));
-        verifyActiveMerchantScope(actorProfileId, order, orgIdHeader, isGlobalAdmin);
-        return resolveOrderReturnRequestInternal(order, returnId, request, null);
     }
 
     private OrderReturnResponse resolveOrderReturnRequestInternal(
@@ -1769,33 +1641,6 @@ public class CommerceDomainService {
         var result = returnRequestRepository.findByOrderId(orderId, pageable);
         return PageResponse.of(result.map(this::toOrderReturnResponse).getContent(), page, size,
                 result.getTotalElements());
-    }
-
-    @Transactional(readOnly = true)
-    public List<OrderReturnResponse> listOrderReturns(String callerProfileId, boolean isPrivileged, UUID orderId) {
-        return listOrderReturns(callerProfileId, isPrivileged, isPrivileged, null, orderId);
-    }
-
-    @Transactional(readOnly = true)
-    public List<OrderReturnResponse> listOrderReturns(
-            String callerProfileId,
-            boolean isPrivileged,
-            boolean isGlobalAdmin,
-            UUID orgIdHeader,
-            UUID orderId) {
-        OrderEntity order = orderRepository.findById(orderId)
-                .orElseThrow(() -> new DomainException(CommerceErrorCode.ORDER_NOT_FOUND));
-        if (isGlobalAdmin) {
-            // global admin allowed
-        } else if (orgIdHeader != null && isPrivileged) {
-            verifyActiveMerchantScope(callerProfileId, order, orgIdHeader, false);
-        } else if (!order.getBuyerProfileId().equals(callerProfileId)) {
-            throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN);
-        }
-        return returnRequestRepository.findByOrderIdOrderByCreatedAtDesc(orderId)
-                .stream()
-                .map(this::toOrderReturnResponse)
-                .toList();
     }
 
     @Transactional(readOnly = true)
