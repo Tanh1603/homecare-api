@@ -12,6 +12,7 @@ service CommerceVerificationService {
   rpc ReleaseInstallationEntitlement (ReleaseInstallationEntitlementRequest) returns (ReleaseInstallationEntitlementResponse);
   rpc MarkInstallationLifecycle (MarkInstallationLifecycleRequest) returns (MarkInstallationLifecycleResponse);
   rpc ClaimPartsOrderLine (ClaimPartsOrderLineRequest) returns (ClaimPartsOrderLineResponse);
+  rpc ReleasePartsOrderLine (ReleasePartsOrderLineRequest) returns (ReleasePartsOrderLineResponse);
 }
 
 message VerifyOrderLineEligibilityRequest {
@@ -79,6 +80,8 @@ message ClaimPartsOrderLineRequest {
   string target_device_id = 3;
   int32 quantity = 4;
   string booking_id = 5;
+  string claim_operation_id = 6;
+  string expected_product_id = 7;
 }
 
 message ClaimPartsOrderLineResponse {
@@ -87,4 +90,17 @@ message ClaimPartsOrderLineResponse {
   string product_id = 3;
   string product_name = 4;
   int32 remaining_quantity = 5;
+  string product_sku = 6;
+}
+
+message ReleasePartsOrderLineRequest {
+  string order_line_id = 1;
+  string claim_operation_id = 2;
+  string reason = 3;
+}
+
+message ReleasePartsOrderLineResponse {
+  bool released = 1;
+  string reason = 2;
+  int32 remaining_quantity = 3;
 }

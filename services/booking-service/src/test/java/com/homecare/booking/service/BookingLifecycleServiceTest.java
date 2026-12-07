@@ -729,7 +729,13 @@ class BookingLifecycleServiceTest {
                 .updatedAt(Instant.now())
                 .build());
 
-        when(commerceGrpcClient.claimPartsOrderLine(orderLineId, "cust-parts-1", deviceId, 2, bookingId))
+        when(commerceGrpcClient.claimPartsOrderLine(
+                org.mockito.ArgumentMatchers.eq(orderLineId),
+                org.mockito.ArgumentMatchers.eq("cust-parts-1"),
+                org.mockito.ArgumentMatchers.eq(deviceId),
+                org.mockito.ArgumentMatchers.eq(2),
+                org.mockito.ArgumentMatchers.eq(bookingId),
+                org.mockito.ArgumentMatchers.anyString()))
                 .thenReturn(ClaimPartsOrderLineResponse.newBuilder()
                         .setClaimed(false)
                         .setReason("Order line has not been delivered or exceeds remaining consumable quantity.")
@@ -748,7 +754,13 @@ class BookingLifecycleServiceTest {
                 .isInstanceOf(DomainException.class)
                 .hasMessageContaining("remaining");
 
-        when(commerceGrpcClient.claimPartsOrderLine(orderLineId, "cust-parts-1", deviceId, 1, bookingId))
+        when(commerceGrpcClient.claimPartsOrderLine(
+                org.mockito.ArgumentMatchers.eq(orderLineId),
+                org.mockito.ArgumentMatchers.eq("cust-parts-1"),
+                org.mockito.ArgumentMatchers.eq(deviceId),
+                org.mockito.ArgumentMatchers.eq(1),
+                org.mockito.ArgumentMatchers.eq(bookingId),
+                org.mockito.ArgumentMatchers.anyString()))
                 .thenReturn(ClaimPartsOrderLineResponse.newBuilder()
                         .setClaimed(true)
                         .setProductName("Bo mạch")
@@ -771,5 +783,64 @@ class BookingLifecycleServiceTest {
                         null, "Van gas", "VALVE-1", 1, "CUSTOMER_SUPPLIED",
                         0L, "NONE", null, null, null, null, null));
         assertThat(legacyPart.orderLineId()).isNull();
+
+        // Persistent Idempotency-Key replay returns saved record without re-claiming Commerce
+        var idemFirst = bookingPartsService.recordPartsUsage(
+                techActor,
+                bookingId,
+                new RecordPartsUsageRequest(
+                        null, orderLineId, "Bo mạch", "PCB-01", 1, "PROVIDER_SUPPLIER",
+                        300_000L, "NONE", null, null, null, null, null),
+                "parts-idem-replay-123456");
+        var idemReplay = bookingPartsService.recordPartsUsage(
+                techActor,
+                bookingId,
+                new RecordPartsUsageRequest(
+                        null, orderLineId, "Bo mạch", "PCB-01", 1, "PROVIDER_SUPPLIER",
+                        300_000L, "NONE", null, null, null, null, null),
+                "parts-idem-replay-123456");
+        assertThat(idemReplay.id()).isEqualTo(idemFirst.id());
+        org.mockito.Mockito.verify(commerceGrpcClient, org.mockito.Mockito.times(3))
+                .claimPartsOrderLine(
+                        org.mockito.ArgumentMatchers.eq(orderLineId),
+                        org.mockito.ArgumentMatchers.eq("cust-parts-1"),
+                        org.mockito.ArgumentMatchers.eq(deviceId),
+                        org.mockito.ArgumentMatchers.anyInt(),
+                        org.mockito.ArgumentMatchers.eq(bookingId),
+                        org.mockito.ArgumentMatchers.anyString());
+
+        // DB failure after Commerce claim compensates via releasePartsOrderLine
+        UUID failingLineId = UUID.randomUUID();
+        when(commerceGrpcClient.claimPartsOrderLine(
+                org.mockito.ArgumentMatchers.eq(failingLineId),
+                org.mockito.ArgumentMatchers.eq("cust-parts-1"),
+                org.mockito.ArgumentMatchers.eq(deviceId),
+                org.mockito.ArgumentMatchers.eq(1),
+                org.mockito.ArgumentMatchers.eq(bookingId),
+                org.mockito.ArgumentMatchers.anyString()))
+                .thenReturn(ClaimPartsOrderLineResponse.newBuilder()
+                        .setClaimed(true)
+                        .setProductName("X".repeat(300))
+                        .setRemainingQuantity(0)
+                        .build());
+        when(commerceGrpcClient.releasePartsOrderLine(
+                org.mockito.ArgumentMatchers.eq(failingLineId),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.eq("BOOKING_TX_FAILED")))
+                .thenReturn(com.homecare.commerce.v1.ReleasePartsOrderLineResponse.newBuilder()
+                        .setReleased(true).build());
+        assertThatThrownBy(() -> bookingPartsService.recordPartsUsage(
+                techActor,
+                bookingId,
+                new RecordPartsUsageRequest(
+                        null, failingLineId, "Bo mạch", "PCB-01", 1, "PROVIDER_SUPPLIER",
+                        300_000L, "NONE", null, null, null, null, null),
+                "parts-rollback-key-123456"))
+                .isInstanceOf(RuntimeException.class);
+        org.mockito.Mockito.verify(commerceGrpcClient, org.mockito.Mockito.times(1))
+                .releasePartsOrderLine(
+                        org.mockito.ArgumentMatchers.eq(failingLineId),
+                        org.mockito.ArgumentMatchers.anyString(),
+                        org.mockito.ArgumentMatchers.eq("BOOKING_TX_FAILED"));
     }
 }

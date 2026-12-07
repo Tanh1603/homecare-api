@@ -14,6 +14,8 @@ import com.homecare.commerce.v1.MarkInstallationLifecycleRequest;
 import com.homecare.commerce.v1.MarkInstallationLifecycleResponse;
 import com.homecare.commerce.v1.ReleaseInstallationEntitlementRequest;
 import com.homecare.commerce.v1.ReleaseInstallationEntitlementResponse;
+import com.homecare.commerce.v1.ReleasePartsOrderLineRequest;
+import com.homecare.commerce.v1.ReleasePartsOrderLineResponse;
 import com.homecare.common.config.HomecareSecurityProperties;
 import com.homecare.grpc.interceptor.WorkloadAuthClientInterceptor;
 
@@ -91,6 +93,16 @@ public class CommerceGrpcClientAdapter {
             UUID targetDeviceId,
             int quantity,
             UUID bookingId) {
+        return claimPartsOrderLine(orderLineId, customerProfileId, targetDeviceId, quantity, bookingId, null);
+    }
+
+    public ClaimPartsOrderLineResponse claimPartsOrderLine(
+            UUID orderLineId,
+            String customerProfileId,
+            UUID targetDeviceId,
+            int quantity,
+            UUID bookingId,
+            String claimOperationId) {
         ClaimPartsOrderLineRequest.Builder builder = ClaimPartsOrderLineRequest.newBuilder()
                 .setOrderLineId(orderLineId != null ? orderLineId.toString() : "")
                 .setCustomerProfileId(customerProfileId != null ? customerProfileId : "")
@@ -99,9 +111,25 @@ public class CommerceGrpcClientAdapter {
         if (targetDeviceId != null) {
             builder.setTargetDeviceId(targetDeviceId.toString());
         }
+        if (claimOperationId != null && !claimOperationId.isBlank()) {
+            builder.setClaimOperationId(claimOperationId);
+        }
         return withInternalMetadata(commerceStub)
                 .withDeadlineAfter(3, TimeUnit.SECONDS)
                 .claimPartsOrderLine(builder.build());
+    }
+
+    public ReleasePartsOrderLineResponse releasePartsOrderLine(
+            UUID orderLineId,
+            String claimOperationId,
+            String reason) {
+        return withInternalMetadata(commerceStub)
+                .withDeadlineAfter(3, TimeUnit.SECONDS)
+                .releasePartsOrderLine(ReleasePartsOrderLineRequest.newBuilder()
+                        .setOrderLineId(orderLineId != null ? orderLineId.toString() : "")
+                        .setClaimOperationId(claimOperationId != null ? claimOperationId : "")
+                        .setReason(reason != null ? reason : "")
+                        .build());
     }
 
     private CommerceVerificationServiceGrpc.CommerceVerificationServiceBlockingStub withInternalMetadata(

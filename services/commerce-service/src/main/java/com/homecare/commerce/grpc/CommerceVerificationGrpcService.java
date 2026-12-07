@@ -12,6 +12,8 @@ import com.homecare.commerce.v1.MarkInstallationLifecycleRequest;
 import com.homecare.commerce.v1.MarkInstallationLifecycleResponse;
 import com.homecare.commerce.v1.ReleaseInstallationEntitlementRequest;
 import com.homecare.commerce.v1.ReleaseInstallationEntitlementResponse;
+import com.homecare.commerce.v1.ReleasePartsOrderLineRequest;
+import com.homecare.commerce.v1.ReleasePartsOrderLineResponse;
 import com.homecare.commerce.v1.VerifyOrderLineEligibilityRequest;
 import com.homecare.commerce.v1.VerifyOrderLineEligibilityResponse;
 
@@ -148,12 +150,15 @@ public class CommerceVerificationGrpcService extends CommerceVerificationService
                     request.getCustomerProfileId(),
                     parseUuidOrNull(request.getTargetDeviceId()),
                     request.getQuantity(),
-                    parseUuidOrNull(request.getBookingId()));
+                    parseUuidOrNull(request.getBookingId()),
+                    request.getClaimOperationId(),
+                    parseUuidOrNull(request.getExpectedProductId()));
             responseObserver.onNext(ClaimPartsOrderLineResponse.newBuilder()
                     .setClaimed(res.claimed())
                     .setReason(nonNull(res.reason()))
                     .setProductId(uuidStr(res.productId()))
                     .setProductName(nonNull(res.productName()))
+                    .setProductSku(nonNull(res.productSku()))
                     .setRemainingQuantity(res.remainingQuantity())
                     .build());
             responseObserver.onCompleted();
@@ -161,6 +166,30 @@ public class CommerceVerificationGrpcService extends CommerceVerificationService
             responseObserver.onNext(ClaimPartsOrderLineResponse.newBuilder()
                     .setClaimed(false)
                     .setReason(e.getMessage() != null ? e.getMessage() : "Claim parts failed")
+                    .build());
+            responseObserver.onCompleted();
+        }
+    }
+
+    @Override
+    public void releasePartsOrderLine(
+            ReleasePartsOrderLineRequest request,
+            StreamObserver<ReleasePartsOrderLineResponse> responseObserver) {
+        try {
+            var res = domainService.releasePartsOrderLine(
+                    parseUuidOrNull(request.getOrderLineId()),
+                    request.getClaimOperationId(),
+                    request.getReason());
+            responseObserver.onNext(ReleasePartsOrderLineResponse.newBuilder()
+                    .setReleased(res.released())
+                    .setReason(nonNull(res.reason()))
+                    .setRemainingQuantity(res.remainingQuantity())
+                    .build());
+            responseObserver.onCompleted();
+        } catch (Exception e) {
+            responseObserver.onNext(ReleasePartsOrderLineResponse.newBuilder()
+                    .setReleased(false)
+                    .setReason(e.getMessage() != null ? e.getMessage() : "Release parts failed")
                     .build());
             responseObserver.onCompleted();
         }

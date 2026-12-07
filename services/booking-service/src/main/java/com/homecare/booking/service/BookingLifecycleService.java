@@ -1041,6 +1041,10 @@ public class BookingLifecycleService {
         if (partSource == null && request.partOrderLineId() != null) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
         }
+        Instant now = Instant.now();
+        UUID workUpdateId = UUID.randomUUID();
+        String partsClaimOpId = request.partOrderLineId() != null ? "wu:" + workUpdateId : null;
+        boolean partsClaimed = false;
         if (request.partOrderLineId() != null) {
             CommerceGrpcClientAdapter commerceClient = commerceGrpcClientProvider != null
                     ? commerceGrpcClientProvider.getIfAvailable()
@@ -1054,58 +1058,66 @@ public class BookingLifecycleService {
                     booking.getRequesterProfileId(),
                     booking.getDeviceId(),
                     1,
-                    bookingId);
+                    bookingId,
+                    partsClaimOpId);
             if (!partClaim.getClaimed()) {
                 throw new DomainException(CommonErrorCode.CONFLICT,
                         partClaim.getReason().isBlank()
                                 ? "Part order line cannot be attributed to this booking."
                                 : partClaim.getReason());
             }
+            partsClaimed = true;
         }
 
-        Instant now = Instant.now();
-        UUID revisedQuotationId = null;
-        if (hasExtraCost) {
-            revisedQuotationId = quotationService
-                    .issueRevisedQuotationForWorkUpdate(booking, extraCost, request.note(), now)
-                    .getId();
-        }
-
-        WorkUpdateEntity savedUpdate = workUpdateRepository.save(WorkUpdateEntity.builder()
-                .id(UUID.randomUUID())
-                .bookingId(bookingId)
-                .technicianProfileId(actor.userId())
-                .kind(kind)
-                .note(request.note())
-                .partSource(partSource)
-                .partOrderLineId(request.partOrderLineId())
-                .extraCost(hasExtraCost ? extraCost : null)
-                .extraCostStatus(hasExtraCost ? "PENDING_APPROVAL" : "NONE")
-                .revisedQuotationId(revisedQuotationId)
-                .createdAt(now)
-                .build());
-
-        List<UUID> evidenceIds = request.evidenceIds();
-        if (evidenceIds != null && !evidenceIds.isEmpty()) {
-            List<WorkEvidenceEntity> evidenceList = resolveAndReserveEvidence(
-                    booking, actor.userId(), MediaPurpose.PRIVATE_IMAGE.name(),
-                    "WORK_UPDATE", savedUpdate.getId(), evidenceIds, true, now);
-            for (WorkEvidenceEntity ev : evidenceList) {
-                ev.setWorkUpdateId(savedUpdate.getId());
-                ev.setStatus("ATTACHED");
+        try {
+            UUID revisedQuotationId = null;
+            if (hasExtraCost) {
+                revisedQuotationId = quotationService
+                        .issueRevisedQuotationForWorkUpdate(booking, extraCost, request.note(), now)
+                        .getId();
             }
-            workEvidenceRepository.saveAll(evidenceList);
-        }
 
-        if (finishSurvey) {
-            releaseActiveAllocationIfPresent(booking, "COMPLETED", false);
-            booking.setStatus("COMPLETED");
-            booking.setCompletionSummary(request.note().trim());
-            serviceRequestService.markAwaitingQuotationAfterSurvey(booking.getServiceRequestId(), now);
+            WorkUpdateEntity savedUpdate = workUpdateRepository.save(WorkUpdateEntity.builder()
+                    .id(workUpdateId)
+                    .bookingId(bookingId)
+                    .technicianProfileId(actor.userId())
+                    .kind(kind)
+                    .note(request.note())
+                    .partSource(partSource)
+                    .partOrderLineId(request.partOrderLineId())
+                    .extraCost(hasExtraCost ? extraCost : null)
+                    .extraCostStatus(hasExtraCost ? "PENDING_APPROVAL" : "NONE")
+                    .revisedQuotationId(revisedQuotationId)
+                    .createdAt(now)
+                    .build());
+
+            List<UUID> evidenceIds = request.evidenceIds();
+            if (evidenceIds != null && !evidenceIds.isEmpty()) {
+                List<WorkEvidenceEntity> evidenceList = resolveAndReserveEvidence(
+                        booking, actor.userId(), MediaPurpose.PRIVATE_IMAGE.name(),
+                        "WORK_UPDATE", savedUpdate.getId(), evidenceIds, true, now);
+                for (WorkEvidenceEntity ev : evidenceList) {
+                    ev.setWorkUpdateId(savedUpdate.getId());
+                    ev.setStatus("ATTACHED");
+                }
+                workEvidenceRepository.saveAll(evidenceList);
+            }
+
+            if (finishSurvey) {
+                releaseActiveAllocationIfPresent(booking, "COMPLETED", false);
+                booking.setStatus("COMPLETED");
+                booking.setCompletionSummary(request.note().trim());
+                serviceRequestService.markAwaitingQuotationAfterSurvey(booking.getServiceRequestId(), now);
+            }
+            booking.setUpdatedAt(Instant.now());
+            BookingEntity saved = bookingRepository.saveAndFlush(booking);
+            return toBookingResponse(saved);
+        } catch (RuntimeException ex) {
+            if (partsClaimed) {
+                safeReleasePartsOrderLine(request.partOrderLineId(), partsClaimOpId, "WORK_UPDATE_TX_FAILED");
+            }
+            throw ex;
         }
-        booking.setUpdatedAt(Instant.now());
-        BookingEntity saved = bookingRepository.saveAndFlush(booking);
-        return toBookingResponse(saved);
     }
 
     List<WorkEvidenceEntity> resolveAndReserveEvidence(
@@ -1909,6 +1921,22 @@ public class BookingLifecycleService {
         } catch (Exception ex) {
             log.warn("ReleaseInstallationEntitlement failed for line {} booking {}: {}",
                     orderLineId, bookingId, ex.getMessage());
+        }
+    }
+
+    private void safeReleasePartsOrderLine(UUID orderLineId, String claimOperationId, String reason) {
+        if (orderLineId == null || claimOperationId == null || commerceGrpcClientProvider == null) {
+            return;
+        }
+        CommerceGrpcClientAdapter client = commerceGrpcClientProvider.getIfAvailable();
+        if (client == null) {
+            return;
+        }
+        try {
+            client.releasePartsOrderLine(orderLineId, claimOperationId, reason);
+        } catch (Exception ex) {
+            log.warn("ReleasePartsOrderLine failed for line {} op {}: {}",
+                    orderLineId, claimOperationId, ex.getMessage());
         }
     }
 
