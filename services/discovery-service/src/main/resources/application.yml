@@ -1,0 +1,31 @@
+server:
+  port: ${SERVER_PORT:8761}
+  forward-headers-strategy: framework
+
+spring:
+  application:
+    name: discovery-service
+
+eureka:
+  instance:
+    hostname: ${EUREKA_HOSTNAME:localhost}
+  client:
+    register-with-eureka: false
+    fetch-registry: false
+    service-url:
+      defaultZone: http://${eureka.instance.hostname}:${server.port}/eureka/
+
+homecare:
+  discovery:
+    username: ${EUREKA_USERNAME:eureka}
+    password: ${EUREKA_PASSWORD:change_me_local_eureka_password}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true

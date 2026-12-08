@@ -1,0 +1,7 @@
+server:
+  port: 0
+
+homecare:
+  discovery:
+    username: eureka-test
+    password: eureka-test-password

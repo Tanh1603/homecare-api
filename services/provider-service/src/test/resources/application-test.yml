@@ -11,6 +11,10 @@ spring:
     scheduling:
       enabled: false
 
+eureka:
+  client:
+    enabled: false
+
 grpc:
   server:
     port: -1
