@@ -720,5 +720,14 @@ class CommerceV02MigrationAndBrokerPostgresRabbitIT {
             assertThat(partsClaimOperationRepository.findById(legacyOpId).orElseThrow().getStatus()).isEqualTo("RELEASED");
             assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(1);
         });
+
+        // Malformed JSON poison message is rejected directly to DLQ without wasting retries or marking processed
+        rabbitTemplate.convertAndSend(
+                DomainEventContracts.EXCHANGE,
+                DomainEventContracts.BOOKING_PARTS_CLAIM_RELEASE_RETRY,
+                "{invalid-json-payload");
+        Message malformedDlq = rabbitTemplate.receive(recoveryDlq, 10_000);
+        assertThat(malformedDlq).isNotNull();
+        assertThat(new String(malformedDlq.getBody())).isEqualTo("{invalid-json-payload");
     }
 }

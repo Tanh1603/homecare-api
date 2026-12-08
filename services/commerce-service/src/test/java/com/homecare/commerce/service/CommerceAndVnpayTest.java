@@ -29,12 +29,14 @@ import com.homecare.commerce.entity.PartCompatibilityEntity.CompatibilityStatus;
 import com.homecare.commerce.entity.ProductEntity;
 import com.homecare.commerce.entity.CommerceOutboxEventEntity;
 import com.homecare.commerce.repository.CommerceOutboxEventRepository;
+import com.homecare.commerce.repository.CommerceProcessedEventRepository;
 import com.homecare.commerce.repository.InventoryRepository;
 import com.homecare.commerce.repository.InventoryReservationRepository;
 import com.homecare.commerce.repository.MerchantRepository;
 import com.homecare.commerce.repository.OrderLineRepository;
 import com.homecare.commerce.repository.OrderReturnRequestRepository;
 import com.homecare.commerce.repository.PartCompatibilityRepository;
+import com.homecare.commerce.repository.PartsClaimOperationRepository;
 import com.homecare.commerce.repository.ProductRepository;
 import com.homecare.common.domain.EntityStatus;
 import com.homecare.common.event.DomainEventContracts;
@@ -50,6 +52,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+import org.springframework.amqp.AmqpRejectAndDontRequeueException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -99,6 +103,9 @@ class CommerceAndVnpayTest {
 
     @Autowired
     private OrderLineRepository orderLineRepository;
+
+    @Autowired
+    private PartsClaimOperationRepository partsClaimOperationRepository;
 
     @Autowired
     private MerchantRepository merchantRepository;
@@ -1232,6 +1239,65 @@ class CommerceAndVnpayTest {
                 .released()).isTrue();
         assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(1);
 
+        // Mixed-generation invariants between legacy UUID tokens and versioned v1 tokens:
+        // 1) Legacy UUID claim + v1 early compensation -> OPERATION_NOT_FOUND (recoverable); matching UUID release works
+        String legacyUuid1 = UUID.randomUUID().toString();
+        String mixedV1 = "v1:0000000000000010-111111111111";
+        assertThat(service.claimPartsOrderLine(ClaimPartsCommand.builder()
+                .orderLineId(partLineId).customerProfileId("buyer-parts-idem").targetDeviceId(dev1)
+                .quantity(1).bookingId(bookingId).claimOperationId("pu-op-mixed")
+                .expectedProductId(part.getId()).attemptToken(legacyUuid1).build()).claimed()).isTrue();
+        assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(2);
+
+        var v1CompBeforeV1Claim = service.releasePartsOrderLine(ReleasePartsCommand.builder()
+                .orderLineId(partLineId).claimOperationId("pu-op-mixed")
+                .reason("BOOKING_TX_FAILED").expectedAttemptToken(mixedV1).build());
+        assertThat(v1CompBeforeV1Claim.released()).isFalse();
+        assertThat(v1CompBeforeV1Claim.outcome()).isEqualTo(CommerceDomainService.ReleaseOutcome.OPERATION_NOT_FOUND);
+        assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(2);
+
+        // 2) v1 claim upgrades legacy UUID operation; delayed legacy UUID claim or compensation cannot touch v1 claim
+        assertThat(service.claimPartsOrderLine(ClaimPartsCommand.builder()
+                .orderLineId(partLineId).customerProfileId("buyer-parts-idem").targetDeviceId(dev1)
+                .quantity(1).bookingId(bookingId).claimOperationId("pu-op-mixed")
+                .expectedProductId(part.getId()).attemptToken(mixedV1).build()).claimed()).isTrue();
+        assertThat(partsClaimOperationRepository.findById("pu-op-mixed").orElseThrow().getLastAttemptToken())
+                .isEqualTo(mixedV1);
+
+        assertThat(service.claimPartsOrderLine(ClaimPartsCommand.builder()
+                .orderLineId(partLineId).customerProfileId("buyer-parts-idem").targetDeviceId(dev1)
+                .quantity(1).bookingId(bookingId).claimOperationId("pu-op-mixed")
+                .expectedProductId(part.getId()).attemptToken(legacyUuid1).build()).claimed()).isFalse();
+        var legacyCompAgainstV1 = service.releasePartsOrderLine(ReleasePartsCommand.builder()
+                .orderLineId(partLineId).claimOperationId("pu-op-mixed")
+                .reason("LEGACY_TX_FAILED").expectedAttemptToken(legacyUuid1).build());
+        assertThat(legacyCompAgainstV1.released()).isFalse();
+        assertThat(legacyCompAgainstV1.outcome()).isEqualTo(CommerceDomainService.ReleaseOutcome.STALE_ATTEMPT);
+        assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(2);
+
+        // 3) Matching v1 compensation releases; delayed legacy UUID claim cannot reactivate RELEASED v1 op
+        var mixedV1Release = service.releasePartsOrderLine(ReleasePartsCommand.builder()
+                .orderLineId(partLineId).claimOperationId("pu-op-mixed")
+                .reason("V1_TX_FAILED").expectedAttemptToken(mixedV1).build());
+        assertThat(mixedV1Release.released()).isTrue();
+        assertThat(mixedV1Release.outcome()).isEqualTo(CommerceDomainService.ReleaseOutcome.RELEASED);
+        assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(1);
+        assertThat(service.claimPartsOrderLine(ClaimPartsCommand.builder()
+                .orderLineId(partLineId).customerProfileId("buyer-parts-idem").targetDeviceId(dev1)
+                .quantity(1).bookingId(bookingId).claimOperationId("pu-op-mixed")
+                .expectedProductId(part.getId()).attemptToken(legacyUuid1).build()).claimed()).isFalse();
+
+        // 4) Genuinely legacy UUID operation still releases when matching its own legacy UUID token
+        String legacyUuid2 = UUID.randomUUID().toString();
+        assertThat(service.claimPartsOrderLine(ClaimPartsCommand.builder()
+                .orderLineId(partLineId).customerProfileId("buyer-parts-idem").targetDeviceId(dev1)
+                .quantity(1).bookingId(bookingId).claimOperationId("pu-op-legacy-uuid")
+                .expectedProductId(part.getId()).attemptToken(legacyUuid2).build()).claimed()).isTrue();
+        assertThat(service.releasePartsOrderLine(ReleasePartsCommand.builder()
+                .orderLineId(partLineId).claimOperationId("pu-op-legacy-uuid")
+                .reason("LEGACY_TX_FAILED").expectedAttemptToken(legacyUuid2).build()).released()).isTrue();
+        assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(1);
+
         // Multi-unit warranty/physical partial return requires explicit unitKeys & rejects duplicates
         assertThatThrownBy(() -> service.createOrderReturnRequest(
                 "buyer-parts-idem", "Bình", order.id(), appLineId,
@@ -1286,6 +1352,25 @@ class CommerceAndVnpayTest {
                 Set.of(),
                 Set.of(),
                 Set.of());
+    }
+
+    @Test
+    void recoveryConsumerRejectsMalformedJsonWithoutRetryWhilePreservingTransientRetries() {
+        var domainMock = Mockito.mock(CommerceDomainService.class);
+        var processedRepoMock = Mockito.mock(CommerceProcessedEventRepository.class);
+        var consumer = new CommercePartsClaimRecoveryConsumer(domainMock, processedRepoMock, new ObjectMapper());
+
+        assertThatThrownBy(() -> consumer.onPartsClaimReleaseRetry("{not-valid-json"))
+                .isInstanceOf(AmqpRejectAndDontRequeueException.class);
+
+        Mockito.when(domainMock.releasePartsOrderLine(Mockito.any()))
+                .thenThrow(new RuntimeException("Transient DB connection timeout"));
+        String validEventJson = """
+                {"eventId":"%s","eventType":"%s","data":{"orderLineId":"%s","claimOperationId":"pu:test"}}
+                """.formatted(UUID.randomUUID(), DomainEventContracts.BOOKING_PARTS_CLAIM_RELEASE_RETRY, UUID.randomUUID());
+
+        assertThatThrownBy(() -> consumer.onPartsClaimReleaseRetry(validEventJson))
+                .isInstanceOf(IllegalStateException.class);
     }
 
     private static ActorContext orgOwnerActor(String userId, UUID orgId) {

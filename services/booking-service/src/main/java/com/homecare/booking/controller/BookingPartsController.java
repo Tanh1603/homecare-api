@@ -68,6 +68,7 @@ public class BookingPartsController {
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Idempotency-Key header is required.");
         }
+        partsService.assertCanMutateParts(actor, bookingId);
         PartsRequestResponse created = idempotencyService.execute(
                 actor.userId(), "POST:/api/v1/bookings/" + bookingId + "/parts-requests",
                 idempotencyKey, request.toString(),
@@ -150,6 +151,7 @@ public class BookingPartsController {
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Idempotency-Key header is required.");
         }
+        partsService.assertCanMutateParts(actor, bookingId);
         PartsUsageResponse created = idempotencyService.execute(
                 actor.userId(), "POST:/api/v1/bookings/" + bookingId + "/parts-usage",
                 idempotencyKey, request.toString(),

@@ -626,6 +626,13 @@ public class BookingPartsService {
                 .toList();
     }
 
+    @Transactional(readOnly = true)
+    public void assertCanMutateParts(ActorContext actor, UUID bookingId) {
+        BookingEntity booking = bookingRepository.findById(bookingId)
+                .orElseThrow(() -> new DomainException(BookingErrorCode.BOOKING_NOT_FOUND));
+        assertCanMutateParts(actor, booking);
+    }
+
     private void assertCanMutateParts(ActorContext actor, BookingEntity booking) {
         if (isOrgManagerOrAdmin(actor, booking)) {
             return;
