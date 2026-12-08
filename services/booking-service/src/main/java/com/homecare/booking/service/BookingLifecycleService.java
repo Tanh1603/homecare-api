@@ -1071,7 +1071,7 @@ public class BookingLifecycleService {
                 ? BookingPartsService.derivePartsClaimOperationId("wu", bookingId, stablePartOpKey)
                 : null;
         String partsClaimAttemptToken = request.partOrderLineId() != null
-                ? UUID.randomUUID().toString()
+                ? BookingPartsService.nextPartsAttemptToken()
                 : null;
         boolean partsClaimed = false;
         if (request.partOrderLineId() != null) {

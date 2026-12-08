@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
@@ -66,6 +67,7 @@ public class BookingPartsService {
             "PROVIDER_INVENTORY", "PROVIDER_SUPPLIER", "EXTERNAL_SUPPLIER", "CUSTOMER_SUPPLIED");
     public static final Set<String> VALID_PARTS_WARRANTY_STATUS = Set.of("AVAILABLE", "NONE", "UNVERIFIED");
     public static final Set<String> VALID_PARTS_WARRANTY_ISSUERS = Set.of("PROVIDER", "SUPPLIER", "MANUFACTURER");
+    private static final AtomicLong LAST_ATTEMPT_STAMP = new AtomicLong(0L);
     private static final Set<String> ACTIVE_EXECUTION_STATUSES = Set.of(
             BookingStatus.IN_PROGRESS.name(),
             BookingStatus.WAITING_FOR_PARTS.name(),
@@ -332,7 +334,7 @@ public class BookingPartsService {
                 ? derivePartsClaimOperationId("pu", bookingId, normalizedIdem)
                 : null;
         String claimAttemptToken = request.orderLineId() != null
-                ? UUID.randomUUID().toString()
+                ? nextPartsAttemptToken()
                 : null;
         String resolvedPartName = request.partName().trim();
         String resolvedPartCode = trimOrNull(request.partCode());
@@ -419,6 +421,15 @@ public class BookingPartsService {
         return prefix + ":" + UUID.randomUUID();
     }
 
+    static String nextPartsAttemptToken() {
+        long nowMs = System.currentTimeMillis();
+        long stamped = LAST_ATTEMPT_STAMP.updateAndGet(prev -> {
+            long candidate = nowMs << 16;
+            return candidate > prev ? candidate : prev + 1;
+        });
+        return String.format("v1:%016x-%s", stamped, UUID.randomUUID().toString().substring(0, 12));
+    }
+
     @Builder
     record PartsClaimCompensationCommand(
             ObjectProvider<CommerceGrpcClientAdapter> commerceGrpcClientProvider,
@@ -458,7 +469,7 @@ public class BookingPartsService {
         }
         String effectiveAttempt = (cmd.attemptToken() != null && !cmd.attemptToken().isBlank())
                 ? cmd.attemptToken().trim()
-                : UUID.randomUUID().toString();
+                : nextPartsAttemptToken();
         AtomicBoolean ambiguousClaimFailure = new AtomicBoolean(false);
         AtomicBoolean needsRelease = new AtomicBoolean(false);
         AtomicBoolean syncRegistered = new AtomicBoolean(false);

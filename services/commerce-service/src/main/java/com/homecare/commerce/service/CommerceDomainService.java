@@ -1072,6 +1072,16 @@ public class CommerceDomainService {
                         .remainingQuantity(remaining)
                         .build();
             }
+            if (isStaleAttemptForClaim(normalizedAttempt, existingOp.getLastAttemptToken(), existingOp.getStatus())) {
+                return ClaimPartsResult.builder()
+                        .claimed(false)
+                        .reason("Stale parts claim attempt superseded by a newer attempt.")
+                        .productId(product.getId())
+                        .productName(line.getProductName())
+                        .productSku(product.getSku())
+                        .remainingQuantity(remaining)
+                        .build();
+            }
             Instant now = Instant.now();
             if ("RELEASED".equalsIgnoreCase(existingOp.getStatus())) {
                 if (quantity > remaining) {
@@ -1238,6 +1248,21 @@ public class CommerceDomainService {
                 .remainingQuantity(updatedRem)
                 .outcome(ReleaseOutcome.RELEASED)
                 .build();
+    }
+
+    private static boolean isStaleAttemptForClaim(
+            String incomingAttempt, String currentAttempt, String currentStatus) {
+        if (currentAttempt == null) {
+            return false;
+        }
+        if (incomingAttempt == null) {
+            return true;
+        }
+        if (incomingAttempt.startsWith("v1:") && currentAttempt.startsWith("v1:")) {
+            int cmp = incomingAttempt.compareTo(currentAttempt);
+            return "RELEASED".equalsIgnoreCase(currentStatus) ? cmp <= 0 : cmp < 0;
+        }
+        return "RELEASED".equalsIgnoreCase(currentStatus) && incomingAttempt.equals(currentAttempt);
     }
 
     public record InstallationClaimResult(

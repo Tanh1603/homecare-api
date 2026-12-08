@@ -167,7 +167,8 @@ class BookingPartsRecoveryRegressionTest {
         ClaimPartsRpcCommand secondClaim = claimCaptor.getAllValues().getLast();
         String secondAttemptToken = secondClaim.attemptToken();
         assertThat(secondClaim.claimOperationId()).isEqualTo(firstOpId);
-        assertThat(secondAttemptToken).isNotBlank().isNotEqualTo(firstAttemptToken);
+        assertThat(firstAttemptToken).startsWith("v1:");
+        assertThat(secondAttemptToken).startsWith("v1:").isGreaterThan(firstAttemptToken);
 
         verify(commerceGrpcClient, times(2)).releasePartsOrderLine(releaseCaptor.capture());
         assertThat(releaseCaptor.getAllValues().getLast().claimOperationId()).isEqualTo(firstOpId);
