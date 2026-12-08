@@ -133,6 +133,8 @@ class DiscoveryServiceSecurityTest {
         assertThatThrownBy(() -> config.eurekaUserDetailsService(
                         "eureka", "change_me_local_eureka_password", encoder, prodEnv))
                 .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> config.eurekaUserDetailsService("homecare", "123456", encoder, prodEnv))
+                .isInstanceOf(IllegalStateException.class);
     }
 
     private String url(String path) {

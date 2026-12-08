@@ -18,6 +18,9 @@ spring:
             - RS256
 
   cloud:
+    loadbalancer:
+      cache:
+        enabled: false
     gateway:
       server:
         webflux:

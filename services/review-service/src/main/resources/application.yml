@@ -68,6 +68,8 @@ management:
 eureka:
     client:
         enabled: ${EUREKA_ENABLED:false}
+        healthcheck:
+            enabled: ${EUREKA_HEALTHCHECK_ENABLED:true}
         register-with-eureka: ${EUREKA_REGISTER_WITH_EUREKA:true}
         fetch-registry: ${EUREKA_FETCH_REGISTRY:true}
         service-url:

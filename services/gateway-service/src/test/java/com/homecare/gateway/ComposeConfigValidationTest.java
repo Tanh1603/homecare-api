@@ -8,25 +8,54 @@ import org.junit.jupiter.api.Test;
 
 class ComposeConfigValidationTest {
     @Test
-    void infraComposeAndInitScriptDefineAllSixServiceDatabasesAndRabbitMq() throws Exception {
+    void infraComposeAppComposeAndEnvExamplesMatchDiscoveryTopology() throws Exception {
         String infra = Files.readString(Path.of("../../compose.infra.yml"));
         String script = Files.readString(Path.of("../../docker/postgres/init-multiple-dbs.sh"));
         String app = Files.readString(Path.of("../../compose.app.yml"));
         assertThat(infra).contains("rabbitmq:").contains("init-multiple-dbs.sh");
         assertThat(script).contains("household_db", "provider_db",
-                "booking_db", "commerce_db", "review_db", "notification_db");
-        assertThat(app).doesNotContain("9083:9083").contains("- \"9083\""); // internal gRPC port only
-        assertThat(app).doesNotContain("8761:8761").contains("discovery-service:");
-        String household = app.substring(app.indexOf("\n  household-service:"), app.indexOf("\n  provider-service:"));
-        assertThat(household).contains("PROVIDER_GRPC_ADDRESS: \"discovery:///provider-service\"", "provider-service:");
-        String commerce = app.substring(app.indexOf("\n  commerce-service:"), app.indexOf("\n  review-service:"));
-        assertThat(commerce).contains("PROVIDER_GRPC_ADDRESS: \"discovery:///provider-service\"");
+                "booking_db", "commerce_db", "review_db", "notification_db", "media_db");
+
+        assertThat(app)
+                .doesNotContain("9083:9083")
+                .contains("- \"9083\"")
+                .doesNotContain("8761:8761")
+                .contains("discovery-service:")
+                .doesNotContain("required: false")
+                .doesNotContain("environment:");
+        assertThat(app.split("required: true", -1).length - 1).isEqualTo(9);
+
         String review = app.substring(app.indexOf("\n  review-service:"), app.indexOf("\n  notification-service:"));
         assertThat(review).doesNotContain("commerce-service:\n").doesNotContain("container_name:");
-        String gatewaySection = app.substring(app.indexOf("\n  gateway:"));
-        assertThat(gatewaySection)
-                .contains("required: false")
-                .contains("BOOKING_URL: \"lb://booking-service\"")
-                .contains("REVIEW_URL: \"lb://review-service\"");
+
+        String discoveryEnv = Files.readString(Path.of("../discovery-service/.env.example"));
+        assertThat(discoveryEnv)
+                .contains("EUREKA_USERNAME=eureka")
+                .contains("EUREKA_PASSWORD=change_me_local_eureka_password")
+                .doesNotContain("123456");
+
+        String gatewayEnv = Files.readString(Path.of("../gateway-service/.env.example"));
+        assertThat(gatewayEnv)
+                .contains("EUREKA_ENABLED=true")
+                .contains("BOOKING_URL=lb://booking-service")
+                .contains("REVIEW_URL=lb://review-service")
+                .contains("MEDIA_URL=lb://media-service");
+
+        String householdEnv = Files.readString(Path.of("../household-service/.env.example"));
+        assertThat(householdEnv)
+                .contains("EUREKA_ENABLED=true")
+                .contains("PROVIDER_GRPC_ADDRESS=discovery:///provider-service")
+                .contains("EUREKA_HEALTHCHECK_ENABLED=true");
+
+        String commerceEnv = Files.readString(Path.of("../commerce-service/.env.example"));
+        assertThat(commerceEnv)
+                .contains("EUREKA_ENABLED=true")
+                .contains("PROVIDER_GRPC_ADDRESS=discovery:///provider-service");
+
+        String reviewEnv = Files.readString(Path.of("../review-service/.env.example"));
+        assertThat(reviewEnv)
+                .contains("EUREKA_ENABLED=true")
+                .contains("BOOKING_GRPC_ADDRESS=discovery:///booking-service")
+                .contains("COMMERCE_GRPC_ADDRESS=discovery:///commerce-service");
     }
 }
