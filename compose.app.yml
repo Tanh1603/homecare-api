@@ -8,11 +8,9 @@ services:
       args:
         SERVICE: discovery-service
     image: homecare/discovery-service:dev
-    environment:
-      SERVER_PORT: "8761"
-      EUREKA_HOSTNAME: "discovery-service"
-      EUREKA_USERNAME: "${EUREKA_USERNAME:-eureka}"
-      EUREKA_PASSWORD: "${EUREKA_PASSWORD:-change_me_local_eureka_password}"
+    env_file:
+      - path: ./services/discovery-service/.env
+        required: true
     expose:
       - "8761"
     healthcheck:
@@ -43,17 +41,7 @@ services:
     image: homecare/household-service:dev
     env_file:
       - path: ./services/household-service/.env
-        required: false
-    environment:
-      EUREKA_ENABLED: "true"
-      EUREKA_URL: "http://${EUREKA_USERNAME:-eureka}:${EUREKA_PASSWORD:-change_me_local_eureka_password}@discovery-service:8761/eureka/"
-      EUREKA_PREFER_IP: "true"
-      PROVIDER_GRPC_ADDRESS: "discovery:///provider-service"
-      BOOKING_GRPC_ADDRESS: "discovery:///booking-service"
-      MEDIA_GRPC_ADDRESS: "discovery:///media-service"
-      HOMECARE_SECURITY_ENFORCE_GATEWAY: "true"
-      INTERNAL_GATEWAY_SECRET: "${INTERNAL_GATEWAY_SECRET:-homecare-internal-secret-2026}"
-      FLYWAY_ENABLED: "true"
+        required: true
     expose:
       - "8082"
       - "9082"
@@ -84,15 +72,7 @@ services:
     image: homecare/provider-service:dev
     env_file:
       - path: ./services/provider-service/.env
-        required: false
-    environment:
-      EUREKA_ENABLED: "true"
-      EUREKA_URL: "http://${EUREKA_USERNAME:-eureka}:${EUREKA_PASSWORD:-change_me_local_eureka_password}@discovery-service:8761/eureka/"
-      EUREKA_PREFER_IP: "true"
-      MEDIA_GRPC_ADDRESS: "discovery:///media-service"
-      HOMECARE_SECURITY_ENFORCE_GATEWAY: "true"
-      INTERNAL_GATEWAY_SECRET: "${INTERNAL_GATEWAY_SECRET:-homecare-internal-secret-2026}"
-      FLYWAY_ENABLED: "true"
+        required: true
     expose:
       - "8083"
       - "9083"
@@ -121,18 +101,7 @@ services:
     image: homecare/booking-service:dev
     env_file:
       - path: ./services/booking-service/.env
-        required: false
-    environment:
-      EUREKA_ENABLED: "true"
-      EUREKA_URL: "http://${EUREKA_USERNAME:-eureka}:${EUREKA_PASSWORD:-change_me_local_eureka_password}@discovery-service:8761/eureka/"
-      EUREKA_PREFER_IP: "true"
-      PROVIDER_GRPC_ADDRESS: "discovery:///provider-service"
-      HOUSEHOLD_GRPC_ADDRESS: "discovery:///household-service"
-      COMMERCE_GRPC_ADDRESS: "discovery:///commerce-service"
-      MEDIA_GRPC_ADDRESS: "discovery:///media-service"
-      HOMECARE_SECURITY_ENFORCE_GATEWAY: "true"
-      INTERNAL_GATEWAY_SECRET: "${INTERNAL_GATEWAY_SECRET:-homecare-internal-secret-2026}"
-      FLYWAY_ENABLED: "true"
+        required: true
     expose:
       - "8084"
       - "9084"
@@ -165,17 +134,7 @@ services:
     image: homecare/commerce-service:dev
     env_file:
       - path: ./services/commerce-service/.env
-        required: false
-    environment:
-      EUREKA_ENABLED: "true"
-      EUREKA_URL: "http://${EUREKA_USERNAME:-eureka}:${EUREKA_PASSWORD:-change_me_local_eureka_password}@discovery-service:8761/eureka/"
-      EUREKA_PREFER_IP: "true"
-      PROVIDER_GRPC_ADDRESS: "discovery:///provider-service"
-      HOUSEHOLD_GRPC_ADDRESS: "discovery:///household-service"
-      MEDIA_GRPC_ADDRESS: "discovery:///media-service"
-      HOMECARE_SECURITY_ENFORCE_GATEWAY: "true"
-      INTERNAL_GATEWAY_SECRET: "${INTERNAL_GATEWAY_SECRET:-homecare-internal-secret-2026}"
-      FLYWAY_ENABLED: "true"
+        required: true
     expose:
       - "8085"
       - "9085"
@@ -205,15 +164,7 @@ services:
     image: homecare/review-service:dev
     env_file:
       - path: ./services/review-service/.env
-        required: false
-    environment:
-      EUREKA_ENABLED: "true"
-      EUREKA_URL: "http://${EUREKA_USERNAME:-eureka}:${EUREKA_PASSWORD:-change_me_local_eureka_password}@discovery-service:8761/eureka/"
-      EUREKA_PREFER_IP: "true"
-      BOOKING_GRPC_ADDRESS: "discovery:///booking-service"
-      COMMERCE_GRPC_ADDRESS: "discovery:///commerce-service"
-      HOMECARE_SECURITY_ENFORCE_GATEWAY: "true"
-      INTERNAL_GATEWAY_SECRET: "${INTERNAL_GATEWAY_SECRET:-homecare-internal-secret-2026}"
+        required: true
     expose:
       - "8086"
     depends_on:
@@ -243,13 +194,7 @@ services:
     image: homecare/notification-service:dev
     env_file:
       - path: ./services/notification-service/.env
-        required: false
-    environment:
-      EUREKA_ENABLED: "true"
-      EUREKA_URL: "http://${EUREKA_USERNAME:-eureka}:${EUREKA_PASSWORD:-change_me_local_eureka_password}@discovery-service:8761/eureka/"
-      EUREKA_PREFER_IP: "true"
-      HOMECARE_SECURITY_ENFORCE_GATEWAY: "true"
-      INTERNAL_GATEWAY_SECRET: "${INTERNAL_GATEWAY_SECRET:-homecare-internal-secret-2026}"
+        required: true
     expose:
       - "8087"
     depends_on:
@@ -277,24 +222,7 @@ services:
     image: homecare/media-service:dev
     env_file:
       - path: ./services/media-service/.env
-        required: false
-    environment:
-      EUREKA_ENABLED: "true"
-      EUREKA_URL: "http://${EUREKA_USERNAME:-eureka}:${EUREKA_PASSWORD:-change_me_local_eureka_password}@discovery-service:8761/eureka/"
-      EUREKA_PREFER_IP: "true"
-      DB_URL: "jdbc:postgresql://postgres:5432/media_db"
-      DB_USER: "${POSTGRES_USER:-postgres}"
-      DB_PASSWORD: "${POSTGRES_PASSWORD:-change_me_local_pg_password}"
-      RABBITMQ_HOST: "rabbitmq"
-      RABBITMQ_DEFAULT_USER: "${RABBITMQ_DEFAULT_USER:-homecare}"
-      RABBITMQ_DEFAULT_PASS: "${RABBITMQ_DEFAULT_PASS:-change_me_local_mq_password}"
-      SUPABASE_URL: "${SUPABASE_URL:-https://placeholder.supabase.co}"
-      SUPABASE_JWKS_URI: "${SUPABASE_JWKS_URI:-https://placeholder.supabase.co/auth/v1/.well-known/jwks.json}"
-      SUPABASE_SECRET_KEY: "${SUPABASE_SECRET_KEY:-placeholder-secret-key}"
-      INTERNAL_WORKLOAD_TOKEN: "${INTERNAL_WORKLOAD_TOKEN:-change_me_internal_workload_token}"
-      HOMECARE_SECURITY_ENFORCE_GATEWAY: "true"
-      INTERNAL_GATEWAY_SECRET: "${INTERNAL_GATEWAY_SECRET:-homecare-internal-secret-2026}"
-      FLYWAY_ENABLED: "true"
+        required: true
     expose:
       - "8088"
       - "9088"
@@ -323,19 +251,7 @@ services:
     image: homecare/gateway-service:dev
     env_file:
       - path: ./services/gateway-service/.env
-        required: false
-    environment:
-      EUREKA_ENABLED: "true"
-      EUREKA_URL: "http://${EUREKA_USERNAME:-eureka}:${EUREKA_PASSWORD:-change_me_local_eureka_password}@discovery-service:8761/eureka/"
-      EUREKA_PREFER_IP: "true"
-      HOUSEHOLD_URL: "lb://household-service"
-      PROVIDER_URL: "lb://provider-service"
-      BOOKING_URL: "lb://booking-service"
-      COMMERCE_URL: "lb://commerce-service"
-      REVIEW_URL: "lb://review-service"
-      NOTIFICATION_URL: "lb://notification-service"
-      MEDIA_URL: "lb://media-service"
-      INTERNAL_GATEWAY_SECRET: "${INTERNAL_GATEWAY_SECRET:-homecare-internal-secret-2026}"
+        required: true
     ports:
       - "8080:8080"
     depends_on:
@@ -349,7 +265,6 @@ services:
         condition: service_started
       commerce-service:
         condition: service_started
-        required: false
       review-service:
         condition: service_started
       notification-service:

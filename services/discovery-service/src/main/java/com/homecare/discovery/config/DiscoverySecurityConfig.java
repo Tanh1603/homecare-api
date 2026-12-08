@@ -35,8 +35,10 @@ public class DiscoverySecurityConfig {
         if (normalizedUser.isEmpty() || normalizedPass.isEmpty()) {
             throw new IllegalStateException("Eureka registry username and password must not be blank.");
         }
-        if (environment.acceptsProfiles(Profiles.of("prod")) && DEFAULT_LOCAL_PASSWORD.equals(normalizedPass)) {
-            throw new IllegalStateException("Production EUREKA_PASSWORD must not use the local default password.");
+        if (environment.acceptsProfiles(Profiles.of("prod"))
+                && (DEFAULT_LOCAL_PASSWORD.equals(normalizedPass) || normalizedPass.length() < 12)) {
+            throw new IllegalStateException(
+                    "Production EUREKA_PASSWORD must be at least 12 characters and must not use the local default.");
         }
         return new InMemoryUserDetailsManager(User.builder()
                 .username(normalizedUser)
