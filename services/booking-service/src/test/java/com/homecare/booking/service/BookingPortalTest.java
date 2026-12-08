@@ -313,6 +313,52 @@ class BookingPortalTest {
                 .andExpect(jsonPath("$.data.status").value("IN_PROGRESS"));
     }
 
+    @Test void keyedWorkUpdateReplayRejectsCallerAfterBookingAccessIsRevoked() throws Exception {
+        String techUser = "replay-tech-" + UUID.randomUUID();
+        var now = Instant.now();
+        var booking = bookings.saveAndFlush(BookingEntity.builder()
+                .id(UUID.randomUUID())
+                .requesterProfileId("customer-" + UUID.randomUUID())
+                .assignedTechnicianProfileId(techUser)
+                .serviceId(UUID.randomUUID())
+                .serviceName("AC Repair")
+                .providerId(UUID.randomUUID())
+                .preferredStart(now.plusSeconds(3600))
+                .preferredEnd(now.plusSeconds(7200))
+                .address("123 Main St")
+                .status("ASSIGNED")
+                .allocationStatus("ALLOCATED")
+                .createdAt(now)
+                .updatedAt(now)
+                .build());
+
+        var techJwt = jwt().jwt(j -> j.subject(techUser).claim("user_roles", List.of("TECHNICIAN")));
+        String idemKey = "work-update-revoke-" + UUID.randomUUID();
+        String payload = "{\"kind\":\"ARRIVED\",\"note\":\"On site\"}";
+
+        mvc.perform(post("/api/v1/bookings/" + booking.getId() + "/work-updates")
+                        .with(techJwt)
+                        .header("If-Match", EtagSupport.format(booking.getVersion()))
+                        .header("Idempotency-Key", idemKey)
+                        .contentType("application/json")
+                        .content(payload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("IN_PROGRESS"));
+
+        // Revoke booking access by reassigning away from techUser
+        BookingEntity persisted = bookings.findById(booking.getId()).orElseThrow();
+        persisted.setAssignedTechnicianProfileId("other-tech-" + UUID.randomUUID());
+        bookings.saveAndFlush(persisted);
+
+        mvc.perform(post("/api/v1/bookings/" + booking.getId() + "/work-updates")
+                        .with(techJwt)
+                        .header("If-Match", EtagSupport.format(persisted.getVersion()))
+                        .header("Idempotency-Key", idemKey)
+                        .contentType("application/json")
+                        .content(payload))
+                .andExpect(status().isForbidden());
+    }
+
     @Test void enforcesTechnicianIsolationAndDualRoleReadContinuityInOrgMode() throws Exception {
         UUID orgA = UUID.randomUUID();
         UUID orgB = UUID.randomUUID();

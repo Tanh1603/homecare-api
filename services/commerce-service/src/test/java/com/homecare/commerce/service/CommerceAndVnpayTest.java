@@ -1179,6 +1179,22 @@ class CommerceAndVnpayTest {
         assertThat(staleOooRelease.outcome()).isEqualTo(CommerceDomainService.ReleaseOutcome.STALE_ATTEMPT);
         assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(2);
 
+        // Legacy tokenless compensation must NOT release a claim already upgraded to v1 attempt token
+        var legacyReleaseOnTokenized = service.releasePartsOrderLine(ReleasePartsCommand.builder()
+                .orderLineId(partLineId).claimOperationId("pu-op-ooo")
+                .reason("LEGACY_TX_FAILED").build());
+        assertThat(legacyReleaseOnTokenized.released()).isFalse();
+        assertThat(legacyReleaseOnTokenized.outcome()).isEqualTo(CommerceDomainService.ReleaseOutcome.STALE_ATTEMPT);
+        assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(2);
+
+        // Newer attempt C's compensation arriving BEFORE Claim C must NOT return STALE_ATTEMPT (returns OPERATION_NOT_FOUND so recovery retries)
+        var pendingNewerRelease = service.releasePartsOrderLine(ReleasePartsCommand.builder()
+                .orderLineId(partLineId).claimOperationId("pu-op-ooo")
+                .reason("BOOKING_TX_FAILED").expectedAttemptToken(orderedC).build());
+        assertThat(pendingNewerRelease.released()).isFalse();
+        assertThat(pendingNewerRelease.outcome()).isEqualTo(CommerceDomainService.ReleaseOutcome.OPERATION_NOT_FOUND);
+        assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(2);
+
         // If B itself releases, neither delayed A nor duplicate B can reactivate; only newer C can
         assertThat(service.releasePartsOrderLine(ReleasePartsCommand.builder()
                 .orderLineId(partLineId).claimOperationId("pu-op-ooo")

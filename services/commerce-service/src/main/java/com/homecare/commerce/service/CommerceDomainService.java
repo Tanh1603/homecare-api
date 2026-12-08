@@ -1219,12 +1219,21 @@ public class CommerceDomainService {
                 .mapToInt(OrderReturnRequestEntity::getQuantity)
                 .sum();
         int rem = Math.max(0, line.getDeliveredQuantity() - returnedQty - line.getPartsConsumedQty());
-        if (normalizedExpectedAttempt != null && !normalizedExpectedAttempt.equals(op.getLastAttemptToken())) {
+        ReleaseOutcome attemptFence = evaluateReleaseAttempt(normalizedExpectedAttempt, op.getLastAttemptToken());
+        if (attemptFence == ReleaseOutcome.STALE_ATTEMPT) {
             return ReleasePartsResult.builder()
                     .released(false)
                     .reason("STALE_ATTEMPT")
                     .remainingQuantity(rem)
                     .outcome(ReleaseOutcome.STALE_ATTEMPT)
+                    .build();
+        }
+        if (attemptFence == ReleaseOutcome.OPERATION_NOT_FOUND) {
+            return ReleasePartsResult.builder()
+                    .released(false)
+                    .reason("Expected parts claim attempt has not arrived yet.")
+                    .remainingQuantity(rem)
+                    .outcome(ReleaseOutcome.OPERATION_NOT_FOUND)
                     .build();
         }
         if ("RELEASED".equalsIgnoreCase(op.getStatus())) {
@@ -1263,6 +1272,24 @@ public class CommerceDomainService {
             return "RELEASED".equalsIgnoreCase(currentStatus) ? cmp <= 0 : cmp < 0;
         }
         return "RELEASED".equalsIgnoreCase(currentStatus) && incomingAttempt.equals(currentAttempt);
+    }
+
+    private static ReleaseOutcome evaluateReleaseAttempt(String expectedAttempt, String currentAttempt) {
+        if (expectedAttempt == null) {
+            // Truly legacy operations have no attempt token; never let tokenless releases undo tokenized claims.
+            return currentAttempt == null ? ReleaseOutcome.RELEASED : ReleaseOutcome.STALE_ATTEMPT;
+        }
+        if (currentAttempt == null) {
+            return ReleaseOutcome.OPERATION_NOT_FOUND;
+        }
+        if (expectedAttempt.startsWith("v1:") && currentAttempt.startsWith("v1:")) {
+            int cmp = expectedAttempt.compareTo(currentAttempt);
+            if (cmp < 0) {
+                return ReleaseOutcome.STALE_ATTEMPT;
+            }
+            return cmp > 0 ? ReleaseOutcome.OPERATION_NOT_FOUND : ReleaseOutcome.RELEASED;
+        }
+        return expectedAttempt.equals(currentAttempt) ? ReleaseOutcome.RELEASED : ReleaseOutcome.STALE_ATTEMPT;
     }
 
     public record InstallationClaimResult(

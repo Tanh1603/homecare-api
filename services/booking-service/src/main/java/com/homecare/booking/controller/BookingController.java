@@ -219,14 +219,18 @@ public class BookingController {
             @Valid @RequestBody CreateWorkUpdateRequest request,
             HttpServletRequest httpRequest) {
         ActorContext actor = resolveActor(jwt, rawOrgId);
-        BookingResponse updated = (idempotencyKey != null && !idempotencyKey.isBlank())
-                ? idempotencyService.execute(
-                        actor.userId(),
-                        "POST:/api/v1/bookings/" + bookingId + "/work-updates",
-                        idempotencyKey,
-                        request.toString(),
-                        () -> service.appendWorkUpdate(actor, bookingId, ifMatch, request, idempotencyKey))
-                : service.appendWorkUpdate(actor, bookingId, ifMatch, request, null);
+        BookingResponse updated;
+        if (idempotencyKey != null && !idempotencyKey.isBlank()) {
+            service.assertCanAppendWorkUpdate(actor, bookingId);
+            updated = idempotencyService.execute(
+                    actor.userId(),
+                    "POST:/api/v1/bookings/" + bookingId + "/work-updates",
+                    idempotencyKey,
+                    request.toString(),
+                    () -> service.appendWorkUpdate(actor, bookingId, ifMatch, request, idempotencyKey));
+        } else {
+            updated = service.appendWorkUpdate(actor, bookingId, ifMatch, request, null);
+        }
         return ResponseEntity.ok()
                 .header(HttpHeaders.ETAG, EtagSupport.format(updated.version()))
                 .body(responseFactory.ok(ApiMessages.UPDATED, updated, httpRequest));

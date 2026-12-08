@@ -968,6 +968,13 @@ public class BookingLifecycleService {
         booking.setAllocationStatus("UNALLOCATED");
     }
 
+    @Transactional(readOnly = true)
+    public void assertCanAppendWorkUpdate(ActorContext actor, UUID bookingId) {
+        BookingEntity booking = bookingRepository.findById(bookingId)
+                .orElseThrow(() -> new DomainException(BookingErrorCode.BOOKING_NOT_FOUND));
+        accessPolicy.assertCanAppendWorkUpdate(actor, booking);
+    }
+
     @Transactional
     public BookingResponse appendWorkUpdate(
             ActorContext actor,
