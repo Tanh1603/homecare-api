@@ -585,5 +585,80 @@ class CommerceV02MigrationAndBrokerPostgresRabbitIT {
         } finally {
             lockPool.shutdownNow();
         }
+
+        // 7. RC-03 boundary & rolling-upgrade compatibility on real PostgreSQL + RabbitMQ:
+        // Ensure late older attempt A never overwrites/releases newer committed attempt B,
+        // and legacy tokenless claim + tokenless recovery message release cleanly.
+        service.releasePartsOrderLine(ReleasePartsCommand.builder()
+                .orderLineId(partLineId).claimOperationId(lateOpId).reason("RESET").build());
+        assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(1);
+
+        String oooOpId = "pu:" + UUID.randomUUID();
+        String tokA = "v1:0000000000000001-aaaaaaaaaaaa";
+        String tokB = "v1:0000000000000002-bbbbbbbbbbbb";
+        assertThat(service.claimPartsOrderLine(ClaimPartsCommand.builder()
+                .orderLineId(partLineId).customerProfileId("it-rec-buyer").targetDeviceId(targetDeviceId)
+                .quantity(1).bookingId(bookingId).claimOperationId(oooOpId)
+                .expectedProductId(partId).attemptToken(tokB).build()).claimed()).isTrue();
+        assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(2);
+
+        // Delayed request A reaches Commerce after B committed -> rejected; tokB preserved
+        assertThat(service.claimPartsOrderLine(ClaimPartsCommand.builder()
+                .orderLineId(partLineId).customerProfileId("it-rec-buyer").targetDeviceId(targetDeviceId)
+                .quantity(1).bookingId(bookingId).claimOperationId(oooOpId)
+                .expectedProductId(partId).attemptToken(tokA).build()).claimed()).isFalse();
+        assertThat(partsClaimOperationRepository.findById(oooOpId).orElseThrow().getLastAttemptToken()).isEqualTo(tokB);
+
+        UUID lateCompAEventId = UUID.randomUUID();
+        rabbitTemplate.convertAndSend(
+                DomainEventContracts.EXCHANGE,
+                DomainEventContracts.BOOKING_PARTS_CLAIM_RELEASE_RETRY,
+                objectMapper.writeValueAsString(Map.of(
+                        DomainEventContracts.FIELD_EVENT_ID, lateCompAEventId.toString(),
+                        DomainEventContracts.FIELD_EVENT_TYPE, DomainEventContracts.BOOKING_PARTS_CLAIM_RELEASE_RETRY,
+                        DomainEventContracts.FIELD_OCCURRED_AT, Instant.now().toString(),
+                        DomainEventContracts.FIELD_PRODUCER, "booking-service",
+                        DomainEventContracts.FIELD_DATA, Map.of(
+                                "bookingId", bookingId.toString(),
+                                "orderLineId", partLineId.toString(),
+                                "claimOperationId", oooOpId,
+                                "attemptToken", tokA,
+                                "reason", "BOOKING_TX_FAILED"))));
+        Awaitility.await().atMost(10, TimeUnit.SECONDS).untilAsserted(() ->
+                assertThat(processedEventRepository.existsById(lateCompAEventId)).isTrue());
+        assertThat(partsClaimOperationRepository.findById(oooOpId).orElseThrow().getStatus()).isEqualTo("CLAIMED");
+        assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(2);
+
+        service.releasePartsOrderLine(ReleasePartsCommand.builder()
+                .orderLineId(partLineId).claimOperationId(oooOpId).reason("CLEANUP_B").expectedAttemptToken(tokB).build());
+        assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(1);
+
+        // Legacy tokenless claim + tokenless AMQP recovery message works cleanly during deployment
+        String legacyOpId = "pu:" + UUID.randomUUID();
+        assertThat(service.claimPartsOrderLine(ClaimPartsCommand.builder()
+                .orderLineId(partLineId).customerProfileId("it-rec-buyer").targetDeviceId(targetDeviceId)
+                .quantity(1).bookingId(bookingId).claimOperationId(legacyOpId)
+                .expectedProductId(partId).build()).claimed()).isTrue();
+        assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(2);
+
+        UUID legacyRecoveryEventId = UUID.randomUUID();
+        rabbitTemplate.convertAndSend(
+                DomainEventContracts.EXCHANGE,
+                DomainEventContracts.BOOKING_PARTS_CLAIM_RELEASE_RETRY,
+                objectMapper.writeValueAsString(Map.of(
+                        DomainEventContracts.FIELD_EVENT_ID, legacyRecoveryEventId.toString(),
+                        DomainEventContracts.FIELD_EVENT_TYPE, DomainEventContracts.BOOKING_PARTS_CLAIM_RELEASE_RETRY,
+                        DomainEventContracts.FIELD_OCCURRED_AT, Instant.now().toString(),
+                        DomainEventContracts.FIELD_PRODUCER, "booking-service",
+                        DomainEventContracts.FIELD_DATA, Map.of(
+                                "bookingId", bookingId.toString(),
+                                "orderLineId", partLineId.toString(),
+                                "claimOperationId", legacyOpId,
+                                "reason", "LEGACY_TX_FAILED"))));
+        Awaitility.await().atMost(10, TimeUnit.SECONDS).untilAsserted(() -> {
+            assertThat(processedEventRepository.existsById(legacyRecoveryEventId)).isTrue();
+            assertThat(partsClaimOperationRepository.findById(legacyOpId).orElseThrow().getStatus()).isEqualTo("RELEASED");
+            assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(1);
+        });
     }
 }

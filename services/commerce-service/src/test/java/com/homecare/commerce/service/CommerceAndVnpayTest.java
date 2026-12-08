@@ -1151,6 +1151,71 @@ class CommerceAndVnpayTest {
         assertThat(matchingRelease.released()).isTrue();
         assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(1);
 
+        // Out-of-order late older attempt A must NOT overwrite/release newer committed attempt B
+        String orderedA = "v1:0000000000000001-aaaaaaaaaaaa";
+        String orderedB = "v1:0000000000000002-bbbbbbbbbbbb";
+        String orderedC = "v1:0000000000000003-cccccccccccc";
+        assertThat(service.claimPartsOrderLine(ClaimPartsCommand.builder()
+                .orderLineId(partLineId).customerProfileId("buyer-parts-idem").targetDeviceId(dev1)
+                .quantity(1).bookingId(bookingId).claimOperationId("pu-op-ooo")
+                .expectedProductId(part.getId()).attemptToken(orderedB).build()).claimed()).isTrue();
+        assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(2);
+
+        // Delayed request A (and delayed tokenless request) arriving after B is rejected and keeps B's fence intact
+        assertThat(service.claimPartsOrderLine(ClaimPartsCommand.builder()
+                .orderLineId(partLineId).customerProfileId("buyer-parts-idem").targetDeviceId(dev1)
+                .quantity(1).bookingId(bookingId).claimOperationId("pu-op-ooo")
+                .expectedProductId(part.getId()).attemptToken(orderedA).build()).claimed()).isFalse();
+        assertThat(service.claimPartsOrderLine(ClaimPartsCommand.builder()
+                .orderLineId(partLineId).customerProfileId("buyer-parts-idem").targetDeviceId(dev1)
+                .quantity(1).bookingId(bookingId).claimOperationId("pu-op-ooo")
+                .expectedProductId(part.getId()).build()).claimed()).isFalse();
+
+        // Compensation for A arriving afterward is still rejected as STALE_ATTEMPT; qty stays 2
+        var staleOooRelease = service.releasePartsOrderLine(ReleasePartsCommand.builder()
+                .orderLineId(partLineId).claimOperationId("pu-op-ooo")
+                .reason("BOOKING_TX_FAILED").expectedAttemptToken(orderedA).build());
+        assertThat(staleOooRelease.released()).isFalse();
+        assertThat(staleOooRelease.outcome()).isEqualTo(CommerceDomainService.ReleaseOutcome.STALE_ATTEMPT);
+        assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(2);
+
+        // If B itself releases, neither delayed A nor duplicate B can reactivate; only newer C can
+        assertThat(service.releasePartsOrderLine(ReleasePartsCommand.builder()
+                .orderLineId(partLineId).claimOperationId("pu-op-ooo")
+                .reason("B_ROLLBACK").expectedAttemptToken(orderedB).build()).released()).isTrue();
+        assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(1);
+        assertThat(service.claimPartsOrderLine(ClaimPartsCommand.builder()
+                .orderLineId(partLineId).customerProfileId("buyer-parts-idem").targetDeviceId(dev1)
+                .quantity(1).bookingId(bookingId).claimOperationId("pu-op-ooo")
+                .expectedProductId(part.getId()).attemptToken(orderedA).build()).claimed()).isFalse();
+        assertThat(service.claimPartsOrderLine(ClaimPartsCommand.builder()
+                .orderLineId(partLineId).customerProfileId("buyer-parts-idem").targetDeviceId(dev1)
+                .quantity(1).bookingId(bookingId).claimOperationId("pu-op-ooo")
+                .expectedProductId(part.getId()).attemptToken(orderedB).build()).claimed()).isFalse();
+        assertThat(service.claimPartsOrderLine(ClaimPartsCommand.builder()
+                .orderLineId(partLineId).customerProfileId("buyer-parts-idem").targetDeviceId(dev1)
+                .quantity(1).bookingId(bookingId).claimOperationId("pu-op-ooo")
+                .expectedProductId(part.getId()).attemptToken(orderedC).build()).claimed()).isTrue();
+        assertThat(service.releasePartsOrderLine(ReleasePartsCommand.builder()
+                .orderLineId(partLineId).claimOperationId("pu-op-ooo")
+                .reason("CLEANUP").expectedAttemptToken(orderedC).build()).released()).isTrue();
+        assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(1);
+
+        // Legacy tokenless request + tokenless release remains compatible for rolling upgrades
+        assertThat(service.claimPartsOrderLine(ClaimPartsCommand.builder()
+                .orderLineId(partLineId).customerProfileId("buyer-parts-idem").targetDeviceId(dev1)
+                .quantity(1).bookingId(bookingId).claimOperationId("pu-op-legacy")
+                .expectedProductId(part.getId()).build()).claimed()).isTrue();
+        assertThat(service.claimPartsOrderLine(ClaimPartsCommand.builder()
+                .orderLineId(partLineId).customerProfileId("buyer-parts-idem").targetDeviceId(dev1)
+                .quantity(1).bookingId(bookingId).claimOperationId("pu-op-legacy")
+                .expectedProductId(part.getId()).build()).claimed()).isTrue();
+        assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(2);
+        assertThat(service.releasePartsOrderLine(ReleasePartsCommand.builder()
+                .orderLineId(partLineId).claimOperationId("pu-op-legacy").reason("LEGACY_TX_FAILED").build())
+                .released()).isTrue();
+        assertThat(orderLineRepository.findById(partLineId).orElseThrow().getPartsConsumedQty()).isEqualTo(1);
+
         // Multi-unit warranty/physical partial return requires explicit unitKeys & rejects duplicates
         assertThatThrownBy(() -> service.createOrderReturnRequest(
                 "buyer-parts-idem", "Bình", order.id(), appLineId,
