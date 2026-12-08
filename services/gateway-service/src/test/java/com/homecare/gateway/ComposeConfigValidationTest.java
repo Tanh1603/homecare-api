@@ -16,13 +16,17 @@ class ComposeConfigValidationTest {
         assertThat(script).contains("household_db", "provider_db",
                 "booking_db", "commerce_db", "review_db", "notification_db");
         assertThat(app).doesNotContain("9083:9083").contains("- \"9083\""); // internal gRPC port only
-        String household = app.substring(app.indexOf("  household-service:"), app.indexOf("  provider-service:"));
-        assertThat(household).contains("PROVIDER_GRPC_ADDRESS: \"dns:///provider-service:9083\"", "- provider-service");
-        String commerce = app.substring(app.indexOf("  commerce-service:"), app.indexOf("  review-service:"));
-        assertThat(commerce).contains("PROVIDER_GRPC_ADDRESS: \"dns:///provider-service:9083\"");
-        String review = app.substring(app.indexOf("  review-service:"), app.indexOf("  notification-service:"));
-        assertThat(review).doesNotContain("commerce-service");
-        String gatewaySection = app.substring(app.indexOf("  gateway:"));
-        assertThat(gatewaySection).contains("required: false");
+        assertThat(app).doesNotContain("8761:8761").contains("discovery-service:");
+        String household = app.substring(app.indexOf("\n  household-service:"), app.indexOf("\n  provider-service:"));
+        assertThat(household).contains("PROVIDER_GRPC_ADDRESS: \"discovery:///provider-service\"", "provider-service:");
+        String commerce = app.substring(app.indexOf("\n  commerce-service:"), app.indexOf("\n  review-service:"));
+        assertThat(commerce).contains("PROVIDER_GRPC_ADDRESS: \"discovery:///provider-service\"");
+        String review = app.substring(app.indexOf("\n  review-service:"), app.indexOf("\n  notification-service:"));
+        assertThat(review).doesNotContain("commerce-service:\n").doesNotContain("container_name:");
+        String gatewaySection = app.substring(app.indexOf("\n  gateway:"));
+        assertThat(gatewaySection)
+                .contains("required: false")
+                .contains("BOOKING_URL: \"lb://booking-service\"")
+                .contains("REVIEW_URL: \"lb://review-service\"");
     }
 }

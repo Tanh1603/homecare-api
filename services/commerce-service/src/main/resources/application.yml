@@ -4,6 +4,8 @@ server:
 
 grpc:
     client:
+        GLOBAL:
+            defaultLoadBalancingPolicy: ${GRPC_LB_POLICY:round_robin}
         providerService:
             address: ${PROVIDER_GRPC_ADDRESS:static://localhost:9083}
             negotiation-type: plaintext
@@ -93,3 +95,18 @@ management:
         web:
             exposure:
                 include: health,info
+
+eureka:
+    client:
+        enabled: ${EUREKA_ENABLED:false}
+        register-with-eureka: ${EUREKA_REGISTER_WITH_EUREKA:true}
+        fetch-registry: ${EUREKA_FETCH_REGISTRY:true}
+        service-url:
+            defaultZone: ${EUREKA_URL:http://eureka:change_me_local_eureka_password@localhost:8761/eureka/}
+    instance:
+        prefer-ip-address: ${EUREKA_PREFER_IP:false}
+        hostname: ${EUREKA_INSTANCE_HOSTNAME:${HOSTNAME:localhost}}
+        instance-id: ${spring.application.name}:${random.value}
+        health-check-url-path: /actuator/health
+        metadata-map:
+            gRPC_port: ${grpc.server.port}

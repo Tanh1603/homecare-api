@@ -10,6 +10,10 @@ spring:
   flyway:
     enabled: false
 
+eureka:
+  client:
+    enabled: false
+
 grpc:
   client:
     bookingService:

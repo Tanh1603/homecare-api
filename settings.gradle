@@ -14,6 +14,7 @@ include(
     'libs:common-web',
     'libs:common-persistence',
     'libs:grpc-contracts',
+    'services:discovery-service',
     'services:gateway-service',
     'services:household-service',
     'services:provider-service',

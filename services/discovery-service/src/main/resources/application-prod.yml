@@ -1,0 +1,4 @@
+homecare:
+  discovery:
+    username: ${EUREKA_USERNAME}
+    password: ${EUREKA_PASSWORD}
