@@ -67,6 +67,7 @@ public class BookingPartsService {
             "PROVIDER_INVENTORY", "PROVIDER_SUPPLIER", "EXTERNAL_SUPPLIER", "CUSTOMER_SUPPLIED");
     public static final Set<String> VALID_PARTS_WARRANTY_STATUS = Set.of("AVAILABLE", "NONE", "UNVERIFIED");
     public static final Set<String> VALID_PARTS_WARRANTY_ISSUERS = Set.of("PROVIDER", "SUPPLIER", "MANUFACTURER");
+    // shortcut: monotonic per JVM (epoch-ms << 16 + seq); upgrade to DB sequence if multi-pod retries cross clock skew.
     private static final AtomicLong LAST_ATTEMPT_STAMP = new AtomicLong(0L);
     private static final Set<String> ACTIVE_EXECUTION_STATUSES = Set.of(
             BookingStatus.IN_PROGRESS.name(),
