@@ -625,6 +625,13 @@ public class QuotationService {
                 });
     }
 
+    @Transactional(readOnly = true)
+    public void assertCanIssueRevisedQuotation(ActorContext actor, UUID bookingId) {
+        BookingEntity booking = bookingRepository.findById(bookingId)
+                .orElseThrow(() -> new DomainException(CommonErrorCode.RESOURCE_NOT_FOUND, "Booking not found."));
+        assertProviderOrTechForBooking(actor, booking);
+    }
+
     private void assertProviderOrTechForBooking(ActorContext actor, BookingEntity booking) {
         boolean isOrg = actor.mode() == AccessMode.ORGANIZATION
                 && actor.organizationId() != null

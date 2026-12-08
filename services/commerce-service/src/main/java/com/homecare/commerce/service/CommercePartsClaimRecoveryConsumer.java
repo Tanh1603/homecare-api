@@ -19,6 +19,7 @@ import com.homecare.commerce.service.CommerceDomainService.ReleasePartsResult;
 import com.homecare.common.event.DomainEventContracts;
 
 import lombok.RequiredArgsConstructor;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -91,6 +92,8 @@ public class CommercePartsClaimRecoveryConsumer {
                     .build());
         } catch (AmqpRejectAndDontRequeueException ex) {
             throw ex;
+        } catch (JacksonException ex) {
+            throw new AmqpRejectAndDontRequeueException("Malformed JSON in parts claim recovery event.", ex);
         } catch (Exception ex) {
             log.error("Failed processing parts claim recovery event: {}", ex.getMessage(), ex);
             throw new IllegalStateException("Failed processing parts claim recovery event", ex);

@@ -359,6 +359,112 @@ class BookingPortalTest {
                 .andExpect(status().isForbidden());
     }
 
+    @Test void keyedCreatePartsRequestRejectsCallerAfterBookingAccessIsRevoked() throws Exception {
+        String techUser = "parts-req-tech-" + UUID.randomUUID();
+        var booking = saveAssignedInProgressBooking(techUser);
+        var techJwt = jwt().jwt(j -> j.subject(techUser).claim("user_roles", List.of("TECHNICIAN")));
+        String idemKey = "parts-req-revoke-" + UUID.randomUUID();
+        String payload = """
+                {"partName":"Capacitor 35uF","quantity":1,"partSource":"EXTERNAL_SUPPLIER","supplierName":"Local Shop","unitPrice":90000}
+                """;
+
+        mvc.perform(post("/api/v1/bookings/" + booking.getId() + "/parts-requests")
+                        .with(techJwt)
+                        .header("Idempotency-Key", idemKey)
+                        .contentType("application/json")
+                        .content(payload))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.partName").value("Capacitor 35uF"));
+
+        revokeTechnicianAssignment(booking.getId());
+
+        mvc.perform(post("/api/v1/bookings/" + booking.getId() + "/parts-requests")
+                        .with(techJwt)
+                        .header("Idempotency-Key", idemKey)
+                        .contentType("application/json")
+                        .content(payload))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test void keyedRecordPartsUsageRejectsCallerAfterBookingAccessIsRevoked() throws Exception {
+        String techUser = "parts-usage-tech-" + UUID.randomUUID();
+        var booking = saveAssignedInProgressBooking(techUser);
+        var techJwt = jwt().jwt(j -> j.subject(techUser).claim("user_roles", List.of("TECHNICIAN")));
+        String idemKey = "parts-usage-revoke-" + UUID.randomUUID();
+        String payload = """
+                {"partName":"Customer Filter","quantity":1,"partSource":"CUSTOMER_SUPPLIED","partsWarrantyStatus":"NONE"}
+                """;
+
+        mvc.perform(post("/api/v1/bookings/" + booking.getId() + "/parts-usage")
+                        .with(techJwt)
+                        .header("Idempotency-Key", idemKey)
+                        .contentType("application/json")
+                        .content(payload))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.partName").value("Customer Filter"));
+
+        revokeTechnicianAssignment(booking.getId());
+
+        mvc.perform(post("/api/v1/bookings/" + booking.getId() + "/parts-usage")
+                        .with(techJwt)
+                        .header("Idempotency-Key", idemKey)
+                        .contentType("application/json")
+                        .content(payload))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test void keyedIssueRevisedQuotationRejectsCallerAfterBookingAccessIsRevoked() throws Exception {
+        String techUser = "rev-quote-tech-" + UUID.randomUUID();
+        var booking = saveAssignedInProgressBooking(techUser);
+        var techJwt = jwt().jwt(j -> j.subject(techUser).claim("user_roles", List.of("TECHNICIAN")));
+        String idemKey = "rev-quote-revoke-" + UUID.randomUUID();
+        String payload = """
+                {"items":[{"type":"PART","description":"Extra capacitor","quantity":1,"unitPrice":50000}],"revisionReason":"Replaced failed capacitor"}
+                """;
+
+        mvc.perform(post("/api/v1/bookings/" + booking.getId() + "/revised-quotations")
+                        .with(techJwt)
+                        .header("Idempotency-Key", idemKey)
+                        .contentType("application/json")
+                        .content(payload))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.revisionReason").value("Replaced failed capacitor"));
+
+        revokeTechnicianAssignment(booking.getId());
+
+        mvc.perform(post("/api/v1/bookings/" + booking.getId() + "/revised-quotations")
+                        .with(techJwt)
+                        .header("Idempotency-Key", idemKey)
+                        .contentType("application/json")
+                        .content(payload))
+                .andExpect(status().isForbidden());
+    }
+
+    private BookingEntity saveAssignedInProgressBooking(String techUser) {
+        var now = Instant.now();
+        return bookings.saveAndFlush(BookingEntity.builder()
+                .id(UUID.randomUUID())
+                .requesterProfileId("customer-" + UUID.randomUUID())
+                .assignedTechnicianProfileId(techUser)
+                .serviceId(UUID.randomUUID())
+                .serviceName("AC Repair")
+                .providerId(UUID.randomUUID())
+                .preferredStart(now.plusSeconds(3600))
+                .preferredEnd(now.plusSeconds(7200))
+                .address("123 Main St")
+                .status("IN_PROGRESS")
+                .allocationStatus("ALLOCATED")
+                .createdAt(now)
+                .updatedAt(now)
+                .build());
+    }
+
+    private void revokeTechnicianAssignment(UUID bookingId) {
+        BookingEntity persisted = bookings.findById(bookingId).orElseThrow();
+        persisted.setAssignedTechnicianProfileId("other-tech-" + UUID.randomUUID());
+        bookings.saveAndFlush(persisted);
+    }
+
     @Test void enforcesTechnicianIsolationAndDualRoleReadContinuityInOrgMode() throws Exception {
         UUID orgA = UUID.randomUUID();
         UUID orgB = UUID.randomUUID();

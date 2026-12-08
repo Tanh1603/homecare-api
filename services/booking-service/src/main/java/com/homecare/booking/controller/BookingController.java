@@ -344,11 +344,15 @@ public class BookingController {
             @Valid @RequestBody CreateRevisedQuotationInput input,
             HttpServletRequest httpRequest) {
         ActorContext actor = resolveActor(jwt, rawOrgId);
-        QuotationResponse created = (idempotencyKey != null && !idempotencyKey.isBlank())
-                ? idempotencyService.execute(
-                        actor.userId(), "POST:/api/v1/bookings/" + bookingId + "/revised-quotations", idempotencyKey, input.toString(),
-                        () -> quotationService.issueRevisedQuotation(actor, bookingId, input))
-                : quotationService.issueRevisedQuotation(actor, bookingId, input);
+        QuotationResponse created;
+        if (idempotencyKey != null && !idempotencyKey.isBlank()) {
+            quotationService.assertCanIssueRevisedQuotation(actor, bookingId);
+            created = idempotencyService.execute(
+                    actor.userId(), "POST:/api/v1/bookings/" + bookingId + "/revised-quotations", idempotencyKey, input.toString(),
+                    () -> quotationService.issueRevisedQuotation(actor, bookingId, input));
+        } else {
+            created = quotationService.issueRevisedQuotation(actor, bookingId, input);
+        }
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(responseFactory.created(ApiMessages.CREATED, created, httpRequest));
     }

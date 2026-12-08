@@ -1267,7 +1267,12 @@ public class CommerceDomainService {
         if (incomingAttempt == null) {
             return true;
         }
-        if (incomingAttempt.startsWith("v1:") && currentAttempt.startsWith("v1:")) {
+        boolean incomingV1 = incomingAttempt.startsWith("v1:");
+        boolean currentV1 = currentAttempt.startsWith("v1:");
+        if (incomingV1 != currentV1) {
+            return currentV1;
+        }
+        if (incomingV1) {
             int cmp = incomingAttempt.compareTo(currentAttempt);
             return "RELEASED".equalsIgnoreCase(currentStatus) ? cmp <= 0 : cmp < 0;
         }
@@ -1282,7 +1287,12 @@ public class CommerceDomainService {
         if (currentAttempt == null) {
             return ReleaseOutcome.OPERATION_NOT_FOUND;
         }
-        if (expectedAttempt.startsWith("v1:") && currentAttempt.startsWith("v1:")) {
+        boolean expectedV1 = expectedAttempt.startsWith("v1:");
+        boolean currentV1 = currentAttempt.startsWith("v1:");
+        if (expectedV1 != currentV1) {
+            return expectedV1 ? ReleaseOutcome.OPERATION_NOT_FOUND : ReleaseOutcome.STALE_ATTEMPT;
+        }
+        if (expectedV1) {
             int cmp = expectedAttempt.compareTo(currentAttempt);
             if (cmp < 0) {
                 return ReleaseOutcome.STALE_ATTEMPT;
