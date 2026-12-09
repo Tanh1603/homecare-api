@@ -152,19 +152,19 @@ public class NotificationInboxService {
     public PageResponse<NotificationResponse> inboxPage(String recipientId, int page, int size) {
         PageResponse.validate(page, size);
         var pageable = PageRequest.of(page - 1, size, Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by("id")));
-        var result = notificationRepository.findByRecipientIdOrderByCreatedAtDesc(recipientId, pageable);
+        var result = notificationRepository.findByRecipientIdAndDeletedAtIsNullOrderByCreatedAtDesc(recipientId, pageable);
         return PageResponse.of(result.map(this::toResponse).getContent(), page, size, result.getTotalElements());
     }
 
     @Transactional(readOnly = true)
-    public long unreadCount(String recipientId) { return notificationRepository.countByRecipientIdAndReadFalse(recipientId); }
+    public long unreadCount(String recipientId) { return notificationRepository.countByRecipientIdAndReadFalseAndDeletedAtIsNull(recipientId); }
 
     @Transactional
     public int markAllRead(String recipientId) { return notificationRepository.markAllRead(recipientId, Instant.now().truncatedTo(ChronoUnit.MILLIS)); }
 
     @Transactional
     public NotificationResponse markAsRead(String recipientId, UUID notificationId) {
-        NotificationEntity n = notificationRepository.findById(notificationId)
+        NotificationEntity n = notificationRepository.findByIdAndDeletedAtIsNull(notificationId)
                 .orElseThrow(() -> new DomainException(NotificationErrorCode.NOTIFICATION_NOT_FOUND));
         if (!n.getRecipientId().equals(recipientId)) {
             throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN, "Not the recipient of this notification.");
@@ -175,6 +175,17 @@ public class NotificationInboxService {
             n = notificationRepository.saveAndFlush(n);
         }
         return toResponse(n);
+    }
+
+    @Transactional
+    public void deleteNotification(String recipientId, UUID notificationId) {
+        NotificationEntity n = notificationRepository.findByIdAndDeletedAtIsNull(notificationId)
+                .orElseThrow(() -> new DomainException(NotificationErrorCode.NOTIFICATION_NOT_FOUND));
+        if (!n.getRecipientId().equals(recipientId)) {
+            throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN, "Not the recipient of this notification.");
+        }
+        n.setDeletedAt(Instant.now().truncatedTo(ChronoUnit.MILLIS));
+        notificationRepository.save(n);
     }
 
     @Transactional

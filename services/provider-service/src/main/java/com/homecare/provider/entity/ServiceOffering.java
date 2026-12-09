@@ -126,6 +126,13 @@ public class ServiceOffering {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    @Column(name = "deleted_at")
+    private Instant deletedAt;
+
+    public boolean isDeleted() {
+        return deletedAt != null;
+    }
+
     public void transitionTo(PublicationStatus nextStatus) {
         this.publicationStatus = Objects.requireNonNull(nextStatus, "publicationStatus must not be null");
         this.active = (nextStatus == PublicationStatus.PUBLISHED);

@@ -35,6 +35,7 @@ public class GatewaySecurityConfig {
                 .csrf(ServerHttpSecurity.CsrfSpec::disable)
                 .authorizeExchange(exchanges -> exchanges
                         .pathMatchers("/internal/**").denyAll()
+                        .pathMatchers(HttpMethod.OPTIONS, "/api/v1/ai/conversations/*/runs/*/stream").permitAll()
                         .pathMatchers("/api/v1/payments/vnpay/ipn").permitAll()
                         .pathMatchers(
                                 HttpMethod.GET,

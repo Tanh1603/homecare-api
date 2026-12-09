@@ -88,6 +88,16 @@ public class NotificationController {
                 httpRequest));
     }
 
+    @DeleteMapping("/notifications/{notificationId}")
+    public ResponseEntity<Void> deleteNotification(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
+            @PathVariable UUID notificationId) {
+        ActorContext actor = resolvePersonal(jwt, rawOrgId);
+        service.deleteNotification(actor.userId(), notificationId);
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping("/notification-devices")
     public ResponseEntity<ApiResponse<DeviceRegistrationResponse>> registerDevice(
             @AuthenticationPrincipal Jwt jwt,

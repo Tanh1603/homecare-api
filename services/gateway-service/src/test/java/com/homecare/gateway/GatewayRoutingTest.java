@@ -1,6 +1,8 @@
 package com.homecare.gateway;
 
 import com.sun.net.httpserver.HttpServer;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
 import java.math.BigInteger;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -14,6 +16,9 @@ import java.security.Signature;
 import java.security.interfaces.RSAPublicKey;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,9 +37,11 @@ import static org.mockito.Mockito.when;
 /** Real Gateway HTTP forwarding; the upstream is a transport fixture, not Supabase/IdP. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class GatewayRoutingTest {
+    private static final String SSE_PATH = "/api/v1/ai/conversations/11111111-1111-1111-1111-111111111111/runs/22222222-2222-2222-2222-222222222222/stream";
     private static final AtomicInteger calls = new AtomicInteger();
     private static HttpServer upstream;
     private static KeyPair testRsaKeyPair;
+    private static final CountDownLatch sseRelease = new CountDownLatch(1);
     @MockitoBean private ReactiveStringRedisTemplate redisTemplate;
     @LocalServerPort private int port;
 
@@ -61,6 +68,23 @@ class GatewayRoutingTest {
             exchange.sendResponseHeaders(200, bytes.length);
             exchange.getResponseBody().write(bytes);
             exchange.close();
+        });
+        upstream.createContext(SSE_PATH, exchange -> {
+            String cursor = exchange.getRequestHeaders().getFirst("Last-Event-ID");
+            exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
+            exchange.sendResponseHeaders(200, 0);
+            var body = exchange.getResponseBody();
+            body.write(("id: " + cursor + "\n\n").getBytes(StandardCharsets.UTF_8));
+            body.flush();
+            try {
+                sseRelease.await(5, TimeUnit.SECONDS);
+                body.write("event: done\ndata: {}\n\n".getBytes(StandardCharsets.UTF_8));
+                body.flush();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            } finally {
+                exchange.close();
+            }
         });
         upstream.createContext("/", exchange -> {
             calls.incrementAndGet();
@@ -225,6 +249,45 @@ class GatewayRoutingTest {
         assertEquals("POST /api/v1/ai/conversations ", resp.body());
         assertEquals("corr-ai-gw-1", resp.headers().firstValue("X-Upstream-Correlation-Id").orElseThrow());
         assertEquals("homecare-internal-secret-2026", resp.headers().firstValue("X-Upstream-Gateway-Secret").orElseThrow());
+    }
+
+    @Test void forwardsAiSseChunksAndLastEventIdWithoutBuffering() throws Exception {
+        String token = signTestJwt();
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + SSE_PATH))
+                .header("Authorization", "Bearer " + token)
+                .header("Last-Event-ID", "101-2")
+                .GET().build();
+        var response = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofInputStream());
+        assertEquals(200, response.statusCode());
+        assertTrue(response.headers().firstValue("Content-Type").orElse("").startsWith("text/event-stream"));
+        try (var reader = new BufferedReader(new InputStreamReader(response.body(), StandardCharsets.UTF_8))) {
+            var first = CompletableFuture.supplyAsync(() -> {
+                try {
+                    return reader.readLine();
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            });
+            assertEquals("id: 101-2", first.get(2, TimeUnit.SECONDS));
+            sseRelease.countDown();
+            assertEquals("", reader.readLine());
+            assertEquals("event: done", reader.readLine());
+        } finally {
+            sseRelease.countDown();
+        }
+    }
+
+    @Test void allowsBrowserSseResumeHeaderInCorsPreflight() throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + SSE_PATH))
+                .header("Origin", "http://localhost:3000")
+                .header("Access-Control-Request-Method", "GET")
+                .header("Access-Control-Request-Headers", "authorization,last-event-id")
+                .method("OPTIONS", HttpRequest.BodyPublishers.noBody())
+                .build();
+        var response = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, response.statusCode());
+        assertTrue(response.headers().firstValue("Access-Control-Allow-Headers")
+                .orElse("").toLowerCase().contains("last-event-id"));
     }
 
     @Test void blocksInvalidClaimsOrgScopeAndNonCustomerOnAiRoutes() throws Exception {

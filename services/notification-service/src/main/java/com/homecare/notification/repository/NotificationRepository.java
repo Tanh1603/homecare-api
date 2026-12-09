@@ -12,10 +12,11 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 public interface NotificationRepository extends JpaRepository<NotificationEntity, UUID> {
-    long countByRecipientIdAndReadFalse(String recipientId);
+    long countByRecipientIdAndReadFalseAndDeletedAtIsNull(String recipientId);
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("update NotificationEntity n set n.read = true, n.readAt = :now where n.recipientId = :recipientId and n.read = false")
+    @Query("update NotificationEntity n set n.read = true, n.readAt = :now where n.recipientId = :recipientId and n.read = false and n.deletedAt is null")
     int markAllRead(String recipientId, Instant now);
     Optional<NotificationEntity> findByDedupeKey(String dedupeKey);
-    Page<NotificationEntity> findByRecipientIdOrderByCreatedAtDesc(String recipientId, Pageable pageable);
+    Optional<NotificationEntity> findByIdAndDeletedAtIsNull(UUID id);
+    Page<NotificationEntity> findByRecipientIdAndDeletedAtIsNullOrderByCreatedAtDesc(String recipientId, Pageable pageable);
 }

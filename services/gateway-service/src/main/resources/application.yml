@@ -123,6 +123,7 @@ spring:
                   - X-Organization-Id
                   - If-Match
                   - Idempotency-Key
+                  - Last-Event-ID
                 exposed-headers:
                   - Authorization
                   - Content-Disposition

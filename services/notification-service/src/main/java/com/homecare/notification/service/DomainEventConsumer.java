@@ -49,75 +49,93 @@ public class DomainEventConsumer {
 
             switch (eventType) {
                 case DomainEventContracts.BOOKING_CANCELLED -> {
+                    String bookingId = stringField(data, "bookingId");
+                    Map<String, String> meta = lifecycleData("bookingId", bookingId,
+                            bookingId.isBlank() ? null : "homecare://bookings/" + bookingId);
                     for (String field : List.of("requesterProfileId", "technicianProfileId")) {
                         inboxService.recordIfAbsent(eventId, stringField(data, field), eventType,
-                                "Lịch hẹn đã hủy", "Lịch hẹn dịch vụ đã được hủy.", Map.of("bookingId", stringField(data, "bookingId")));
+                                "Lịch hẹn đã hủy", "Lịch hẹn dịch vụ đã được hủy.", meta);
                     }
                 }
-                case DomainEventContracts.BOOKING_REQUESTED -> inboxService.recordIfAbsent(
-                        eventId,
-                        stringField(data, "requesterProfileId"),
-                        eventType,
-                        "Đã tiếp nhận yêu cầu dịch vụ",
-                        "Yêu cầu dịch vụ " + stringField(data, "serviceName") + " của bạn đang chờ điều phối.",
-                        Map.of("bookingId", stringField(data, "bookingId")));
+                case DomainEventContracts.BOOKING_REQUESTED -> {
+                    String bookingId = stringField(data, "bookingId");
+                    inboxService.recordIfAbsent(
+                            eventId,
+                            stringField(data, "requesterProfileId"),
+                            eventType,
+                            "Đã tiếp nhận yêu cầu dịch vụ",
+                            "Yêu cầu dịch vụ " + stringField(data, "serviceName") + " của bạn đang chờ điều phối.",
+                            lifecycleData("bookingId", bookingId,
+                                    bookingId.isBlank() ? null : "homecare://bookings/" + bookingId));
+                }
                 case DomainEventContracts.BOOKING_ASSIGNED -> {
                     String bookingId = stringField(data, "bookingId");
+                    Map<String, String> meta = lifecycleData("bookingId", bookingId,
+                            bookingId.isBlank() ? null : "homecare://bookings/" + bookingId);
                     inboxService.recordIfAbsent(
                             eventId,
                             stringField(data, "requesterProfileId"),
                             eventType,
                             "Đã phân công kỹ thuật viên",
                             "Lịch hẹn dịch vụ " + stringField(data, "serviceName") + " đã được gán kỹ thuật viên.",
-                            Map.of("bookingId", bookingId));
+                            meta);
                     inboxService.recordIfAbsent(
                             eventId,
                             stringField(data, "technicianProfileId"),
                             eventType,
                             "Công việc mới được điều phối",
                             "Bạn vừa được phân công lịch hẹn dịch vụ " + stringField(data, "serviceName"),
-                            Map.of("bookingId", bookingId));
+                            meta);
                 }
                 case DomainEventContracts.BOOKING_REASSIGNED -> {
                     String bookingId = stringField(data, "bookingId");
                     String serviceName = stringField(data, "serviceName");
+                    Map<String, String> meta = lifecycleData("bookingId", bookingId,
+                            bookingId.isBlank() ? null : "homecare://bookings/" + bookingId);
                     inboxService.recordIfAbsent(
                             eventId,
                             stringField(data, "requesterProfileId"),
                             eventType,
                             "Thay đổi kỹ thuật viên",
                             "Lịch hẹn dịch vụ " + serviceName + " đã được điều phối sang kỹ thuật viên " + stringField(data, "newTechnicianName") + ".",
-                            Map.of("bookingId", bookingId));
+                            meta);
                     inboxService.recordIfAbsent(
                             eventId,
                             stringField(data, "oldTechnicianProfileId"),
                             eventType,
                             "Lịch hẹn đã được điều chuyển",
                             "Lịch hẹn dịch vụ " + serviceName + " đã được chuyển cho kỹ thuật viên khác.",
-                            Map.of("bookingId", bookingId));
+                            meta);
                     inboxService.recordIfAbsent(
                             eventId,
                             stringField(data, "newTechnicianProfileId"),
                             eventType,
                             "Công việc mới được điều phối",
                             "Bạn vừa được phân công lịch hẹn dịch vụ " + serviceName + ".",
-                            Map.of("bookingId", bookingId));
+                            meta);
                 }
-                case DomainEventContracts.ORDER_REFUND_SUCCEEDED -> inboxService.recordIfAbsent(
-                        eventId,
-                        stringField(data, "buyerProfileId"),
-                        eventType,
-                        "Hoàn tiền thành công",
-                        "Yêu cầu hoàn tiền cho đơn hàng " + stringField(data, "orderId") + " đã được hoàn tất.",
-                        Map.of("orderId", stringField(data, "orderId")));
-                case DomainEventContracts.BOOKING_COMPLETED, DomainEventContracts.BOOKING_ACCEPTED -> inboxService.recordIfAbsent(
-                        eventId,
-                        stringField(data, "requesterProfileId"),
-                        eventType,
-                        "Hoàn tất dịch vụ — Mời bạn đánh giá",
-                        "Dịch vụ " + stringField(data, "serviceName") + " đã hoàn thành.",
-                        lifecycleData("bookingId", stringField(data, "bookingId"),
-                                "homecare://requests/" + stringField(data, "bookingId")));
+                case DomainEventContracts.ORDER_REFUND_SUCCEEDED -> {
+                    String orderId = stringField(data, "orderId");
+                    inboxService.recordIfAbsent(
+                            eventId,
+                            stringField(data, "buyerProfileId"),
+                            eventType,
+                            "Hoàn tiền thành công",
+                            "Yêu cầu hoàn tiền cho đơn hàng " + orderId + " đã được hoàn tất.",
+                            lifecycleData("orderId", orderId,
+                                    orderId.isBlank() ? null : "homecare://orders/" + orderId));
+                }
+                case DomainEventContracts.BOOKING_COMPLETED, DomainEventContracts.BOOKING_ACCEPTED -> {
+                    String bookingId = stringField(data, "bookingId");
+                    inboxService.recordIfAbsent(
+                            eventId,
+                            stringField(data, "requesterProfileId"),
+                            eventType,
+                            "Hoàn tất dịch vụ — Mời bạn đánh giá",
+                            "Dịch vụ " + stringField(data, "serviceName") + " đã hoàn thành.",
+                            lifecycleData("bookingId", bookingId,
+                                    bookingId.isBlank() ? null : "homecare://bookings/" + bookingId));
+                }
                 case "WarrantyActivated" -> recordLifecycle(
                         eventId, eventType, data, "ownerProfileId",
                         "Bảo hành HomeCare đã được kích hoạt",

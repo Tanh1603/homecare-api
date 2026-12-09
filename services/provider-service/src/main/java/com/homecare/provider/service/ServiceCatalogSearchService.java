@@ -93,6 +93,7 @@ public class ServiceCatalogSearchService {
 
         StringBuilder where = new StringBuilder("""
                 WHERE o.active = TRUE
+                  AND o.deleted_at IS NULL
                   AND o.publication_status = 'PUBLISHED'
                   AND c.active = TRUE
                   AND p.status = 'ACTIVE'

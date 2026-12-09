@@ -331,7 +331,7 @@ public class ProviderDomainService {
     @Transactional
     public ServiceOfferingResponse saveOffering(UUID id, OfferingInput input, ActorContext actor) {
         var item = id == null ? new ServiceOffering()
-                : offeringRepository.findById(id)
+                : offeringRepository.findByIdAndDeletedAtIsNull(id)
                         .orElseThrow(() -> new DomainException(ProviderErrorCode.SERVICE_NOT_FOUND));
         UUID provider = id == null ? input.providerId() : item.getProviderId();
         if (provider == null)
@@ -497,7 +497,7 @@ public class ProviderDomainService {
 
     @Transactional
     public ServiceOfferingResponse publishOffering(UUID id, ActorContext actor) {
-        ServiceOffering item = offeringRepository.findById(id)
+        ServiceOffering item = offeringRepository.findByIdAndDeletedAtIsNull(id)
                 .orElseThrow(() -> new DomainException(ProviderErrorCode.SERVICE_NOT_FOUND));
         requireProviderManager(item.getProviderId(), actor);
         ProviderEntity providerEntity = providerRepository.findById(item.getProviderId())
@@ -510,7 +510,7 @@ public class ProviderDomainService {
 
     @Transactional
     public ServiceOfferingResponse deactivateOffering(UUID id, ActorContext actor) {
-        ServiceOffering item = offeringRepository.findById(id)
+        ServiceOffering item = offeringRepository.findByIdAndDeletedAtIsNull(id)
                 .orElseThrow(() -> new DomainException(ProviderErrorCode.SERVICE_NOT_FOUND));
         requireProviderManager(item.getProviderId(), actor);
         boolean wasActive = item.isActive();
@@ -524,7 +524,7 @@ public class ProviderDomainService {
 
     @Transactional(readOnly = true)
     public OfferingPublishReadinessResponse getOfferingPublishReadiness(UUID id, ActorContext actor) {
-        ServiceOffering item = offeringRepository.findById(id)
+        ServiceOffering item = offeringRepository.findByIdAndDeletedAtIsNull(id)
                 .orElseThrow(() -> new DomainException(ProviderErrorCode.SERVICE_NOT_FOUND));
         requireProviderManager(item.getProviderId(), actor);
         ProviderEntity providerEntity = providerRepository.findById(item.getProviderId())
@@ -690,7 +690,7 @@ public class ProviderDomainService {
     @Transactional
     public List<CoverageAreaItem> replaceOfferingCoverage(UUID offeringId, UpsertServiceCoverageRequest request,
             ActorContext actor) {
-        ServiceOffering offering = offeringRepository.findById(offeringId)
+        ServiceOffering offering = offeringRepository.findByIdAndDeletedAtIsNull(offeringId)
                 .orElseThrow(() -> new DomainException(ProviderErrorCode.SERVICE_NOT_FOUND));
         requireProviderManager(offering.getProviderId(), actor);
         List<CoverageAreaItem> areas = request != null && request.areas() != null ? request.areas() : List.of();
@@ -963,11 +963,30 @@ public class ProviderDomainService {
 
     @Transactional
     public void deleteOffering(UUID id, ActorContext actor) {
-        var item = offeringRepository.findById(id)
+        var item = offeringRepository.findByIdAndDeletedAtIsNull(id)
                 .orElseThrow(() -> new DomainException(ProviderErrorCode.SERVICE_NOT_FOUND));
         requireProviderManager(item.getProviderId(), actor);
+        Instant now = clock.instant();
+        if (item.getThumbnailMediaId() != null) {
+            mediaAdapter.enqueueDetached("SERVICE_OFFERING_THUMBNAIL", item.getId(),
+                    List.of(item.getThumbnailMediaId()), now);
+        }
+        List<UUID> galleryIds = item.getGalleryMedia() == null ? List.of()
+                : item.getGalleryMedia().stream()
+                        .map(OfferingMediaItem::mediaId)
+                        .filter(Objects::nonNull)
+                        .toList();
+        if (!galleryIds.isEmpty()) {
+            mediaAdapter.enqueueDetached("SERVICE_OFFERING_GALLERY", item.getId(), galleryIds, now);
+        }
+        if (item.getPublicationStatus() == PublicationStatus.DRAFT) {
+            coverageAreaRepository.deleteByServiceOfferingId(item.getId());
+            offeringRepository.delete(item);
+            return;
+        }
         boolean wasActive = item.isActive();
         item.transitionTo(PublicationStatus.INACTIVE);
+        item.setDeletedAt(now);
         ServiceOffering saved = offeringRepository.save(item);
         if (wasActive) {
             enqueueOfferingDeactivatedEvent(saved, "PROVIDER_DEACTIVATED");

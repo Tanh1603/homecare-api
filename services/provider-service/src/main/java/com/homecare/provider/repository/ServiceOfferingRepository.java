@@ -4,6 +4,7 @@ import com.homecare.provider.entity.ServiceOffering;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -16,6 +17,7 @@ public interface ServiceOfferingRepository extends JpaRepository<ServiceOffering
         select s from ServiceOffering s
         join ServiceCategoryEntity c on upper(c.code) = upper(s.category)
         where s.active = true
+        and s.deletedAt is null
         and c.active = true
         and exists (select 1 from ProviderEntity p where p.id = s.providerId and p.status = 'ACTIVE')
         and (
@@ -54,11 +56,15 @@ public interface ServiceOfferingRepository extends JpaRepository<ServiceOffering
             Pageable pageable);
 
     @Query("""
-        select s from ServiceOffering s where (:category is null or lower(s.category) = lower(cast(:category as string)))
+        select s from ServiceOffering s
+        where s.deletedAt is null
+        and (:category is null or lower(s.category) = lower(cast(:category as string)))
         and (:providerId is null or s.providerId = :providerId)
         and (:q is null or lower(s.name) like lower(concat('%', cast(:q as string), '%')))
         """)
     Page<ServiceOffering> searchIncludingInactive(String category, UUID providerId, String q, Pageable pageable);
+
+    Optional<ServiceOffering> findByIdAndDeletedAtIsNull(UUID id);
 
     List<ServiceOffering> findByActiveTrueOrderByCreatedAtDesc();
 
@@ -68,11 +74,17 @@ public interface ServiceOfferingRepository extends JpaRepository<ServiceOffering
 
     List<ServiceOffering> findByCategoryIgnoreCaseAndActiveTrue(String category);
 
-    long countByCategoryIgnoreCase(String category);
+    @Query("""
+        select count(s) from ServiceOffering s
+        where upper(s.category) = upper(:category)
+          and s.deletedAt is null
+        """)
+    long countByCategoryIgnoreCase(@Param("category") String category);
 
     @Query("""
         select upper(s.category), count(s) from ServiceOffering s
         where upper(s.category) in :codes
+          and s.deletedAt is null
         group by upper(s.category)
         """)
     List<Object[]> countByCategoryCodes(@Param("codes") Collection<String> codes);

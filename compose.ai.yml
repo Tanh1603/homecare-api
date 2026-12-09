@@ -1,0 +1,47 @@
+# Add with: docker compose -f compose.app.yml -f compose.ai.yml config
+# AI_DATABASE_URL must target the dedicated AI database; never a Java domain DB.
+x-ai-service: &ai-service
+  build:
+    context: ../homecare-ai-agent
+    dockerfile: Dockerfile
+  image: homecare/ai-agent:dev
+  env_file:
+    - path: ../homecare-ai-agent/.env
+      required: true
+  environment:
+    APP_ENV: production
+    AI_DATABASE_URL: ${AI_DATABASE_URL:?Set dedicated AI database URL}
+    AI_ALLOW_REMOTE_DATABASE: "true"
+    AI_REDIS_URL: redis://redis:6379/0
+    AI_RABBITMQ_URL: ${AI_RABBITMQ_URL:?Set AI RabbitMQ URL}
+    AI_GATEWAY_URL: http://gateway:8080
+    AI_ALLOW_REMOTE_HTTP: "true"
+    LLM_BASE_URL: ${AI_LLM_BASE_URL:?Set local model URL reachable from containers}
+    LLM_ALLOW_REMOTE: ${AI_LLM_ALLOW_REMOTE:-false}
+  restart: unless-stopped
+  networks:
+    - shared
+
+services:
+  gateway:
+    environment:
+      AI_URL: http://ai-api:8000
+
+  ai-api:
+    <<: *ai-service
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  ai-worker:
+    <<: *ai-service
+    command: ["python", "-m", "homecare_ai.worker"]
+
+networks:
+  shared:
+    external: true
+    name: homecare-shared
