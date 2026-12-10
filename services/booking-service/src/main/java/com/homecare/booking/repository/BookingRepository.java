@@ -126,4 +126,18 @@ public interface BookingRepository extends JpaRepository<BookingEntity, UUID>, J
 
     Page<BookingEntity> findByStatusAndNotificationFailedTrueOrderByNotificationFailedAtDesc(
             String status, Pageable pageable);
+
+    Optional<BookingEntity> findByRequesterProfileIdAndClientRequestId(String requesterProfileId, String clientRequestId);
+
+    @Query(value = """
+        SELECT * FROM bookings
+        WHERE assignment_status = 'OFFERED'
+          AND offer_expires_at IS NOT NULL
+          AND offer_expires_at <= :now
+          AND status = 'ASSIGNED'
+        ORDER BY offer_expires_at ASC
+        LIMIT :limit
+        FOR UPDATE SKIP LOCKED
+        """, nativeQuery = true)
+    List<BookingEntity> lockExpiredOfferedBookings(@Param("now") Instant now, @Param("limit") int limit);
 }

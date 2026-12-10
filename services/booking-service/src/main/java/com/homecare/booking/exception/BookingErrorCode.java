@@ -14,6 +14,9 @@ public enum BookingErrorCode implements ApiErrorCodeContract {
     WARRANTY_EXPIRED(HttpStatus.CONFLICT, "error.booking.warranty-expired", "Warranty has expired; please book a paid repair service instead."),
     WARRANTY_INVALID(HttpStatus.CONFLICT, "error.booking.warranty-invalid", "Referenced warranty does not belong to requester or is invalid."),
     HOUSEHOLD_SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "error.booking.household-unavailable", "Household verification unavailable"),
+    NO_AVAILABLE_TECHNICIAN(HttpStatus.CONFLICT, "error.booking.no-available-technician", "Không có kỹ thuật viên khả dụng cho khung giờ đã chọn."),
+    ALLOCATION_UNKNOWN(HttpStatus.SERVICE_UNAVAILABLE, "error.booking.allocation-unknown", "Hệ thống đang kiểm tra lại năng lực điều phối. Vui lòng thử lại."),
+    STALE_ASSIGNMENT_GENERATION(HttpStatus.CONFLICT, "error.booking.stale-assignment", "Yêu cầu phân công này đã thay đổi hoặc hết hiệu lực."),
     REASSIGNMENT_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "error.booking.reassignment-unavailable", "Technician reassignment timed out; reconciliation pending.");
 
     private final HttpStatus status;

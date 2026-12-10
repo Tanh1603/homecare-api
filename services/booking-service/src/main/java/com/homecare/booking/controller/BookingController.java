@@ -31,7 +31,9 @@ import com.homecare.booking.dto.BookingDtos.CancelBookingRequest;
 import com.homecare.booking.dto.BookingDtos.ConfirmRescheduleRequest;
 import com.homecare.booking.dto.BookingDtos.CreateBookingRequest;
 import com.homecare.booking.dto.BookingDtos.CreateWorkUpdateRequest;
+import com.homecare.booking.dto.BookingDtos.FreeRescheduleRequest;
 import com.homecare.booking.dto.BookingDtos.IssueMediaUrlResponse;
+import com.homecare.booking.dto.BookingDtos.OfferDecisionRequest;
 import com.homecare.booking.dto.BookingDtos.LinkDeviceRequest;
 import com.homecare.booking.dto.BookingDtos.ReportNoShowRequest;
 import com.homecare.booking.dto.BookingDtos.RescheduleBookingRequest;
@@ -206,6 +208,51 @@ public class BookingController {
         var result = service.assignTechnician(
                 actor, actorName, bookingId, input.technicianId(), input.reason(), ifMatch);
         return ResponseEntity.ok().header(HttpHeaders.ETAG, EtagSupport.format(result.version()))
+                .body(responseFactory.ok(ApiMessages.UPDATED, result, request));
+    }
+
+    @PostMapping("/{bookingId}/offer-accept")
+    public ResponseEntity<ApiResponse<BookingResponse>> acceptOffer(
+            @PathVariable UUID bookingId,
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
+            @RequestHeader(value = HttpHeaders.IF_MATCH, required = false) String ifMatch,
+            @RequestBody(required = false) OfferDecisionRequest input,
+            HttpServletRequest request) {
+        ActorContext actor = resolveActor(jwt, rawOrgId);
+        BookingResponse result = service.acceptBookingOffer(actor, bookingId, input, ifMatch);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.ETAG, EtagSupport.format(result.version()))
+                .body(responseFactory.ok(ApiMessages.UPDATED, result, request));
+    }
+
+    @PostMapping("/{bookingId}/offer-decline")
+    public ResponseEntity<ApiResponse<BookingResponse>> declineOffer(
+            @PathVariable UUID bookingId,
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
+            @RequestHeader(value = HttpHeaders.IF_MATCH, required = false) String ifMatch,
+            @RequestBody(required = false) OfferDecisionRequest input,
+            HttpServletRequest request) {
+        ActorContext actor = resolveActor(jwt, rawOrgId);
+        BookingResponse result = service.declineBookingOffer(actor, bookingId, input, ifMatch);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.ETAG, EtagSupport.format(result.version()))
+                .body(responseFactory.ok(ApiMessages.UPDATED, result, request));
+    }
+
+    @PostMapping("/{bookingId}/free-reschedule")
+    public ResponseEntity<ApiResponse<BookingResponse>> freeReschedule(
+            @PathVariable UUID bookingId,
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
+            @RequestHeader(value = HttpHeaders.IF_MATCH, required = false) String ifMatch,
+            @Valid @RequestBody FreeRescheduleRequest input,
+            HttpServletRequest request) {
+        ActorContext actor = resolveActor(jwt, rawOrgId);
+        BookingResponse result = service.freeRescheduleUnfulfillable(actor, bookingId, input, ifMatch);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.ETAG, EtagSupport.format(result.version()))
                 .body(responseFactory.ok(ApiMessages.UPDATED, result, request));
     }
 

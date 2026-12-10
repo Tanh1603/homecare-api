@@ -39,6 +39,11 @@ public final class DomainEventContracts {
     // Booking lifecycle events
     public static final String BOOKING_REQUESTED = "booking.requested.v1";
     public static final String BOOKING_ASSIGNED = "booking.assigned.v1";
+    public static final String BOOKING_OFFERED = "booking.offered.v1";
+    public static final String BOOKING_OFFER_COMMITTED = "booking.offer.committed.v1";
+    public static final String BOOKING_OFFER_DECLINED = "booking.offer.declined.v1";
+    public static final String BOOKING_REASSIGNING = "booking.reassignment.searching.v1";
+    public static final String BOOKING_UNFULFILLABLE = "booking.assignment.unfulfillable.v1";
     public static final String BOOKING_REASSIGNED = "booking.reassigned.v1";
     public static final String BOOKING_CANCELLED = "booking.cancelled.v1";
     public static final String BOOKING_COMPLETED = "booking.completed.v1";

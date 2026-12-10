@@ -90,7 +90,13 @@ public final class ProviderDtos {
             @Pattern(regexp = ".*\\S.*") @Size(max = 255) String fullName,
             @Size(min = 1) List<@NotBlank String> specialties,
             @PositiveOrZero Integer experienceYears,
-            @Pattern(regexp = "ACTIVE|INACTIVE") String status) {}
+            @Pattern(regexp = "ACTIVE|INACTIVE") String status,
+            List<@NotBlank String> serviceAreaCodes) {
+        public TechnicianInput(UUID providerId, String profileId, String fullName,
+                List<String> specialties, Integer experienceYears, String status) {
+            this(providerId, profileId, fullName, specialties, experienceYears, status, null);
+        }
+    }
 
     @Builder
     public record ProviderInput(
@@ -105,7 +111,10 @@ public final class ProviderDtos {
             @Size(max = 300) String shortIntro,
             @Size(max = 4000) String detailedDescription,
             @Size(max = 50) String publicPhone,
-            @Size(max = 255) String publicEmail) {}
+            @Size(max = 255) String publicEmail,
+            @PositiveOrZero Integer bufferPrepMinutes,
+            @PositiveOrZero Integer bufferTravelMinutes,
+            @PositiveOrZero Integer bufferCleanupMinutes) {}
 
     @Builder
     public record ServiceOfferingResponse(
@@ -164,7 +173,27 @@ public final class ProviderDtos {
             String status,
             int completenessPercent,
             List<String> missingProfileFields,
-            Long version) {}
+            Long version,
+            Integer bufferPrepMinutes,
+            Integer bufferTravelMinutes,
+            Integer bufferCleanupMinutes,
+            int effectiveBufferPrepMinutes,
+            int effectiveBufferTravelMinutes,
+            int effectiveBufferCleanupMinutes) {
+        public ProviderManageProfileResponse(
+                UUID id, UUID organizationId, String name, String city, String description,
+                UUID logoMediaId, String logoUrl, UUID coverMediaId, String coverUrl,
+                String shortIntro, String detailedDescription, String publicPhone, String publicEmail,
+                boolean identityVerified, List<VerifiedCategoryBadge> verifiedCategories,
+                int coverageAreasCount, int publishedOfferingsCount, double ratingAvg, int reviewCount,
+                String status, int completenessPercent, List<String> missingProfileFields, Long version) {
+            this(id, organizationId, name, city, description, logoMediaId, logoUrl, coverMediaId, coverUrl,
+                    shortIntro, detailedDescription, publicPhone, publicEmail, identityVerified,
+                    verifiedCategories, coverageAreasCount, publishedOfferingsCount, ratingAvg, reviewCount,
+                    status, completenessPercent, missingProfileFields, version,
+                    null, null, null, 10, 15, 5);
+        }
+    }
 
     @Builder
     public record ProviderResponse(
@@ -184,7 +213,10 @@ public final class ProviderDtos {
             String publicEmail,
             boolean identityVerified,
             List<VerifiedCategoryBadge> verifiedCategories,
-            List<CoverageAreaItem> coverageAreas) {}
+            List<CoverageAreaItem> coverageAreas,
+            Integer bufferPrepMinutes,
+            Integer bufferTravelMinutes,
+            Integer bufferCleanupMinutes) {}
 
     public record UpdateTechnicianOnlineStatusRequest(
             @NotNull Boolean online) {
@@ -200,7 +232,15 @@ public final class ProviderDtos {
             double ratingAvg,
             int activeAllocations,
             String status,
-            boolean isOnline) {}
+            boolean isOnline,
+            List<String> serviceAreaCodes) {
+        public TechnicianResponse(UUID id, String profileId, UUID providerId, String fullName,
+                List<String> specialties, int experienceYears, double ratingAvg, int activeAllocations,
+                String status, boolean isOnline) {
+            this(id, profileId, providerId, fullName, specialties, experienceYears, ratingAvg,
+                    activeAllocations, status, isOnline, List.of());
+        }
+    }
 
     public record ScheduleWindowResponse(
             UUID id,

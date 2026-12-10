@@ -8,6 +8,7 @@ import com.homecare.common.security.AccessMode;
 import com.homecare.common.security.ActorContext;
 import com.homecare.common.security.RbacConstants;
 import com.homecare.provider.dto.ProviderDtos.CreateScheduleWindowRequest;
+import com.homecare.provider.entity.ScheduleWindow;
 import com.homecare.provider.organization.entity.OrgRole;
 import com.homecare.provider.repository.ProviderRepository;
 import com.homecare.provider.repository.ScheduleWindowRepository;
@@ -250,5 +251,60 @@ class AllocationWindowTest {
                 ProviderDataInitializer.PROVIDER_1_ID, true, ProviderDataInitializer.DEMO_TECH_ID);
         assertThat(fail2.allocated()).isFalse();
         assertThat(fail2.failureReason()).isEqualTo(fail1.failureReason());
+    }
+
+    @Test void bookingSpanningAdjacentRecurringAndManualWindowsIsEligibleAndAllocated() {
+        Instant base = Instant.now().truncatedTo(SECONDS).plus(75, DAYS);
+        Instant split = base.plusSeconds(3600);
+        Instant end = split.plusSeconds(3600);
+        windows.saveAndFlush(ScheduleWindow.builder()
+                .id(UUID.randomUUID())
+                .technicianId(ProviderDataInitializer.DEMO_TECH_ID)
+                .startsAt(base)
+                .endsAt(split)
+                .status("AVAILABLE")
+                .source(ScheduleReconciliationService.SOURCE_RECURRING)
+                .createdAt(Instant.now())
+                .build());
+        service.createScheduleWindow(
+                ProviderDataInitializer.DEMO_TECH_ID.toString(),
+                orgAdminActor(ProviderDataInitializer.PROVIDER_1_ID),
+                new CreateScheduleWindowRequest(split, end));
+
+        Instant reqStart = base.plusSeconds(1800);
+        Instant reqEnd = split.plusSeconds(1800);
+        var availability = service.listBookingTechnicianAvailability(
+                UUID.randomUUID(),
+                ProviderDataInitializer.SERVICE_AC_CLEAN_ID,
+                ProviderDataInitializer.PROVIDER_1_ID,
+                "AC",
+                reqStart,
+                reqEnd,
+                false);
+        assertThat(availability)
+                .filteredOn(c -> c.technicianId().equals(ProviderDataInitializer.DEMO_TECH_ID))
+                .singleElement()
+                .satisfies(c -> assertThat(c.unavailableReason()).isEmpty());
+
+        UUID bookingId = UUID.randomUUID();
+        var alloc = service.allocateTechnicianForBooking(
+                "span-" + bookingId,
+                bookingId,
+                ProviderDataInitializer.SERVICE_AC_CLEAN_ID,
+                "AC",
+                reqStart,
+                reqEnd,
+                ProviderDataInitializer.PROVIDER_1_ID,
+                true,
+                ProviderDataInitializer.DEMO_TECH_ID);
+        assertThat(alloc.allocated()).isTrue();
+        assertThat(windows.findByAllocatedBookingId(bookingId))
+                .singleElement()
+                .satisfies(w -> {
+                    assertThat(w.getStartsAt()).isEqualTo(reqStart);
+                    assertThat(w.getEndsAt()).isEqualTo(reqEnd);
+                });
+        assertThat(windows.findAvailableCovering(ProviderDataInitializer.DEMO_TECH_ID, base, reqStart)).isNotEmpty();
+        assertThat(windows.findAvailableCovering(ProviderDataInitializer.DEMO_TECH_ID, reqEnd, end)).isNotEmpty();
     }
 }
