@@ -15,6 +15,7 @@ service ProviderAllocationService {
   rpc AllocateTechnician (AllocateTechnicianRequest) returns (AllocateTechnicianResponse);
   rpc ReassignTechnician (ReassignTechnicianRequest) returns (AllocateTechnicianResponse);
   rpc CommitBookingAllocation (CommitBookingAllocationRequest) returns (AllocateTechnicianResponse);
+  rpc PromotePlannedAllocation (PromotePlannedAllocationRequest) returns (AllocateTechnicianResponse);
   rpc ReassignBookingAuto (ReassignBookingAutoRequest) returns (AllocateTechnicianResponse);
   rpc ReleaseBooking (ReleaseBookingRequest) returns (ReleaseBookingResponse);
   rpc GetBookingAllocation (GetBookingAllocationRequest) returns (GetBookingAllocationResponse);
@@ -134,6 +135,13 @@ message AllocateTechnicianRequest {
   repeated string excluded_technician_ids = 12;
   string offer_expires_at_iso = 13;
   bool force_commit = 14;
+  int64 min_assignment_generation = 15;
+}
+
+message PromotePlannedAllocationRequest {
+  string booking_id = 1;
+  int64 expected_generation = 2;
+  string offer_expires_at_iso = 3;
 }
 
 message ReleaseBookingRequest {

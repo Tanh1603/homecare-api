@@ -145,6 +145,18 @@ public interface BookingRepository extends JpaRepository<BookingEntity, UUID>, J
     @Query(value = """
         SELECT * FROM bookings
         WHERE status = 'ASSIGNED'
+          AND assignment_status = 'PLANNED'
+          AND allocation_status = 'ALLOCATED'
+          AND preferred_start <= :horizon
+        ORDER BY preferred_start ASC, id ASC
+        LIMIT :limit
+        FOR UPDATE SKIP LOCKED
+        """, nativeQuery = true)
+    List<BookingEntity> lockPlannedBookingsDueForOffer(@Param("horizon") Instant horizon, @Param("limit") int limit);
+
+    @Query(value = """
+        SELECT * FROM bookings
+        WHERE status = 'ASSIGNED'
           AND (allocation_status = 'COMMITTING' OR assignment_status IN ('REASSIGNING', 'PLANNED'))
           AND updated_at <= :retryBefore
         ORDER BY updated_at ASC, id ASC

@@ -36,6 +36,8 @@ import com.homecare.provider.service.IntervalMath.LocalTimeRange;
 import com.homecare.provider.service.IntervalMath.TimeRange;
 
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Single authoritative reconciliation engine for recurring weekly schedules,
@@ -46,6 +48,7 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class ScheduleReconciliationService {
 
+    private static final Logger log = LoggerFactory.getLogger(ScheduleReconciliationService.class);
     public static final String DEFAULT_TIMEZONE = "Asia/Ho_Chi_Minh";
     public static final String SOURCE_RECURRING = "RECURRING";
     public static final String SOURCE_MANUAL = "MANUAL";
@@ -64,8 +67,18 @@ public class ScheduleReconciliationService {
         String product = entityManager.unwrap(Session.class)
                 .doReturningWork(connection -> connection.getMetaData().getDatabaseProductName());
         if ("PostgreSQL".equals(product)) {
+            long timeoutMs = Math.max(100L, scheduleProperties.getAdvisoryLockTimeoutMillis());
+            entityManager.createNativeQuery("SELECT set_config('lock_timeout', :timeoutVal, true)")
+                    .setParameter("timeoutVal", timeoutMs + "ms")
+                    .getSingleResult();
+            long startNs = System.nanoTime();
             // ponytail: serialize schedule writes across providers; shard only after measured contention.
             allocationRepository.acquireAdvisoryXactLock(0x484f4d4543415245L);
+            long waitedMs = (System.nanoTime() - startNs) / 1_000_000L;
+            if (waitedMs > 500L) {
+                log.warn("[SCHEDULE-LOCK] Global schedule advisory lock contended for {} ms (limit {} ms)",
+                        waitedMs, timeoutMs);
+            }
             return true;
         }
         return false;

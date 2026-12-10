@@ -182,5 +182,96 @@ class ProviderAllocationConcurrencyPostgresIT {
                 provider.getId(), null, Set.of(tech.getId()), "retry", now.plus(1, DAYS), targetGeneration);
         assertThat(stale.allocated()).isFalse();
         assertThat(stale.failureReason()).isEqualTo("OPERATION_ALREADY_RELEASED");
+
+        // Free reschedule with minAssignmentGeneration = 3 produces exact generation 3 even though released history had maxGen=1
+        Instant reschedStart = start.plus(1, DAYS);
+        Instant reschedEnd = reschedStart.plus(60, MINUTES);
+        windows.saveAndFlush(ScheduleWindow.builder()
+                .id(UUID.randomUUID()).technicianId(tech.getId())
+                .startsAt(reschedStart.minus(60, MINUTES)).endsAt(reschedEnd.plus(60, MINUTES))
+                .status("AVAILABLE").createdAt(now).build());
+        UUID freeReschedOp = UUID.randomUUID();
+        var freeResched = service.allocateTechnicianForBooking(
+                freeReschedOp, "free-resched-" + freeReschedOp, winner.getBookingId(), offering.getId(), cat,
+                reschedStart, reschedEnd, provider.getId(), true, null,
+                null, Set.of(), now.plus(1, DAYS), false, 3L);
+        assertThat(freeResched.allocated()).isTrue();
+        assertThat(freeResched.assignmentGeneration()).isEqualTo(3L);
+        var committedGen3 = service.commitBookingAllocation(winner.getBookingId(), tech.getId(), 3L);
+        assertThat(committedGen3.allocated()).isTrue();
+        assertThat(committedGen3.assignmentStatus()).isEqualTo("COMMITTED");
+        assertThat(committedGen3.assignmentGeneration()).isEqualTo(3L);
+    }
+
+    @Test
+    void benchmarksGlobalAdvisoryLockContentionUnderBurstLoad() throws Exception {
+        Instant now = Instant.now();
+        String cat = "IT_BENCH_" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(java.util.Locale.ROOT);
+        categories.saveAndFlush(ServiceCategoryEntity.builder()
+                .id(UUID.randomUUID()).code(cat).name("IT Bench").active(true).build());
+        UUID orgId = UUID.randomUUID();
+        organizations.saveAndFlush(OrganizationEntity.builder()
+                .id(orgId).name("Bench Org").type(OrganizationType.SERVICE)
+                .legalEntityType(LegalEntityType.COMPANY).status(OrganizationStatus.APPROVED)
+                .phone("0900000126").city("TP. Hồ Chí Minh").ownerUserId("owner-" + orgId)
+                .createdAt(now).updatedAt(now).build());
+        ProviderEntity provider = providers.saveAndFlush(ProviderEntity.builder()
+                .id(orgId).organizationId(orgId).ownerProfileId("owner-" + orgId)
+                .name("Bench Org").city("TP. Hồ Chí Minh").phone("0900000126")
+                .ratingAvg(5.0).status(EntityStatus.ACTIVE.name()).createdAt(now).build());
+        ServiceOffering offering = offerings.saveAndFlush(ServiceOffering.builder()
+                .id(UUID.randomUUID()).providerId(provider.getId()).name("Bench Service").category(cat)
+                .basePrice(120_000L).estimatedDurationMinutes(60)
+                .publicationStatus(PublicationStatus.PUBLISHED).active(true).createdAt(now).build());
+
+        LocalDate d = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(15);
+        Instant dayStart = ZonedDateTime.of(d.getYear(), d.getMonthValue(), d.getDayOfMonth(), 8, 0, 0, 0,
+                ZoneId.of("Asia/Ho_Chi_Minh")).toInstant();
+        int workers = 12;
+        List<Technician> techs = new ArrayList<>();
+        for (int i = 0; i < workers; i++) {
+            Technician t = technicians.saveAndFlush(Technician.builder()
+                    .id(UUID.randomUUID()).profileId("bench-tech-" + i + "-" + orgId).providerId(provider.getId())
+                    .fullName("Bench Tech " + i).specialties(cat).experienceYears(2).ratingAvg(5.0)
+                    .activeAllocations(0).status(EntityStatus.ACTIVE.name()).createdAt(now).build());
+            windows.saveAndFlush(ScheduleWindow.builder()
+                    .id(UUID.randomUUID()).technicianId(t.getId())
+                    .startsAt(dayStart).endsAt(dayStart.plus(480, MINUTES)).status("AVAILABLE").createdAt(now).build());
+            techs.add(t);
+        }
+
+        ExecutorService pool = Executors.newFixedThreadPool(workers);
+        CountDownLatch ready = new CountDownLatch(workers);
+        CountDownLatch fire = new CountDownLatch(1);
+        Instant bookStart = dayStart.plus(60, MINUTES);
+        Instant bookEnd = bookStart.plus(60, MINUTES);
+        List<Future<ProviderDomainService.AllocationOutcome>> futures = new ArrayList<>();
+        long t0 = System.nanoTime();
+        for (int i = 0; i < workers; i++) {
+            UUID bId = UUID.randomUUID();
+            UUID opId = UUID.randomUUID();
+            Technician target = techs.get(i);
+            futures.add(pool.submit(() -> {
+                ready.countDown();
+                fire.await();
+                return service.allocateTechnicianForBooking(
+                        opId, "bench-" + opId, bId, offering.getId(), cat,
+                        bookStart, bookEnd, provider.getId(), true, target.getId(),
+                        null, Set.of(), now.plus(1, DAYS), false, 1L);
+            }));
+        }
+        ready.await();
+        fire.countDown();
+        int succeeded = 0;
+        for (var f : futures) {
+            if (f.get(30, TimeUnit.SECONDS).allocated()) {
+                succeeded++;
+            }
+        }
+        long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0);
+        pool.shutdown();
+
+        assertThat(succeeded).isEqualTo(workers);
+        assertThat(elapsedMs).isLessThan(15_000L);
     }
 }

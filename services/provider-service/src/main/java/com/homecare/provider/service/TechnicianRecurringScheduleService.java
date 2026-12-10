@@ -42,6 +42,7 @@ import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -394,11 +395,17 @@ public class TechnicianRecurringScheduleService {
             }
         }
 
+        boolean emergencyLeave = Boolean.TRUE.equals(request.emergency());
+        if (emergencyLeave && request.exceptionType() != ScheduleExceptionType.UNAVAILABLE) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "Nghỉ khẩn cấp chỉ áp dụng cho ngoại lệ UNAVAILABLE.");
+        }
+
         // Check conflicts atomically across all dates in [fromDate, toDate] BEFORE persisting (BR-SCH-025, BR-SCH-031)
         List<ScheduleConflictItem> conflicts = reconciliationService.findBookingConflicts(
                 tech.getId(), fromDate, toDate, rules, newExceptions,
-                accessPolicy.canViewScheduleBookingIds(actor, tech));
-        if (!conflicts.isEmpty()) {
+                emergencyLeave || accessPolicy.canViewScheduleBookingIds(actor, tech));
+        if (!conflicts.isEmpty() && !emergencyLeave) {
             throw new ScheduleAllocationConflictException(
                     "Ngoại lệ xung đột với " + conflicts.size() + " booking đã được phân bổ. Vui lòng xử lý booking trước.",
                     conflicts);
@@ -414,10 +421,23 @@ public class TechnicianRecurringScheduleService {
         boolean applyUnavailableToManual = request.exceptionType() == ScheduleExceptionType.UNAVAILABLE;
         reconciliationService.reconcileDateRange(tech, fromDate, toDate, applyUnavailableToManual);
 
-        recordAudit(tech, actor, "EXCEPTION_UPSERTED",
+        List<UUID> affectedBookingIds = emergencyLeave
+                ? conflicts.stream().map(ScheduleConflictItem::bookingId).filter(Objects::nonNull).distinct().toList()
+                : List.of();
+        String auditAction = emergencyLeave ? "EMERGENCY_LEAVE_RECORDED" : "EXCEPTION_UPSERTED";
+        Map<String, Object> auditDetails = new LinkedHashMap<>();
+        auditDetails.put("exceptionType", request.exceptionType().name());
+        auditDetails.put("days", daySpan);
+        auditDetails.put("emergency", emergencyLeave);
+        if (!affectedBookingIds.isEmpty()) {
+            auditDetails.put("affectedBookingIds", affectedBookingIds.stream().map(UUID::toString).toList());
+        }
+        recordAudit(tech, actor, auditAction,
                 daySpan > 1 ? "BULK_DATES" : "THIS_DATE_ONLY",
-                fromDate, toDate,
-                Map.of("exceptionType", request.exceptionType().name(), "days", daySpan));
+                fromDate, toDate, auditDetails);
+        if (emergencyLeave && !affectedBookingIds.isEmpty()) {
+            enqueueEmergencyLeaveEvent(tech, fromDate, toDate, trimOrNull(request.reason()), affectedBookingIds, now);
+        }
 
         return saved.stream().map(this::toExceptionResponse).toList();
     }
@@ -585,6 +605,50 @@ public class TechnicianRecurringScheduleService {
                     .build());
         } catch (Exception ex) {
             throw new IllegalStateException("Failed to serialize schedule updated outbox event.", ex);
+        }
+    }
+
+    private void enqueueEmergencyLeaveEvent(
+            Technician tech,
+            LocalDate fromDate,
+            LocalDate toDate,
+            String reason,
+            List<UUID> affectedBookingIds,
+            Instant now) {
+        UUID eventId = UUID.randomUUID();
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("technicianId", tech.getId().toString());
+        if (tech.getProfileId() != null) {
+            data.put("technicianProfileId", tech.getProfileId());
+        }
+        if (tech.getProviderId() != null) {
+            data.put("providerId", tech.getProviderId().toString());
+        }
+        data.put("fromDate", fromDate.toString());
+        data.put("toDate", toDate.toString());
+        data.put("reason", reason != null ? reason : "Kỹ thuật viên nghỉ khẩn cấp");
+        data.put("bookingIds", affectedBookingIds.stream().map(UUID::toString).toList());
+        Map<String, Object> envelope = new LinkedHashMap<>();
+        envelope.put(DomainEventContracts.FIELD_EVENT_ID, eventId.toString());
+        envelope.put(DomainEventContracts.FIELD_EVENT_TYPE, DomainEventContracts.TECHNICIAN_EMERGENCY_LEAVE);
+        envelope.put(DomainEventContracts.FIELD_OCCURRED_AT, now.toString());
+        envelope.put(DomainEventContracts.FIELD_PRODUCER, "provider-service");
+        envelope.put(DomainEventContracts.FIELD_DATA, data);
+        try {
+            outboxRepository.save(ProviderOutboxEventEntity.builder()
+                    .id(eventId)
+                    .aggregateType("Technician")
+                    .aggregateId(tech.getId())
+                    .eventType(DomainEventContracts.TECHNICIAN_EMERGENCY_LEAVE)
+                    .routingKey(DomainEventContracts.TECHNICIAN_EMERGENCY_LEAVE)
+                    .payloadJson(objectMapper.writeValueAsString(envelope))
+                    .status(EntityStatus.PENDING.name())
+                    .retryCount(0)
+                    .nextAttemptAt(now)
+                    .createdAt(now)
+                    .build());
+        } catch (Exception ex) {
+            throw new IllegalStateException("Failed to serialize technician emergency leave outbox event.", ex);
         }
     }
 

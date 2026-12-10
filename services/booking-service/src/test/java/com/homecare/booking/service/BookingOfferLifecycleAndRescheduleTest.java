@@ -419,4 +419,62 @@ class BookingOfferLifecycleAndRescheduleTest {
         verify(providerGrpcClient).assignTechnician(
                 any(), eq(booking.getId()), eq(serviceId), anyString(), any(), any(), eq(providerId), eq(tech2Id), eq(true));
     }
+
+    @Test
+    void emergencyLeaveReassignsActiveAssignedBookingAndMarksUnfulfillableWhenNoAlternate() {
+        Instant start = Instant.now().plus(6, ChronoUnit.HOURS);
+        Instant end = start.plus(1, ChronoUnit.HOURS);
+        var booking = bookingRepository.saveAndFlush(BookingEntity.builder()
+                .id(UUID.randomUUID()).requesterProfileId("cust-emg-leave").serviceId(serviceId)
+                .providerId(providerId).deviceType("AC").serviceName("Vệ sinh AC")
+                .preferredStart(start).preferredEnd(end)
+                .address("45 Nguyễn Huệ, Q1").status("ASSIGNED").allocationStatus("ALLOCATED")
+                .assignmentStatus("COMMITTED").assignmentGeneration(1L)
+                .assignedTechnicianId(tech1Id).assignedTechnicianProfileId("tech-sick")
+                .assignedTechnicianName("KTV 1")
+                .createdAt(Instant.now()).updatedAt(Instant.now()).build());
+
+        when(providerGrpcClient.reassignBookingAuto(
+                eq(booking.getId()), any(), any(), any(), any(), eq(providerId),
+                any(), eq(Set.of(tech1Id)), any(), any(), eq(2L)))
+                .thenReturn(AllocateTechnicianResponse.newBuilder()
+                        .setAllocated(true)
+                        .setTechnicianId(tech2Id.toString())
+                        .setTechnicianProfileId("tech-backup")
+                        .setTechnicianName("KTV Dự Phòng")
+                        .setProviderId(providerId.toString())
+                        .setAssignmentStatus("OFFERED")
+                        .setAssignmentGeneration(2L)
+                        .setOfferExpiresAtIso(Instant.now().plus(15, ChronoUnit.MINUTES).toString())
+                        .build());
+
+        service.handleTechnicianEmergencyLeave(booking.getId(), tech1Id, "Ốm đột xuất");
+
+        BookingEntity reassigned = bookingRepository.findById(booking.getId()).orElseThrow();
+        assertThat(reassigned.getStatus()).isEqualTo("ASSIGNED");
+        assertThat(reassigned.getAssignmentStatus()).isEqualTo("OFFERED");
+        assertThat(reassigned.getAssignmentGeneration()).isEqualTo(2L);
+        assertThat(reassigned.getAssignedTechnicianId()).isEqualTo(tech2Id);
+        assertThat(reassigned.getDeclinedTechnicianIds()).contains(tech1Id.toString());
+
+        // Second emergency leave with no replacement left -> UNFULFILLABLE + notification outbox event
+        when(providerGrpcClient.reassignBookingAuto(
+                eq(booking.getId()), any(), any(), any(), any(), eq(providerId),
+                any(), eq(Set.of(tech1Id, tech2Id)), any(), any(), eq(3L)))
+                .thenReturn(AllocateTechnicianResponse.newBuilder()
+                        .setAllocated(false)
+                        .setOutcomeStatus("INFEASIBLE")
+                        .setFailureReason("NO_AVAILABLE_TECHNICIAN")
+                        .build());
+
+        service.handleTechnicianEmergencyLeave(booking.getId(), tech2Id, "Sự cố giao thông");
+
+        BookingEntity unfulfillable = bookingRepository.findById(booking.getId()).orElseThrow();
+        assertThat(unfulfillable.getStatus()).isEqualTo("REQUESTED");
+        assertThat(unfulfillable.getAssignmentStatus()).isEqualTo("UNFULFILLABLE");
+        assertThat(unfulfillable.getAssignedTechnicianId()).isNull();
+        assertThat(outboxRepository.findAll())
+                .anyMatch(e -> DomainEventContracts.BOOKING_UNFULFILLABLE.equals(e.getEventType())
+                        && booking.getId().equals(e.getAggregateId()));
+    }
 }

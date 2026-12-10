@@ -64,6 +64,8 @@ class AllocationPlannerAndBufferTest {
     TechnicianAllocationRepository allocations;
     @Autowired
     ProviderAllocationOperationRepository operations;
+    @Autowired
+    ProviderScheduleProperties scheduleProperties;
 
     private static Instant vnTime(int daysAhead, int hour, int minute) {
         LocalDate d = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(daysAhead);
@@ -354,7 +356,11 @@ class AllocationPlannerAndBufferTest {
                 firstStart, firstEnd, provider.getId(), true, null,
                 "Q1", Set.of(), now.plus(1, DAYS), false);
         assertThat(first.allocated()).isTrue();
-        assertThat(first.assignmentStatus()).isEqualTo("OFFERED");
+        assertThat(first.assignmentStatus()).isEqualTo("PLANNED");
+        assertThat(first.offerExpiresAt()).isNull();
+        var firstOffered = service.promotePlannedAllocation(bFirst, first.assignmentGeneration(), now.plus(1, DAYS));
+        assertThat(firstOffered.allocated()).isTrue();
+        assertThat(firstOffered.assignmentStatus()).isEqualTo("OFFERED");
 
         // 3. A back-to-back booking collides with the first booking's effective interval.
         UUID bTight = UUID.randomUUID();
@@ -407,7 +413,10 @@ class AllocationPlannerAndBufferTest {
                 expiredOfferStart, expiredOfferStart.plus(60, MINUTES), provider.getId(), true, null,
                 "Q1", Set.of(), now.minus(1, MINUTES), false);
         assertThat(expired.allocated()).isTrue();
-        assertThat(expired.assignmentStatus()).isEqualTo("OFFERED");
+        assertThat(expired.assignmentStatus()).isEqualTo("PLANNED");
+        var expiredPromoted = service.promotePlannedAllocation(bExpired, expired.assignmentGeneration(), now.minus(1, MINUTES));
+        assertThat(expiredPromoted.allocated()).isTrue();
+        assertThat(expiredPromoted.assignmentStatus()).isEqualTo("OFFERED");
         var expiredCommit = service.commitBookingAllocation(bExpired, techQ1.getId(), expired.assignmentGeneration());
         assertThat(expiredCommit.allocated()).isFalse();
         assertThat(expiredCommit.failureReason()).isEqualTo("STALE_ASSIGNMENT_GENERATION");
@@ -542,6 +551,106 @@ class AllocationPlannerAndBufferTest {
         assertThat(releaseOutcome.released()).isTrue();
         assertThat(operations.findById(incomingOpId))
                 .get().extracting("status").isEqualTo("RELEASED");
+    }
+
+    @Test
+    void productionPlannedBookingSwapsKtvAForKtvBThenPromotesAndCommits() {
+        Instant shiftStart = vnTime(7, 8, 0);
+        Instant now = Instant.now();
+        UUID orgId = UUID.randomUUID();
+        organizations.saveAndFlush(OrganizationEntity.builder()
+                .id(orgId).name("Org Planned E2E " + orgId).type(OrganizationType.SERVICE)
+                .legalEntityType(LegalEntityType.COMPANY).status(OrganizationStatus.APPROVED)
+                .phone("0900000125").city("TP. Hồ Chí Minh").ownerUserId("owner-" + orgId)
+                .createdAt(now).updatedAt(now).build());
+        ProviderEntity provider = providers.saveAndFlush(ProviderEntity.builder()
+                .id(orgId).organizationId(orgId).ownerProfileId("owner-" + orgId)
+                .name("Provider Planned E2E").city("TP. Hồ Chí Minh").phone("0900000125")
+                .status(EntityStatus.ACTIVE.name()).ratingAvg(5.0)
+                .bufferPrepMinutes(10).bufferTravelMinutes(15).bufferCleanupMinutes(5).createdAt(now).build());
+
+        String catAc = "AC_P2_" + UUID.randomUUID().toString().substring(0, 6).toUpperCase(java.util.Locale.ROOT);
+        String catElec = "EL_P2_" + UUID.randomUUID().toString().substring(0, 6).toUpperCase(java.util.Locale.ROOT);
+        categories.saveAndFlush(ServiceCategoryEntity.builder()
+                .id(UUID.randomUUID()).code(catAc).name("Điều hòa").active(true).build());
+        categories.saveAndFlush(ServiceCategoryEntity.builder()
+                .id(UUID.randomUUID()).code(catElec).name("Điện").active(true).build());
+
+        ServiceOffering acOffering = offerings.saveAndFlush(ServiceOffering.builder()
+                .id(UUID.randomUUID()).providerId(provider.getId()).name("Bảo dưỡng AC")
+                .category(catAc).active(true).publicationStatus(PublicationStatus.PUBLISHED)
+                .estimatedDurationMinutes(60).basePrice(250_000L).createdAt(now).build());
+        ServiceOffering elecOffering = offerings.saveAndFlush(ServiceOffering.builder()
+                .id(UUID.randomUUID()).providerId(provider.getId()).name("Sửa điện")
+                .category(catElec).active(true).publicationStatus(PublicationStatus.PUBLISHED)
+                .estimatedDurationMinutes(60).basePrice(200_000L).createdAt(now).build());
+
+        // Seed only KTV A first so production auto-dispatch puts ELEC booking on KTV A in PLANNED state
+        Technician ktvA = technicians.saveAndFlush(Technician.builder()
+                .id(UUID.randomUUID()).profileId("ktva-" + orgId).providerId(provider.getId())
+                .fullName("KTV A").specialties(catAc + "," + catElec).serviceAreaCodes("Q1")
+                .experienceYears(5).ratingAvg(5.0).activeAllocations(0).status(EntityStatus.ACTIVE.name()).createdAt(now).build());
+        Instant slotEnd = shiftStart.plus(360, MINUTES);
+        windows.saveAndFlush(availableWindow(ktvA, shiftStart, slotEnd));
+
+        Instant bookStart = shiftStart.plus(60, MINUTES);
+        Instant bookEnd = bookStart.plus(60, MINUTES);
+        UUID elecBookingId = UUID.randomUUID();
+        var elecOutcome = service.allocateTechnicianForBooking(
+                UUID.randomUUID(), "op-" + elecBookingId, elecBookingId,
+                elecOffering.getId(), catElec, bookStart, bookEnd,
+                provider.getId(), true, null, "Q1", Set.of(), null, false);
+        assertThat(elecOutcome.allocated()).isTrue();
+        assertThat(elecOutcome.technicianId()).isEqualTo(ktvA.getId());
+        assertThat(elecOutcome.assignmentStatus()).isEqualTo("PLANNED");
+        assertThat(elecOutcome.offerExpiresAt()).isNull();
+
+        // KTV B (Electrical-only) becomes available before AC booking arrives
+        Technician ktvB = technicians.saveAndFlush(Technician.builder()
+                .id(UUID.randomUUID()).profileId("ktvb-" + orgId).providerId(provider.getId())
+                .fullName("KTV B").specialties(catElec).serviceAreaCodes("Q1")
+                .experienceYears(3).ratingAvg(5.0).activeAllocations(0).status(EntityStatus.ACTIVE.name()).createdAt(now).build());
+        windows.saveAndFlush(availableWindow(ktvB, shiftStart, slotEnd));
+
+        UUID acBookingId = UUID.randomUUID();
+        var acOutcome = service.allocateTechnicianForBooking(
+                UUID.randomUUID(), "op-" + acBookingId, acBookingId,
+                acOffering.getId(), catAc, bookStart, bookEnd,
+                provider.getId(), true, null, "Q1", Set.of(), null, false);
+        assertThat(acOutcome.allocated()).isTrue();
+        assertThat(acOutcome.technicianId()).isEqualTo(ktvA.getId());
+        assertThat(acOutcome.assignmentStatus()).isEqualTo("PLANNED");
+        assertThat(acOutcome.swappedAllocations()).hasSize(1);
+        assertThat(acOutcome.swappedAllocations().getFirst().bookingId()).isEqualTo(elecBookingId);
+        assertThat(acOutcome.swappedAllocations().getFirst().technicianId()).isEqualTo(ktvB.getId());
+        assertThat(acOutcome.swappedAllocations().getFirst().assignmentStatus()).isEqualTo("PLANNED");
+
+        // Promote PLANNED -> OFFERED and commit both allocations
+        long elecGen = acOutcome.swappedAllocations().getFirst().assignmentGeneration();
+        var elecOffered = service.promotePlannedAllocation(elecBookingId, elecGen, now.plus(1, DAYS));
+        assertThat(elecOffered.assignmentStatus()).isEqualTo("OFFERED");
+        var elecCommitted = service.commitBookingAllocation(elecBookingId, ktvB.getId(), elecGen);
+        assertThat(elecCommitted.assignmentStatus()).isEqualTo("COMMITTED");
+
+        var acOffered = service.promotePlannedAllocation(acBookingId, acOutcome.assignmentGeneration(), now.plus(1, DAYS));
+        assertThat(acOffered.assignmentStatus()).isEqualTo("OFFERED");
+        var acCommitted = service.commitBookingAllocation(acBookingId, ktvA.getId(), acOutcome.assignmentGeneration());
+        assertThat(acCommitted.assignmentStatus()).isEqualTo("COMMITTED");
+
+        // Verify controlled legacy rollout toggle issues COMMITTED directly without implicit commit divergence
+        scheduleProperties.setRequireExplicitOfferAcceptance(false);
+        try {
+            UUID legacyBookingId = UUID.randomUUID();
+            Instant legacyStart = bookEnd.plus(60, MINUTES);
+            var legacyOutcome = service.allocateTechnicianForBooking(
+                    UUID.randomUUID(), "op-" + legacyBookingId, legacyBookingId,
+                    elecOffering.getId(), catElec, legacyStart, legacyStart.plus(60, MINUTES),
+                    provider.getId(), true, null, "Q1", Set.of(), null, false);
+            assertThat(legacyOutcome.allocated()).isTrue();
+            assertThat(legacyOutcome.assignmentStatus()).isEqualTo("COMMITTED");
+        } finally {
+            scheduleProperties.setRequireExplicitOfferAcceptance(true);
+        }
     }
 
     private static ScheduleWindow availableWindow(Technician tech, Instant start, Instant end) {
