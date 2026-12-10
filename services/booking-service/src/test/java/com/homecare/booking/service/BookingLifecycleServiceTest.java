@@ -39,6 +39,8 @@ import com.homecare.booking.dto.BookingDtos.BookingResponse;
 import com.homecare.booking.dto.BookingDtos.CancelBookingRequest;
 import com.homecare.booking.dto.BookingDtos.CreateBookingRequest;
 import com.homecare.booking.dto.BookingDtos.CreateWorkUpdateRequest;
+import com.homecare.booking.dto.BookingDtos.OfferDecisionRequest;
+import com.homecare.booking.entity.AssignmentStatus;
 import com.homecare.booking.entity.BookingAllocationSagaEntity;
 import com.homecare.booking.repository.AssignmentAttemptRepository;
 import com.homecare.booking.repository.BookingAllocationSagaRepository;
@@ -193,10 +195,19 @@ class BookingLifecycleServiceTest {
         assertThat(service.listBookingsPage(customerActor, 1, 1, null, null, "REPAIR", true).items()).isEmpty();
         assertThat(service.listBookingsPage(otherCustomerActor, 1, 1, null, null, "REPAIR", false).items()).isEmpty();
 
+        when(providerGrpcClient.commitBookingAllocation(created.id(), techId, created.assignmentGeneration()))
+                .thenReturn(AllocateTechnicianResponse.newBuilder()
+                        .setAllocated(true)
+                        .setAssignmentStatus(AssignmentStatus.COMMITTED.name())
+                        .setAssignmentGeneration(created.assignmentGeneration())
+                        .build());
+        BookingResponse committed = service.acceptBookingOffer(
+                techActor, created.id(), new OfferDecisionRequest(created.assignmentGeneration(), null),
+                EtagSupport.format(created.version()));
         BookingResponse inProgress = service.appendWorkUpdate(
                 techActor,
                 created.id(),
-                EtagSupport.format(created.version()),
+                EtagSupport.format(committed.version()),
                 new CreateWorkUpdateRequest("STARTED", "Đã tới nhà khách hàng"));
         assertThat(inProgress.status()).isEqualTo("IN_PROGRESS");
 

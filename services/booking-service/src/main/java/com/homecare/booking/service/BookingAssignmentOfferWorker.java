@@ -3,6 +3,7 @@ package com.homecare.booking.service;
 import com.homecare.booking.repository.BookingRepository;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,10 +33,7 @@ public class BookingAssignmentOfferWorker {
                 .stream()
                 .map(b -> new ExpiredOfferCandidate(b.getId(), b.getAssignmentGeneration()))
                 .toList());
-        if (due == null || due.isEmpty()) {
-            return;
-        }
-        for (ExpiredOfferCandidate candidate : due) {
+        for (ExpiredOfferCandidate candidate : due == null ? List.<ExpiredOfferCandidate>of() : due) {
             try {
                 lifecycleService.handleExpiredOffer(candidate.bookingId(), candidate.generation());
             } catch (Exception ex) {
@@ -43,7 +41,21 @@ public class BookingAssignmentOfferWorker {
                         candidate.bookingId(), candidate.generation(), ex.getMessage());
             }
         }
+        List<ExpiredOfferCandidate> recovery = tx.execute(status ->
+                bookingRepository.lockRecoverableAssignments(now.minusSeconds(30), BATCH_SIZE).stream().map(b -> {
+                    b.setUpdatedAt(now); // bounded retry/backoff and fair rotation across worker passes
+                    bookingRepository.save(b);
+                    return new ExpiredOfferCandidate(b.getId(), b.getAssignmentGeneration());
+                }).toList());
+        for (ExpiredOfferCandidate candidate : recovery == null ? List.<ExpiredOfferCandidate>of() : recovery) {
+            try {
+                lifecycleService.recoverAssignment(candidate.bookingId(), candidate.generation());
+            } catch (Exception ex) {
+                log.warn("Assignment recovery deferred booking {} gen {}: {}",
+                        candidate.bookingId(), candidate.generation(), ex.getMessage());
+            }
+        }
     }
 
-    private record ExpiredOfferCandidate(java.util.UUID bookingId, long generation) {}
+    private record ExpiredOfferCandidate(UUID bookingId, long generation) {}
 }

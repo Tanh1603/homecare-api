@@ -101,6 +101,7 @@ public class TechnicianRecurringScheduleService {
             ActorContext actor,
             String ifMatch,
             UpsertWeeklyScheduleRequest request) {
+        reconciliationService.lockScheduleMutation();
         Technician tech = resolveTechnician(technicianIdOrMe, actor);
         accessPolicy.assertCanManageTechnicianSchedule(actor, tech);
         tech = technicianRepository.lockById(tech.getId())
@@ -239,6 +240,7 @@ public class TechnicianRecurringScheduleService {
             ActorContext actor,
             String ifMatch,
             LocalDate effectiveUntil) {
+        reconciliationService.lockScheduleMutation();
         Technician tech = resolveTechnician(technicianIdOrMe, actor);
         accessPolicy.assertCanManageTechnicianSchedule(actor, tech);
         tech = technicianRepository.lockById(tech.getId())
@@ -333,6 +335,7 @@ public class TechnicianRecurringScheduleService {
             String technicianIdOrMe,
             ActorContext actor,
             UpsertScheduleExceptionsRequest request) {
+        reconciliationService.lockScheduleMutation();
         Technician tech = resolveTechnician(technicianIdOrMe, actor);
         accessPolicy.assertCanManageTechnicianSchedule(actor, tech);
         tech = technicianRepository.lockById(tech.getId())
@@ -421,6 +424,7 @@ public class TechnicianRecurringScheduleService {
 
     @Transactional
     public void deleteExceptionById(String technicianIdOrMe, ActorContext actor, UUID exceptionId, String ifMatch) {
+        reconciliationService.lockScheduleMutation();
         Technician tech = resolveTechnician(technicianIdOrMe, actor);
         accessPolicy.assertCanManageTechnicianSchedule(actor, tech);
         tech = technicianRepository.lockById(tech.getId())
@@ -465,6 +469,7 @@ public class TechnicianRecurringScheduleService {
 
     @Transactional
     public void deleteExceptionsByDate(String technicianIdOrMe, ActorContext actor, LocalDate date) {
+        reconciliationService.lockScheduleMutation();
         Technician tech = resolveTechnician(technicianIdOrMe, actor);
         accessPolicy.assertCanManageTechnicianSchedule(actor, tech);
         tech = technicianRepository.lockById(tech.getId())

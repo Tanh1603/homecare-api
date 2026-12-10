@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.homecare.booking.client.HouseholdVerificationClient;
 import com.homecare.booking.client.ProviderGrpcClientAdapter;
 import com.homecare.booking.dto.BookingDtos.CreateBookingRequest;
+import com.homecare.booking.entity.AssignmentStatus;
 import com.homecare.booking.entity.BookingEntity;
 import com.homecare.booking.repository.BookingOutboxEventRepository;
 import com.homecare.booking.repository.BookingRepository;
@@ -299,6 +300,7 @@ class BookingPortalTest {
                 .address("123 Main St")
                 .status("ASSIGNED")
                 .allocationStatus("ALLOCATED")
+                .assignmentStatus(AssignmentStatus.COMMITTED.name())
                 .createdAt(now)
                 .updatedAt(now)
                 .build());
@@ -328,6 +330,7 @@ class BookingPortalTest {
                 .address("123 Main St")
                 .status("ASSIGNED")
                 .allocationStatus("ALLOCATED")
+                .assignmentStatus(AssignmentStatus.COMMITTED.name())
                 .createdAt(now)
                 .updatedAt(now)
                 .build());

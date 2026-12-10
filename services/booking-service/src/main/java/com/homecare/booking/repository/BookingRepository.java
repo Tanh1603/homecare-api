@@ -132,6 +132,7 @@ public interface BookingRepository extends JpaRepository<BookingEntity, UUID>, J
     @Query(value = """
         SELECT * FROM bookings
         WHERE assignment_status = 'OFFERED'
+          AND allocation_status = 'ALLOCATED'
           AND offer_expires_at IS NOT NULL
           AND offer_expires_at <= :now
           AND status = 'ASSIGNED'
@@ -140,4 +141,15 @@ public interface BookingRepository extends JpaRepository<BookingEntity, UUID>, J
         FOR UPDATE SKIP LOCKED
         """, nativeQuery = true)
     List<BookingEntity> lockExpiredOfferedBookings(@Param("now") Instant now, @Param("limit") int limit);
+
+    @Query(value = """
+        SELECT * FROM bookings
+        WHERE status = 'ASSIGNED'
+          AND (allocation_status = 'COMMITTING' OR assignment_status IN ('REASSIGNING', 'PLANNED'))
+          AND updated_at <= :retryBefore
+        ORDER BY updated_at ASC, id ASC
+        LIMIT :limit
+        FOR UPDATE SKIP LOCKED
+        """, nativeQuery = true)
+    List<BookingEntity> lockRecoverableAssignments(@Param("retryBefore") Instant retryBefore, @Param("limit") int limit);
 }

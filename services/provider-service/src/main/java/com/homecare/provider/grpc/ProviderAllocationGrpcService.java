@@ -344,7 +344,7 @@ public class ProviderAllocationGrpcService extends ProviderAllocationServiceGrpc
                 request.getServiceAreaCode(),
                 excluded,
                 request.getReason(),
-                parseInstantOrDefault(request.getOfferExpiresAtIso(), null));
+                parseInstantOrDefault(request.getOfferExpiresAtIso(), null), request.getTargetGeneration());
         responseObserver.onNext(buildAllocationResponse("", outcome));
         responseObserver.onCompleted();
     }
@@ -391,6 +391,9 @@ public class ProviderAllocationGrpcService extends ProviderAllocationServiceGrpc
                 .setTechnicianProfileId(snap.technicianProfileId() == null ? "" : snap.technicianProfileId())
                 .setTechnicianName(snap.technicianName() == null ? "" : snap.technicianName())
                 .setStatus(snap.status() == null ? "" : snap.status());
+        builder.setAssignmentStatus(snap.assignmentStatus() == null ? "" : snap.assignmentStatus())
+                .setAssignmentGeneration(snap.assignmentGeneration())
+                .setOfferExpiresAtIso(snap.offerExpiresAt() == null ? "" : snap.offerExpiresAt().toString());
         if (snap.technicianId() != null) builder.setTechnicianId(snap.technicianId().toString());
         if (snap.providerId() != null) builder.setProviderId(snap.providerId().toString());
         if (snap.allocationId() != null) builder.setAllocationId(snap.allocationId().toString());
@@ -405,7 +408,9 @@ public class ProviderAllocationGrpcService extends ProviderAllocationServiceGrpc
             StreamObserver<ReleaseBookingResponse> responseObserver) {
         UUID bookingId = UUID.fromString(request.getBookingId());
         UUID operationId = parseUuidOrNull(request.getOperationId());
-        var outcome = domainService.releaseBookingByOperation(bookingId, operationId, request.getReason());
+        var outcome = request.getMaxAssignmentGeneration() > 0
+                ? domainService.releaseBookingThroughGeneration(bookingId, request.getMaxAssignmentGeneration())
+                : domainService.releaseBookingByOperation(bookingId, operationId, request.getReason());
         responseObserver.onNext(ReleaseBookingResponse.newBuilder()
                 .setReleased(outcome.released())
                 .setStatus(outcome.status())

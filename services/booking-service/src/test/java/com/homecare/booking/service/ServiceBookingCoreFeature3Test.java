@@ -22,6 +22,7 @@ import com.homecare.booking.dto.BookingDtos.ConfirmRescheduleRequest;
 import com.homecare.booking.dto.BookingDtos.CreateWorkUpdateRequest;
 import com.homecare.booking.dto.BookingDtos.ReportNoShowRequest;
 import com.homecare.booking.dto.BookingDtos.RescheduleBookingRequest;
+import com.homecare.booking.entity.AssignmentStatus;
 import com.homecare.booking.entity.BookingEntity;
 import com.homecare.booking.entity.ServiceRequestEntity;
 import com.homecare.booking.repository.BookingRepository;
@@ -206,6 +207,7 @@ class ServiceBookingCoreFeature3Test {
                 .address("10 Hai Bà Trưng")
                 .status("IN_PROGRESS")
                 .allocationStatus("ALLOCATED")
+                .assignmentStatus(AssignmentStatus.COMMITTED.name())
                 .quotedPrice(250_000L)
                 .createdAt(Instant.now())
                 .updatedAt(Instant.now())

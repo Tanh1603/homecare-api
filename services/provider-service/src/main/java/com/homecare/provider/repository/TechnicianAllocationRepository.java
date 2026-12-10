@@ -14,9 +14,11 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface TechnicianAllocationRepository extends JpaRepository<TechnicianAllocation, UUID> {
+    @Query("select coalesce(max(a.generation), 0) from TechnicianAllocation a where a.bookingId = :bookingId")
+    long maxGenerationForBooking(@Param("bookingId") UUID bookingId);
     Optional<TechnicianAllocation> findByIntentId(String intentId);
     @Lock(PESSIMISTIC_WRITE)
-    @Query("select a from TechnicianAllocation a where a.operationId = :operationId")
+    @Query("select a from TechnicianAllocation a where a.operationId = :operationId and a.status = 'ALLOCATED'")
     Optional<TechnicianAllocation> lockByOperationId(UUID operationId);
 
     @Lock(PESSIMISTIC_WRITE)
@@ -35,6 +37,7 @@ public interface TechnicianAllocationRepository extends JpaRepository<Technician
             @Param("expectedGeneration") long expectedGeneration);
 
     Optional<TechnicianAllocation> findByBookingIdAndStatus(UUID bookingId, String status);
+    List<TechnicianAllocation> findByTechnicianIdAndStatus(UUID technicianId, String status);
 
     @Query(value = "SELECT 1 FROM (SELECT pg_advisory_xact_lock(:lockKey)) t", nativeQuery = true)
     Integer acquireAdvisoryXactLock(@Param("lockKey") long lockKey);

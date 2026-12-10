@@ -23,6 +23,7 @@ import com.homecare.booking.client.HouseholdVerificationClient;
 import com.homecare.booking.client.HouseholdVerificationClient.ResolvedServiceAddress;
 import com.homecare.booking.client.HouseholdVerificationClient.WarrantyCheckStatus;
 import com.homecare.booking.client.ProviderGrpcClientAdapter;
+import com.homecare.booking.entity.AssignmentStatus;
 import com.homecare.booking.entity.BookingEntity;
 import com.homecare.booking.entity.WorkUpdateEntity;
 import com.homecare.booking.repository.BookingRepository;
@@ -412,6 +413,7 @@ class ServiceRequestLifecycleTest {
 
         diagnosticBooking.setStatus("ASSIGNED");
         diagnosticBooking.setAssignedTechnicianProfileId("survey-tech");
+        diagnosticBooking.setAssignmentStatus(AssignmentStatus.COMMITTED.name());
         var assigned = bookingRepository.saveAndFlush(diagnosticBooking);
         var technician = new ActorContext("survey-tech", AccessMode.PERSONAL, null,
                 Set.of("TECHNICIAN"), Set.of(), Set.of(), Set.of());

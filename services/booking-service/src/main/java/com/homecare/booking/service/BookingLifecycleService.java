@@ -1,6 +1,12 @@
 package com.homecare.booking.service;
 
 import java.time.Instant;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
+import java.util.HexFormat;
+import java.util.Comparator;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -81,6 +87,7 @@ import com.homecare.common.web.PageResponse;
 import com.homecare.provider.v1.BookingTechnicianAvailabilityRequest;
 import com.homecare.provider.v1.AllocateTechnicianResponse;
 import com.homecare.provider.v1.VerifyOfferingResponse;
+import com.homecare.provider.v1.SwappedAllocation;
 
 import lombok.RequiredArgsConstructor;
 import tools.jackson.databind.ObjectMapper;
@@ -121,6 +128,7 @@ public class BookingLifecycleService {
     }
 
     public BookingResponse createBooking(String requesterProfileId, String requesterName, CreateBookingRequest request) {
+        String fingerprint = bookingRequestFingerprint(request);
         String normalizedClientRequestId = request.clientRequestId() != null && !request.clientRequestId().isBlank()
                 ? request.clientRequestId().trim()
                 : null;
@@ -128,6 +136,7 @@ public class BookingLifecycleService {
             var existingByClientId = bookingRepository
                     .findByRequesterProfileIdAndClientRequestId(requesterProfileId, normalizedClientRequestId);
             if (existingByClientId.isPresent()) {
+                verifyRequestFingerprint(existingByClientId.get(), fingerprint);
                 return toBookingResponse(existingByClientId.get());
             }
         }
@@ -405,6 +414,7 @@ public class BookingLifecycleService {
                         .assignmentStatus(AssignmentStatus.UNASSIGNED.name())
                         .assignmentGeneration(0L)
                         .clientRequestId(normalizedClientRequestId)
+                        .clientRequestFingerprint(fingerprint)
                         .quotedPrice(finalQuotedPrice)
                         .createdAt(now)
                         .updatedAt(now)
@@ -438,6 +448,7 @@ public class BookingLifecycleService {
                 var existing = bookingRepository.findByRequesterProfileIdAndClientRequestId(
                         requesterProfileId, normalizedClientRequestId);
                 if (existing.isPresent()) {
+                    verifyRequestFingerprint(existing.get(), fingerprint);
                     return toBookingResponse(existing.get());
                 }
             }
@@ -479,6 +490,11 @@ public class BookingLifecycleService {
                 BookingEntity booking = bookingRepository.lockById(bookingId)
                         .orElseThrow(() -> new DomainException(BookingErrorCode.BOOKING_NOT_FOUND));
                 BookingAllocationSagaEntity saga = sagaRepository.findByBookingId(bookingId).orElseThrow();
+                if (!"REQUESTED".equals(booking.getStatus()) || !"ALLOCATING".equals(booking.getAllocationStatus())) {
+                    attemptRepository.transitionKeepingLease(operationId, claimToken, "ALLOCATING", "COMPENSATION_PENDING",
+                            finishTime.plusSeconds(5), "BOOKING_CHANGED_DURING_ALLOCATION", finishTime);
+                    return toBookingResponse(booking);
+                }
 
                 if (finalAllocError != null) {
                     int fenced = attemptRepository.scheduleRetryWithFence(
@@ -615,6 +631,26 @@ public class BookingLifecycleService {
                     : BookingErrorCode.NO_AVAILABLE_TECHNICIAN);
         }
         return result;
+    }
+
+    private String bookingRequestFingerprint(CreateBookingRequest request) {
+        try {
+            byte[] canonical = objectMapper.writeValueAsBytes(Arrays.asList(
+                    request.serviceId(), request.deviceId(), request.deviceType(), request.preferredStart(), request.preferredEnd(),
+                    request.address(), request.notes(), request.bookingType(), request.warrantyId(), request.preferredProviderId(),
+                    request.serviceAddressId(), request.orderId(), request.orderLineId(), request.purpose(),
+                    normalizeIssueMediaIds(request.issueMediaIds())));
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(canonical));
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 unavailable", ex);
+        }
+    }
+
+    private static void verifyRequestFingerprint(BookingEntity booking, String fingerprint) {
+        if (!fingerprint.equals(booking.getClientRequestFingerprint())) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "clientRequestId đã được dùng cho nội dung khác hoặc không có dấu vết yêu cầu gốc.");
+        }
     }
 
     @Transactional(readOnly = true)
@@ -960,48 +996,21 @@ public class BookingLifecycleService {
 
     void releaseActiveAllocationIfPresent(BookingEntity booking, String reason, boolean clearAssignedTechnician) {
         UUID bookingId = booking.getId();
-        UUID opId = booking.getActiveAllocationOperationId();
-        if (opId != null) {
-            booking.setActiveAllocationOperationId(null);
+        Set<UUID> releases = new LinkedHashSet<>();
+        if (booking.getActiveAllocationOperationId() != null) {
+            releases.add(booking.getActiveAllocationOperationId());
+        }
+        if (AssignmentStatus.REASSIGNING.name().equals(booking.getAssignmentStatus())) {
+            releases.add(autoReassignmentOperationId(bookingId, booking.getAssignmentGeneration()));
+        }
+        booking.setActiveAllocationOperationId(null);
+        for (UUID opId : releases) {
+            enqueueAllocationRelease(bookingId, opId, reason);
             Runnable releaseTask = () -> {
                 try {
                     providerGrpcClient.releaseBooking(bookingId, opId, reason);
                 } catch (Exception e) {
-                    log.error("ReleaseBooking gRPC failed for booking {} op {} — queuing compensation event: {}",
-                            bookingId, opId, e.getMessage());
-                    TransactionTemplate retryTx = new TransactionTemplate(transactionManager);
-                    retryTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-                    retryTx.executeWithoutResult(status -> {
-                        UUID eventId = UUID.randomUUID();
-                        Instant now = Instant.now();
-                        Map<String, Object> envelope = new LinkedHashMap<>();
-                        envelope.put(DomainEventContracts.FIELD_EVENT_ID, eventId);
-                        envelope.put(DomainEventContracts.FIELD_EVENT_TYPE, DomainEventContracts.BOOKING_ALLOCATION_RELEASE_RETRY);
-                        envelope.put(DomainEventContracts.FIELD_OCCURRED_AT, now.toString());
-                        envelope.put(DomainEventContracts.FIELD_PRODUCER, "booking-service");
-                        envelope.put(DomainEventContracts.FIELD_DATA, Map.of(
-                                "bookingId", bookingId,
-                                "operationId", opId,
-                                "reason", reason != null ? reason : "RELEASE_RETRY"));
-                        String payload;
-                        try {
-                            payload = objectMapper.writeValueAsString(envelope);
-                        } catch (Exception ex) {
-                            throw new IllegalStateException("Failed to serialize release retry payload", ex);
-                        }
-                        outboxEventRepository.save(BookingOutboxEventEntity.builder()
-                                .id(eventId)
-                                .aggregateType("Booking")
-                                .aggregateId(bookingId)
-                                .eventType(DomainEventContracts.BOOKING_ALLOCATION_RELEASE_RETRY)
-                                .routingKey(DomainEventContracts.BOOKING_ALLOCATION_RELEASE_RETRY)
-                                .payloadJson(payload)
-                                .status(EntityStatus.PENDING.name())
-                                .retryCount(0)
-                                .nextAttemptAt(now)
-                                .createdAt(now)
-                                .build());
-                    });
+                    log.warn("Release deferred to durable outbox for booking {} op {}", bookingId, opId);
                 }
             };
             if (TransactionSynchronizationManager.isSynchronizationActive()) {
@@ -1022,9 +1031,28 @@ public class BookingLifecycleService {
             booking.setAssignedTechnicianName(null);
         }
         booking.setAssignmentStatus(AssignmentStatus.UNASSIGNED.name());
+        booking.setAssignmentGeneration(booking.getAssignmentGeneration() + 1L);
         booking.setOfferExpiresAt(null);
         booking.setAssignmentCommittedAt(null);
         booking.setAllocationStatus("UNALLOCATED");
+    }
+
+    private void enqueueAllocationRelease(UUID bookingId, UUID operationId, String reason) {
+        UUID eventId = UUID.randomUUID();
+        Instant now = Instant.now();
+        Map<String, Object> envelope = new LinkedHashMap<>();
+        envelope.put(DomainEventContracts.FIELD_EVENT_ID, eventId);
+        envelope.put(DomainEventContracts.FIELD_EVENT_TYPE, DomainEventContracts.BOOKING_ALLOCATION_RELEASE_RETRY);
+        envelope.put(DomainEventContracts.FIELD_OCCURRED_AT, now.toString());
+        envelope.put(DomainEventContracts.FIELD_PRODUCER, "booking-service");
+        envelope.put(DomainEventContracts.FIELD_DATA, Map.of("bookingId", bookingId, "operationId", operationId,
+                "reason", reason == null ? "RELEASE_RETRY" : reason));
+        outboxEventRepository.save(BookingOutboxEventEntity.builder()
+                .id(eventId).aggregateType("Booking").aggregateId(bookingId)
+                .eventType(DomainEventContracts.BOOKING_ALLOCATION_RELEASE_RETRY)
+                .routingKey(DomainEventContracts.BOOKING_ALLOCATION_RELEASE_RETRY)
+                .payloadJson(objectMapper.writeValueAsString(envelope)).status(EntityStatus.PENDING.name())
+                .retryCount(0).nextAttemptAt(now).createdAt(now).build());
     }
 
     @Transactional(readOnly = true)
@@ -1078,6 +1106,10 @@ public class BookingLifecycleService {
 
         switch (kind) {
             case "ARRIVED", "DIAGNOSED", "STARTED", "IN_PROGRESS" -> {
+                if (!AssignmentStatus.COMMITTED.name().equalsIgnoreCase(booking.getAssignmentStatus())) {
+                    throw new DomainException(BookingErrorCode.BOOKING_INVALID_STATE,
+                            "Cần nhận ca trước khi bắt đầu công việc. Vui lòng cập nhật ứng dụng nếu chưa có thao tác nhận ca.");
+                }
                 if (!"ASSIGNED".equals(previous) && !"IN_PROGRESS".equals(previous)) {
                     throw new DomainException(BookingErrorCode.BOOKING_INVALID_STATE);
                 }
@@ -1098,11 +1130,6 @@ public class BookingLifecycleService {
                     }
                 }
                 booking.setStatus("IN_PROGRESS");
-                if (!AssignmentStatus.COMMITTED.name().equalsIgnoreCase(booking.getAssignmentStatus())) {
-                    booking.setAssignmentStatus(AssignmentStatus.COMMITTED.name());
-                    booking.setAssignmentCommittedAt(Instant.now());
-                    booking.setOfferExpiresAt(null);
-                }
                 clearPendingReschedule(booking);
                 if ("ARRIVED".equals(kind) && booking.getArrivedAt() == null) {
                     booking.setArrivedAt(Instant.now());
@@ -1484,7 +1511,7 @@ public class BookingLifecycleService {
         }
 
         ClaimedAssignment claim = tx.execute(status -> {
-            var booking = bookingRepository.findById(bookingId)
+            var booking = bookingRepository.lockById(bookingId)
                     .orElseThrow(() -> new DomainException(BookingErrorCode.BOOKING_NOT_FOUND));
             accessPolicy.assertCanAssign(actor, booking);
             EtagSupport.verifyIfMatch(ifMatch, booking.getVersion());
@@ -1672,7 +1699,7 @@ public class BookingLifecycleService {
                 String previousTechnicianName) {}
 
         ClaimedReassign claim = tx.execute(status -> {
-            var booking = bookingRepository.findById(bookingId)
+            var booking = bookingRepository.lockById(bookingId)
                     .orElseThrow(() -> new DomainException(BookingErrorCode.BOOKING_NOT_FOUND));
             accessPolicy.assertCanAssign(actor, booking);
             EtagSupport.verifyIfMatch(ifMatch, booking.getVersion());
@@ -2131,7 +2158,8 @@ public class BookingLifecycleService {
                     .orElseThrow(() -> new DomainException(BookingErrorCode.BOOKING_NOT_FOUND));
             accessPolicy.assertCanAppendWorkUpdate(actor, booking);
             EtagSupport.verifyIfMatch(ifMatch, booking.getVersion());
-            if (!"ASSIGNED".equals(booking.getStatus()) || !"ALLOCATED".equals(booking.getAllocationStatus())) {
+            if (!"ASSIGNED".equals(booking.getStatus())
+                    || !Set.of("ALLOCATED", "COMMITTING").contains(booking.getAllocationStatus())) {
                 throw new DomainException(BookingErrorCode.BOOKING_INVALID_STATE);
             }
             if (request != null && request.generation() != null
@@ -2150,6 +2178,10 @@ public class BookingLifecycleService {
                 throw new DomainException(BookingErrorCode.STALE_ASSIGNMENT_GENERATION,
                         "Yêu cầu nhận ca đã hết hạn phản hồi.");
             }
+            // Durable claim before RPC: expiry/decline cannot reclaim an acceptance in flight.
+            booking.setAllocationStatus("COMMITTING");
+            booking.setUpdatedAt(now);
+            bookingRepository.saveAndFlush(booking);
             return new OfferTarget(booking.getAssignedTechnicianId(), booking.getAssignmentGeneration());
         });
 
@@ -2157,6 +2189,22 @@ public class BookingLifecycleService {
                 bookingId, target.technicianId(), target.generation());
         if (commitResp == null || !commitResp.getAllocated()) {
             String reason = commitResp != null ? commitResp.getFailureReason() : "STALE_ASSIGNMENT_GENERATION";
+            if (commitResp != null) {
+                tx.executeWithoutResult(status -> {
+                    BookingEntity b = bookingRepository.lockById(bookingId).orElse(null);
+                    if (b == null || b.getAssignmentGeneration() != target.generation()
+                            || !"ASSIGNED".equals(b.getStatus())
+                            || !"COMMITTING".equals(b.getAllocationStatus())) {
+                        return;
+                    }
+                    b.setAllocationStatus("ALLOCATED");
+                    if ("OFFER_EXPIRED".equalsIgnoreCase(reason) && b.getOfferExpiresAt() == null) {
+                        b.setOfferExpiresAt(Instant.now());
+                    }
+                    b.setUpdatedAt(Instant.now());
+                    bookingRepository.saveAndFlush(b);
+                });
+            }
             throw new DomainException(BookingErrorCode.STALE_ASSIGNMENT_GENERATION, reason);
         }
 
@@ -2164,14 +2212,17 @@ public class BookingLifecycleService {
             BookingEntity booking = bookingRepository.lockById(bookingId)
                     .orElseThrow(() -> new DomainException(BookingErrorCode.BOOKING_NOT_FOUND));
             if (booking.getAssignmentGeneration() != target.generation()
-                    || (booking.getAssignedTechnicianId() != null
-                            && !booking.getAssignedTechnicianId().equals(target.technicianId()))) {
+                    || !"ASSIGNED".equals(booking.getStatus())
+                    || !Set.of("ALLOCATED", "COMMITTING").contains(booking.getAllocationStatus())
+                    || !target.technicianId().equals(booking.getAssignedTechnicianId())
+                    || !Set.of("OFFERED", "PLANNED", "COMMITTED").contains(booking.getAssignmentStatus())) {
                 throw new DomainException(BookingErrorCode.STALE_ASSIGNMENT_GENERATION);
             }
             if (AssignmentStatus.COMMITTED.name().equalsIgnoreCase(booking.getAssignmentStatus())) {
                 return toBookingResponse(booking);
             }
             Instant now = Instant.now();
+            booking.setAllocationStatus("ALLOCATED");
             booking.setAssignmentStatus(AssignmentStatus.COMMITTED.name());
             booking.setAssignmentCommittedAt(now);
             booking.setOfferExpiresAt(null);
@@ -2212,6 +2263,7 @@ public class BookingLifecycleService {
             accessPolicy.assertCanAppendWorkUpdate(actor, booking);
             EtagSupport.verifyIfMatch(ifMatch, booking.getVersion());
             if (!"ASSIGNED".equals(booking.getStatus())
+                    || !"ALLOCATED".equals(booking.getAllocationStatus())
                     || !Set.of(AssignmentStatus.OFFERED.name(), AssignmentStatus.PLANNED.name(), AssignmentStatus.COMMITTED.name())
                             .contains(booking.getAssignmentStatus())) {
                 throw new DomainException(BookingErrorCode.BOOKING_INVALID_STATE);
@@ -2228,6 +2280,8 @@ public class BookingLifecycleService {
             }
             booking.setDeclinedTechnicianIds(joinExcludedTechIds(excluded));
             booking.setAssignmentStatus(AssignmentStatus.REASSIGNING.name());
+            booking.setAllocationStatus("REASSIGNING");
+            booking.setAssignmentGeneration(booking.getAssignmentGeneration() + 1L);
             booking.setReassignmentReason(reason);
             booking.setOfferExpiresAt(null);
             booking.setUpdatedAt(now);
@@ -2270,6 +2324,7 @@ public class BookingLifecycleService {
             BookingEntity booking = bookingRepository.lockById(bookingId).orElse(null);
             if (booking == null
                     || !"ASSIGNED".equals(booking.getStatus())
+                    || !"ALLOCATED".equals(booking.getAllocationStatus())
                     || !AssignmentStatus.OFFERED.name().equalsIgnoreCase(booking.getAssignmentStatus())
                     || booking.getAssignmentGeneration() != expectedGeneration) {
                 return null;
@@ -2284,6 +2339,8 @@ public class BookingLifecycleService {
             }
             booking.setDeclinedTechnicianIds(joinExcludedTechIds(excluded));
             booking.setAssignmentStatus(AssignmentStatus.REASSIGNING.name());
+            booking.setAllocationStatus("REASSIGNING");
+            booking.setAssignmentGeneration(booking.getAssignmentGeneration() + 1L);
             booking.setReassignmentReason("Kỹ thuật viên quá hạn phản hồi nhận ca");
             booking.setOfferExpiresAt(null);
             booking.setUpdatedAt(now);
@@ -2324,16 +2381,21 @@ public class BookingLifecycleService {
             Set<UUID> excludedTechIds,
             String reason,
             String actorId) {
+        BookingEntity current = requireBooking(bookingId);
+        if (current.getAssignmentGeneration() != expectedGen || !"ASSIGNED".equals(current.getStatus())
+                || !"REASSIGNING".equals(current.getAssignmentStatus())) {
+            return toBookingResponse(current);
+        }
+        if ("REASSIGN_RELEASE".equals(current.getAllocationStatus())) {
+            return releaseUnfulfillableAssignment(tx, bookingId, expectedGen, reason, actorId);
+        }
+        if (!"REASSIGNING".equals(current.getAllocationStatus())) {
+            return toBookingResponse(current);
+        }
         Instant nowBefore = Instant.now();
         Instant cutoffInstant = preferredStart.minus(assignmentPolicy.getReassignCutoffMinutes(), ChronoUnit.MINUTES);
         if (!nowBefore.isBefore(cutoffInstant)) {
-            try {
-                providerGrpcClient.releaseBooking(bookingId, null, "REASSIGN_CUTOFF_UNFULFILLABLE");
-            } catch (Exception ex) {
-                log.warn("Release before unfulfillable failed for {}: {}", bookingId, ex.getMessage());
-            }
-            return tx.execute(status -> markBookingUnfulfillable(
-                    bookingId, expectedGen, reason, actorId, "Đã quá thời hạn ngừng điều phối thay thế"));
+            return releaseUnfulfillableAssignment(tx, bookingId, expectedGen, reason, actorId);
         }
 
         Instant nextOfferExpiry = computeOfferExpiry(preferredStart, nowBefore);
@@ -2341,29 +2403,44 @@ public class BookingLifecycleService {
         try {
             reassignResp = providerGrpcClient.reassignBookingAuto(
                     bookingId, serviceId, deviceType, preferredStart, preferredEnd,
-                    providerId, serviceAreaCode, excludedTechIds, reason, nextOfferExpiry);
+                    providerId, serviceAreaCode, excludedTechIds, reason, nextOfferExpiry, expectedGen);
         } catch (Exception ex) {
             log.warn("gRPC ReassignBookingAuto failed for {}: {}", bookingId, ex.getMessage());
             return tx.execute(status -> {
                 BookingEntity b = bookingRepository.lockById(bookingId).orElseThrow();
-                b.setAssignmentStatus(AssignmentStatus.REASSIGNING.name());
-                b.setUpdatedAt(Instant.now());
+                if (b.getAssignmentGeneration() == expectedGen && "ASSIGNED".equals(b.getStatus())
+                        && AssignmentStatus.REASSIGNING.name().equals(b.getAssignmentStatus())) {
+                    b.setUpdatedAt(Instant.now());
+                }
                 return toBookingResponse(bookingRepository.saveAndFlush(b));
             });
         }
 
+        if (reassignResp != null && !reassignResp.getAllocated()
+                && "INFEASIBLE".equalsIgnoreCase(reassignResp.getOutcomeStatus())) {
+            return releaseUnfulfillableAssignment(tx, bookingId, expectedGen, reason, actorId);
+        }
+        if (reassignResp != null && !reassignResp.getAllocated()
+                && "STALE_ASSIGNMENT_GENERATION".equalsIgnoreCase(reassignResp.getFailureReason())) {
+            return reconcileReassigningFromProviderSnapshot(tx, bookingId, expectedGen, reason, actorId);
+        }
         final AllocateTechnicianResponse resp = reassignResp;
         return tx.execute(status -> {
             Instant now = Instant.now();
             BookingEntity booking = bookingRepository.lockById(bookingId)
                     .orElseThrow(() -> new DomainException(BookingErrorCode.BOOKING_NOT_FOUND));
-            if (booking.getAssignmentGeneration() != expectedGen) {
+            if (booking.getAssignmentGeneration() != expectedGen || !"ASSIGNED".equals(booking.getStatus())
+                    || !"REASSIGNING".equals(booking.getAllocationStatus())
+                    || !AssignmentStatus.REASSIGNING.name().equals(booking.getAssignmentStatus())) {
                 return toBookingResponse(booking);
             }
             if (resp != null && resp.getAllocated()) {
+                if (resp.getAssignmentGeneration() != expectedGen) {
+                    return toBookingResponse(booking);
+                }
                 String oldTechProfileId = booking.getAssignedTechnicianProfileId();
                 UUID newTechId = parseUuidOrNull(resp.getTechnicianId());
-                long nextGen = resp.getAssignmentGeneration() > 0 ? resp.getAssignmentGeneration() : expectedGen + 1L;
+                long nextGen = resp.getAssignmentGeneration();
                 Instant expiry = parseOptionalInstant(resp.getOfferExpiresAtIso(), nextOfferExpiry);
                 booking.setStatus("ASSIGNED");
                 booking.setAllocationStatus("ALLOCATED");
@@ -2371,6 +2448,7 @@ public class BookingLifecycleService {
                 booking.setAssignmentGeneration(nextGen);
                 booking.setOfferExpiresAt(expiry);
                 booking.setAssignmentCommittedAt(null);
+                booking.setActiveAllocationOperationId(autoReassignmentOperationId(bookingId, nextGen));
                 booking.setAssignedTechnicianId(newTechId);
                 booking.setAssignedTechnicianProfileId(resp.getTechnicianProfileId());
                 booking.setAssignedTechnicianName(resp.getTechnicianName());
@@ -2384,14 +2462,117 @@ public class BookingLifecycleService {
                 return toBookingResponse(saved);
             }
 
-            if (resp != null && "UNKNOWN".equalsIgnoreCase(resp.getOutcomeStatus())) {
+            if (resp == null || "UNKNOWN".equalsIgnoreCase(resp.getOutcomeStatus())) {
                 booking.setAssignmentStatus(AssignmentStatus.REASSIGNING.name());
                 booking.setUpdatedAt(now);
                 return toBookingResponse(bookingRepository.saveAndFlush(booking));
             }
 
-            return markBookingUnfulfillable(
-                    bookingId, expectedGen, reason, actorId, "Không tìm thấy kỹ thuật viên thay thế khả dụng");
+            // Release is performed outside this transaction by the next recovery pass at cutoff.
+            // A failed bounded plan retains the old Provider allocation for safe retry.
+            booking.setUpdatedAt(now);
+            return toBookingResponse(bookingRepository.saveAndFlush(booking));
+        });
+    }
+
+    private BookingResponse releaseUnfulfillableAssignment(TransactionTemplate tx, UUID bookingId,
+            long expectedGen, String reason, String actorId) {
+        Boolean claimed = tx.execute(status -> {
+            var booking = bookingRepository.lockById(bookingId).orElseThrow();
+            if (booking.getAssignmentGeneration() != expectedGen || !"ASSIGNED".equals(booking.getStatus())
+                    || !"REASSIGNING".equals(booking.getAssignmentStatus())
+                    || !Set.of("REASSIGNING", "REASSIGN_RELEASE").contains(booking.getAllocationStatus())) {
+                return false;
+            }
+            booking.setAllocationStatus("REASSIGN_RELEASE");
+            booking.setUpdatedAt(Instant.now());
+            bookingRepository.saveAndFlush(booking);
+            return true;
+        });
+        if (!Boolean.TRUE.equals(claimed)) {
+            return toBookingResponse(requireBooking(bookingId));
+        }
+        try {
+            var released = providerGrpcClient.releaseBooking(bookingId, null, "REASSIGN_UNFULFILLABLE", expectedGen);
+            if (released != null && released.getReleased()) {
+                return tx.execute(status -> markBookingUnfulfillable(bookingId, expectedGen, reason, actorId,
+                        "Không thể tiếp tục điều phối trong thời hạn cho phép"));
+            }
+            if (released != null) {
+                return reconcileReassigningFromProviderSnapshot(tx, bookingId, expectedGen, reason, actorId);
+            }
+        } catch (Exception ex) {
+            log.warn("Assignment release deferred booking {} gen {}", bookingId, expectedGen);
+        }
+        return toBookingResponse(requireBooking(bookingId));
+    }
+
+    private BookingResponse reconcileReassigningFromProviderSnapshot(
+            TransactionTemplate tx,
+            UUID bookingId,
+            long expectedGen,
+            String reason,
+            String actorId) {
+        var snap = providerGrpcClient.getBookingAllocation(bookingId);
+        if (snap == null) {
+            return toBookingResponse(requireBooking(bookingId));
+        }
+        if (!snap.getFound()) {
+            return tx.execute(status -> {
+                var booking = bookingRepository.lockById(bookingId)
+                        .orElseThrow(() -> new DomainException(BookingErrorCode.BOOKING_NOT_FOUND));
+                if (booking.getAssignmentGeneration() == expectedGen
+                        && "ASSIGNED".equals(booking.getStatus())
+                        && AssignmentStatus.REASSIGNING.name().equals(booking.getAssignmentStatus())) {
+                    booking.setAllocationStatus("REASSIGN_RELEASE");
+                    bookingRepository.saveAndFlush(booking);
+                    return markBookingUnfulfillable(bookingId, expectedGen, reason, actorId,
+                            "Đã đồng bộ giải phóng phân công từ Provider");
+                }
+                return toBookingResponse(booking);
+            });
+        }
+        return tx.execute(status -> {
+            Instant now = Instant.now();
+            BookingEntity booking = bookingRepository.lockById(bookingId)
+                    .orElseThrow(() -> new DomainException(BookingErrorCode.BOOKING_NOT_FOUND));
+            if (booking.getAssignmentGeneration() != expectedGen
+                    || !"ASSIGNED".equals(booking.getStatus())
+                    || !AssignmentStatus.REASSIGNING.name().equals(booking.getAssignmentStatus())
+                    || !Set.of("REASSIGNING", "REASSIGN_RELEASE").contains(booking.getAllocationStatus())) {
+                return toBookingResponse(booking);
+            }
+            boolean providerCommitted = AssignmentStatus.COMMITTED.name().equalsIgnoreCase(snap.getAssignmentStatus());
+            if (snap.getAssignmentGeneration() < expectedGen && !providerCommitted) {
+                return toBookingResponse(booking);
+            }
+            String oldTechProfileId = booking.getAssignedTechnicianProfileId();
+            String nextStatus = !snap.getAssignmentStatus().isBlank()
+                    ? snap.getAssignmentStatus()
+                    : AssignmentStatus.OFFERED.name();
+            booking.setAssignedTechnicianId(parseUuidOrNull(snap.getTechnicianId()));
+            booking.setAssignedTechnicianProfileId(snap.getTechnicianProfileId());
+            booking.setAssignedTechnicianName(snap.getTechnicianName());
+            booking.setAllocationStatus("ALLOCATED");
+            booking.setAssignmentStatus(nextStatus);
+            booking.setAssignmentGeneration(Math.max(expectedGen, snap.getAssignmentGeneration()));
+            booking.setOfferExpiresAt(providerCommitted
+                    ? null
+                    : parseOptionalInstant(snap.getOfferExpiresAtIso(), booking.getOfferExpiresAt()));
+            booking.setAssignmentCommittedAt(providerCommitted ? now : null);
+            booking.setUpdatedAt(now);
+            BookingEntity saved = bookingRepository.saveAndFlush(booking);
+            recordHistory(bookingId, "ASSIGNED", "ASSIGNED", actorId,
+                    "Reconciled assignment from Provider generation " + saved.getAssignmentGeneration());
+            if (oldTechProfileId == null || !oldTechProfileId.equals(saved.getAssignedTechnicianProfileId())) {
+                publishBookingReassignedEvent(saved, oldTechProfileId, reason, now);
+            }
+            if (providerCommitted) {
+                publishDomainEvent(DomainEventContracts.BOOKING_OFFER_COMMITTED, saved);
+            } else if (AssignmentStatus.OFFERED.name().equals(nextStatus)) {
+                publishDomainEvent(DomainEventContracts.BOOKING_OFFERED, saved);
+            }
+            return toBookingResponse(saved);
         });
     }
 
@@ -2404,13 +2585,16 @@ public class BookingLifecycleService {
         Instant now = Instant.now();
         BookingEntity booking = bookingRepository.lockById(bookingId)
                 .orElseThrow(() -> new DomainException(BookingErrorCode.BOOKING_NOT_FOUND));
-        if (booking.getAssignmentGeneration() != expectedGen) {
+        if (booking.getAssignmentGeneration() != expectedGen || !"ASSIGNED".equals(booking.getStatus())
+                || !"REASSIGN_RELEASE".equals(booking.getAllocationStatus())
+                || !AssignmentStatus.REASSIGNING.name().equals(booking.getAssignmentStatus())) {
             return toBookingResponse(booking);
         }
         booking.setStatus("REQUESTED");
         booking.setAllocationStatus("UNALLOCATED");
         booking.setAssignmentStatus(AssignmentStatus.UNFULFILLABLE.name());
-        booking.setAssignmentGeneration(expectedGen + 1L);
+        // The reserved generation already fenced the withdrawn offer; do not invent another Provider generation.
+        booking.setAssignmentGeneration(expectedGen);
         booking.setAssignedTechnicianId(null);
         booking.setAssignedTechnicianProfileId(null);
         booking.setAssignedTechnicianName(null);
@@ -2527,18 +2711,120 @@ public class BookingLifecycleService {
         });
     }
 
+    /** Recovery is read/RPC/write: never hold Booking row locks while calling Provider. */
+    public void recoverAssignment(UUID bookingId, long expectedGeneration) {
+        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        BookingEntity candidate = bookingRepository.findById(bookingId).orElse(null);
+        if (candidate == null || !"ASSIGNED".equals(candidate.getStatus())
+                || candidate.getAssignmentGeneration() != expectedGeneration) {
+            return;
+        }
+        if (AssignmentStatus.REASSIGNING.name().equals(candidate.getAssignmentStatus())) {
+            executeAutoReassignmentStep(tx, bookingId, expectedGeneration, candidate.getServiceId(),
+                    candidate.getDeviceType(), candidate.getPreferredStart(), candidate.getPreferredEnd(),
+                    candidate.getProviderId(), joinAreaCodes(candidate.getProvinceCode(), candidate.getWardCode()),
+                    parseExcludedTechIds(candidate.getDeclinedTechnicianIds()), candidate.getReassignmentReason(), "ASSIGNMENT_RECOVERY");
+            return;
+        }
+        var snapshot = providerGrpcClient.getBookingAllocation(bookingId);
+        if (snapshot == null) {
+            return;
+        }
+        if ("COMMITTING".equals(candidate.getAllocationStatus())) {
+            boolean committed = snapshot.getFound() && snapshot.getAssignmentGeneration() == expectedGeneration
+                    && "COMMITTED".equals(snapshot.getAssignmentStatus())
+                    && snapshot.getTechnicianId().equals(String.valueOf(candidate.getAssignedTechnicianId()));
+            if (!committed && snapshot.getFound() && snapshot.getAssignmentGeneration() == expectedGeneration
+                    && (candidate.getOfferExpiresAt() == null || Instant.now().isBefore(candidate.getOfferExpiresAt()))) {
+                var response = providerGrpcClient.commitBookingAllocation(
+                        bookingId, candidate.getAssignedTechnicianId(), expectedGeneration);
+                committed = response != null && response.getAllocated();
+            }
+            boolean confirmedCommit = committed;
+            tx.executeWithoutResult(status -> {
+                var current = bookingRepository.lockById(bookingId).orElse(null);
+                if (current == null || current.getAssignmentGeneration() != expectedGeneration
+                        || !"ASSIGNED".equals(current.getStatus()) || !"COMMITTING".equals(current.getAllocationStatus())) {
+                    return;
+                }
+                current.setAllocationStatus("ALLOCATED");
+                current.setUpdatedAt(Instant.now());
+                if (confirmedCommit) {
+                    current.setAssignmentStatus(AssignmentStatus.COMMITTED.name());
+                    current.setAssignmentCommittedAt(Instant.now());
+                    current.setOfferExpiresAt(null);
+                    bookingRepository.saveAndFlush(current);
+                    recordHistory(bookingId, "ASSIGNED", "ASSIGNED", "ASSIGNMENT_RECOVERY", "Recovered committed job offer");
+                    publishDomainEvent(DomainEventContracts.BOOKING_OFFER_COMMITTED, current);
+                } else {
+                    current.setAssignmentStatus(AssignmentStatus.OFFERED.name());
+                    current.setOfferExpiresAt(Instant.now());
+                    bookingRepository.saveAndFlush(current);
+                }
+            });
+            return;
+        }
+        if (AssignmentStatus.PLANNED.name().equals(candidate.getAssignmentStatus()) && snapshot.getFound()
+                && snapshot.getAssignmentGeneration() > expectedGeneration) {
+            tx.executeWithoutResult(status -> {
+                var current = bookingRepository.lockById(bookingId).orElse(null);
+                if (current == null || current.getAssignmentGeneration() != expectedGeneration
+                        || !"ASSIGNED".equals(current.getStatus()) || !"PLANNED".equals(current.getAssignmentStatus())
+                        || !"ALLOCATED".equals(current.getAllocationStatus())) {
+                    return;
+                }
+                Instant now = Instant.now();
+                String oldProfile = current.getAssignedTechnicianProfileId();
+                String nextStatus = !snapshot.getAssignmentStatus().isBlank()
+                        ? snapshot.getAssignmentStatus()
+                        : AssignmentStatus.PLANNED.name();
+                boolean committed = AssignmentStatus.COMMITTED.name().equalsIgnoreCase(nextStatus);
+                current.setAssignedTechnicianId(parseUuidOrNull(snapshot.getTechnicianId()));
+                current.setAssignedTechnicianProfileId(snapshot.getTechnicianProfileId());
+                current.setAssignedTechnicianName(snapshot.getTechnicianName());
+                current.setAssignmentStatus(nextStatus);
+                current.setAssignmentGeneration(snapshot.getAssignmentGeneration());
+                current.setOfferExpiresAt(committed
+                        ? null
+                        : parseOptionalInstant(snapshot.getOfferExpiresAtIso(), current.getOfferExpiresAt()));
+                current.setAssignmentCommittedAt(committed ? now : null);
+                current.setUpdatedAt(now);
+                BookingEntity saved = bookingRepository.saveAndFlush(current);
+                if (oldProfile == null || !oldProfile.equals(saved.getAssignedTechnicianProfileId())) {
+                    publishBookingReassignedEvent(saved, oldProfile, "Recovered planned allocation", now);
+                }
+                if (committed) {
+                    publishDomainEvent(DomainEventContracts.BOOKING_OFFER_COMMITTED, saved);
+                } else if (AssignmentStatus.OFFERED.name().equals(nextStatus)) {
+                    publishDomainEvent(DomainEventContracts.BOOKING_OFFERED, saved);
+                }
+            });
+        }
+    }
+
+    private static UUID autoReassignmentOperationId(UUID bookingId, long generation) {
+        return UUID.nameUUIDFromBytes(("auto-reassign:" + bookingId + ":" + generation)
+                .getBytes(StandardCharsets.UTF_8));
+    }
+
     private void applySwappedAllocationsLocked(
-            List<com.homecare.provider.v1.SwappedAllocation> swaps,
+            List<SwappedAllocation> swaps,
             Instant now) {
         if (swaps == null || swaps.isEmpty()) {
             return;
         }
-        for (var swap : swaps) {
+        for (var swap : swaps.stream().sorted(Comparator.comparing(SwappedAllocation::getBookingId)).toList()) {
             UUID swappedBookingId = parseUuidOrNull(swap.getBookingId());
             if (swappedBookingId == null) {
                 continue;
             }
             bookingRepository.lockById(swappedBookingId).ifPresent(other -> {
+                if (!"ASSIGNED".equals(other.getStatus()) || !"ALLOCATED".equals(other.getAllocationStatus())
+                        || !"PLANNED".equals(other.getAssignmentStatus()) || !"PLANNED".equals(swap.getAssignmentStatus())
+                        || other.getAssignmentGeneration() + 1L != swap.getAssignmentGeneration()) {
+                    return;
+                }
                 String oldTechProfileId = other.getAssignedTechnicianProfileId();
                 other.setAssignedTechnicianId(parseUuidOrNull(swap.getTechnicianId()));
                 other.setAssignedTechnicianProfileId(swap.getTechnicianProfileId());
