@@ -26,6 +26,8 @@ import lombok.Setter;
 @NoArgsConstructor
 @AllArgsConstructor
 public class BookingEntity {
+    @Column(name = "client_request_fingerprint", length = 64)
+    private String clientRequestFingerprint;
 
     @Id
     private UUID id;

@@ -87,16 +87,18 @@ class AllocationWindowTest {
 
     @Test void releasedIntervalCanBeBookedTogetherWithItsAdjacentFreeTime() {
         Instant start = Instant.now().truncatedTo(SECONDS).plus(45, DAYS);
+        Instant shiftStart = start.minusSeconds(1800);
+        Instant shiftEnd = start.plusSeconds(3600);
         service.createScheduleWindow(ProviderDataInitializer.DEMO_TECH_ID.toString(),
                 orgAdminActor(ProviderDataInitializer.PROVIDER_1_ID),
-                new CreateScheduleWindowRequest(start, start.plusSeconds(3600)));
+                new CreateScheduleWindowRequest(shiftStart, shiftEnd));
         UUID booking = UUID.randomUUID();
         var allocated = service.allocateTechnicianForBooking("merge-" + booking, booking,
                 ProviderDataInitializer.SERVICE_AC_CLEAN_ID, "AC", start, start.plusSeconds(1800),
                 ProviderDataInitializer.PROVIDER_1_ID, true, ProviderDataInitializer.DEMO_TECH_ID);
         assertThat(allocated.allocated()).isTrue();
         service.releaseBooking(booking);
-        assertThat(windows.findAvailableCovering(allocated.technicianId(), start, start.plusSeconds(3600))).isNotEmpty();
+        assertThat(windows.findAvailableCovering(allocated.technicianId(), shiftStart, shiftEnd)).isNotEmpty();
     }
 
     @Test void suspendedProviderCannotReceiveManualAllocation() {
@@ -208,7 +210,7 @@ class AllocationWindowTest {
         Instant end = start.plusSeconds(1800);
         service.createScheduleWindow(ProviderDataInitializer.DEMO_TECH_ID.toString(),
                 orgAdminActor(ProviderDataInitializer.PROVIDER_1_ID),
-                new CreateScheduleWindowRequest(start, start.plusSeconds(3600)));
+                new CreateScheduleWindowRequest(start.minusSeconds(1800), start.plusSeconds(3600)));
 
         // 1. Release before Allocate creates RELEASED tombstone and blocks late Allocate
         UUID booking1 = UUID.randomUUID();

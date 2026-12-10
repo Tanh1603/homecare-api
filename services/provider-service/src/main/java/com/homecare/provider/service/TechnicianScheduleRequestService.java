@@ -96,6 +96,7 @@ public class TechnicianScheduleRequestService {
         }
         validateRequestedTimes(input);
 
+        reconciliationService.lockScheduleMutation();
         technicianRepository.lockById(tech.getId());
         if (requestRepository.existsOverlappingPending(tech.getId(), fromDate, toDate)) {
             throw new DomainException(
@@ -188,6 +189,7 @@ public class TechnicianScheduleRequestService {
             UUID requestId,
             ReviewScheduleChangeRequest input,
             ActorContext actor) {
+        reconciliationService.lockScheduleMutation();
         TechnicianScheduleChangeRequest req = requestRepository.findById(requestId)
                 .orElseThrow(() -> new DomainException(
                         HttpStatus.NOT_FOUND, ERROR_REQUEST_NOT_FOUND, "Không tìm thấy yêu cầu điều chỉnh lịch."));

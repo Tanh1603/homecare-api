@@ -13,6 +13,7 @@ import com.homecare.booking.dto.BookingDtos.BookingResponse;
 import com.homecare.booking.dto.BookingDtos.CreateBookingRequest;
 import com.homecare.booking.dto.BookingDtos.CreateWorkUpdateRequest;
 import com.homecare.booking.dto.BookingDtos.WorkEvidenceResponse;
+import com.homecare.booking.entity.AssignmentStatus;
 import com.homecare.booking.repository.BookingOutboxEventRepository;
 import com.homecare.common.error.DomainException;
 import com.homecare.common.event.DomainEventContracts;
@@ -173,6 +174,7 @@ class BookingReassignmentAndEvidenceTest {
                         .setTechnicianProfileId(techProfile)
                         .setTechnicianName("Thợ Minh")
                         .setProviderId(providerId.toString())
+                        .setAssignmentStatus(AssignmentStatus.COMMITTED.name())
                         .build());
 
         Instant start = Instant.now().plus(3, ChronoUnit.HOURS);

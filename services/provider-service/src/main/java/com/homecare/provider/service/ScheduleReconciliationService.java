@@ -14,6 +14,9 @@ import java.util.UUID;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import jakarta.persistence.EntityManager;
+import org.hibernate.Session;
+import com.homecare.provider.repository.TechnicianAllocationRepository;
 
 import com.homecare.common.domain.EntityStatus;
 import com.homecare.provider.config.ProviderScheduleProperties;
@@ -22,6 +25,7 @@ import com.homecare.provider.entity.ScheduleException;
 import com.homecare.provider.entity.ScheduleExceptionType;
 import com.homecare.provider.entity.ScheduleWindow;
 import com.homecare.provider.entity.Technician;
+import com.homecare.provider.entity.TechnicianAllocation;
 import com.homecare.provider.entity.WeeklyScheduleRule;
 import com.homecare.provider.entity.WeeklyScheduleRuleInterval;
 import com.homecare.provider.repository.ScheduleExceptionRepository;
@@ -52,6 +56,20 @@ public class ScheduleReconciliationService {
     private final ScheduleWindowRepository scheduleWindowRepository;
     private final ProviderScheduleProperties scheduleProperties;
     private final Clock clock;
+    private final EntityManager entityManager;
+    private final TechnicianAllocationRepository allocationRepository;
+
+    /** Canonical first lock for all schedule/eligibility mutations, before any row lock. */
+    public boolean lockScheduleMutation() {
+        String product = entityManager.unwrap(Session.class)
+                .doReturningWork(connection -> connection.getMetaData().getDatabaseProductName());
+        if ("PostgreSQL".equals(product)) {
+            // ponytail: serialize schedule writes across providers; shard only after measured contention.
+            allocationRepository.acquireAdvisoryXactLock(0x484f4d4543415245L);
+            return true;
+        }
+        return false;
+    }
 
     private Integer horizonDaysOverride;
     private Clock clockOverride;
@@ -141,10 +159,14 @@ public class ScheduleReconciliationService {
         Instant effectiveFloor = rangeStart.isAfter(now) ? rangeStart : now;
         Instant rangeEnd = toDate.plusDays(1).atStartOfDay(zone).toInstant();
 
+        Map<UUID, TechnicianAllocation> activeByBooking = new HashMap<>();
+        allocationRepository.findActiveOverlappingBuffered(technicianId, effectiveFloor, rangeEnd)
+                .forEach(a -> activeByBooking.put(a.getBookingId(), a));
         List<ScheduleWindow> bookedWindows = scheduleWindowRepository
-                .findBookedEndingAfter(technicianId, effectiveFloor)
+                .findBookedEndingAfter(technicianId, effectiveFloor.minusSeconds(86400))
                 .stream()
-                .filter(w -> w.getStartsAt().isBefore(rangeEnd))
+                .filter(w -> activeByBooking.containsKey(w.getAllocatedBookingId())
+                        || (w.getStartsAt().isBefore(rangeEnd) && w.getEndsAt().isAfter(effectiveFloor)))
                 .toList();
         if (bookedWindows.isEmpty()) {
             return List.of();
@@ -154,9 +176,16 @@ public class ScheduleReconciliationService {
         List<ScheduleConflictItem> conflicts = new ArrayList<>();
 
         for (ScheduleWindow booked : bookedWindows) {
-            TimeRange bookedRange = new TimeRange(booked.getStartsAt(), booked.getEndsAt());
-            LocalDate startLocal = booked.getStartsAt().atZone(zone).toLocalDate();
-            LocalDate endLocal = booked.getEndsAt().minusNanos(1).atZone(zone).toLocalDate();
+            TechnicianAllocation allocation = activeByBooking.get(booked.getAllocatedBookingId());
+            Instant reservedStart = allocation != null && allocation.getEffectiveStartsAt() != null
+                    ? allocation.getEffectiveStartsAt() : booked.getStartsAt();
+            Instant reservedEnd = allocation != null && allocation.getEffectiveEndsAt() != null
+                    ? allocation.getEffectiveEndsAt() : booked.getEndsAt();
+            TimeRange bookedRange = new TimeRange(
+                    reservedStart.isBefore(rangeStart) ? rangeStart : reservedStart,
+                    reservedEnd.isAfter(rangeEnd) ? rangeEnd : reservedEnd);
+            LocalDate startLocal = reservedStart.atZone(zone).toLocalDate();
+            LocalDate endLocal = reservedEnd.minusNanos(1).atZone(zone).toLocalDate();
             LocalDate dStart = startLocal.isBefore(fromDate) ? fromDate : startLocal;
             LocalDate dEnd = endLocal.isAfter(toDate) ? toDate : endLocal;
 
@@ -205,6 +234,7 @@ public class ScheduleReconciliationService {
      */
     @Transactional
     public void reconcileHorizon(UUID technicianId) {
+        lockScheduleMutation();
         Technician tech = technicianRepository.lockById(technicianId).orElse(null);
         if (tech == null) {
             return;
@@ -230,6 +260,7 @@ public class ScheduleReconciliationService {
             LocalDate fromDate,
             LocalDate toDate,
             boolean applyUnavailableToManual) {
+        lockScheduleMutation();
         List<WeeklyScheduleRule> rules = weeklyRuleRepository.findByTechnicianIdOrderByEffectiveFromAsc(tech.getId());
         ZoneId zone = resolveZone(rules);
         LocalDate today = LocalDate.now(zone);

@@ -22,7 +22,7 @@ import java.util.UUID;
 
 /**
  * Pure helper for schedule buffer resolution, deterministic PostgreSQL advisory lock keys,
- * technician area matching, and deadline-bounded bipartite allocation planning (MRV + augmenting swap).
+ * technician area matching, and deadline-bounded allocation planning.
  */
 final class AllocationPlanner {
 
@@ -144,56 +144,51 @@ final class AllocationPlanner {
         return SpecialtyMatcher.parseSpecialties(tech != null ? tech.getSpecialties() : "").size();
     }
 
-    static boolean isFrozenOrCommitted(TechnicianAllocation alloc, Instant freezeThreshold) {
-        if (alloc == null) {
-            return true;
-        }
-        String aStatus = alloc.getAssignmentStatus();
-        if ("COMMITTED".equalsIgnoreCase(aStatus)) {
-            return true;
-        }
-        return alloc.getStartsAt() != null && !alloc.getStartsAt().isAfter(freezeThreshold);
+    private static boolean canReplan(TechnicianAllocation allocation, Instant freezeThreshold) {
+        return "PLANNED".equalsIgnoreCase(allocation.getAssignmentStatus())
+                && allocation.getStartsAt() != null && allocation.getStartsAt().isAfter(freezeThreshold)
+                && (allocation.getServiceId() != null
+                        || (allocation.getServiceCategory() != null && !allocation.getServiceCategory().isBlank()));
+    }
+
+    private static TimeRange effectiveRange(TechnicianAllocation allocation) {
+        Instant start = allocation.getEffectiveStartsAt() != null
+                ? allocation.getEffectiveStartsAt() : allocation.getStartsAt();
+        Instant end = allocation.getEffectiveEndsAt() != null
+                ? allocation.getEffectiveEndsAt() : allocation.getEndsAt();
+        return new TimeRange(start, end);
     }
 
     /**
-     * Checks if a candidate technician has continuous AVAILABLE windows covering [reqStart, reqEnd)
-     * once movable allocations (being shifted away) are temporarily treated as AVAILABLE.
+     * Checks for continuous coverage of the full buffered interval after releasing the proposed moves.
      */
-    static boolean hasContinuousScheduleIfReleased(
+    private static boolean hasContinuousScheduleIfReleased(
             List<ScheduleWindow> techWindows,
             List<TechnicianAllocation> techActiveAllocations,
             Set<UUID> allocationsBeingMoved,
-            Instant reqStart,
-            Instant reqEnd,
-            Instant reqEffectiveStart,
-            Instant reqEffectiveEnd) {
+            TimeRange required) {
         List<TimeRange> freeRanges = new ArrayList<>();
         for (ScheduleWindow w : techWindows) {
+            if (!w.getEndsAt().isAfter(required.start()) || !w.getStartsAt().isBefore(required.end())) {
+                continue;
+            }
+            if ("BREAK".equalsIgnoreCase(w.getStatus())) {
+                return false;
+            }
             boolean usable = "AVAILABLE".equalsIgnoreCase(w.getStatus())
                     || (w.getAllocatedBookingId() != null && allocationsBeingMoved.contains(w.getAllocatedBookingId()));
-            if (usable && w.getEndsAt().isAfter(reqStart) && w.getStartsAt().isBefore(reqEnd)) {
+            if (usable) {
                 freeRanges.add(new TimeRange(w.getStartsAt(), w.getEndsAt()));
             }
         }
-        if (!IntervalMath.isCoveredBy(new TimeRange(reqStart, reqEnd), IntervalMath.merge(freeRanges))) {
-            return false;
-        }
-        for (TechnicianAllocation existing : techActiveAllocations) {
-            if (allocationsBeingMoved.contains(existing.getBookingId())) {
-                continue;
-            }
-            Instant existEffStart = existing.getEffectiveStartsAt() != null ? existing.getEffectiveStartsAt() : existing.getStartsAt();
-            Instant existEffEnd = existing.getEffectiveEndsAt() != null ? existing.getEffectiveEndsAt() : existing.getEndsAt();
-            if (existEffStart.isBefore(reqEffectiveEnd) && existEffEnd.isAfter(reqEffectiveStart)) {
-                return false;
-            }
-        }
-        return true;
+        return IntervalMath.isCoveredBy(required, freeRanges) && techActiveAllocations.stream()
+                .noneMatch(existing -> !allocationsBeingMoved.contains(existing.getBookingId())
+                        && effectiveRange(existing).overlaps(required));
     }
 
     /**
-     * Finds a bounded augmenting-path swap plan over uncommitted, non-frozen allocations so that
-     * scarce multi-skill technicians can be freed for the incoming booking.
+     * Finds direct swaps over non-frozen PLANNED allocations to free a host for the incoming booking.
+     * Search beyond the direct-swap limit is reported as UNKNOWN.
      */
     static SolverResult planWithBoundedReplan(
             Instant reqStart,
@@ -221,9 +216,11 @@ final class AllocationPlanner {
                         .thenComparing(Technician::getId))
                 .toList();
 
+        TimeRange requested = new TimeRange(reqEffectiveStart, reqEffectiveEnd);
+        boolean searchIncomplete = false;
         for (Technician hostTech : orderedCandidates) {
             if (System.nanoTime() >= deadlineNano) {
-                return new SolverResult(SolverStatus.UNKNOWN, null, List.of(), "ALLOCATION_SOLVER_TIMEOUT");
+                return timedOut();
             }
             List<ScheduleWindow> hostWindows = windowsByTech.getOrDefault(hostTech.getId(), List.of());
             List<TechnicianAllocation> hostAllocs = activeAllocsByTech.getOrDefault(hostTech.getId(), List.of());
@@ -231,18 +228,15 @@ final class AllocationPlanner {
             List<TechnicianAllocation> blocking = new ArrayList<>();
             boolean blockedByFixed = false;
             for (TechnicianAllocation alloc : hostAllocs) {
-                Instant aEffStart = alloc.getEffectiveStartsAt() != null ? alloc.getEffectiveStartsAt() : alloc.getStartsAt();
-                Instant aEffEnd = alloc.getEffectiveEndsAt() != null ? alloc.getEffectiveEndsAt() : alloc.getEndsAt();
-                if (aEffStart.isBefore(reqEffectiveEnd) && aEffEnd.isAfter(reqEffectiveStart)) {
-                    if (isFrozenOrCommitted(alloc, freezeThreshold)
-                            || (alloc.getServiceId() == null && (alloc.getServiceCategory() == null || alloc.getServiceCategory().isBlank()))) {
+                if (effectiveRange(alloc).overlaps(requested)) {
+                    if (!canReplan(alloc, freezeThreshold)) {
                         blockedByFixed = true;
                         break;
                     }
                     blocking.add(alloc);
                 }
             }
-            if (blockedByFixed || blocking.isEmpty() || blocking.size() > 2) {
+            if (blockedByFixed || blocking.isEmpty()) {
                 continue;
             }
 
@@ -250,49 +244,59 @@ final class AllocationPlanner {
             for (TechnicianAllocation b : blocking) {
                 movedBookingIds.add(b.getBookingId());
             }
-            if (!hasContinuousScheduleIfReleased(
-                    hostWindows, hostAllocs, movedBookingIds,
-                    reqStart, reqEnd, reqEffectiveStart, reqEffectiveEnd)) {
+            if (!hasContinuousScheduleIfReleased(hostWindows, hostAllocs, movedBookingIds, requested)) {
+                continue;
+            }
+            // ponytail: cap direct swaps at two blockers; a larger search needs bounded backtracking.
+            if (blocking.size() > 2) {
+                searchIncomplete = true;
                 continue;
             }
 
             // MRV: try moving the blocking booking with fewest alternate candidates first.
             Map<UUID, List<Technician>> targetsPerBlocking = new HashMap<>();
-            boolean allHaveTargets = true;
             for (TechnicianAllocation blockedAlloc : blocking) {
                 if (System.nanoTime() >= deadlineNano) {
-                    return new SolverResult(SolverStatus.UNKNOWN, null, List.of(), "ALLOCATION_SOLVER_TIMEOUT");
+                    return timedOut();
                 }
+                TimeRange required = effectiveRange(blockedAlloc);
                 List<Technician> targets = new ArrayList<>();
+                boolean hasChainedTarget = false;
                 for (Technician alt : orderedAltPool) {
+                    if (System.nanoTime() >= deadlineNano) {
+                        return timedOut();
+                    }
                     if (alt.getId().equals(hostTech.getId())) {
                         continue;
                     }
                     if (!targetEligibleCheck.isEligible(blockedAlloc, alt)) {
                         continue;
                     }
-                    Instant bEffStart = blockedAlloc.getEffectiveStartsAt() != null
-                            ? blockedAlloc.getEffectiveStartsAt() : blockedAlloc.getStartsAt();
-                    Instant bEffEnd = blockedAlloc.getEffectiveEndsAt() != null
-                            ? blockedAlloc.getEffectiveEndsAt() : blockedAlloc.getEndsAt();
-                    if (hasContinuousScheduleIfReleased(
-                            windowsByTech.getOrDefault(alt.getId(), List.of()),
-                            activeAllocsByTech.getOrDefault(alt.getId(), List.of()),
-                            Set.of(),
-                            blockedAlloc.getStartsAt(),
-                            blockedAlloc.getEndsAt(),
-                            bEffStart,
-                            bEffEnd)) {
+                    List<ScheduleWindow> altWindows = windowsByTech.getOrDefault(alt.getId(), List.of());
+                    List<TechnicianAllocation> altAllocs = activeAllocsByTech.getOrDefault(alt.getId(), List.of());
+                    if (hasContinuousScheduleIfReleased(altWindows, altAllocs, Set.of(), required)) {
                         targets.add(alt);
+                    } else if (targets.isEmpty() && !hasChainedTarget) {
+                        Set<UUID> movable = new LinkedHashSet<>();
+                        for (TechnicianAllocation altAlloc : altAllocs) {
+                            if (canReplan(altAlloc, freezeThreshold) && effectiveRange(altAlloc).overlaps(required)) {
+                                movable.add(altAlloc.getBookingId());
+                            }
+                        }
+                        hasChainedTarget = !movable.isEmpty()
+                                && hasContinuousScheduleIfReleased(altWindows, altAllocs, movable, required);
                     }
                 }
-                if (targets.isEmpty()) {
-                    allHaveTargets = false;
+                if (targets.isEmpty() && !hasChainedTarget) {
                     break;
                 }
                 targetsPerBlocking.put(blockedAlloc.getBookingId(), targets);
             }
-            if (!allHaveTargets) {
+            if (targetsPerBlocking.size() != blocking.size()) {
+                continue;
+            }
+            if (targetsPerBlocking.values().stream().anyMatch(List::isEmpty)) {
+                searchIncomplete = true;
                 continue;
             }
 
@@ -301,22 +305,18 @@ final class AllocationPlanner {
                     .toList();
             List<CandidateMove> plannedMoves = new ArrayList<>();
             Map<UUID, List<TechnicianAllocation>> simulatedAltAllocs = new HashMap<>();
-            boolean validCombo = true;
             for (TechnicianAllocation b : sortedBlocking) {
                 Technician chosenAlt = null;
+                TimeRange required = effectiveRange(b);
                 for (Technician alt : targetsPerBlocking.get(b.getBookingId())) {
+                    if (System.nanoTime() >= deadlineNano) {
+                        return timedOut();
+                    }
                     List<TechnicianAllocation> altList = new ArrayList<>(
                             simulatedAltAllocs.getOrDefault(alt.getId(), activeAllocsByTech.getOrDefault(alt.getId(), List.of())));
-                    Instant bEffStart = b.getEffectiveStartsAt() != null ? b.getEffectiveStartsAt() : b.getStartsAt();
-                    Instant bEffEnd = b.getEffectiveEndsAt() != null ? b.getEffectiveEndsAt() : b.getEndsAt();
                     if (hasContinuousScheduleIfReleased(
                             windowsByTech.getOrDefault(alt.getId(), List.of()),
-                            altList,
-                            Set.of(),
-                            b.getStartsAt(),
-                            b.getEndsAt(),
-                            bEffStart,
-                            bEffEnd)) {
+                            altList, Set.of(), required)) {
                         chosenAlt = alt;
                         altList.add(b);
                         simulatedAltAllocs.put(alt.getId(), altList);
@@ -324,16 +324,29 @@ final class AllocationPlanner {
                     }
                 }
                 if (chosenAlt == null) {
-                    validCombo = false;
                     break;
                 }
                 plannedMoves.add(new CandidateMove(b, chosenAlt));
             }
-            if (validCombo && plannedMoves.size() == blocking.size()) {
+            if (System.nanoTime() >= deadlineNano) {
+                return timedOut();
+            }
+            if (plannedMoves.size() == blocking.size()) {
                 return new SolverResult(SolverStatus.FEASIBLE, hostTech, List.copyOf(plannedMoves), "");
             }
+            searchIncomplete = true;
+        }
+        if (!orderedCandidates.isEmpty() && System.nanoTime() >= deadlineNano) {
+            return timedOut();
+        }
+        if (searchIncomplete) {
+            return new SolverResult(SolverStatus.UNKNOWN, null, List.of(), "ALLOCATION_SOLVER_SEARCH_LIMIT");
         }
         return new SolverResult(SolverStatus.INFEASIBLE, null, List.of(), "NO_AVAILABLE_TECHNICIAN");
+    }
+
+    private static SolverResult timedOut() {
+        return new SolverResult(SolverStatus.UNKNOWN, null, List.of(), "ALLOCATION_SOLVER_TIMEOUT");
     }
 
     @FunctionalInterface

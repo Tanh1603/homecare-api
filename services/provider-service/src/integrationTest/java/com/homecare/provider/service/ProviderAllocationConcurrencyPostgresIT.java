@@ -34,6 +34,8 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.nio.charset.StandardCharsets;
 import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeAll;
@@ -107,7 +109,7 @@ class ProviderAllocationConcurrencyPostgresIT {
         Instant end = start.plus(60, MINUTES);
         windows.saveAndFlush(ScheduleWindow.builder()
                 .id(UUID.randomUUID()).technicianId(tech.getId())
-                .startsAt(start).endsAt(end).status("AVAILABLE").createdAt(now).build());
+                .startsAt(start.minus(60, MINUTES)).endsAt(end.plus(60, MINUTES)).status("AVAILABLE").createdAt(now).build());
 
         int threads = 8;
         ExecutorService pool = Executors.newFixedThreadPool(threads);
@@ -132,7 +134,7 @@ class ProviderAllocationConcurrencyPostgresIT {
         int allocatedCount = 0;
         int infeasibleCount = 0;
         for (var f : futures) {
-            var res = f.get();
+            var res = f.get(30, TimeUnit.SECONDS);
             if (res.allocated()) {
                 allocatedCount++;
             } else {
@@ -146,5 +148,39 @@ class ProviderAllocationConcurrencyPostgresIT {
         assertThat(allocations.findAll().stream()
                 .filter(a -> tech.getId().equals(a.getTechnicianId()) && "ALLOCATED".equals(a.getStatus()))
                 .count()).isEqualTo(1);
+
+        var winner = allocations.findAll().stream()
+                .filter(a -> tech.getId().equals(a.getTechnicianId()) && "ALLOCATED".equals(a.getStatus()))
+                .findFirst().orElseThrow();
+        winner.setOfferExpiresAt(Instant.now().minusSeconds(1));
+        allocations.saveAndFlush(winner);
+        assertThat(service.commitBookingAllocation(winner.getBookingId(), tech.getId(), winner.getGeneration()).allocated()).isFalse();
+        winner.setOfferExpiresAt(Instant.now().plusSeconds(3600));
+        allocations.saveAndFlush(winner);
+        // Provider serialization settles accept/release without a stale commit resurrecting capacity.
+        try (var race = Executors.newFixedThreadPool(2)) {
+            CountDownLatch fireRace = new CountDownLatch(1);
+            var accept = race.submit(() -> {
+                fireRace.await();
+                return service.commitBookingAllocation(winner.getBookingId(), tech.getId(), winner.getGeneration());
+            });
+            var release = race.submit(() -> {
+                fireRace.await();
+                return service.releaseBookingThroughGeneration(winner.getBookingId(), winner.getGeneration());
+            });
+            fireRace.countDown();
+            accept.get(15, TimeUnit.SECONDS);
+            assertThat(release.get(15, TimeUnit.SECONDS).released()).isTrue();
+        }
+        assertThat(service.getBookingAllocation(winner.getBookingId()).found()).isFalse();
+        assertThat(service.commitBookingAllocation(winner.getBookingId(), tech.getId(), winner.getGeneration()).allocated()).isFalse();
+        long targetGeneration = winner.getGeneration() + 1;
+        UUID pendingOperation = UUID.nameUUIDFromBytes(("auto-reassign:" + winner.getBookingId() + ":" + targetGeneration)
+                .getBytes(StandardCharsets.UTF_8));
+        service.releaseBookingByOperation(winner.getBookingId(), pendingOperation, "cancelled before dispatch");
+        var stale = service.reassignBookingAuto(winner.getBookingId(), offering.getId(), cat, start, end,
+                provider.getId(), null, Set.of(tech.getId()), "retry", now.plus(1, DAYS), targetGeneration);
+        assertThat(stale.allocated()).isFalse();
+        assertThat(stale.failureReason()).isEqualTo("OPERATION_ALREADY_RELEASED");
     }
 }

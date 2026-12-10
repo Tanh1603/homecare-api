@@ -3,6 +3,7 @@ package com.homecare.booking.service;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
@@ -22,6 +23,7 @@ import com.homecare.booking.dto.BookingExecutionDtos.CustomerNoShowRequest;
 import com.homecare.booking.dto.BookingExecutionDtos.ResumeFromPartsRequest;
 import com.homecare.booking.dto.BookingExecutionDtos.SubmitCompletionRequest;
 import com.homecare.booking.dto.BookingExecutionDtos.WaitingForPartsRequest;
+import com.homecare.booking.entity.AssignmentStatus;
 import com.homecare.booking.entity.BookingEntity;
 import com.homecare.booking.entity.BookingPurpose;
 import com.homecare.booking.entity.BookingStatus;
@@ -170,60 +172,133 @@ public class BookingExecutionService {
         return lifecycleService.toBookingResponse(saved);
     }
 
-    @Transactional
+    // Never @Transactional: Provider gRPC calls must NOT hold Booking DB row locks.
     public BookingResponse resumeFromWaitingForParts(
             ActorContext actor,
             UUID bookingId,
             String ifMatch,
             ResumeFromPartsRequest request) {
-        BookingEntity booking = bookingRepository.lockById(bookingId)
-                .orElseThrow(() -> new DomainException(BookingErrorCode.BOOKING_NOT_FOUND));
-        accessPolicy.assertCanAppendWorkUpdate(actor, booking);
-        EtagSupport.verifyIfMatch(ifMatch, booking.getVersion());
-        if (!BookingStatus.WAITING_FOR_PARTS.name().equals(booking.getStatus())) {
-            throw new DomainException(BookingErrorCode.BOOKING_INVALID_STATE,
-                    "Only WAITING_FOR_PARTS bookings can be resumed.");
+        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+
+        record ResumeSnapshot(
+                UUID serviceId,
+                String deviceType,
+                Instant preferredStart,
+                Instant preferredEnd,
+                UUID providerId,
+                UUID targetTechId,
+                String targetProfileId,
+                String targetName,
+                boolean needsProviderCall,
+                boolean needsFreshAllocation) {}
+
+        ResumeSnapshot ctx = tx.execute(status -> {
+            BookingEntity booking = bookingRepository.lockById(bookingId)
+                    .orElseThrow(() -> new DomainException(BookingErrorCode.BOOKING_NOT_FOUND));
+            accessPolicy.assertCanAppendWorkUpdate(actor, booking);
+            EtagSupport.verifyIfMatch(ifMatch, booking.getVersion());
+            if (!BookingStatus.WAITING_FOR_PARTS.name().equals(booking.getStatus())) {
+                throw new DomainException(BookingErrorCode.BOOKING_INVALID_STATE,
+                        "Only WAITING_FOR_PARTS bookings can be resumed.");
+            }
+            if (request != null && request.technicianId() != null) {
+                accessPolicy.assertCanAssign(actor, booking);
+            }
+            boolean hasExplicitTech = request != null && request.technicianId() != null;
+            boolean unallocatedExistingTech = !hasExplicitTech
+                    && booking.getAssignedTechnicianId() != null
+                    && (!"ALLOCATED".equalsIgnoreCase(booking.getAllocationStatus())
+                            || booking.getActiveAllocationOperationId() == null);
+            boolean needsProviderCall = hasExplicitTech || unallocatedExistingTech;
+            boolean needsFreshAllocation = !"ALLOCATED".equalsIgnoreCase(booking.getAllocationStatus())
+                    || booking.getActiveAllocationOperationId() == null;
+            UUID targetTechId = hasExplicitTech ? request.technicianId() : booking.getAssignedTechnicianId();
+            String targetProfileId = hasExplicitTech
+                    ? request.technicianProfileId()
+                    : booking.getAssignedTechnicianProfileId();
+            String targetName = hasExplicitTech ? request.technicianName() : booking.getAssignedTechnicianName();
+            return new ResumeSnapshot(
+                    booking.getServiceId(),
+                    booking.getDeviceType(),
+                    booking.getPreferredStart(),
+                    booking.getPreferredEnd(),
+                    booking.getProviderId(),
+                    targetTechId,
+                    targetProfileId,
+                    targetName,
+                    needsProviderCall,
+                    needsFreshAllocation);
+        });
+
+        UUID opId = ctx.needsProviderCall() ? UUID.randomUUID() : null;
+        AllocateTechnicianResponse resp = ctx.needsProviderCall()
+                ? executeSameOrgAllocationCall(
+                        opId,
+                        bookingId,
+                        ctx.serviceId(),
+                        ctx.deviceType(),
+                        ctx.preferredStart(),
+                        ctx.preferredEnd(),
+                        ctx.providerId(),
+                        ctx.targetTechId(),
+                        ctx.needsFreshAllocation(),
+                        "RESUMED_FROM_WAITING_FOR_PARTS",
+                        true)
+                : null;
+
+        try {
+            return tx.execute(status -> {
+                BookingEntity booking = bookingRepository.lockById(bookingId)
+                        .orElseThrow(() -> new DomainException(BookingErrorCode.BOOKING_NOT_FOUND));
+                accessPolicy.assertCanAppendWorkUpdate(actor, booking);
+                EtagSupport.verifyIfMatch(ifMatch, booking.getVersion());
+                if (!BookingStatus.WAITING_FOR_PARTS.name().equals(booking.getStatus())) {
+                    throw new DomainException(BookingErrorCode.BOOKING_INVALID_STATE,
+                            "Only WAITING_FOR_PARTS bookings can be resumed.");
+                }
+                Instant now = Instant.now();
+                String previous = booking.getStatus();
+                String oldTechnicianProfileId = booking.getAssignedTechnicianProfileId();
+                boolean reassignedDifferentTech = request != null
+                        && request.technicianId() != null
+                        && !request.technicianId().equals(booking.getAssignedTechnicianId());
+                if (ctx.needsProviderCall()) {
+                    applySameOrgAllocationResponse(
+                            booking,
+                            resp,
+                            opId,
+                            ctx.targetTechId(),
+                            ctx.targetProfileId(),
+                            ctx.targetName(),
+                            true,
+                            now);
+                }
+                booking.setStatus(BookingStatus.IN_PROGRESS.name());
+                booking.setWaitingForPartsSince(null);
+                booking.setWaitingForPartsReminderStage(0);
+                BookingLifecycleService.clearPendingReschedule(booking);
+                booking.setUpdatedAt(now);
+                BookingEntity saved = bookingRepository.saveAndFlush(booking);
+                String note = request != null && request.note() != null && !request.note().isBlank()
+                        ? request.note().trim()
+                        : "Resumed from WAITING_FOR_PARTS";
+                lifecycleService.recordHistory(bookingId, previous, saved.getStatus(), actor.userId(), note);
+                if (reassignedDifferentTech
+                        || !Objects.equals(oldTechnicianProfileId, saved.getAssignedTechnicianProfileId())) {
+                    lifecycleService.publishBookingReassignedEvent(saved, oldTechnicianProfileId, note, now);
+                }
+                return lifecycleService.toBookingResponse(saved);
+            });
+        } catch (RuntimeException ex) {
+            if (resp != null && resp.getAllocated() && opId != null && ctx.needsFreshAllocation()) {
+                safeReleaseOrphanAllocation(bookingId, opId, "BOOKING_RESUME_CONFLICT");
+            }
+            throw ex;
         }
-        Instant now = Instant.now();
-        String previous = booking.getStatus();
-        String oldTechnicianProfileId = booking.getAssignedTechnicianProfileId();
-        boolean reassignedDifferentTech = false;
-        if (request != null && request.technicianId() != null) {
-            accessPolicy.assertCanAssign(actor, booking);
-            reassignedDifferentTech = !request.technicianId().equals(booking.getAssignedTechnicianId());
-            applySameOrgTechnicianReassignment(
-                    booking,
-                    request.technicianId(),
-                    request.technicianProfileId(),
-                    request.technicianName(),
-                    "RESUMED_FROM_WAITING_FOR_PARTS");
-        } else if (booking.getAssignedTechnicianId() != null
-                && (!"ALLOCATED".equalsIgnoreCase(booking.getAllocationStatus())
-                        || booking.getActiveAllocationOperationId() == null)) {
-            applySameOrgTechnicianReassignment(
-                    booking,
-                    booking.getAssignedTechnicianId(),
-                    booking.getAssignedTechnicianProfileId(),
-                    booking.getAssignedTechnicianName(),
-                    "RESUMED_FROM_WAITING_FOR_PARTS");
-        }
-        booking.setStatus(BookingStatus.IN_PROGRESS.name());
-        booking.setWaitingForPartsSince(null);
-        booking.setWaitingForPartsReminderStage(0);
-        BookingLifecycleService.clearPendingReschedule(booking);
-        booking.setUpdatedAt(now);
-        BookingEntity saved = bookingRepository.saveAndFlush(booking);
-        String note = request != null && request.note() != null && !request.note().isBlank()
-                ? request.note().trim()
-                : "Resumed from WAITING_FOR_PARTS";
-        lifecycleService.recordHistory(bookingId, previous, saved.getStatus(), actor.userId(), note);
-        if (reassignedDifferentTech) {
-            lifecycleService.publishBookingReassignedEvent(saved, oldTechnicianProfileId, note, now);
-        }
-        return lifecycleService.toBookingResponse(saved);
     }
 
-    @Transactional
+    // Never @Transactional: Provider gRPC calls must NOT hold Booking DB row locks.
     public BookingResponse reassignSameOrgTechnician(
             ActorContext actor,
             UUID bookingId,
@@ -232,98 +307,240 @@ public class BookingExecutionService {
         if (request == null || request.technicianId() == null) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "technicianId is required.");
         }
-        BookingEntity booking = bookingRepository.lockById(bookingId)
-                .orElseThrow(() -> new DomainException(BookingErrorCode.BOOKING_NOT_FOUND));
-        accessPolicy.assertCanAssign(actor, booking);
-        EtagSupport.verifyIfMatch(ifMatch, booking.getVersion());
-        if (!Set.of(
-                BookingStatus.WAITING_FOR_PARTS.name(),
-                BookingStatus.REVISION_REQUESTED.name(),
-                BookingStatus.IN_PROGRESS.name()).contains(booking.getStatus())) {
-            throw new DomainException(BookingErrorCode.BOOKING_INVALID_STATE,
-                    "Same-org technician reassignment is only allowed in WAITING_FOR_PARTS, REVISION_REQUESTED, or IN_PROGRESS.");
-        }
-        Instant now = Instant.now();
-        String previous = booking.getStatus();
-        String oldTechnicianProfileId = booking.getAssignedTechnicianProfileId();
         String reason = request.note() != null && !request.note().isBlank()
                 ? request.note().trim()
                 : "Same-org technician reassigned";
-        applySameOrgTechnicianReassignment(
-                booking,
-                request.technicianId(),
-                request.technicianProfileId(),
-                request.technicianName(),
-                reason);
-        booking.setUpdatedAt(now);
-        BookingEntity saved = bookingRepository.saveAndFlush(booking);
-        lifecycleService.recordHistory(bookingId, previous, saved.getStatus(), actor.userId(), reason);
-        lifecycleService.publishBookingReassignedEvent(saved, oldTechnicianProfileId, reason, now);
-        return lifecycleService.toBookingResponse(saved);
-    }
 
-    private void applySameOrgTechnicianReassignment(
-            BookingEntity booking,
-            UUID targetTechnicianId,
-            String targetProfileId,
-            String targetName,
-            String reason) {
-        ProviderGrpcClientAdapter grpcClient = providerGrpcClientProvider.getIfAvailable();
-        if (grpcClient != null && booking.getProviderId() != null) {
-            UUID opId = UUID.randomUUID();
+        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+
+        record ReassignSnapshot(
+                UUID serviceId,
+                String deviceType,
+                Instant preferredStart,
+                Instant preferredEnd,
+                UUID providerId,
+                String currentStatus,
+                boolean needsFreshAllocation) {}
+
+        ReassignSnapshot ctx = tx.execute(status -> {
+            BookingEntity booking = bookingRepository.lockById(bookingId)
+                    .orElseThrow(() -> new DomainException(BookingErrorCode.BOOKING_NOT_FOUND));
+            accessPolicy.assertCanAssign(actor, booking);
+            EtagSupport.verifyIfMatch(ifMatch, booking.getVersion());
+            if (!Set.of(
+                    BookingStatus.WAITING_FOR_PARTS.name(),
+                    BookingStatus.REVISION_REQUESTED.name(),
+                    BookingStatus.IN_PROGRESS.name()).contains(booking.getStatus())) {
+                throw new DomainException(BookingErrorCode.BOOKING_INVALID_STATE,
+                        "Same-org technician reassignment is only allowed in WAITING_FOR_PARTS, REVISION_REQUESTED, or IN_PROGRESS.");
+            }
             boolean needsFreshAllocation = !"ALLOCATED".equalsIgnoreCase(booking.getAllocationStatus())
                     || booking.getActiveAllocationOperationId() == null;
-            AllocateTechnicianResponse resp;
-            if (needsFreshAllocation) {
-                Instant start = booking.getPreferredStart() != null ? booking.getPreferredStart() : Instant.now();
-                Instant end = booking.getPreferredEnd() != null ? booking.getPreferredEnd() : start.plus(Duration.ofHours(2));
-                resp = grpcClient.assignTechnician(
-                        opId,
-                        booking.getId(),
-                        booking.getServiceId(),
-                        booking.getDeviceType(),
-                        start,
-                        end,
-                        booking.getProviderId(),
-                        targetTechnicianId);
-            } else {
-                resp = grpcClient.reassignTechnician(
-                        opId,
-                        booking.getId(),
-                        targetTechnicianId,
-                        booking.getProviderId(),
-                        reason,
-                        booking.getServiceId(),
-                        booking.getDeviceType());
-            }
-            if (resp != null && !resp.getAllocated()) {
-                throw new DomainException(
-                        CommonErrorCode.CONFLICT,
-                        BookingLifecycleService.mapAllocationFailureReason(
-                                resp.getFailureReason(),
-                                "Technician does not belong to this organization or is unavailable."));
-            }
-            if (resp != null && !resp.getTechnicianId().isBlank()) {
-                booking.setAssignedTechnicianId(UUID.fromString(resp.getTechnicianId()));
-                if (!resp.getTechnicianProfileId().isBlank()) {
-                    booking.setAssignedTechnicianProfileId(resp.getTechnicianProfileId());
+            return new ReassignSnapshot(
+                    booking.getServiceId(),
+                    booking.getDeviceType(),
+                    booking.getPreferredStart(),
+                    booking.getPreferredEnd(),
+                    booking.getProviderId(),
+                    booking.getStatus(),
+                    needsFreshAllocation);
+        });
+
+        boolean forceCommit = BookingStatus.IN_PROGRESS.name().equals(ctx.currentStatus());
+        UUID opId = UUID.randomUUID();
+        AllocateTechnicianResponse resp = executeSameOrgAllocationCall(
+                opId,
+                bookingId,
+                ctx.serviceId(),
+                ctx.deviceType(),
+                ctx.preferredStart(),
+                ctx.preferredEnd(),
+                ctx.providerId(),
+                request.technicianId(),
+                ctx.needsFreshAllocation(),
+                reason,
+                forceCommit);
+
+        try {
+            return tx.execute(status -> {
+                BookingEntity booking = bookingRepository.lockById(bookingId)
+                        .orElseThrow(() -> new DomainException(BookingErrorCode.BOOKING_NOT_FOUND));
+                accessPolicy.assertCanAssign(actor, booking);
+                EtagSupport.verifyIfMatch(ifMatch, booking.getVersion());
+                if (!Set.of(
+                        BookingStatus.WAITING_FOR_PARTS.name(),
+                        BookingStatus.REVISION_REQUESTED.name(),
+                        BookingStatus.IN_PROGRESS.name()).contains(booking.getStatus())) {
+                    throw new DomainException(BookingErrorCode.BOOKING_INVALID_STATE,
+                            "Same-org technician reassignment is only allowed in WAITING_FOR_PARTS, REVISION_REQUESTED, or IN_PROGRESS.");
                 }
-                if (!resp.getTechnicianName().isBlank()) {
-                    booking.setAssignedTechnicianName(resp.getTechnicianName());
-                }
+                Instant now = Instant.now();
+                String previous = booking.getStatus();
+                String oldTechnicianProfileId = booking.getAssignedTechnicianProfileId();
+                applySameOrgAllocationResponse(
+                        booking,
+                        resp,
+                        opId,
+                        request.technicianId(),
+                        request.technicianProfileId(),
+                        request.technicianName(),
+                        forceCommit,
+                        now);
+                booking.setUpdatedAt(now);
+                BookingEntity saved = bookingRepository.saveAndFlush(booking);
+                lifecycleService.recordHistory(bookingId, previous, saved.getStatus(), actor.userId(), reason);
+                lifecycleService.publishBookingReassignedEvent(saved, oldTechnicianProfileId, reason, now);
+                return lifecycleService.toBookingResponse(saved);
+            });
+        } catch (RuntimeException ex) {
+            if (resp != null && resp.getAllocated() && ctx.needsFreshAllocation()) {
+                safeReleaseOrphanAllocation(bookingId, opId, "SAME_ORG_REASSIGN_CONFLICT");
+            }
+            throw ex;
+        }
+    }
+
+    private AllocateTechnicianResponse executeSameOrgAllocationCall(
+            UUID opId,
+            UUID bookingId,
+            UUID serviceId,
+            String deviceType,
+            Instant preferredStart,
+            Instant preferredEnd,
+            UUID providerId,
+            UUID targetTechnicianId,
+            boolean needsFreshAllocation,
+            String reason,
+            boolean forceCommit) {
+        ProviderGrpcClientAdapter grpcClient = providerGrpcClientProvider.getIfAvailable();
+        if (grpcClient == null || providerId == null || targetTechnicianId == null) {
+            return null;
+        }
+        AllocateTechnicianResponse resp;
+        if (needsFreshAllocation) {
+            Instant start = preferredStart != null ? preferredStart : Instant.now();
+            Instant end = preferredEnd != null ? preferredEnd : start.plus(Duration.ofHours(2));
+            resp = forceCommit
+                    ? grpcClient.assignTechnician(
+                            opId,
+                            bookingId,
+                            serviceId,
+                            deviceType,
+                            start,
+                            end,
+                            providerId,
+                            targetTechnicianId,
+                            true)
+                    : grpcClient.assignTechnician(
+                            opId,
+                            bookingId,
+                            serviceId,
+                            deviceType,
+                            start,
+                            end,
+                            providerId,
+                            targetTechnicianId);
+        } else {
+            resp = forceCommit
+                    ? grpcClient.reassignTechnician(
+                            opId,
+                            bookingId,
+                            targetTechnicianId,
+                            providerId,
+                            reason,
+                            serviceId,
+                            deviceType,
+                            true)
+                    : grpcClient.reassignTechnician(
+                            opId,
+                            bookingId,
+                            targetTechnicianId,
+                            providerId,
+                            reason,
+                            serviceId,
+                            deviceType);
+        }
+        if (resp != null && !resp.getAllocated()) {
+            throw new DomainException(
+                    CommonErrorCode.CONFLICT,
+                    BookingLifecycleService.mapAllocationFailureReason(
+                            resp.getFailureReason(),
+                            "Technician does not belong to this organization or is unavailable."));
+        }
+        return resp;
+    }
+
+    private void applySameOrgAllocationResponse(
+            BookingEntity booking,
+            AllocateTechnicianResponse resp,
+            UUID opId,
+            UUID fallbackTechnicianId,
+            String fallbackProfileId,
+            String fallbackName,
+            boolean forceCommit,
+            Instant now) {
+        if (resp != null && !resp.getTechnicianId().isBlank()) {
+            booking.setAssignedTechnicianId(UUID.fromString(resp.getTechnicianId()));
+            if (!resp.getTechnicianProfileId().isBlank()) {
+                booking.setAssignedTechnicianProfileId(resp.getTechnicianProfileId());
+            }
+            if (!resp.getTechnicianName().isBlank()) {
+                booking.setAssignedTechnicianName(resp.getTechnicianName());
+            }
+            if (opId != null) {
                 booking.setActiveAllocationOperationId(opId);
-                booking.setAllocationStatus("ALLOCATED");
-                return;
             }
+            booking.setAllocationStatus("ALLOCATED");
+            String nextAssignmentStatus = !resp.getAssignmentStatus().isBlank()
+                    ? resp.getAssignmentStatus()
+                    : (forceCommit ? AssignmentStatus.COMMITTED.name() : AssignmentStatus.OFFERED.name());
+            booking.setAssignmentStatus(nextAssignmentStatus);
+            if (resp.getAssignmentGeneration() > 0) {
+                booking.setAssignmentGeneration(resp.getAssignmentGeneration());
+            }
+            boolean committed = AssignmentStatus.COMMITTED.name().equalsIgnoreCase(nextAssignmentStatus);
+            booking.setOfferExpiresAt(committed ? null : parseOptionalInstant(resp.getOfferExpiresAtIso(), booking.getOfferExpiresAt()));
+            booking.setAssignmentCommittedAt(committed ? now : null);
+            return;
         }
-        booking.setAssignedTechnicianId(targetTechnicianId);
-        if (targetProfileId != null && !targetProfileId.isBlank()) {
-            booking.setAssignedTechnicianProfileId(targetProfileId.trim());
+        booking.setAssignedTechnicianId(fallbackTechnicianId);
+        if (fallbackProfileId != null && !fallbackProfileId.isBlank()) {
+            booking.setAssignedTechnicianProfileId(fallbackProfileId.trim());
         }
-        if (targetName != null && !targetName.isBlank()) {
-            booking.setAssignedTechnicianName(targetName.trim());
+        if (fallbackName != null && !fallbackName.isBlank()) {
+            booking.setAssignedTechnicianName(fallbackName.trim());
         }
         booking.setAllocationStatus("ALLOCATED");
+        if (forceCommit) {
+            booking.setAssignmentStatus(AssignmentStatus.COMMITTED.name());
+            booking.setAssignmentCommittedAt(now);
+            booking.setOfferExpiresAt(null);
+        }
+    }
+
+    private void safeReleaseOrphanAllocation(UUID bookingId, UUID opId, String reason) {
+        ProviderGrpcClientAdapter grpcClient = providerGrpcClientProvider.getIfAvailable();
+        if (grpcClient == null) {
+            return;
+        }
+        try {
+            grpcClient.releaseBooking(bookingId, opId, reason);
+        } catch (Exception ex) {
+            log.warn("Failed releasing orphan same-org allocation booking={} op={}: {}",
+                    bookingId, opId, ex.getMessage());
+        }
+    }
+
+    private static Instant parseOptionalInstant(String iso, Instant fallback) {
+        if (iso == null || iso.isBlank()) {
+            return fallback;
+        }
+        try {
+            return Instant.parse(iso.trim());
+        } catch (Exception ignored) {
+            return fallback;
+        }
     }
 
     @Transactional

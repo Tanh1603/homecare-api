@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -15,8 +16,11 @@ import com.homecare.booking.client.HouseholdVerificationClient;
 import com.homecare.booking.client.ProviderGrpcClientAdapter;
 import com.homecare.booking.dto.BookingDtos.BookingResponse;
 import com.homecare.booking.dto.BookingDtos.CreateBookingRequest;
+import com.homecare.booking.dto.BookingDtos.CreateWorkUpdateRequest;
 import com.homecare.booking.dto.BookingDtos.FreeRescheduleRequest;
 import com.homecare.booking.dto.BookingDtos.OfferDecisionRequest;
+import com.homecare.booking.dto.BookingExecutionDtos.ResumeFromPartsRequest;
+import com.homecare.booking.entity.BookingEntity;
 import com.homecare.booking.repository.BookingOutboxEventRepository;
 import com.homecare.booking.repository.BookingRepository;
 import com.homecare.common.error.DomainException;
@@ -26,7 +30,9 @@ import com.homecare.common.security.ActorContext;
 import com.homecare.common.security.RbacConstants;
 import com.homecare.common.web.EtagSupport;
 import com.homecare.provider.v1.AllocateTechnicianResponse;
+import com.homecare.provider.v1.GetBookingAllocationResponse;
 import com.homecare.provider.v1.VerifyOfferingResponse;
+import com.homecare.provider.v1.ReleaseBookingResponse;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Set;
@@ -50,6 +56,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 class BookingOfferLifecycleAndRescheduleTest {
 
     @Autowired BookingLifecycleService service;
+    @Autowired BookingExecutionService executionService;
     @Autowired BookingAssignmentOfferWorker offerWorker;
     @Autowired BookingRepository bookingRepository;
     @Autowired BookingOutboxEventRepository outboxRepository;
@@ -66,6 +73,8 @@ class BookingOfferLifecycleAndRescheduleTest {
 
     @BeforeEach
     void setup() {
+        when(providerGrpcClient.releaseBooking(any(), any(), anyString(), anyLong()))
+                .thenReturn(ReleaseBookingResponse.newBuilder().setReleased(true).setStatus("RELEASED").build());
         MarketplaceBookingTestFixtures.stubSavedAddressAndCoverage(
                 householdVerificationClient, providerGrpcClient);
         when(householdVerificationClient.verifyDeviceOrFallback(any(), anyString(), any()))
@@ -94,6 +103,26 @@ class BookingOfferLifecycleAndRescheduleTest {
                 profileId, AccessMode.PERSONAL, null,
                 Set.of(RbacConstants.ROLE_CUSTOMER), Set.of(),
                 Set.of(), Set.of(RbacConstants.PERM_BOOKING_READ));
+    }
+
+    @Test
+    void offeredTechnicianCannotImplicitlyCommitByStartingWork() {
+        var booking = bookingRepository.saveAndFlush(BookingEntity.builder()
+                .id(UUID.randomUUID()).requesterProfileId("customer-guard").serviceId(serviceId)
+                .providerId(providerId).deviceType("AC").serviceName("AC")
+                .preferredStart(Instant.now().plusSeconds(3600)).preferredEnd(Instant.now().plusSeconds(7200))
+                .address("Test address").status("ASSIGNED").allocationStatus("ALLOCATED")
+                .assignmentStatus("OFFERED").assignmentGeneration(1L)
+                .assignedTechnicianId(tech1Id).assignedTechnicianProfileId("tech-guard")
+                .createdAt(Instant.now()).updatedAt(Instant.now()).build());
+        assertThatThrownBy(() -> service.appendWorkUpdate(
+                techActor("tech-guard"), booking.getId(), EtagSupport.format(booking.getVersion()),
+                new CreateWorkUpdateRequest("STARTED", "Start")))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode").isEqualTo("BOOKING_INVALID_STATE");
+        var unchanged = bookingRepository.findById(booking.getId()).orElseThrow();
+        assertThat(unchanged.getAssignmentStatus()).isEqualTo("OFFERED");
+        assertThat(unchanged.getStatus()).isEqualTo("ASSIGNED");
     }
 
     @Test
@@ -126,6 +155,12 @@ class BookingOfferLifecycleAndRescheduleTest {
         BookingResponse first = service.createBooking("cust-offer-1", req);
         BookingResponse duplicate = service.createBooking("cust-offer-1", req);
         assertThat(duplicate.id()).isEqualTo(first.id());
+        var changedRequest = CreateBookingRequest.builder().serviceId(serviceId).deviceType("AC")
+                .preferredStart(start.plusSeconds(1800)).serviceAddressId(req.serviceAddressId())
+                .address(req.address()).clientRequestId(clientReqId).build();
+        assertThatThrownBy(() -> service.createBooking("cust-offer-1", changedRequest))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode").isEqualTo("VALIDATION_FAILED");
         assertThat(first.assignmentStatus()).isEqualTo("OFFERED");
         assertThat(first.technicianCommitted()).isFalse();
         assertThat(first.assignmentGeneration()).isEqualTo(1L);
@@ -143,7 +178,7 @@ class BookingOfferLifecycleAndRescheduleTest {
         // Decline -> auto-reassign to tech2 (OFFERED, generation 2)
         when(providerGrpcClient.reassignBookingAuto(
                 eq(first.id()), eq(serviceId), anyString(), any(), any(), eq(providerId),
-                any(), eq(Set.of(tech1Id)), anyString(), any()))
+                any(), eq(Set.of(tech1Id)), anyString(), any(), anyLong()))
                 .thenReturn(AllocateTechnicianResponse.newBuilder()
                         .setAllocated(true)
                         .setTechnicianId(tech2Id.toString())
@@ -210,7 +245,7 @@ class BookingOfferLifecycleAndRescheduleTest {
         // No replacement found on worker sweep -> UNFULFILLABLE
         when(providerGrpcClient.reassignBookingAuto(
                 eq(created.id()), any(), anyString(), any(), any(), eq(providerId),
-                any(), any(), anyString(), any()))
+                any(), any(), anyString(), any(), anyLong()))
                 .thenReturn(AllocateTechnicianResponse.newBuilder()
                         .setAllocated(false)
                         .setOutcomeStatus("INFEASIBLE")
@@ -251,5 +286,137 @@ class BookingOfferLifecycleAndRescheduleTest {
         assertThat(rescheduled.assignmentStatus()).isEqualTo("OFFERED");
         assertThat(rescheduled.rescheduleCount()).isEqualTo(0);
         assertThat(rescheduled.assignedTechnicianId()).isEqualTo(tech2Id);
+    }
+
+    @Test
+    void definitiveProviderCommitRejectionResetsCommittingBackToAllocated() {
+        var booking = bookingRepository.saveAndFlush(BookingEntity.builder()
+                .id(UUID.randomUUID()).requesterProfileId("cust-commit-rej").serviceId(serviceId)
+                .providerId(providerId).deviceType("AC").serviceName("Vệ sinh AC")
+                .preferredStart(Instant.now().plus(2, ChronoUnit.DAYS))
+                .preferredEnd(Instant.now().plus(2, ChronoUnit.DAYS).plus(1, ChronoUnit.HOURS))
+                .address("45 Nguyễn Huệ, Q1").status("ASSIGNED").allocationStatus("ALLOCATED")
+                .assignmentStatus("OFFERED").assignmentGeneration(1L)
+                .offerExpiresAt(Instant.now().plus(15, ChronoUnit.MINUTES))
+                .assignedTechnicianId(tech1Id).assignedTechnicianProfileId("tech-commit-rej")
+                .assignedTechnicianName("KTV 1")
+                .createdAt(Instant.now()).updatedAt(Instant.now()).build());
+
+        when(providerGrpcClient.commitBookingAllocation(booking.getId(), tech1Id, 1L))
+                .thenReturn(AllocateTechnicianResponse.newBuilder()
+                        .setAllocated(false)
+                        .setFailureReason("STALE_ASSIGNMENT_GENERATION")
+                        .build());
+
+        assertThatThrownBy(() -> service.acceptBookingOffer(
+                techActor("tech-commit-rej"),
+                booking.getId(),
+                new OfferDecisionRequest(1L, "Accept"),
+                EtagSupport.format(booking.getVersion())))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode").isEqualTo("STALE_ASSIGNMENT_GENERATION");
+
+        BookingEntity updated = bookingRepository.findById(booking.getId()).orElseThrow();
+        assertThat(updated.getAllocationStatus()).isEqualTo("ALLOCATED");
+        assertThat(updated.getAssignmentStatus()).isEqualTo("OFFERED");
+    }
+
+    @Test
+    void reconcilesReassigningFromProviderSnapshotWhenReleaseSeesNewerGeneration() {
+        Instant past = Instant.now().minusSeconds(60);
+        var booking = bookingRepository.saveAndFlush(BookingEntity.builder()
+                .id(UUID.randomUUID()).requesterProfileId("cust-reconcile").serviceId(serviceId)
+                .providerId(providerId).deviceType("AC").serviceName("Vệ sinh AC")
+                .preferredStart(Instant.now().plus(3, ChronoUnit.HOURS))
+                .preferredEnd(Instant.now().plus(4, ChronoUnit.HOURS))
+                .address("45 Nguyễn Huệ, Q1").status("ASSIGNED").allocationStatus("REASSIGNING")
+                .assignmentStatus("REASSIGNING").assignmentGeneration(2L)
+                .reassignmentReason("KTV từ chối")
+                .offerExpiresAt(past)
+                .assignedTechnicianId(tech1Id).assignedTechnicianProfileId("tech-old")
+                .assignedTechnicianName("KTV Cũ")
+                .createdAt(past.minusSeconds(60)).updatedAt(past.minusSeconds(60)).build());
+
+        when(providerGrpcClient.reassignBookingAuto(
+                eq(booking.getId()), any(), any(), any(), any(), eq(providerId),
+                any(), any(), any(), any(), eq(2L)))
+                .thenReturn(AllocateTechnicianResponse.newBuilder()
+                        .setAllocated(false)
+                        .setOutcomeStatus("INFEASIBLE")
+                        .setFailureReason("NO_AVAILABLE_TECHNICIAN")
+                        .build());
+        when(providerGrpcClient.releaseBooking(eq(booking.getId()), any(), eq("REASSIGN_UNFULFILLABLE"), eq(2L)))
+                .thenReturn(ReleaseBookingResponse.newBuilder()
+                        .setReleased(false)
+                        .setStatus("STALE_ASSIGNMENT_GENERATION")
+                        .build());
+        when(providerGrpcClient.getBookingAllocation(booking.getId()))
+                .thenReturn(GetBookingAllocationResponse.newBuilder()
+                        .setFound(true)
+                        .setBookingId(booking.getId().toString())
+                        .setTechnicianId(tech2Id.toString())
+                        .setTechnicianProfileId("tech-winner")
+                        .setTechnicianName("KTV Mới")
+                        .setProviderId(providerId.toString())
+                        .setStatus("ALLOCATED")
+                        .setAssignmentStatus("COMMITTED")
+                        .setAssignmentGeneration(3L)
+                        .build());
+
+        service.recoverAssignment(booking.getId(), 2L);
+
+        BookingEntity reconciled = bookingRepository.findById(booking.getId()).orElseThrow();
+        assertThat(reconciled.getStatus()).isEqualTo("ASSIGNED");
+        assertThat(reconciled.getAllocationStatus()).isEqualTo("ALLOCATED");
+        assertThat(reconciled.getAssignmentStatus()).isEqualTo("COMMITTED");
+        assertThat(reconciled.getAssignmentGeneration()).isEqualTo(3L);
+        assertThat(reconciled.getAssignedTechnicianId()).isEqualTo(tech2Id);
+        assertThat(reconciled.getAssignedTechnicianProfileId()).isEqualTo("tech-winner");
+        assertThat(reconciled.getAssignmentCommittedAt()).isNotNull();
+    }
+
+    @Test
+    void resumeFromWaitingForPartsSyncsProviderForcedCommit() {
+        var booking = bookingRepository.saveAndFlush(BookingEntity.builder()
+                .id(UUID.randomUUID()).requesterProfileId("cust-resume").serviceId(serviceId)
+                .providerId(providerId).deviceType("AC").serviceName("Vệ sinh AC")
+                .preferredStart(Instant.now().plus(1, ChronoUnit.DAYS))
+                .preferredEnd(Instant.now().plus(1, ChronoUnit.DAYS).plus(1, ChronoUnit.HOURS))
+                .address("45 Nguyễn Huệ, Q1").status("WAITING_FOR_PARTS").allocationStatus("UNALLOCATED")
+                .assignmentStatus("OFFERED").assignmentGeneration(1L)
+                .assignedTechnicianId(tech1Id).assignedTechnicianProfileId("tech-old")
+                .assignedTechnicianName("KTV Cũ")
+                .createdAt(Instant.now()).updatedAt(Instant.now()).build());
+
+        when(providerGrpcClient.assignTechnician(
+                any(), eq(booking.getId()), eq(serviceId), anyString(), any(), any(), eq(providerId), eq(tech2Id), eq(true)))
+                .thenReturn(AllocateTechnicianResponse.newBuilder()
+                        .setAllocated(true)
+                        .setTechnicianId(tech2Id.toString())
+                        .setTechnicianProfileId("tech-2-prof")
+                        .setTechnicianName("KTV 2")
+                        .setProviderId(providerId.toString())
+                        .setAssignmentStatus("COMMITTED")
+                        .setAssignmentGeneration(2L)
+                        .build());
+
+        ActorContext orgAdmin = new ActorContext(
+                "org-mgr-1", AccessMode.ORGANIZATION, providerId,
+                Set.of(RbacConstants.ROLE_CUSTOMER), Set.of(),
+                Set.of("ORG_OWNER"), Set.of(RbacConstants.PERM_BOOKING_DISPATCH, RbacConstants.PERM_BOOKING_READ));
+
+        BookingResponse resumed = executionService.resumeFromWaitingForParts(
+                orgAdmin,
+                booking.getId(),
+                EtagSupport.format(booking.getVersion()),
+                new ResumeFromPartsRequest(tech2Id, "tech-2-prof", "KTV 2", "Có linh kiện"));
+
+        assertThat(resumed.status()).isEqualTo("IN_PROGRESS");
+        assertThat(resumed.assignmentStatus()).isEqualTo("COMMITTED");
+        assertThat(resumed.assignmentGeneration()).isEqualTo(2L);
+        assertThat(resumed.assignedTechnicianId()).isEqualTo(tech2Id);
+        assertThat(bookingRepository.findById(booking.getId()).orElseThrow().getAssignmentCommittedAt()).isNotNull();
+        verify(providerGrpcClient).assignTechnician(
+                any(), eq(booking.getId()), eq(serviceId), anyString(), any(), any(), eq(providerId), eq(tech2Id), eq(true));
     }
 }

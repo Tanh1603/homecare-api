@@ -324,7 +324,8 @@ public class ProviderGrpcClientAdapter implements OrganizationMembershipVerifier
             String serviceAreaCode,
             java.util.Set<UUID> excludedTechnicianIds,
             String reason,
-            Instant offerExpiresAt) {
+            Instant offerExpiresAt,
+            long targetGeneration) {
         ReassignBookingAutoRequest.Builder builder = ReassignBookingAutoRequest.newBuilder()
                 .setBookingId(bookingId.toString())
                 .setServiceId(serviceId.toString())
@@ -332,6 +333,7 @@ public class ProviderGrpcClientAdapter implements OrganizationMembershipVerifier
                 .setPreferredStartIso(preferredStart.toString())
                 .setPreferredEndIso(preferredEnd.toString())
                 .setReason(reason != null ? reason : "");
+        builder.setTargetGeneration(targetGeneration);
         if (providerId != null) {
             builder.setProviderId(providerId.toString());
         }
@@ -378,13 +380,19 @@ public class ProviderGrpcClientAdapter implements OrganizationMembershipVerifier
 
     public AllocateTechnicianResponse assignTechnician(UUID operationId, UUID bookingId, UUID serviceId, String deviceType,
             Instant start, Instant end, UUID providerId, UUID technicianId) {
+        return assignTechnician(operationId, bookingId, serviceId, deviceType, start, end, providerId, technicianId, false);
+    }
+
+    public AllocateTechnicianResponse assignTechnician(UUID operationId, UUID bookingId, UUID serviceId, String deviceType,
+            Instant start, Instant end, UUID providerId, UUID technicianId, boolean forceCommit) {
         AllocateTechnicianRequest.Builder builder = AllocateTechnicianRequest.newBuilder()
                 .setOperationId(operationId.toString())
                 .setIntentId("op-" + operationId)
                 .setBookingId(bookingId.toString()).setServiceId(serviceId.toString())
                 .setDeviceType(deviceType == null ? "" : deviceType)
                 .setPreferredStartIso(start.toString()).setPreferredEndIso(end.toString())
-                .setStrictProviderMatch(providerId != null).setTechnicianId(technicianId.toString());
+                .setStrictProviderMatch(providerId != null).setTechnicianId(technicianId.toString())
+                .setForceCommit(forceCommit);
         if (providerId != null) {
             builder.setProviderId(providerId.toString());
         }
@@ -393,8 +401,13 @@ public class ProviderGrpcClientAdapter implements OrganizationMembershipVerifier
     }
 
     public ReleaseBookingResponse releaseBooking(UUID bookingId, UUID operationId, String reason) {
+        return releaseBooking(bookingId, operationId, reason, 0L);
+    }
+
+    public ReleaseBookingResponse releaseBooking(UUID bookingId, UUID operationId, String reason, long maxGeneration) {
         ReleaseBookingRequest.Builder builder = ReleaseBookingRequest.newBuilder()
                 .setBookingId(bookingId.toString())
+                .setMaxAssignmentGeneration(maxGeneration)
                 .setReason(reason == null ? "" : reason);
         if (operationId != null) {
             builder.setOperationId(operationId.toString());
@@ -421,10 +434,23 @@ public class ProviderGrpcClientAdapter implements OrganizationMembershipVerifier
             String reason,
             UUID serviceId,
             String deviceType) {
+        return reassignTechnician(operationId, bookingId, newTechnicianId, providerId, reason, serviceId, deviceType, false);
+    }
+
+    public AllocateTechnicianResponse reassignTechnician(
+            UUID operationId,
+            UUID bookingId,
+            UUID newTechnicianId,
+            UUID providerId,
+            String reason,
+            UUID serviceId,
+            String deviceType,
+            boolean forceCommit) {
         ReassignTechnicianRequest.Builder builder = ReassignTechnicianRequest.newBuilder()
                 .setBookingId(bookingId.toString())
                 .setNewTechnicianId(newTechnicianId.toString())
-                .setReason(reason == null ? "" : reason);
+                .setReason(reason == null ? "" : reason)
+                .setForceCommit(forceCommit);
         if (operationId != null) {
             builder.setOperationId(operationId.toString());
         }

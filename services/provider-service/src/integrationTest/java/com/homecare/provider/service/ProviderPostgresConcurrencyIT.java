@@ -67,7 +67,7 @@ class ProviderPostgresConcurrencyIT {
         service.createScheduleWindow(ProviderDataInitializer.DEMO_TECH_ID.toString(),
                 new ActorContext("org-admin-it", AccessMode.ORGANIZATION, ProviderDataInitializer.PROVIDER_1_ID,
                         Set.of(), Set.of(), Set.of("ORG_ADMIN"), Set.of(RbacConstants.PERM_SCHEDULE_MANAGE)),
-                new CreateScheduleWindowRequest(start, start.plusSeconds(3600)));
+                new CreateScheduleWindowRequest(start.minusSeconds(1800), start.plusSeconds(3600)));
 
         UUID bookingId = UUID.randomUUID();
         UUID op1 = UUID.randomUUID();

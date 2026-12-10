@@ -37,6 +37,7 @@ import com.homecare.booking.dto.BookingExecutionDtos.WaitingForPartsRequest;
 import com.homecare.booking.dto.DisputeDtos.OpenDisputeRequest;
 import com.homecare.booking.dto.DisputeDtos.ProviderDisputeResponseRequest;
 import com.homecare.booking.dto.DisputeDtos.ResolveDisputeRequest;
+import com.homecare.booking.entity.AssignmentStatus;
 import com.homecare.booking.entity.BookingEntity;
 import com.homecare.booking.entity.BookingStatus;
 import com.homecare.booking.entity.DisputeStatus;
@@ -579,6 +580,8 @@ class ExecutionAcceptanceDisputeFeature4Test {
 
         // 3. appendWorkUpdate(ARRIVED) clears pending reschedule and blocks confirmation
         BookingEntity bArrived = seedBooking(customer, providerId, tech, BookingStatus.ASSIGNED.name());
+        bArrived.setAssignmentStatus(AssignmentStatus.COMMITTED.name());
+        bArrived = bookingRepository.saveAndFlush(bArrived);
         var pArr = lifecycleService.requestReschedule(
                 customerActor(customer), bArrived.getId(), EtagSupport.format(bArrived.getVersion()),
                 new BookingDtos.RescheduleBookingRequest(futureStart, futureEnd, "Đổi trước khi thợ đến"));

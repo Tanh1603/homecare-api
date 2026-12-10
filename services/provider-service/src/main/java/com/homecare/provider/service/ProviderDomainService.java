@@ -2,6 +2,7 @@ package com.homecare.provider.service;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
@@ -186,6 +187,7 @@ public class ProviderDomainService {
 
     @Transactional
     public ProviderResponse updateProvider(UUID id, ProviderInput input, ActorContext actor, String ifMatch) {
+        scheduleReconciliationService.lockScheduleMutation();
         requireProviderManager(id, actor);
         if (input == null) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Request body is required.");
@@ -1008,8 +1010,9 @@ public class ProviderDomainService {
 
     @Transactional
     public TechnicianResponse saveTechnician(UUID id, TechnicianInput input, ActorContext actor) {
+        scheduleReconciliationService.lockScheduleMutation();
         var item = id == null ? new Technician()
-                : technicianRepository.findById(id)
+                : technicianRepository.lockById(id)
                         .orElseThrow(() -> new DomainException(ProviderErrorCode.TECHNICIAN_NOT_FOUND));
         UUID provider = id == null ? input.providerId() : item.getProviderId();
         if (provider == null)
@@ -1067,6 +1070,16 @@ public class ProviderDomainService {
                 throw new DomainException(ProviderErrorCode.SCHEDULE_ALLOCATION_CONFLICT);
             item.setStatus(input.status());
         }
+        if (id != null && (input.specialties() != null || input.serviceAreaCodes() != null)) {
+            for (TechnicianAllocation allocation : allocationRepository.findByTechnicianIdAndStatus(id, "ALLOCATED")) {
+                if ((input.specialties() != null && (allocation.getServiceCategory() == null
+                        || !SpecialtyMatcher.matchesCategory(item.getSpecialties(), allocation.getServiceCategory())))
+                        || !AllocationPlanner.matchesServiceArea(item, allocation.getServiceAreaCode())) {
+                    throw new DomainException(ProviderErrorCode.SCHEDULE_ALLOCATION_CONFLICT,
+                            "Thay đổi kỹ năng hoặc vùng phục vụ làm mất điều kiện thực hiện booking hiện tại.");
+                }
+            }
+        }
         Technician saved = technicianRepository.save(item);
         enqueueTechnicianRoleSyncEvent(saved.getProviderId(), saved.getProfileId());
         if (id != null && (!Objects.equals(prevStatus, saved.getStatus())
@@ -1079,7 +1092,8 @@ public class ProviderDomainService {
 
     @Transactional
     public void deleteTechnician(UUID id, ActorContext actor) {
-        var item = technicianRepository.findById(id)
+        scheduleReconciliationService.lockScheduleMutation();
+        var item = technicianRepository.lockById(id)
                 .orElseThrow(() -> new DomainException(ProviderErrorCode.TECHNICIAN_NOT_FOUND));
         requireProviderManager(item.getProviderId(), actor);
         if (item.getActiveAllocations() > 0)
@@ -1131,6 +1145,7 @@ public class ProviderDomainService {
 
     @Transactional
     public TechnicianResponse updateMyOnlineStatus(String userId, boolean online) {
+        scheduleReconciliationService.lockScheduleMutation();
         Technician tech = resolveTechnicianOrDemo("me", userId);
         tech = technicianRepository.lockById(tech.getId())
                 .orElseThrow(() -> new DomainException(ProviderErrorCode.TECHNICIAN_NOT_FOUND));
@@ -1144,6 +1159,7 @@ public class ProviderDomainService {
 
     @Transactional
     public void deleteSchedule(String technicianId, UUID windowId, ActorContext actor, String ifMatch) {
+        scheduleReconciliationService.lockScheduleMutation();
         var tech = resolveTechnicianOrDemo(technicianId, actor.userId());
         accessPolicy.assertCanManageTechnicianSchedule(actor, tech);
         tech = technicianRepository.lockById(tech.getId())
@@ -1170,6 +1186,7 @@ public class ProviderDomainService {
         }
         Instant startsAt = window.getStartsAt();
         Instant endsAt = window.getEndsAt();
+        assertNoBufferedAllocation(tech.getId(), startsAt, endsAt);
         String source = window.getSource();
         scheduleWindowRepository.delete(window);
         scheduleWindowRepository.flush();
@@ -1442,6 +1459,7 @@ public class ProviderDomainService {
             String technicianIdOrMe,
             ActorContext actor,
             CreateScheduleWindowRequest request) {
+        scheduleReconciliationService.lockScheduleMutation();
         Technician tech = resolveTechnicianOrDemo(technicianIdOrMe, actor.userId());
         accessPolicy.assertCanManageTechnicianSchedule(actor, tech);
         if (!request.endsAt().isAfter(request.startsAt())) {
@@ -1488,6 +1506,7 @@ public class ProviderDomainService {
             UUID windowId,
             String ifMatchHeader,
             UpdateScheduleWindowRequest request) {
+        scheduleReconciliationService.lockScheduleMutation();
         Technician tech = resolveTechnicianOrDemo(technicianIdOrMe, actor.userId());
         accessPolicy.assertCanManageTechnicianSchedule(actor, tech);
         technicianRepository.lockById(tech.getId());
@@ -1547,6 +1566,13 @@ public class ProviderDomainService {
                         tech.getId(), window.getStartsAt(), window.getEndsAt())) {
             throw new DomainException(ProviderErrorCode.SCHEDULE_OVERLAP,
                     "Khung giờ trùng với ngày/giờ nghỉ phép (UNAVAILABLE) đã cấu hình.");
+        }
+        List<IntervalMath.TimeRange> removedAvailability = IntervalMath.subtract(
+                List.of(new IntervalMath.TimeRange(oldStart, oldEnd)),
+                "AVAILABLE".equals(window.getStatus())
+                        ? List.of(new IntervalMath.TimeRange(window.getStartsAt(), window.getEndsAt())) : List.of());
+        for (IntervalMath.TimeRange removed : removedAvailability) {
+            assertNoBufferedAllocation(tech.getId(), removed.start(), removed.end());
         }
         // Promote manually edited recurring slot to MANUAL and record UNAVAILABLE
         // exceptions for any
@@ -1739,6 +1765,9 @@ public class ProviderDomainService {
                     offerExpiresAt,
                     forceCommit));
             if (outcome != null && !outcome.allocated()) {
+                if ("UNKNOWN".equals(outcome.outcomeStatus())) {
+                    return outcome;
+                }
                 return finishOperationFailure(operationId, targetProviderId, outcome.failureReason());
             }
             return outcome;
@@ -1762,6 +1791,7 @@ public class ProviderDomainService {
             Set<UUID> excludedTechnicianIds,
             Instant offerExpiresAt,
             boolean forceCommit) {
+        scheduleReconciliationService.lockScheduleMutation();
         ProviderEntity targetProvider = providerRepository.findById(targetProviderId).orElse(null);
         BufferPolicy buffer = AllocationPlanner.resolveBuffer(targetProvider, scheduleProperties);
         Instant effectiveStart = buffer.effectiveStart(preferredStart);
@@ -1841,15 +1871,21 @@ public class ProviderDomainService {
                 .toList();
 
         List<Technician> directlyFree = qualifiedPool.stream()
-                .filter(t -> scheduleEligibilityBuffered(
-                        t.getId(), preferredStart, preferredEnd, effectiveStart, effectiveEnd).isEmpty())
+                .filter(t -> {
+                    BufferPolicy candidateBuffer = AllocationPlanner.resolveBuffer(
+                            providerRepository.findById(t.getProviderId()).orElseThrow(), scheduleProperties);
+                    return scheduleEligibilityBuffered(t.getId(), preferredStart, preferredEnd,
+                            candidateBuffer.effectiveStart(preferredStart), candidateBuffer.effectiveEnd(preferredEnd)).isEmpty();
+                })
                 .toList();
 
         for (Technician candidate : directlyFree) {
+            BufferPolicy candidateBuffer = AllocationPlanner.resolveBuffer(
+                    providerRepository.findById(candidate.getProviderId()).orElseThrow(), scheduleProperties);
             AllocationOutcome claimed = claimCandidateSlotSerialized(
                     operationId, intentId, bookingId, candidate.getId(), offering.getId(),
                     normalizedCategory, normalizedAreaCsv,
-                    preferredStart, preferredEnd, effectiveStart, effectiveEnd,
+                    preferredStart, preferredEnd, candidateBuffer.effectiveStart(preferredStart), candidateBuffer.effectiveEnd(preferredEnd),
                     targetAssignmentStatus, effectiveOfferExpiry, forceCommit ? now : null, List.of());
             if (claimed != null) {
                 return claimed;
@@ -1881,13 +1917,21 @@ public class ProviderDomainService {
 
         SolverResult solverResult = solveReplanInMemory(
                 targetProviderId, preferredStart, preferredEnd, effectiveStart, effectiveEnd,
-                qualifiedPool, candidates, now, effectiveNow);
+                qualifiedPool.stream().filter(t -> targetProviderId.equals(t.getProviderId())).toList(),
+                candidates.stream().filter(t -> targetProviderId.equals(t.getProviderId())).toList(), now, effectiveNow);
         if (solverResult.status() == SolverStatus.UNKNOWN) {
+            String unknownReason = solverResult.reason() != null && !solverResult.reason().isBlank()
+                    ? solverResult.reason()
+                    : "ALLOCATION_SOLVER_TIMEOUT";
             return new AllocationOutcome(
                     false, null, "", "", targetProviderId, null,
-                    "ALLOCATION_SOLVER_TIMEOUT", "UNKNOWN", "UNASSIGNED", 0L, null, List.of());
+                    unknownReason, "UNKNOWN", "UNASSIGNED", 0L, null, List.of());
         }
         if (solverResult.status() != SolverStatus.FEASIBLE || solverResult.chosenTechnician() == null) {
+            if (!strictProviderMatch && qualifiedPool.stream().anyMatch(t -> !targetProviderId.equals(t.getProviderId()))) {
+                return new AllocationOutcome(false, null, "", "", targetProviderId, null,
+                        "ALLOCATION_SOLVER_SEARCH_LIMIT", "UNKNOWN", "UNASSIGNED", 0L, null, List.of());
+            }
             return new AllocationOutcome(
                     false, null, "", "", targetProviderId, null,
                     strictProviderMatch ? "NO_AVAILABLE_TECHNICIAN_IN_WARRANTY_ORGANIZATION" : "NO_AVAILABLE_TECHNICIAN");
@@ -1906,12 +1950,11 @@ public class ProviderDomainService {
                 preferredStart, preferredEnd, effectiveStart, effectiveEnd,
                 targetAssignmentStatus, effectiveOfferExpiry, forceCommit ? now : null,
                 List.copyOf(executedSwaps));
-        if (claimed != null) {
+        if (claimed != null && claimed.allocated()) {
             return claimed;
         }
-        return new AllocationOutcome(
-                false, null, "", "", targetProviderId, null,
-                strictProviderMatch ? "NO_AVAILABLE_TECHNICIAN_IN_WARRANTY_ORGANIZATION" : "NO_AVAILABLE_TECHNICIAN");
+        throw new DomainException(ProviderErrorCode.SCHEDULE_ALLOCATION_CONFLICT,
+                "Replan could not allocate the incoming booking; all moves rolled back.");
     }
 
     private SolverResult solveReplanInMemory(
@@ -1931,7 +1974,7 @@ public class ProviderDomainService {
         Instant queryFloor = effectiveStart.minus(12, ChronoUnit.HOURS);
         Instant queryCeil = effectiveEnd.plus(12, ChronoUnit.HOURS);
         List<ScheduleWindow> windows = scheduleWindowRepository.findOverlappingForTechnicians(
-                techIds, preferredStart.minus(12, ChronoUnit.HOURS), preferredEnd.plus(12, ChronoUnit.HOURS));
+                techIds, queryFloor, queryCeil);
         List<TechnicianAllocation> activeAllocs = allocationRepository.findActiveByProviderOverlapping(
                 providerId, queryFloor, queryCeil);
         Map<UUID, List<ScheduleWindow>> windowsByTech = windows.stream()
@@ -1989,12 +2032,21 @@ public class ProviderDomainService {
         UUID oldTechId = oldAlloc.getTechnicianId();
         UUID newTechId = newTechTarget.getId();
         Technician newTech;
-        if (oldTechId.compareTo(newTechId) < 0) {
+        if (oldTechId.equals(newTechId)) {
+            newTech = technicianRepository.lockById(newTechId).orElseThrow();
+        } else if (oldTechId.compareTo(newTechId) < 0) {
+            technicianRepository.lockById(oldTechId).orElseThrow();
             newTech = technicianRepository.lockById(newTechId).orElseThrow();
         } else {
             newTech = technicianRepository.lockById(newTechId).orElseThrow();
+            technicianRepository.lockById(oldTechId).orElseThrow();
         }
         TechnicianAllocation lockedOldAlloc = allocationRepository.lockByBookingId(oldAlloc.getBookingId()).orElseThrow();
+        if (!"PLANNED".equals(lockedOldAlloc.getAssignmentStatus())
+                || lockedOldAlloc.getGeneration() != oldAlloc.getGeneration()) {
+            throw new DomainException(ProviderErrorCode.SCHEDULE_ALLOCATION_CONFLICT,
+                    "Assignment is no longer eligible for automatic replanning.");
+        }
         Instant startsAt = lockedOldAlloc.getStartsAt();
         Instant endsAt = lockedOldAlloc.getEndsAt();
         Instant effStart = lockedOldAlloc.getEffectiveStartsAt() != null
@@ -2008,6 +2060,9 @@ public class ProviderDomainService {
         releaseAllocationInternal(lockedOldAlloc);
         allocationRepository.flush();
 
+        if (!scheduleEligibilityBuffered(newTech.getId(), startsAt, endsAt, effStart, effEnd).isEmpty()) {
+            throw new DomainException(ProviderErrorCode.SCHEDULE_ALLOCATION_CONFLICT);
+        }
         var availableWindows = findContiguousCoveringWindows(newTech.getId(), startsAt, endsAt);
         if (availableWindows.isEmpty()) {
             throw new DomainException(ProviderErrorCode.SCHEDULE_ALLOCATION_CONFLICT, "Replan target schedule became unavailable.");
@@ -2082,14 +2137,11 @@ public class ProviderDomainService {
 
     private AllocationOutcome outcomeFromOperation(ProviderAllocationOperation op) {
         return switch (op.getStatus()) {
-            case "ALLOCATED" -> new AllocationOutcome(
-                    true,
-                    op.getTechnicianId(),
-                    op.getTechnicianProfileId(),
-                    op.getTechnicianName(),
-                    op.getProviderId(),
-                    op.getAllocationId(),
-                    "");
+            case "ALLOCATED" -> allocationRepository.findByBookingIdAndStatus(op.getBookingId(), "ALLOCATED")
+                    .filter(a -> op.getOperationId().equals(a.getOperationId()))
+                    .map(this::allocationOutcome)
+                    .orElseGet(() -> new AllocationOutcome(false, null, "", "", op.getProviderId(), null,
+                            "OPERATION_ALREADY_SUPERSEDED"));
             case "FAILED" -> new AllocationOutcome(
                     false, null, "", "", op.getProviderId(), null,
                     op.getFailureReason() != null ? op.getFailureReason() : "ALLOCATION_FAILED");
@@ -2207,7 +2259,7 @@ public class ProviderDomainService {
         chosen.setActiveAllocations(chosen.getActiveAllocations() + 1);
         technicianRepository.save(chosen);
 
-        long nextGeneration = 1L;
+        long nextGeneration = allocationRepository.maxGenerationForBooking(bookingId) + 1L;
         TechnicianAllocation savedAlloc = allocationRepository.saveAndFlush(TechnicianAllocation.builder()
                 .id(UUID.randomUUID())
                 .intentId(intentId)
@@ -2357,25 +2409,8 @@ public class ProviderDomainService {
         }
     }
 
-    private volatile Boolean postgresDatabase;
-
     private boolean isPostgresDatabase() {
-        Boolean cached = postgresDatabase;
-        if (cached != null) {
-            return cached;
-        }
-        boolean detected = false;
-        if (transactionManager instanceof org.springframework.orm.jpa.JpaTransactionManager jpaTm
-                && jpaTm.getDataSource() != null) {
-            try (java.sql.Connection conn = jpaTm.getDataSource().getConnection()) {
-                String name = conn.getMetaData().getDatabaseProductName();
-                detected = name != null && name.toLowerCase(java.util.Locale.ROOT).contains("postgresql");
-            } catch (Exception ignored) {
-                detected = false;
-            }
-        }
-        postgresDatabase = detected;
-        return detected;
+        return scheduleReconciliationService.lockScheduleMutation();
     }
 
     private void acquireProviderDayLocks(UUID providerId, Instant start, Instant end) {
@@ -2408,6 +2443,7 @@ public class ProviderDomainService {
 
     @Transactional
     public void completeBooking(UUID bookingId) {
+        scheduleReconciliationService.lockScheduleMutation();
         var allocation = allocationRepository.lockByBookingId(bookingId).orElse(null);
         if (allocation == null || !"ALLOCATED".equals(allocation.getStatus()))
             return;
@@ -2423,12 +2459,14 @@ public class ProviderDomainService {
     }
 
     public ReleaseOutcome releaseBookingByOperation(UUID bookingId, UUID operationId, String reason) {
-        if (operationId == null) {
-            releaseBooking(bookingId);
-            return new ReleaseOutcome(true, "RELEASED");
-        }
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
         tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        if (operationId == null) {
+            return tx.execute(status -> {
+                releaseBooking(bookingId);
+                return new ReleaseOutcome(true, "RELEASED");
+            });
+        }
         try {
             return tx.execute(status -> releaseOperationInternal(bookingId, operationId, reason));
         } catch (DataIntegrityViolationException concurrentInsert) {
@@ -2437,6 +2475,7 @@ public class ProviderDomainService {
     }
 
     private ReleaseOutcome releaseOperationInternal(UUID bookingId, UUID operationId, String reason) {
+        scheduleReconciliationService.lockScheduleMutation();
         Optional<ProviderAllocationOperation> existing = operationRepository.lockByOperationId(operationId);
         Instant now = Instant.now();
         if (existing.isEmpty()) {
@@ -2473,7 +2512,38 @@ public class ProviderDomainService {
     }
 
     @Transactional
+    public ReleaseOutcome releaseBookingThroughGeneration(UUID bookingId, long maxGeneration) {
+        scheduleReconciliationService.lockScheduleMutation();
+        var existingOpt = allocationRepository.findByBookingIdAndStatus(bookingId, "ALLOCATED");
+        if (existingOpt.isEmpty()) {
+            return new ReleaseOutcome(true, "RELEASED");
+        }
+        TechnicianAllocation existing = existingOpt.get();
+        acquireProviderDayLocks(
+                existing.getProviderId(),
+                existing.getEffectiveStartsAt() != null ? existing.getEffectiveStartsAt() : existing.getStartsAt(),
+                existing.getEffectiveEndsAt() != null ? existing.getEffectiveEndsAt() : existing.getEndsAt());
+        var allocation = allocationRepository.lockByBookingId(bookingId).orElse(null);
+        if (allocation == null) {
+            return new ReleaseOutcome(true, "RELEASED");
+        }
+        if (allocation.getGeneration() > maxGeneration) {
+            return new ReleaseOutcome(false, "STALE_ASSIGNMENT_GENERATION");
+        }
+        releaseAllocationInternal(allocation);
+        if (allocation.getOperationId() != null) {
+            operationRepository.lockByOperationId(allocation.getOperationId()).ifPresent(op -> {
+                op.setStatus("RELEASED");
+                op.setUpdatedAt(Instant.now());
+                operationRepository.save(op);
+            });
+        }
+        return new ReleaseOutcome(true, "RELEASED");
+    }
+
+    @Transactional
     public void releaseBooking(UUID bookingId) {
+        scheduleReconciliationService.lockScheduleMutation();
         var existingOpt = allocationRepository.findByBookingIdAndStatus(bookingId, "ALLOCATED");
         if (existingOpt.isEmpty()) {
             return;
@@ -2530,7 +2600,10 @@ public class ProviderDomainService {
             UUID providerId,
             UUID allocationId,
             UUID operationId,
-            String status) {
+            String status,
+            String assignmentStatus,
+            long assignmentGeneration,
+            Instant offerExpiresAt) {
     }
 
     @Transactional(readOnly = true)
@@ -2547,10 +2620,17 @@ public class ProviderDomainService {
                             alloc.getProviderId(),
                             alloc.getId(),
                             alloc.getOperationId(),
-                            alloc.getStatus());
+                            alloc.getStatus(), alloc.getAssignmentStatus(), alloc.getGeneration(), alloc.getOfferExpiresAt());
                 })
                 .orElseGet(() -> new BookingAllocationSnapshot(
-                        false, bookingId, null, "", "", null, null, null, "UNALLOCATED"));
+                        false, bookingId, null, "", "", null, null, null, "UNALLOCATED", "UNASSIGNED", 0L, null));
+    }
+
+    private AllocationOutcome allocationOutcome(TechnicianAllocation allocation) {
+        Technician tech = technicianRepository.findById(allocation.getTechnicianId()).orElseThrow();
+        return new AllocationOutcome(true, tech.getId(), tech.getProfileId(), tech.getFullName(),
+                allocation.getProviderId(), allocation.getId(), "", "FEASIBLE", allocation.getAssignmentStatus(),
+                allocation.getGeneration(), allocation.getOfferExpiresAt(), List.of());
     }
 
     public AllocationOutcome reassignTechnicianForBooking(
@@ -2611,6 +2691,7 @@ public class ProviderDomainService {
             UUID bookingId,
             UUID technicianId,
             long expectedGeneration) {
+        scheduleReconciliationService.lockScheduleMutation();
         var existingOpt = allocationRepository.findByBookingIdAndStatus(bookingId, "ALLOCATED");
         if (existingOpt.isEmpty()) {
             return new AllocationOutcome(false, null, "", "", null, null,
@@ -2640,6 +2721,12 @@ public class ProviderDomainService {
                     alloc.getProviderId(), alloc.getId(), "", "FEASIBLE", "COMMITTED", alloc.getGeneration(), alloc.getOfferExpiresAt(), List.of());
         }
         Instant now = Instant.now();
+        if (!Set.of("OFFERED", "PLANNED").contains(alloc.getAssignmentStatus())
+                || (alloc.getOfferExpiresAt() != null && !now.isBefore(alloc.getOfferExpiresAt()))) {
+            return new AllocationOutcome(false, null, "", "", alloc.getProviderId(), null,
+                    "STALE_ASSIGNMENT_GENERATION", "INFEASIBLE", alloc.getAssignmentStatus(),
+                    alloc.getGeneration(), alloc.getOfferExpiresAt(), List.of());
+        }
         alloc.setAssignmentStatus("COMMITTED");
         alloc.setCommittedAt(now);
         alloc.setOfferExpiresAt(null);
@@ -2660,12 +2747,39 @@ public class ProviderDomainService {
             Set<UUID> excludedTechnicianIds,
             String reason,
             Instant offerExpiresAt) {
+        return reassignBookingAuto(bookingId, serviceId, deviceType, preferredStart, preferredEnd,
+                providerId, serviceAreaCode, excludedTechnicianIds, reason, offerExpiresAt, 0L);
+    }
+
+    public AllocationOutcome reassignBookingAuto(
+            UUID bookingId, UUID serviceId, String deviceType, Instant preferredStart, Instant preferredEnd,
+            UUID providerId, String serviceAreaCode, Set<UUID> excludedTechnicianIds, String reason,
+            Instant offerExpiresAt, long targetGeneration) {
+        if (targetGeneration > 0) {
+            UUID operationId = UUID.nameUUIDFromBytes(("auto-reassign:" + bookingId + ":" + targetGeneration)
+                    .getBytes(StandardCharsets.UTF_8));
+            AllocationOutcome previous = prepareAllocationOperation(operationId, bookingId);
+            if (previous != null) {
+                return previous;
+            }
+        }
         if (bookingId == null || serviceId == null || !preferredEnd.isAfter(preferredStart)) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
         }
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
         tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         return tx.execute(txStatus -> {
+            scheduleReconciliationService.lockScheduleMutation();
+            ProviderAllocationOperation reservedOperation = null;
+            if (targetGeneration > 0) {
+                UUID operationId = UUID.nameUUIDFromBytes(("auto-reassign:" + bookingId + ":" + targetGeneration)
+                        .getBytes(StandardCharsets.UTF_8));
+                reservedOperation = operationRepository.lockByOperationId(operationId).orElseThrow();
+                AllocationOutcome terminal = outcomeFromOperation(reservedOperation);
+                if (terminal != null) {
+                    return terminal;
+                }
+            }
             Optional<TechnicianAllocation> prevOpt = allocationRepository.findByBookingIdAndStatus(bookingId, "ALLOCATED");
             UUID resolvedProviderId = providerId != null ? providerId : prevOpt.map(TechnicianAllocation::getProviderId).orElse(null);
             long baseGen = prevOpt.map(TechnicianAllocation::getGeneration).orElse(0L);
@@ -2675,6 +2789,25 @@ public class ProviderDomainService {
                 acquireProviderDayLocks(resolvedProviderId, buffer.effectiveStart(preferredStart), buffer.effectiveEnd(preferredEnd));
             }
             Optional<TechnicianAllocation> lockedPrev = allocationRepository.lockByBookingId(bookingId);
+            if (lockedPrev.isEmpty()) {
+                return new AllocationOutcome(false, null, "", "", resolvedProviderId, null,
+                        "NO_ACTIVE_ALLOCATION", "INFEASIBLE", "UNASSIGNED", 0L, null, List.of());
+            }
+            TechnicianAllocation current = lockedPrev.get();
+            long reservedGeneration = targetGeneration > 0 ? targetGeneration : current.getGeneration() + 1;
+            if (current.getGeneration() == reservedGeneration) {
+                if (reservedOperation != null && reservedOperation.getOperationId().equals(current.getOperationId())) {
+                    return allocationOutcome(current);
+                }
+                return new AllocationOutcome(false, null, "", "", current.getProviderId(), current.getId(),
+                        "STALE_ASSIGNMENT_GENERATION", "UNKNOWN", current.getAssignmentStatus(),
+                        current.getGeneration(), current.getOfferExpiresAt(), List.of());
+            }
+            if (current.getGeneration() != reservedGeneration - 1) {
+                return new AllocationOutcome(false, null, "", "", current.getProviderId(), current.getId(),
+                        "STALE_ASSIGNMENT_GENERATION", "UNKNOWN", current.getAssignmentStatus(),
+                        current.getGeneration(), current.getOfferExpiresAt(), List.of());
+            }
             if (lockedPrev.isPresent()) {
                 baseGen = lockedPrev.get().getGeneration();
                 releaseAllocationInternal(lockedPrev.get());
@@ -2682,11 +2815,12 @@ public class ProviderDomainService {
             }
             ServiceOffering offering = offeringRepository.findById(serviceId).orElse(null);
             if (offering == null || !offering.isActive() || !isProviderActive(offering.getProviderId())) {
+                txStatus.setRollbackOnly();
                 return new AllocationOutcome(false, null, "", "", resolvedProviderId, null,
                         "SERVICE_NOT_AVAILABLE", "INFEASIBLE", "UNFULFILLABLE", baseGen, null, List.of());
             }
             UUID targetProviderId = resolvedProviderId != null ? resolvedProviderId : offering.getProviderId();
-            long nextGeneration = baseGen + 1L;
+            long nextGeneration = reservedGeneration;
             AllocationOutcome allocated = allocateSerializedInTransaction(
                     null,
                     "auto-reassign:" + bookingId + ":" + nextGeneration + ":" + UUID.randomUUID(),
@@ -2708,6 +2842,23 @@ public class ProviderDomainService {
                     newAlloc.setGeneration(nextGeneration);
                     allocationRepository.saveAndFlush(newAlloc);
                 }
+                if (newAlloc != null) {
+                    UUID operationId = UUID.nameUUIDFromBytes(("auto-reassign:" + bookingId + ":" + nextGeneration)
+                            .getBytes(StandardCharsets.UTF_8));
+                    newAlloc.setOperationId(operationId);
+                    allocationRepository.saveAndFlush(newAlloc);
+                    ProviderAllocationOperation operation = reservedOperation != null ? reservedOperation
+                            : ProviderAllocationOperation.builder().operationId(operationId).bookingId(bookingId)
+                                    .createdAt(Instant.now()).build();
+                    operation.setStatus("ALLOCATED");
+                    operation.setAllocationId(newAlloc.getId());
+                    operation.setTechnicianId(newAlloc.getTechnicianId());
+                    operation.setProviderId(newAlloc.getProviderId());
+                    operation.setTechnicianProfileId(allocated.technicianProfileId());
+                    operation.setTechnicianName(allocated.technicianName());
+                    operation.setUpdatedAt(Instant.now());
+                    operationRepository.save(operation);
+                }
                 return new AllocationOutcome(
                         true,
                         allocated.technicianId(),
@@ -2722,6 +2873,8 @@ public class ProviderDomainService {
                         allocated.offerExpiresAt(),
                         allocated.swappedAllocations());
             }
+            // A bounded/failed plan must not destroy the previously valid allocation.
+            txStatus.setRollbackOnly();
             return new AllocationOutcome(
                     false, null, "", "", targetProviderId, null,
                     allocated.failureReason(), allocated.outcomeStatus(),
@@ -2741,6 +2894,16 @@ public class ProviderDomainService {
             String serviceAreaCode,
             Instant offerExpiresAt,
             boolean forceCommit) {
+        scheduleReconciliationService.lockScheduleMutation();
+        if (operationId != null) {
+            ProviderAllocationOperation reserved = operationRepository.lockByOperationId(operationId).orElse(null);
+            if (reserved != null) {
+                AllocationOutcome terminal = outcomeFromOperation(reserved);
+                if (terminal != null) {
+                    return terminal;
+                }
+            }
+        }
         var oldPre = allocationRepository.findByBookingIdAndStatus(bookingId, "ALLOCATED").orElse(null);
         UUID lockProviderId = providerId != null ? providerId : (oldPre != null ? oldPre.getProviderId() : null);
         if (lockProviderId != null && oldPre != null) {
@@ -3276,10 +3439,17 @@ public class ProviderDomainService {
                 || !allocationRepository.findActiveOverlappingBuffered(technicianId, effectiveStart, effectiveEnd).isEmpty()) {
             return "TECHNICIAN_SCHEDULE_CONFLICT";
         }
-        if (findContiguousCoveringWindows(technicianId, start, end).isEmpty()) {
+        if (findContiguousCoveringWindows(technicianId, effectiveStart, effectiveEnd).isEmpty()) {
             return "NO_AVAILABLE_SCHEDULE";
         }
         return "";
+    }
+
+    private void assertNoBufferedAllocation(UUID technicianId, Instant start, Instant end) {
+        if (!allocationRepository.findActiveOverlappingBuffered(technicianId, start, end).isEmpty()) {
+            throw new DomainException(ProviderErrorCode.SCHEDULE_ALLOCATION_CONFLICT,
+                    "Khung giờ đang bảo vệ thời gian chuẩn bị, di chuyển hoặc kết thúc của booking.");
+        }
     }
 
     private boolean matchesSpecialty(Technician t, String requiredSpecialty, String offeringCategory) {

@@ -140,6 +140,7 @@ message ReleaseBookingRequest {
   string booking_id = 1;
   string operation_id = 2;
   string reason = 3;
+  int64 max_assignment_generation = 4;
 }
 
 message ReleaseBookingResponse {
@@ -224,6 +225,8 @@ message ReassignBookingAutoRequest {
   repeated string excluded_technician_ids = 8;
   string reason = 9;
   string offer_expires_at_iso = 10;
+  // Generation reserved durably by Booking; retries reuse the same value.
+  int64 target_generation = 11;
 }
 
 message GetBookingAllocationRequest {
@@ -240,6 +243,9 @@ message GetBookingAllocationResponse {
   string allocation_id = 7;
   string operation_id = 8;
   string status = 9;
+  string assignment_status = 10;
+  int64 assignment_generation = 11;
+  string offer_expires_at_iso = 12;
 }
 
 message BookingTechnicianAvailabilityRequest {
