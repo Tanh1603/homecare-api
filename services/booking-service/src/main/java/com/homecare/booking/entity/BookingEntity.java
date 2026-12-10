@@ -153,6 +153,29 @@ public class BookingEntity {
     @Column(name = "allocation_status", nullable = false)
     private String allocationStatus;
 
+    @Column(name = "assignment_status", nullable = false, length = 32)
+    @Builder.Default
+    private String assignmentStatus = AssignmentStatus.UNASSIGNED.name();
+
+    @Column(name = "assignment_generation", nullable = false)
+    @Builder.Default
+    private long assignmentGeneration = 0L;
+
+    @Column(name = "offer_expires_at")
+    private Instant offerExpiresAt;
+
+    @Column(name = "assignment_committed_at")
+    private Instant assignmentCommittedAt;
+
+    @Column(name = "reassignment_reason", length = 500)
+    private String reassignmentReason;
+
+    @Column(name = "client_request_id", length = 128)
+    private String clientRequestId;
+
+    @Column(name = "declined_technician_ids", columnDefinition = "text")
+    private String declinedTechnicianIds;
+
     @Column(name = "active_allocation_operation_id")
     private UUID activeAllocationOperationId;
 

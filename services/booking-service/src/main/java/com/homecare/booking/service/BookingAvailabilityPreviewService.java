@@ -106,7 +106,12 @@ public class BookingAvailabilityPreviewService {
                     result.inspectionFee(),
                     result.inspectionFeePolicy(),
                     result.compatibilityStatus(),
-                    result.compatibilityMode());
+                    result.compatibilityMode(),
+                    result.feasibleViaReplan(),
+                    result.outcomeStatus(),
+                    result.bufferPrepMinutes(),
+                    result.bufferTravelMinutes(),
+                    result.bufferCleanupMinutes());
         } catch (DomainException ex) {
             throw ex;
         } catch (StatusRuntimeException ex) {

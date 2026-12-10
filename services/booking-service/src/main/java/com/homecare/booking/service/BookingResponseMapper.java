@@ -12,6 +12,7 @@ import com.homecare.booking.dto.BookingDtos.BookingHistoryResponse;
 import com.homecare.booking.dto.BookingDtos.BookingResponse;
 import com.homecare.booking.dto.BookingDtos.WorkEvidenceResponse;
 import com.homecare.booking.dto.BookingDtos.WorkUpdateResponse;
+import com.homecare.booking.entity.AssignmentStatus;
 import com.homecare.booking.entity.BookingEntity;
 import com.homecare.booking.entity.BookingHistoryEntry;
 import com.homecare.booking.entity.WorkEvidenceEntity;
@@ -100,6 +101,14 @@ public class BookingResponseMapper {
                 .notes(b.getNotes())
                 .status(b.getStatus())
                 .allocationStatus(b.getAllocationStatus())
+                .assignmentStatus(b.getAssignmentStatus())
+                .assignmentGeneration(b.getAssignmentGeneration())
+                .offerExpiresAt(b.getOfferExpiresAt())
+                .assignmentCommittedAt(b.getAssignmentCommittedAt())
+                .technicianCommitted(AssignmentStatus.COMMITTED.name().equalsIgnoreCase(b.getAssignmentStatus()))
+                .freeRescheduleAvailable(AssignmentStatus.UNFULFILLABLE.name().equalsIgnoreCase(b.getAssignmentStatus())
+                        && java.util.Set.of("REQUESTED", "ASSIGNED").contains(b.getStatus()))
+                .reassignmentReason(b.getReassignmentReason())
                 .quotedPrice(b.getQuotedPrice())
                 .version(b.getVersion())
                 .createdAt(b.getCreatedAt())

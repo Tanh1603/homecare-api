@@ -76,7 +76,16 @@ class BookingAuthorizationAndOutboxPostgresIT {
         when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(),
                 anyBoolean()))
                 .thenReturn(
-                        AllocateTechnicianResponse.newBuilder().setAllocated(false).setFailureReason("BUSY").build());
+                        AllocateTechnicianResponse.newBuilder()
+                                .setAllocated(true)
+                                .setProviderId("11111111-1111-1111-1111-111111111111")
+                                .setTechnicianId(UUID.randomUUID().toString())
+                                .setTechnicianProfileId("pg-tech-1")
+                                .setTechnicianName("PG Tech")
+                                .setAllocationId(UUID.randomUUID().toString())
+                                .setAssignmentStatus("OFFERED")
+                                .setAssignmentGeneration(1L)
+                                .build());
 
         UUID addressA = UUID.randomUUID();
         UUID addressB = UUID.randomUUID();
@@ -125,8 +134,16 @@ class BookingAuthorizationAndOutboxPostgresIT {
                         .setEstimatedDurationMinutes(60).setCoverageChecked(true).setCoverageMatched(true).build());
         when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(),
                 anyBoolean()))
-                .thenReturn(AllocateTechnicianResponse.newBuilder().setAllocated(false)
-                        .setFailureReason("NO_AVAILABLE_TECHNICIAN").build());
+                .thenReturn(AllocateTechnicianResponse.newBuilder()
+                        .setAllocated(true)
+                        .setProviderId(providerId.toString())
+                        .setTechnicianId(UUID.randomUUID().toString())
+                        .setTechnicianProfileId("pg-tech-2")
+                        .setTechnicianName("PG Tech 2")
+                        .setAllocationId(UUID.randomUUID().toString())
+                        .setAssignmentStatus("OFFERED")
+                        .setAssignmentGeneration(1L)
+                        .build());
         when(workEvidenceStorage.createSignedUrlForMedia(mediaId, null, null, 300))
                 .thenReturn("https://signed.local/private/" + mediaId);
 

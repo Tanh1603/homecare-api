@@ -38,6 +38,9 @@ public class Technician {
     @Column(nullable = false)
     private String specialties;
 
+    @Column(name = "service_area_codes", columnDefinition = "text")
+    private String serviceAreaCodes;
+
     @Column(name = "experience_years", nullable = false)
     private int experienceYears;
 

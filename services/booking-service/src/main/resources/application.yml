@@ -70,6 +70,13 @@ homecare:
   booking:
     acceptance-timer-poll-ms: ${BOOKING_ACCEPTANCE_TIMER_POLL_MS:60000}
     warranty-claim-sla-poll-ms: ${BOOKING_WARRANTY_CLAIM_SLA_POLL_MS:60000}
+    assignment:
+      offer-response-timeout-minutes: ${ASSIGNMENT_OFFER_TIMEOUT_MINUTES:15}
+      urgent-offer-response-timeout-minutes: ${ASSIGNMENT_URGENT_OFFER_TIMEOUT_MINUTES:5}
+      urgent-threshold-minutes: ${SCHEDULE_IMMEDIATE_BOOKING_THRESHOLD_MINUTES:120}
+      freeze-before-start-minutes: ${ASSIGNMENT_FREEZE_BEFORE_START_MINUTES:120}
+      reassign-cutoff-minutes: ${ASSIGNMENT_REASSIGN_CUTOFF_MINUTES:30}
+      offer-sweep-poll-ms: ${ASSIGNMENT_OFFER_SWEEP_POLL_MS:15000}
   media:
     local-fallback-enabled: ${MEDIA_LOCAL_FALLBACK_ENABLED:false}
     reconcile-poll-ms: ${MEDIA_RECONCILE_POLL_MS:300000}

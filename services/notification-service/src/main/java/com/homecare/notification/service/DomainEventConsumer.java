@@ -68,6 +68,66 @@ public class DomainEventConsumer {
                             lifecycleData("bookingId", bookingId,
                                     bookingId.isBlank() ? null : "homecare://bookings/" + bookingId));
                 }
+                case DomainEventContracts.BOOKING_OFFERED -> {
+                    String bookingId = stringField(data, "bookingId");
+                    String serviceName = stringField(data, "serviceName");
+                    Map<String, String> meta = lifecycleData("bookingId", bookingId,
+                            bookingId.isBlank() ? null : "homecare://bookings/" + bookingId);
+                    inboxService.recordIfAbsent(
+                            eventId,
+                            stringField(data, "requesterProfileId"),
+                            eventType,
+                            "Đang chờ kỹ thuật viên xác nhận",
+                            "Lịch hẹn dịch vụ " + serviceName + " đang chờ kỹ thuật viên xác nhận nhận ca.",
+                            meta);
+                    inboxService.recordIfAbsent(
+                            eventId,
+                            stringField(data, "technicianProfileId"),
+                            eventType,
+                            "Yêu cầu nhận ca mới",
+                            "Bạn có đề nghị nhận ca dịch vụ " + serviceName + ". Vui lòng phản hồi trước khi hết hạn.",
+                            meta);
+                }
+                case DomainEventContracts.BOOKING_OFFER_COMMITTED -> {
+                    String bookingId = stringField(data, "bookingId");
+                    String serviceName = stringField(data, "serviceName");
+                    String techName = stringField(data, "technicianName");
+                    Map<String, String> meta = lifecycleData("bookingId", bookingId,
+                            bookingId.isBlank() ? null : "homecare://bookings/" + bookingId);
+                    inboxService.recordIfAbsent(
+                            eventId,
+                            stringField(data, "requesterProfileId"),
+                            eventType,
+                            "Kỹ thuật viên đã nhận lịch",
+                            "Kỹ thuật viên " + (techName.isBlank() ? "HomeCare" : techName) + " đã xác nhận thực hiện " + serviceName + ".",
+                            meta);
+                }
+                case DomainEventContracts.BOOKING_REASSIGNING -> {
+                    String bookingId = stringField(data, "bookingId");
+                    String serviceName = stringField(data, "serviceName");
+                    Map<String, String> meta = lifecycleData("bookingId", bookingId,
+                            bookingId.isBlank() ? null : "homecare://bookings/" + bookingId);
+                    inboxService.recordIfAbsent(
+                            eventId,
+                            stringField(data, "requesterProfileId"),
+                            eventType,
+                            "Đang tìm kỹ thuật viên thay thế",
+                            "Hệ thống đang điều phối kỹ thuật viên khác cho lịch hẹn " + serviceName + ".",
+                            meta);
+                }
+                case DomainEventContracts.BOOKING_UNFULFILLABLE -> {
+                    String bookingId = stringField(data, "bookingId");
+                    String serviceName = stringField(data, "serviceName");
+                    Map<String, String> meta = lifecycleData("bookingId", bookingId,
+                            bookingId.isBlank() ? null : "homecare://bookings/" + bookingId);
+                    inboxService.recordIfAbsent(
+                            eventId,
+                            stringField(data, "requesterProfileId"),
+                            eventType,
+                            "Chưa tìm được kỹ thuật viên thay thế",
+                            "Lịch hẹn " + serviceName + " hiện chưa có kỹ thuật viên thay thế. Bạn có thể chọn giờ khác miễn phí hoặc hủy lịch.",
+                            meta);
+                }
                 case DomainEventContracts.BOOKING_ASSIGNED -> {
                     String bookingId = stringField(data, "bookingId");
                     Map<String, String> meta = lifecycleData("bookingId", bookingId,

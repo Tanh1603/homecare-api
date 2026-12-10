@@ -14,6 +14,7 @@ import com.homecare.provider.v1.BookingTechnicianAvailabilityResponse;
 import com.homecare.provider.v1.AllocateTechnicianResponse;
 import com.homecare.provider.v1.CheckDeviceCompatibilityRequest;
 import com.homecare.provider.v1.CheckDeviceCompatibilityResponse;
+import com.homecare.provider.v1.CommitBookingAllocationRequest;
 import com.homecare.provider.v1.PreviewOfferingAvailabilityRequest;
 import com.homecare.provider.v1.PreviewOfferingAvailabilityResponse;
 import com.homecare.provider.v1.GetBookingAllocationRequest;
@@ -25,9 +26,11 @@ import com.homecare.provider.v1.IsUserMemberOfProviderResponse;
 import com.homecare.provider.v1.ListProviderNotificationRecipientsRequest;
 import com.homecare.provider.v1.ListProviderNotificationRecipientsResponse;
 import com.homecare.provider.v1.ProviderAllocationServiceGrpc;
+import com.homecare.provider.v1.ReassignBookingAutoRequest;
 import com.homecare.provider.v1.ReassignTechnicianRequest;
 import com.homecare.provider.v1.ReleaseBookingRequest;
 import com.homecare.provider.v1.ReleaseBookingResponse;
+import com.homecare.provider.v1.SwappedAllocation;
 import com.homecare.provider.v1.VerifyOfferingRequest;
 import com.homecare.provider.v1.VerifyOfferingResponse;
 import com.homecare.provider.v1.VerifyOrganizationMembershipRequest;
@@ -86,7 +89,8 @@ public class ProviderAllocationGrpcService extends ProviderAllocationServiceGrpc
         domainService.listBookingTechnicianAvailability(UUID.fromString(request.getBookingId()),
                 UUID.fromString(request.getServiceId()), UUID.fromString(request.getProviderId()),
                 request.getDeviceType(), parseInstantOrDefault(request.getStartsAtIso(), null),
-                parseInstantOrDefault(request.getEndsAtIso(), null), request.getReassign())
+                parseInstantOrDefault(request.getEndsAtIso(), null), request.getReassign(),
+                request.getServiceAreaCode())
                 .forEach(candidate -> result.addCandidates(BookingTechnicianAvailabilityResponse.Candidate.newBuilder()
                         .setTechnicianId(candidate.technicianId().toString())
                         .setFullName(candidate.fullName()).addAllSpecialties(candidate.specialties())
@@ -231,6 +235,11 @@ public class ProviderAllocationGrpcService extends ProviderAllocationServiceGrpc
                     .setInspectionFeePolicy(outcome.inspectionFeePolicy())
                     .setCompatibilityStatus(outcome.compatibilityStatus())
                     .setCompatibilityMode(outcome.compatibilityMode())
+                    .setFeasibleViaReplan(outcome.feasibleViaReplan())
+                    .setOutcomeStatus(outcome.outcomeStatus() != null ? outcome.outcomeStatus() : "")
+                    .setBufferPrepMinutes(outcome.bufferPrepMinutes())
+                    .setBufferTravelMinutes(outcome.bufferTravelMinutes())
+                    .setBufferCleanupMinutes(outcome.bufferCleanupMinutes())
                     .build());
             responseObserver.onCompleted();
         } catch (IllegalArgumentException | DateTimeParseException e) {
@@ -257,6 +266,11 @@ public class ProviderAllocationGrpcService extends ProviderAllocationServiceGrpc
         Instant start = parseInstantOrDefault(request.getPreferredStartIso(), Instant.now().plus(2, ChronoUnit.HOURS));
         Instant end = parseInstantOrDefault(request.getPreferredEndIso(), start.plus(90, ChronoUnit.MINUTES));
         UUID preferredProviderId = parseUuidOrNull(request.getProviderId());
+        java.util.Set<UUID> excludedTechIds = request.getExcludedTechnicianIdsList().stream()
+                .map(this::parseUuidOrNull)
+                .filter(java.util.Objects::nonNull)
+                .collect(java.util.stream.Collectors.toSet());
+        Instant offerExpiresAt = parseInstantOrDefault(request.getOfferExpiresAtIso(), null);
 
         AllocationOutcome outcome = domainService.allocateTechnicianForBooking(
                 parseUuidOrNull(request.getOperationId()),
@@ -268,30 +282,13 @@ public class ProviderAllocationGrpcService extends ProviderAllocationServiceGrpc
                 end,
                 preferredProviderId,
                 request.getStrictProviderMatch(),
-                request.getTechnicianId().isBlank() ? null : UUID.fromString(request.getTechnicianId()));
+                request.getTechnicianId().isBlank() ? null : UUID.fromString(request.getTechnicianId()),
+                request.getServiceAreaCode(),
+                excludedTechIds,
+                offerExpiresAt,
+                request.getForceCommit());
 
-        AllocateTechnicianResponse.Builder builder = AllocateTechnicianResponse.newBuilder()
-                .setIntentId(request.getIntentId())
-                .setAllocated(outcome.allocated())
-                .setFailureReason(outcome.failureReason() == null ? "" : outcome.failureReason());
-
-        if (outcome.technicianId() != null) {
-            builder.setTechnicianId(outcome.technicianId().toString());
-        }
-        if (outcome.technicianProfileId() != null) {
-            builder.setTechnicianProfileId(outcome.technicianProfileId());
-        }
-        if (outcome.technicianName() != null) {
-            builder.setTechnicianName(outcome.technicianName());
-        }
-        if (outcome.providerId() != null) {
-            builder.setProviderId(outcome.providerId().toString());
-        }
-        if (outcome.allocationId() != null) {
-            builder.setAllocationId(outcome.allocationId().toString());
-        }
-
-        responseObserver.onNext(builder.build());
+        responseObserver.onNext(buildAllocationResponse(request.getIntentId(), outcome));
         responseObserver.onCompleted();
     }
 
@@ -306,20 +303,81 @@ public class ProviderAllocationGrpcService extends ProviderAllocationServiceGrpc
                 parseUuidOrNull(request.getProviderId()),
                 request.getReason(),
                 parseUuidOrNull(request.getServiceId()),
-                request.getDeviceType());
+                request.getDeviceType(),
+                request.getServiceAreaCode(),
+                parseInstantOrDefault(request.getOfferExpiresAtIso(), null),
+                request.getForceCommit());
 
+        responseObserver.onNext(buildAllocationResponse("", outcome));
+        responseObserver.onCompleted();
+    }
+
+    @Override
+    public void commitBookingAllocation(
+            CommitBookingAllocationRequest request,
+            StreamObserver<AllocateTechnicianResponse> responseObserver) {
+        AllocationOutcome outcome = domainService.commitBookingAllocation(
+                UUID.fromString(request.getBookingId()),
+                parseUuidOrNull(request.getTechnicianId()),
+                request.getExpectedGeneration());
+        responseObserver.onNext(buildAllocationResponse("", outcome));
+        responseObserver.onCompleted();
+    }
+
+    @Override
+    public void reassignBookingAuto(
+            ReassignBookingAutoRequest request,
+            StreamObserver<AllocateTechnicianResponse> responseObserver) {
+        Instant start = parseInstantOrDefault(request.getPreferredStartIso(), Instant.now().plus(2, ChronoUnit.HOURS));
+        Instant end = parseInstantOrDefault(request.getPreferredEndIso(), start.plus(60, ChronoUnit.MINUTES));
+        java.util.Set<UUID> excluded = request.getExcludedTechnicianIdsList().stream()
+                .map(this::parseUuidOrNull)
+                .filter(java.util.Objects::nonNull)
+                .collect(java.util.stream.Collectors.toSet());
+        AllocationOutcome outcome = domainService.reassignBookingAuto(
+                UUID.fromString(request.getBookingId()),
+                UUID.fromString(request.getServiceId()),
+                request.getDeviceType(),
+                start,
+                end,
+                parseUuidOrNull(request.getProviderId()),
+                request.getServiceAreaCode(),
+                excluded,
+                request.getReason(),
+                parseInstantOrDefault(request.getOfferExpiresAtIso(), null));
+        responseObserver.onNext(buildAllocationResponse("", outcome));
+        responseObserver.onCompleted();
+    }
+
+    private AllocateTechnicianResponse buildAllocationResponse(String intentId, AllocationOutcome outcome) {
         AllocateTechnicianResponse.Builder builder = AllocateTechnicianResponse.newBuilder()
-                .setIntentId("")
+                .setIntentId(intentId != null ? intentId : "")
                 .setAllocated(outcome.allocated())
-                .setFailureReason(outcome.failureReason() == null ? "" : outcome.failureReason());
+                .setFailureReason(outcome.failureReason() == null ? "" : outcome.failureReason())
+                .setOutcomeStatus(outcome.outcomeStatus() == null ? "" : outcome.outcomeStatus())
+                .setAssignmentStatus(outcome.assignmentStatus() == null ? "" : outcome.assignmentStatus())
+                .setAssignmentGeneration(outcome.assignmentGeneration())
+                .setOfferExpiresAtIso(outcome.offerExpiresAt() == null ? "" : outcome.offerExpiresAt().toString());
         if (outcome.technicianId() != null) builder.setTechnicianId(outcome.technicianId().toString());
         if (outcome.technicianProfileId() != null) builder.setTechnicianProfileId(outcome.technicianProfileId());
         if (outcome.technicianName() != null) builder.setTechnicianName(outcome.technicianName());
         if (outcome.providerId() != null) builder.setProviderId(outcome.providerId().toString());
         if (outcome.allocationId() != null) builder.setAllocationId(outcome.allocationId().toString());
-
-        responseObserver.onNext(builder.build());
-        responseObserver.onCompleted();
+        if (outcome.swappedAllocations() != null) {
+            for (var s : outcome.swappedAllocations()) {
+                SwappedAllocation.Builder sb = SwappedAllocation.newBuilder()
+                        .setBookingId(s.bookingId().toString())
+                        .setTechnicianId(s.technicianId().toString())
+                        .setTechnicianProfileId(s.technicianProfileId() != null ? s.technicianProfileId() : "")
+                        .setTechnicianName(s.technicianName() != null ? s.technicianName() : "")
+                        .setAssignmentStatus(s.assignmentStatus() != null ? s.assignmentStatus() : "OFFERED")
+                        .setAssignmentGeneration(s.assignmentGeneration())
+                        .setOfferExpiresAtIso(s.offerExpiresAt() != null ? s.offerExpiresAt().toString() : "");
+                if (s.allocationId() != null) sb.setAllocationId(s.allocationId().toString());
+                builder.addSwappedAllocations(sb.build());
+            }
+        }
+        return builder.build();
     }
 
     @Override

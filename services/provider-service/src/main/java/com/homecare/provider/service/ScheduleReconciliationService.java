@@ -408,6 +408,7 @@ public class ScheduleReconciliationService {
             scheduleWindowRepository.saveAll(toSave);
         }
         scheduleWindowRepository.flush();
+        mergeAdjacentAvailableSameSource(tech.getId());
     }
 
     /**
@@ -504,7 +505,7 @@ public class ScheduleReconciliationService {
         mergeAdjacentAvailableSameSource(tech.getId());
     }
 
-    private void mergeAdjacentAvailableSameSource(UUID technicianId) {
+    void mergeAdjacentAvailableSameSource(UUID technicianId) {
         ScheduleWindow previous = null;
         for (ScheduleWindow window : scheduleWindowRepository.findByTechnicianIdOrderByStartsAtAsc(technicianId)) {
             if (!"AVAILABLE".equalsIgnoreCase(window.getStatus()) || window.getAllocatedBookingId() != null) {

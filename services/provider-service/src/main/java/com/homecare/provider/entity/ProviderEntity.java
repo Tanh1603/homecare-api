@@ -79,6 +79,15 @@ public class ProviderEntity {
     @Column(name = "rating_calculated_at")
     private Instant ratingCalculatedAt;
 
+    @Column(name = "buffer_prep_minutes")
+    private Integer bufferPrepMinutes;
+
+    @Column(name = "buffer_travel_minutes")
+    private Integer bufferTravelMinutes;
+
+    @Column(name = "buffer_cleanup_minutes")
+    private Integer bufferCleanupMinutes;
+
     @Column(nullable = false)
     private String status;
 
