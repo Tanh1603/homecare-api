@@ -224,7 +224,9 @@ public class TechnicianScheduleRequestService {
             String exceptionReason = note != null
                     ? note
                     : (req.getReason() != null ? req.getReason() : "Duyệt yêu cầu từ KTV");
-            // Atomically validates booking conflicts (throws 409 SCHEDULE_ALLOCATION_CONFLICT) & reconciles windows
+            boolean emergencyLeave = Boolean.TRUE.equals(input.emergency())
+                    && req.getRequestType() == ScheduleChangeRequestType.LEAVE;
+            // Atomically validates booking conflicts (throws 409 SCHEDULE_ALLOCATION_CONFLICT unless emergencyLeave) & reconciles windows
             recurringScheduleService.upsertExceptions(
                     tech.getId().toString(),
                     actor,
@@ -233,7 +235,8 @@ public class TechnicianScheduleRequestService {
                             req.getToDate(),
                             exceptionType,
                             exceptionReason,
-                            intervals));
+                            intervals,
+                            emergencyLeave));
             req.setStatus(ScheduleChangeRequestStatus.APPROVED);
         } else {
             req.setStatus(ScheduleChangeRequestStatus.REJECTED);

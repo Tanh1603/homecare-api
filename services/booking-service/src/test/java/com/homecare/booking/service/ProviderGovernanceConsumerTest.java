@@ -20,6 +20,11 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatchers;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 import tools.jackson.databind.ObjectMapper;
 
 class ProviderGovernanceConsumerTest {
@@ -29,17 +34,30 @@ class ProviderGovernanceConsumerTest {
     private ProviderGrpcClientAdapter providerGrpcClient;
     private CommerceGrpcClientAdapter commerceGrpcClient;
     private ObjectMapper objectMapper;
+    private ObjectProvider<BookingLifecycleService> lifecycleProvider;
+    private PlatformTransactionManager transactionManager;
     private ProviderGovernanceConsumer consumer;
 
     @BeforeEach
+    @SuppressWarnings("unchecked")
     void setUp() {
         serviceRequestRepository = mock(ServiceRequestRepository.class);
         bookingRepository = mock(BookingRepository.class);
         providerGrpcClient = mock(ProviderGrpcClientAdapter.class);
         commerceGrpcClient = mock(CommerceGrpcClientAdapter.class);
         objectMapper = new ObjectMapper();
+        lifecycleProvider = mock(ObjectProvider.class);
+        transactionManager = mock(PlatformTransactionManager.class);
+        when(transactionManager.getTransaction(ArgumentMatchers.any(TransactionDefinition.class)))
+                .thenReturn(new SimpleTransactionStatus());
         consumer = new ProviderGovernanceConsumer(
-                serviceRequestRepository, bookingRepository, providerGrpcClient, objectMapper, commerceGrpcClient);
+                serviceRequestRepository,
+                bookingRepository,
+                providerGrpcClient,
+                objectMapper,
+                commerceGrpcClient,
+                lifecycleProvider,
+                transactionManager);
     }
 
     @Test

@@ -1,7 +1,9 @@
 package com.homecare.booking.service;
 
+import com.homecare.booking.config.BookingAssignmentPolicyProperties;
 import com.homecare.booking.repository.BookingRepository;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -22,6 +24,7 @@ public class BookingAssignmentOfferWorker {
 
     private final BookingRepository bookingRepository;
     private final BookingLifecycleService lifecycleService;
+    private final BookingAssignmentPolicyProperties assignmentPolicy;
     private final PlatformTransactionManager transactionManager;
 
     @Scheduled(fixedDelayString = "${homecare.booking.assignment.offer-sweep-poll-ms:15000}")
@@ -39,6 +42,22 @@ public class BookingAssignmentOfferWorker {
             } catch (Exception ex) {
                 log.warn("Failed to process expired offer for booking {} gen {}: {}",
                         candidate.bookingId(), candidate.generation(), ex.getMessage());
+            }
+        }
+        int leadMins = assignmentPolicy.getOfferDispatchLeadMinutes();
+        if (leadMins > 0) {
+            Instant offerHorizon = now.plus(leadMins, ChronoUnit.MINUTES);
+            List<ExpiredOfferCandidate> plannedDue = tx.execute(status ->
+                    bookingRepository.lockPlannedBookingsDueForOffer(offerHorizon, BATCH_SIZE).stream()
+                            .map(b -> new ExpiredOfferCandidate(b.getId(), b.getAssignmentGeneration()))
+                            .toList());
+            for (ExpiredOfferCandidate candidate : plannedDue == null ? List.<ExpiredOfferCandidate>of() : plannedDue) {
+                try {
+                    lifecycleService.promotePlannedOffer(candidate.bookingId(), candidate.generation());
+                } catch (Exception ex) {
+                    log.warn("Failed to promote planned offer for booking {} gen {}: {}",
+                            candidate.bookingId(), candidate.generation(), ex.getMessage());
+                }
             }
         }
         List<ExpiredOfferCandidate> recovery = tx.execute(status ->

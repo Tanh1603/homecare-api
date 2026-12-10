@@ -34,6 +34,7 @@ public final class DomainEventContracts {
     public static final String PROVIDER_SCHEDULE_UPDATED = "provider.schedule.updated.v1";
     public static final String PROVIDER_SCHEDULE_REQUEST_CREATED = "provider.schedule.request.created.v1";
     public static final String PROVIDER_SCHEDULE_REQUEST_REVIEWED = "provider.schedule.request.reviewed.v1";
+    public static final String TECHNICIAN_EMERGENCY_LEAVE = "provider.technician.emergency_leave.v1";
     public static final String USER_SUSPENDED = "user.suspended.v1";
 
     // Booking lifecycle events

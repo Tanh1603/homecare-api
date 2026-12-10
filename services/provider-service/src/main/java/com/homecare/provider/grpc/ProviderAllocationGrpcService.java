@@ -25,6 +25,7 @@ import com.homecare.provider.v1.IsUserMemberOfProviderRequest;
 import com.homecare.provider.v1.IsUserMemberOfProviderResponse;
 import com.homecare.provider.v1.ListProviderNotificationRecipientsRequest;
 import com.homecare.provider.v1.ListProviderNotificationRecipientsResponse;
+import com.homecare.provider.v1.PromotePlannedAllocationRequest;
 import com.homecare.provider.v1.ProviderAllocationServiceGrpc;
 import com.homecare.provider.v1.ReassignBookingAutoRequest;
 import com.homecare.provider.v1.ReassignTechnicianRequest;
@@ -286,7 +287,8 @@ public class ProviderAllocationGrpcService extends ProviderAllocationServiceGrpc
                 request.getServiceAreaCode(),
                 excludedTechIds,
                 offerExpiresAt,
-                request.getForceCommit());
+                request.getForceCommit(),
+                request.getMinAssignmentGeneration());
 
         responseObserver.onNext(buildAllocationResponse(request.getIntentId(), outcome));
         responseObserver.onCompleted();
@@ -320,6 +322,18 @@ public class ProviderAllocationGrpcService extends ProviderAllocationServiceGrpc
                 UUID.fromString(request.getBookingId()),
                 parseUuidOrNull(request.getTechnicianId()),
                 request.getExpectedGeneration());
+        responseObserver.onNext(buildAllocationResponse("", outcome));
+        responseObserver.onCompleted();
+    }
+
+    @Override
+    public void promotePlannedAllocation(
+            PromotePlannedAllocationRequest request,
+            StreamObserver<AllocateTechnicianResponse> responseObserver) {
+        AllocationOutcome outcome = domainService.promotePlannedAllocation(
+                UUID.fromString(request.getBookingId()),
+                request.getExpectedGeneration(),
+                parseInstantOrDefault(request.getOfferExpiresAtIso(), null));
         responseObserver.onNext(buildAllocationResponse("", outcome));
         responseObserver.onCompleted();
     }

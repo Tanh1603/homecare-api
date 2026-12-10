@@ -1705,6 +1705,17 @@ public class ProviderDomainService {
             UUID serviceId, String deviceType, Instant preferredStart, Instant preferredEnd,
             UUID preferredProviderId, boolean strictProviderMatch, UUID technicianId,
             String serviceAreaCode, Set<UUID> excludedTechnicianIds, Instant offerExpiresAt, boolean forceCommit) {
+        return allocateTechnicianForBooking(
+                operationId, intentId, bookingId, serviceId, deviceType,
+                preferredStart, preferredEnd, preferredProviderId, strictProviderMatch, technicianId,
+                serviceAreaCode, excludedTechnicianIds, offerExpiresAt, forceCommit, 0L);
+    }
+
+    public AllocationOutcome allocateTechnicianForBooking(UUID operationId, String intentId, UUID bookingId,
+            UUID serviceId, String deviceType, Instant preferredStart, Instant preferredEnd,
+            UUID preferredProviderId, boolean strictProviderMatch, UUID technicianId,
+            String serviceAreaCode, Set<UUID> excludedTechnicianIds, Instant offerExpiresAt, boolean forceCommit,
+            long minAssignmentGeneration) {
         if (!preferredEnd.isAfter(preferredStart))
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
 
@@ -1763,7 +1774,9 @@ public class ProviderDomainService {
                     serviceAreaCode,
                     excludedTechnicianIds != null ? excludedTechnicianIds : Set.of(),
                     offerExpiresAt,
-                    forceCommit));
+                    forceCommit,
+                    minAssignmentGeneration,
+                    true));
             if (outcome != null && !outcome.allocated()) {
                 if ("UNKNOWN".equals(outcome.outcomeStatus())) {
                     return outcome;
@@ -1790,7 +1803,9 @@ public class ProviderDomainService {
             String serviceAreaCode,
             Set<UUID> excludedTechnicianIds,
             Instant offerExpiresAt,
-            boolean forceCommit) {
+            boolean forceCommit,
+            long minAssignmentGeneration,
+            boolean allowPlanned) {
         scheduleReconciliationService.lockScheduleMutation();
         ProviderEntity targetProvider = providerRepository.findById(targetProviderId).orElse(null);
         BufferPolicy buffer = AllocationPlanner.resolveBuffer(targetProvider, scheduleProperties);
@@ -1801,9 +1816,16 @@ public class ProviderDomainService {
         acquireProviderDayLocks(targetProviderId, effectiveStart, effectiveEnd);
 
         Instant now = scheduleReconciliationService.now();
-        Instant effectiveOfferExpiry = forceCommit ? null
+        boolean effectiveForceCommit = forceCommit || !scheduleProperties.isRequireExplicitOfferAcceptance();
+        int dispatchLeadMins = scheduleProperties.getOfferDispatchLeadMinutes();
+        boolean startAsPlanned = !effectiveForceCommit
+                && allowPlanned
+                && requestedTechnicianId == null
+                && dispatchLeadMins > 0
+                && preferredStart.isAfter(now.plus(dispatchLeadMins, ChronoUnit.MINUTES));
+        Instant effectiveOfferExpiry = (effectiveForceCommit || startAsPlanned) ? null
                 : (offerExpiresAt != null ? offerExpiresAt : defaultOfferExpiry(preferredStart, now));
-        String targetAssignmentStatus = forceCommit ? "COMMITTED" : "OFFERED";
+        String targetAssignmentStatus = effectiveForceCommit ? "COMMITTED" : (startAsPlanned ? "PLANNED" : "OFFERED");
         String normalizedCategory = ServiceCategoryEntity.normalizeCode(offering.getCategory());
         String normalizedAreaCsv = AllocationPlanner.serializeAreaCodes(
                 serviceAreaCode == null ? List.of() : Arrays.asList(serviceAreaCode.split(",")));
@@ -1886,7 +1908,8 @@ public class ProviderDomainService {
                     operationId, intentId, bookingId, candidate.getId(), offering.getId(),
                     normalizedCategory, normalizedAreaCsv,
                     preferredStart, preferredEnd, candidateBuffer.effectiveStart(preferredStart), candidateBuffer.effectiveEnd(preferredEnd),
-                    targetAssignmentStatus, effectiveOfferExpiry, forceCommit ? now : null, List.of());
+                    targetAssignmentStatus, effectiveOfferExpiry, effectiveForceCommit ? now : null,
+                    minAssignmentGeneration, List.of());
             if (claimed != null) {
                 return claimed;
             }
@@ -1948,8 +1971,8 @@ public class ProviderDomainService {
                 operationId, intentId, bookingId, solverResult.chosenTechnician().getId(), offering.getId(),
                 normalizedCategory, normalizedAreaCsv,
                 preferredStart, preferredEnd, effectiveStart, effectiveEnd,
-                targetAssignmentStatus, effectiveOfferExpiry, forceCommit ? now : null,
-                List.copyOf(executedSwaps));
+                targetAssignmentStatus, effectiveOfferExpiry, effectiveForceCommit ? now : null,
+                minAssignmentGeneration, List.copyOf(executedSwaps));
         if (claimed != null && claimed.allocated()) {
             return claimed;
         }
@@ -2193,6 +2216,7 @@ public class ProviderDomainService {
             String targetAssignmentStatus,
             Instant offerExpiresAt,
             Instant committedAt,
+            long minAssignmentGeneration,
             List<SwappedAllocationInfo> swappedAllocations) {
         ProviderAllocationOperation op = null;
         if (operationId != null) {
@@ -2259,7 +2283,7 @@ public class ProviderDomainService {
         chosen.setActiveAllocations(chosen.getActiveAllocations() + 1);
         technicianRepository.save(chosen);
 
-        long nextGeneration = allocationRepository.maxGenerationForBooking(bookingId) + 1L;
+        long nextGeneration = Math.max(allocationRepository.maxGenerationForBooking(bookingId) + 1L, minAssignmentGeneration);
         TechnicianAllocation savedAlloc = allocationRepository.saveAndFlush(TechnicianAllocation.builder()
                 .id(UUID.randomUUID())
                 .intentId(intentId)
@@ -2736,6 +2760,49 @@ public class ProviderDomainService {
                 saved.getProviderId(), saved.getId(), "", "FEASIBLE", "COMMITTED", saved.getGeneration(), null, List.of());
     }
 
+    @Transactional
+    public AllocationOutcome promotePlannedAllocation(
+            UUID bookingId,
+            long expectedGeneration,
+            Instant offerExpiresAt) {
+        scheduleReconciliationService.lockScheduleMutation();
+        var existingOpt = allocationRepository.findByBookingIdAndStatus(bookingId, "ALLOCATED");
+        if (existingOpt.isEmpty()) {
+            return new AllocationOutcome(false, null, "", "", null, null,
+                    "NO_ACTIVE_ALLOCATION", "INFEASIBLE", "UNASSIGNED", 0L, null, List.of());
+        }
+        TechnicianAllocation existing = existingOpt.get();
+        acquireProviderDayLocks(
+                existing.getProviderId(),
+                existing.getEffectiveStartsAt() != null ? existing.getEffectiveStartsAt() : existing.getStartsAt(),
+                existing.getEffectiveEndsAt() != null ? existing.getEffectiveEndsAt() : existing.getEndsAt());
+        TechnicianAllocation alloc = allocationRepository.lockByBookingId(bookingId).orElse(null);
+        if (alloc == null || !"ALLOCATED".equals(alloc.getStatus())) {
+            return new AllocationOutcome(false, null, "", "", null, null,
+                    "NO_ACTIVE_ALLOCATION", "INFEASIBLE", "UNASSIGNED", 0L, null, List.of());
+        }
+        if (expectedGeneration > 0 && alloc.getGeneration() != expectedGeneration) {
+            return new AllocationOutcome(false, null, "", "", alloc.getProviderId(), null,
+                    "STALE_ASSIGNMENT_GENERATION", "INFEASIBLE", alloc.getAssignmentStatus(),
+                    alloc.getGeneration(), alloc.getOfferExpiresAt(), List.of());
+        }
+        if (Set.of("OFFERED", "COMMITTED").contains(alloc.getAssignmentStatus())) {
+            return allocationOutcome(alloc);
+        }
+        if (!"PLANNED".equalsIgnoreCase(alloc.getAssignmentStatus())) {
+            return new AllocationOutcome(false, null, "", "", alloc.getProviderId(), null,
+                    "STALE_ASSIGNMENT_GENERATION", "INFEASIBLE", alloc.getAssignmentStatus(),
+                    alloc.getGeneration(), alloc.getOfferExpiresAt(), List.of());
+        }
+        Instant now = scheduleReconciliationService.now();
+        Instant expiry = offerExpiresAt != null ? offerExpiresAt : defaultOfferExpiry(alloc.getStartsAt(), now);
+        alloc.setAssignmentStatus("OFFERED");
+        alloc.setOfferExpiresAt(expiry);
+        alloc.setUpdatedAt(now);
+        TechnicianAllocation saved = allocationRepository.saveAndFlush(alloc);
+        return allocationOutcome(saved);
+    }
+
     public AllocationOutcome reassignBookingAuto(
             UUID bookingId,
             UUID serviceId,
@@ -2835,6 +2902,8 @@ public class ProviderDomainService {
                     serviceAreaCode,
                     excludedTechnicianIds != null ? excludedTechnicianIds : Set.of(),
                     offerExpiresAt,
+                    false,
+                    nextGeneration,
                     false);
             if (allocated.allocated()) {
                 var newAlloc = allocationRepository.lockByBookingId(bookingId).orElse(null);
@@ -2996,8 +3065,9 @@ public class ProviderDomainService {
         newTech.setActiveAllocations(newTech.getActiveAllocations() + 1);
         technicianRepository.save(newTech);
 
-        String targetAssignmentStatus = forceCommit ? "COMMITTED" : "OFFERED";
-        Instant effectiveOfferExpiry = forceCommit ? null
+        boolean effectiveForceCommit = forceCommit || !scheduleProperties.isRequireExplicitOfferAcceptance();
+        String targetAssignmentStatus = effectiveForceCommit ? "COMMITTED" : "OFFERED";
+        Instant effectiveOfferExpiry = effectiveForceCommit ? null
                 : (offerExpiresAt != null ? offerExpiresAt : defaultOfferExpiry(startsAt, now));
         String intentId = operationId != null ? "reassign:" + operationId : "reassign:" + UUID.randomUUID();
         TechnicianAllocation savedAlloc = allocationRepository.saveAndFlush(TechnicianAllocation.builder()
@@ -3018,7 +3088,7 @@ public class ProviderDomainService {
                 .assignmentStatus(targetAssignmentStatus)
                 .generation(nextGeneration)
                 .offerExpiresAt(effectiveOfferExpiry)
-                .committedAt(forceCommit ? now : null)
+                .committedAt(effectiveForceCommit ? now : null)
                 .updatedAt(now)
                 .createdAt(now)
                 .build());

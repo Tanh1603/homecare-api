@@ -57,7 +57,16 @@ public final class RecurringScheduleDtos {
             LocalDate toDate,
             @NotNull ScheduleExceptionType exceptionType,
             String reason,
-            List<@Valid LocalTimeIntervalDto> intervals) {
+            List<@Valid LocalTimeIntervalDto> intervals,
+            Boolean emergency) {
+        public UpsertScheduleExceptionsRequest(
+                LocalDate fromDate,
+                LocalDate toDate,
+                ScheduleExceptionType exceptionType,
+                String reason,
+                List<LocalTimeIntervalDto> intervals) {
+            this(fromDate, toDate, exceptionType, reason, intervals, Boolean.FALSE);
+        }
     }
 
     public record ScheduleExceptionResponse(
@@ -145,7 +154,11 @@ public final class RecurringScheduleDtos {
 
     public record ReviewScheduleChangeRequest(
             @NotNull Boolean approve,
-            @Size(max = 500) String reviewNote) {
+            @Size(max = 500) String reviewNote,
+            Boolean emergency) {
+        public ReviewScheduleChangeRequest(Boolean approve, String reviewNote) {
+            this(approve, reviewNote, Boolean.FALSE);
+        }
     }
 
     public record ScheduleChangeRequestResponse(

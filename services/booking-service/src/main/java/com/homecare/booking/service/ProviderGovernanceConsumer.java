@@ -20,10 +20,12 @@ import org.springframework.amqp.core.BindingBuilder;
 import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.core.TopicExchange;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -50,9 +52,10 @@ public class ProviderGovernanceConsumer {
     private final ObjectMapper objectMapper;
 
     private final CommerceGrpcClientAdapter commerceGrpcClient;
+    private final ObjectProvider<BookingLifecycleService> bookingLifecycleServiceProvider;
+    private final PlatformTransactionManager transactionManager;
 
     @RabbitListener(queues = QUEUE)
-    @Transactional
     public void onGovernanceEvent(String payloadJson) {
         try {
             Map<String, Object> root = objectMapper.readValue(payloadJson, Map.class);
@@ -60,15 +63,39 @@ public class ProviderGovernanceConsumer {
             Map<String, Object> data = root.get(DomainEventContracts.FIELD_DATA) instanceof Map<?, ?> map
                     ? (Map<String, Object>) map
                     : Map.of();
-            switch (eventType) {
-                case DomainEventContracts.OFFERING_DEACTIVATED -> handleOfferingDeactivated(data);
-                case DomainEventContracts.ORG_SUSPENDED, DomainEventContracts.ORG_BANNED -> handleOrgSanctioned(eventType, data);
-                case DomainEventContracts.USER_SUSPENDED -> handleUserSuspended(data);
-                default -> { }
+            if (DomainEventContracts.TECHNICIAN_EMERGENCY_LEAVE.equals(eventType)) {
+                handleTechnicianEmergencyLeave(data);
+                return;
             }
+            new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                switch (eventType) {
+                    case DomainEventContracts.OFFERING_DEACTIVATED -> handleOfferingDeactivated(data);
+                    case DomainEventContracts.ORG_SUSPENDED, DomainEventContracts.ORG_BANNED -> handleOrgSanctioned(eventType, data);
+                    case DomainEventContracts.USER_SUSPENDED -> handleUserSuspended(data);
+                    default -> { }
+                }
+            });
         } catch (Exception ex) {
             log.warn("Failed to process governance event: {}", ex.getMessage());
             throw new IllegalStateException("Failed to process governance event", ex);
+        }
+    }
+
+    private void handleTechnicianEmergencyLeave(Map<String, Object> data) {
+        UUID technicianId = parseUuid(data.get("technicianId"));
+        if (technicianId == null || !(data.get("bookingIds") instanceof List<?> rawIds)) {
+            return;
+        }
+        String reason = String.valueOf(data.getOrDefault("reason", "Kỹ thuật viên nghỉ khẩn cấp"));
+        BookingLifecycleService lifecycle = bookingLifecycleServiceProvider.getIfAvailable();
+        if (lifecycle == null) {
+            return;
+        }
+        for (Object raw : rawIds) {
+            UUID bookingId = parseUuid(raw);
+            if (bookingId != null) {
+                lifecycle.handleTechnicianEmergencyLeave(bookingId, technicianId, reason);
+            }
         }
     }
 
@@ -214,6 +241,12 @@ public class ProviderGovernanceConsumer {
         @Bean
         Binding bookingGovernanceUserSuspendedBinding(Queue bookingGovernanceQueue, TopicExchange homecareDomainExchange) {
             return BindingBuilder.bind(bookingGovernanceQueue).to(homecareDomainExchange).with(DomainEventContracts.USER_SUSPENDED);
+        }
+
+        @Bean
+        Binding bookingGovernanceEmergencyLeaveBinding(Queue bookingGovernanceQueue, TopicExchange homecareDomainExchange) {
+            return BindingBuilder.bind(bookingGovernanceQueue).to(homecareDomainExchange)
+                    .with(DomainEventContracts.TECHNICIAN_EMERGENCY_LEAVE);
         }
     }
 }

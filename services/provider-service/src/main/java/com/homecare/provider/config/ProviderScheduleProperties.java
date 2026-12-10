@@ -35,6 +35,9 @@ public class ProviderScheduleProperties {
     private int urgentOfferResponseTimeoutMinutes = 5;
 
     @Min(0)
+    private int offerDispatchLeadMinutes = 1440;
+
+    @Min(0)
     private int freezeBeforeStartMinutes = 120;
 
     @Min(0)
@@ -42,6 +45,11 @@ public class ProviderScheduleProperties {
 
     @Min(100)
     private long solverTimeoutMillis = 1500L;
+
+    @Min(100)
+    private long advisoryLockTimeoutMillis = 5000L;
+
+    private boolean requireExplicitOfferAcceptance = true;
 
     @NotBlank
     private String materializationCron = "0 15 * * * *";

@@ -22,6 +22,9 @@ public class BookingAssignmentPolicyProperties {
     private int urgentThresholdMinutes = 120;
 
     @Min(0)
+    private int offerDispatchLeadMinutes = 1440;
+
+    @Min(0)
     private int freezeBeforeStartMinutes = 120;
 
     @Min(0)
