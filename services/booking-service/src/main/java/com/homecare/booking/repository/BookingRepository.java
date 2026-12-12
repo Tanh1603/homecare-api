@@ -126,4 +126,42 @@ public interface BookingRepository extends JpaRepository<BookingEntity, UUID>, J
 
     Page<BookingEntity> findByStatusAndNotificationFailedTrueOrderByNotificationFailedAtDesc(
             String status, Pageable pageable);
+
+    Optional<BookingEntity> findByRequesterProfileIdAndClientRequestId(String requesterProfileId, String clientRequestId);
+
+    @Query(value = """
+        SELECT * FROM bookings
+        WHERE assignment_status = 'OFFERED'
+          AND allocation_status = 'ALLOCATED'
+          AND offer_expires_at IS NOT NULL
+          AND offer_expires_at <= :now
+          AND status = 'ASSIGNED'
+        ORDER BY offer_expires_at ASC
+        LIMIT :limit
+        FOR UPDATE SKIP LOCKED
+        """, nativeQuery = true)
+    List<BookingEntity> lockExpiredOfferedBookings(@Param("now") Instant now, @Param("limit") int limit);
+
+    @Query(value = """
+        SELECT * FROM bookings
+        WHERE status = 'ASSIGNED'
+          AND assignment_status = 'PLANNED'
+          AND allocation_status = 'ALLOCATED'
+          AND preferred_start <= :horizon
+        ORDER BY preferred_start ASC, id ASC
+        LIMIT :limit
+        FOR UPDATE SKIP LOCKED
+        """, nativeQuery = true)
+    List<BookingEntity> lockPlannedBookingsDueForOffer(@Param("horizon") Instant horizon, @Param("limit") int limit);
+
+    @Query(value = """
+        SELECT * FROM bookings
+        WHERE status = 'ASSIGNED'
+          AND (allocation_status = 'COMMITTING' OR assignment_status IN ('REASSIGNING', 'PLANNED'))
+          AND updated_at <= :retryBefore
+        ORDER BY updated_at ASC, id ASC
+        LIMIT :limit
+        FOR UPDATE SKIP LOCKED
+        """, nativeQuery = true)
+    List<BookingEntity> lockRecoverableAssignments(@Param("retryBefore") Instant retryBefore, @Param("limit") int limit);
 }

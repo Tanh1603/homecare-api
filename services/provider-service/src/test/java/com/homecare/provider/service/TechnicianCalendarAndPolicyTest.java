@@ -275,7 +275,7 @@ class TechnicianCalendarAndPolicyTest {
         scheduleWindowRepository.saveAndFlush(ScheduleWindow.builder()
                 .id(UUID.randomUUID())
                 .technicianId(tech.getId())
-                .startsAt(immStart.minus(15, ChronoUnit.MINUTES))
+                .startsAt(immStart.minus(30, ChronoUnit.MINUTES))
                 .endsAt(immEnd.plus(15, ChronoUnit.MINUTES))
                 .status(ScheduleWindowStatus.AVAILABLE.name())
                 .source(ScheduleReconciliationService.SOURCE_MANUAL)
@@ -288,7 +288,7 @@ class TechnicianCalendarAndPolicyTest {
         scheduleWindowRepository.saveAndFlush(ScheduleWindow.builder()
                 .id(UUID.randomUUID())
                 .technicianId(tech.getId())
-                .startsAt(futStart.minus(15, ChronoUnit.MINUTES))
+                .startsAt(futStart.minus(30, ChronoUnit.MINUTES))
                 .endsAt(futEnd.plus(15, ChronoUnit.MINUTES))
                 .status(ScheduleWindowStatus.AVAILABLE.name())
                 .source(ScheduleReconciliationService.SOURCE_MANUAL)
@@ -355,8 +355,8 @@ class TechnicianCalendarAndPolicyTest {
         scheduleWindowRepository.saveAndFlush(ScheduleWindow.builder()
                 .id(UUID.randomUUID())
                 .technicianId(tech.getId())
-                .startsAt(start)
-                .endsAt(end)
+                .startsAt(start.minus(30, ChronoUnit.MINUTES))
+                .endsAt(end.plus(15, ChronoUnit.MINUTES))
                 .status(ScheduleWindowStatus.AVAILABLE.name())
                 .createdAt(Instant.now())
                 .build());
@@ -591,7 +591,7 @@ class TechnicianCalendarAndPolicyTest {
             scheduleWindowRepository.saveAndFlush(ScheduleWindow.builder()
                     .id(UUID.randomUUID())
                     .technicianId(t.getId())
-                    .startsAt(start.minus(15, ChronoUnit.MINUTES))
+                    .startsAt(start.minus(30, ChronoUnit.MINUTES))
                     .endsAt(end.plus(15, ChronoUnit.MINUTES))
                     .status(ScheduleWindowStatus.AVAILABLE.name())
                     .source(ScheduleReconciliationService.SOURCE_MANUAL)
@@ -612,5 +612,71 @@ class TechnicianCalendarAndPolicyTest {
                 .unavailableReason()).isEqualTo("SAME_TECHNICIAN");
         assertThat(candidates.stream().filter(c -> c.technicianId().equals(availableTech.getId())).findFirst().orElseThrow()
                 .unavailableReason()).isEmpty();
+    }
+
+    @Test
+    void emergencyUnavailableLeavePersistsOverConflictReconcilesAndEnqueuesEvent() {
+        Technician tech = seedOrgAndTech("EmergencyLeave");
+        ActorContext admin = orgAdmin(tech.getProviderId(), "admin-emg");
+        ServiceOffering offering = offeringRepository.saveAndFlush(ServiceOffering.builder()
+                .id(UUID.randomUUID())
+                .providerId(tech.getProviderId())
+                .name("Vệ sinh AC")
+                .category("AC_CLEANING_MAINTENANCE")
+                .basePrice(250_000L)
+                .estimatedDurationMinutes(60)
+                .active(true)
+                .createdAt(Instant.now())
+                .build());
+
+        ZoneId zone = ZoneId.of("Asia/Ho_Chi_Minh");
+        LocalDate leaveDate = LocalDate.now(zone).plusDays(2);
+        Instant start = leaveDate.atTime(9, 0).atZone(zone).toInstant();
+        Instant end = start.plus(60, ChronoUnit.MINUTES);
+        Instant shiftStart = leaveDate.atTime(8, 0).atZone(zone).toInstant();
+        Instant shiftEnd = leaveDate.atTime(17, 0).atZone(zone).toInstant();
+        scheduleWindowRepository.saveAndFlush(ScheduleWindow.builder()
+                .id(UUID.randomUUID())
+                .technicianId(tech.getId())
+                .startsAt(shiftStart)
+                .endsAt(shiftEnd)
+                .status(ScheduleWindowStatus.AVAILABLE.name())
+                .source(ScheduleReconciliationService.SOURCE_MANUAL)
+                .createdAt(Instant.now())
+                .build());
+
+        UUID bookingId = UUID.randomUUID();
+        var alloc = providerDomainService.allocateTechnicianForBooking(
+                UUID.randomUUID(), "op-emg-" + bookingId, bookingId,
+                offering.getId(), "AC", start, end, tech.getProviderId(), true, tech.getId());
+        assertThat(alloc.allocated()).isTrue();
+
+        // Standard (non-emergency) UNAVAILABLE still throws ScheduleAllocationConflictException
+        assertThatThrownBy(() -> recurringService.upsertExceptions(
+                tech.getId().toString(),
+                admin,
+                new UpsertScheduleExceptionsRequest(
+                        leaveDate, leaveDate, ScheduleExceptionType.UNAVAILABLE, "Nghỉ thường", List.of())))
+                .isInstanceOf(ScheduleAllocationConflictException.class);
+
+        // Emergency leave records UNAVAILABLE despite conflict, strips future AVAILABLE slots, and enqueues event
+        long beforeEvents = outboxRepository.findAll().stream()
+                .filter(e -> DomainEventContracts.TECHNICIAN_EMERGENCY_LEAVE.equals(e.getEventType()))
+                .count();
+        var exceptions = recurringService.upsertExceptions(
+                tech.getId().toString(),
+                admin,
+                new UpsertScheduleExceptionsRequest(
+                        leaveDate, leaveDate, ScheduleExceptionType.UNAVAILABLE,
+                        "KTV nghỉ ốm đột xuất", List.of(), true));
+        assertThat(exceptions).hasSize(1);
+        assertThat(scheduleWindowRepository.findByTechnicianIdOrderByStartsAtAsc(tech.getId()).stream()
+                .filter(w -> ScheduleWindowStatus.AVAILABLE.name().equals(w.getStatus())
+                        && !w.getEndsAt().isAfter(shiftEnd) && !w.getStartsAt().isBefore(shiftStart)))
+                .isEmpty();
+        assertThat(outboxRepository.findAll().stream()
+                .filter(e -> DomainEventContracts.TECHNICIAN_EMERGENCY_LEAVE.equals(e.getEventType())
+                        && e.getPayloadJson().contains(bookingId.toString()))
+                .count()).isEqualTo(beforeEvents + 1);
     }
 }

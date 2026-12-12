@@ -101,9 +101,11 @@ class ProviderAvailabilityDurationTest {
                 .thenReturn(List.of(ServiceCoverageAreaEntity.builder()
                         .serviceOfferingId(offeringId).providerId(providerId).level("PROVINCE")
                         .locationCode("79").active(true).build()));
+        Instant effectiveStart = start.minus(25, ChronoUnit.MINUTES);
+        Instant effectiveEnd = start.plus(65, ChronoUnit.MINUTES);
         when(allocations.findActiveOverlapping(technicianId, start, start.plus(60, ChronoUnit.MINUTES)))
                 .thenReturn(List.of());
-        when(windows.findAvailableCovering(technicianId, start, start.plus(60, ChronoUnit.MINUTES)))
+        when(windows.findAvailableCovering(technicianId, effectiveStart, effectiveEnd))
                 .thenReturn(List.of(mock(ScheduleWindow.class)));
         when(scheduleTime.now()).thenReturn(now);
 
@@ -112,6 +114,6 @@ class ProviderAvailabilityDurationTest {
                 "AC", "", "", "", true);
 
         assertThat(preview.status()).isEqualTo("AVAILABLE");
-        verify(windows).findAvailableCovering(technicianId, start, start.plus(60, ChronoUnit.MINUTES));
+        verify(windows).findAvailableCovering(technicianId, effectiveStart, effectiveEnd);
     }
 }

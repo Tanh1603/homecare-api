@@ -133,6 +133,20 @@ class BookingDtosValidationTest {
                 .extracting(v -> v.getPropertyPath().toString())
                 .containsExactly("serviceId");
 
+        var overlengthClientRequestId = CreateBookingRequest.builder()
+                .serviceId(UUID.randomUUID())
+                .clientRequestId("a".repeat(129))
+                .build();
+        assertThat(validator.validate(overlengthClientRequestId))
+                .extracting(v -> v.getPropertyPath().toString())
+                .containsExactly("clientRequestId");
+
+        var maxLengthClientRequestId = CreateBookingRequest.builder()
+                .serviceId(UUID.randomUUID())
+                .clientRequestId("a".repeat(128))
+                .build();
+        assertThat(validator.validate(maxLengthClientRequestId)).isEmpty();
+
         var invalidUpdate = CreateWorkUpdateRequest.builder().kind(" ").extraCost(-1L).build();
         assertThat(validator.validate(invalidUpdate))
                 .extracting(v -> v.getPropertyPath().toString())

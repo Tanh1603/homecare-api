@@ -130,6 +130,19 @@ public class BookingAccessPolicy {
         throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN);
     }
 
+    public void assertIsAssignedTechnician(ActorContext actor, BookingEntity booking) {
+        boolean isAssignedTech = booking.getAssignedTechnicianProfileId() != null
+                && booking.getAssignedTechnicianProfileId().equals(actor.userId());
+        boolean validScope = actor.mode() == AccessMode.PERSONAL
+                || (actor.mode() == AccessMode.ORGANIZATION
+                        && actor.organizationId() != null
+                        && actor.organizationId().equals(booking.getProviderId()));
+        if (isAssignedTech && validScope) {
+            return;
+        }
+        throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN);
+    }
+
     private boolean hasPersonalTechnicianCapability(ActorContext actor) {
         return actor.hasGlobalRole(RbacConstants.ROLE_TECHNICIAN)
                 || actor.hasGlobalPermission(RbacConstants.PERM_BOOKING_UPDATE_STATUS);

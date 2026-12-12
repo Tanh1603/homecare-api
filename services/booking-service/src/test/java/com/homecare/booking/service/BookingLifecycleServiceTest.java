@@ -39,6 +39,8 @@ import com.homecare.booking.dto.BookingDtos.BookingResponse;
 import com.homecare.booking.dto.BookingDtos.CancelBookingRequest;
 import com.homecare.booking.dto.BookingDtos.CreateBookingRequest;
 import com.homecare.booking.dto.BookingDtos.CreateWorkUpdateRequest;
+import com.homecare.booking.dto.BookingDtos.OfferDecisionRequest;
+import com.homecare.booking.entity.AssignmentStatus;
 import com.homecare.booking.entity.BookingAllocationSagaEntity;
 import com.homecare.booking.repository.AssignmentAttemptRepository;
 import com.homecare.booking.repository.BookingAllocationSagaRepository;
@@ -193,10 +195,19 @@ class BookingLifecycleServiceTest {
         assertThat(service.listBookingsPage(customerActor, 1, 1, null, null, "REPAIR", true).items()).isEmpty();
         assertThat(service.listBookingsPage(otherCustomerActor, 1, 1, null, null, "REPAIR", false).items()).isEmpty();
 
+        when(providerGrpcClient.commitBookingAllocation(created.id(), techId, created.assignmentGeneration()))
+                .thenReturn(AllocateTechnicianResponse.newBuilder()
+                        .setAllocated(true)
+                        .setAssignmentStatus(AssignmentStatus.COMMITTED.name())
+                        .setAssignmentGeneration(created.assignmentGeneration())
+                        .build());
+        BookingResponse committed = service.acceptBookingOffer(
+                techActor, created.id(), new OfferDecisionRequest(created.assignmentGeneration(), null),
+                EtagSupport.format(created.version()));
         BookingResponse inProgress = service.appendWorkUpdate(
                 techActor,
                 created.id(),
-                EtagSupport.format(created.version()),
+                EtagSupport.format(committed.version()),
                 new CreateWorkUpdateRequest("STARTED", "Đã tới nhà khách hàng"));
         assertThat(inProgress.status()).isEqualTo("IN_PROGRESS");
 
@@ -304,7 +315,7 @@ class BookingLifecycleServiceTest {
     }
 
     @Test
-    void degradesGracefullyToRequestedWhenNoTechnicianAvailable() {
+    void rejectsStandardBookingWhenInfeasibleAndDegradesWarrantyClaimToRequested() {
         UUID serviceId = UUID.fromString("33333333-3333-3333-3333-333333333302");
         when(householdVerificationClient.verifyDeviceOrFallback(any(), anyString(), any()))
                 .thenReturn("AC");
@@ -321,17 +332,39 @@ class BookingLifecycleServiceTest {
         when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean()))
                 .thenReturn(AllocateTechnicianResponse.newBuilder()
                         .setAllocated(false)
+                        .setOutcomeStatus("INFEASIBLE")
                         .setFailureReason("NO_AVAILABLE_TECHNICIAN")
                         .build());
 
-        BookingResponse created = service.createBooking(
+        long beforeCount = bookingRepository.count();
+        assertThatThrownBy(() -> service.createBooking(
                 "customer-sub-2",
                 MarketplaceBookingTestFixtures.withSavedAddress(CreateBookingRequest.builder()
                         .serviceId(serviceId)
                         .deviceType("AC")
                         .preferredStart(Instant.now().plus(4, ChronoUnit.HOURS))
                         .address("45 Nguyễn Huệ, Q1")
-                        .build()));
+                        .build())))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("NO_AVAILABLE_TECHNICIAN");
+        assertThat(bookingRepository.count()).isEqualTo(beforeCount);
+
+        UUID warrantyId = UUID.randomUUID();
+        UUID providerId = UUID.fromString("11111111-1111-1111-1111-111111111111");
+        when(householdVerificationClient.verifyWarranty(warrantyId, "customer-sub-2"))
+                .thenReturn(new com.homecare.booking.client.HouseholdVerificationClient.WarrantyVerificationResult(
+                        warrantyId, UUID.randomUUID(), "AC", providerId, "HomeCare Partner"));
+        BookingResponse created = service.createBooking(
+                "customer-sub-2",
+                CreateBookingRequest.builder()
+                        .serviceId(serviceId)
+                        .bookingType("WARRANTY_CLAIM")
+                        .warrantyId(warrantyId)
+                        .deviceType("AC")
+                        .preferredStart(Instant.now().plus(5, ChronoUnit.HOURS))
+                        .address("45 Nguyễn Huệ, Q1")
+                        .build());
 
         assertThat(created.status()).isEqualTo("REQUESTED");
         assertThat(created.allocationStatus()).isEqualTo("UNALLOCATED");
@@ -437,7 +470,11 @@ class BookingLifecycleServiceTest {
         assertThat(service.getBooking(validOrgOperator, assigned.id()).id())
                 .isEqualTo(assigned.id());
 
-        // REQUESTED -> IN_PROGRESS must be rejected
+        // REQUESTED -> IN_PROGRESS must be rejected (use WARRANTY_CLAIM unallocated to enter REQUESTED state)
+        UUID wReqId = UUID.randomUUID();
+        when(householdVerificationClient.verifyWarranty(wReqId, "customer-sec-2"))
+                .thenReturn(new com.homecare.booking.client.HouseholdVerificationClient.WarrantyVerificationResult(
+                        wReqId, UUID.randomUUID(), "AC", providerId, "HomeCare Partner"));
         when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean()))
                 .thenReturn(AllocateTechnicianResponse.newBuilder()
                         .setAllocated(false)
@@ -445,12 +482,14 @@ class BookingLifecycleServiceTest {
                         .build());
         BookingResponse requested = service.createBooking(
                 "customer-sec-2",
-                MarketplaceBookingTestFixtures.withSavedAddress(CreateBookingRequest.builder()
+                CreateBookingRequest.builder()
                         .serviceId(serviceId)
+                        .bookingType("WARRANTY_CLAIM")
+                        .warrantyId(wReqId)
                         .deviceType("AC")
                         .preferredStart(start.plus(3, ChronoUnit.HOURS))
                         .address("123 Le Loi")
-                        .build()));
+                        .build());
         assertThatThrownBy(() -> service.appendWorkUpdate(
                 validOrgOperator, requested.id(),
                 EtagSupport.format(requested.version()),
@@ -513,15 +552,21 @@ class BookingLifecycleServiceTest {
         assertThat(reconciledBooking.getAllocationStatus()).isEqualTo("ALLOCATED");
 
         // 2. assignTechnician timeout -> 503 + RECONCILIATION_PENDING; if booking cancelled before recovery -> COMPENSATED
+        UUID wReq2Id = UUID.randomUUID();
+        when(householdVerificationClient.verifyWarranty(wReq2Id, "timeout-cust-2"))
+                .thenReturn(new com.homecare.booking.client.HouseholdVerificationClient.WarrantyVerificationResult(
+                        wReq2Id, UUID.randomUUID(), "AC", providerId, "HomeCare Partner"));
         doReturn(AllocateTechnicianResponse.newBuilder().setAllocated(false).setFailureReason("BUSY").build())
                 .when(providerGrpcClient).allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean());
         BookingResponse req2 = service.createBooking("timeout-cust-2",
-                MarketplaceBookingTestFixtures.withSavedAddress(CreateBookingRequest.builder()
+                CreateBookingRequest.builder()
                         .serviceId(serviceId)
+                        .bookingType("WARRANTY_CLAIM")
+                        .warrantyId(wReq2Id)
                         .deviceType("AC")
                         .preferredStart(start.plus(4, ChronoUnit.HOURS))
                         .address("Addr 2")
-                        .build()));
+                        .build());
         assertThat(req2.allocationStatus()).isEqualTo("UNALLOCATED");
 
         when(providerGrpcClient.assignTechnician(any(), eq(req2.id()), any(), anyString(), any(), any(), any(), eq(techId)))

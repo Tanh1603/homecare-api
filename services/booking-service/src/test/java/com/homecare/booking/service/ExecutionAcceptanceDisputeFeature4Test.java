@@ -37,6 +37,7 @@ import com.homecare.booking.dto.BookingExecutionDtos.WaitingForPartsRequest;
 import com.homecare.booking.dto.DisputeDtos.OpenDisputeRequest;
 import com.homecare.booking.dto.DisputeDtos.ProviderDisputeResponseRequest;
 import com.homecare.booking.dto.DisputeDtos.ResolveDisputeRequest;
+import com.homecare.booking.entity.AssignmentStatus;
 import com.homecare.booking.entity.BookingEntity;
 import com.homecare.booking.entity.BookingStatus;
 import com.homecare.booking.entity.DisputeStatus;
@@ -145,9 +146,21 @@ class ExecutionAcceptanceDisputeFeature4Test {
                 techActor(tech), booking.getId(), EtagSupport.format(booking.getVersion()),
                 new WaitingForPartsRequest("Chờ bo mạch"));
         assertThat(waiting.status()).isEqualTo(BookingStatus.WAITING_FOR_PARTS.name());
+        UUID resumedTechId = UUID.randomUUID();
+        when(providerGrpcClient.assignTechnician(
+                any(), eq(booking.getId()), any(), any(), any(), any(), eq(providerId), eq(resumedTechId), eq(true)))
+                .thenReturn(AllocateTechnicianResponse.newBuilder()
+                        .setAllocated(true)
+                        .setTechnicianId(resumedTechId.toString())
+                        .setTechnicianProfileId(tech)
+                        .setTechnicianName("Thợ A")
+                        .setProviderId(providerId.toString())
+                        .setAssignmentStatus(AssignmentStatus.COMMITTED.name())
+                        .setAssignmentGeneration(2L)
+                        .build());
         var resumed = executionService.resumeFromWaitingForParts(
                 orgActor("mgr", providerId), booking.getId(), EtagSupport.format(waiting.version()),
-                new ResumeFromPartsRequest(UUID.randomUUID(), tech, "Thợ A", "Đã có linh kiện"));
+                new ResumeFromPartsRequest(resumedTechId, tech, "Thợ A", "Đã có linh kiện"));
         assertThat(resumed.status()).isEqualTo(BookingStatus.IN_PROGRESS.name());
 
         // FR-005: Valid completion -> COMPLETED_PENDING_ACCEPTANCE (autoAcceptAt NULL until delivered!)
@@ -579,6 +592,8 @@ class ExecutionAcceptanceDisputeFeature4Test {
 
         // 3. appendWorkUpdate(ARRIVED) clears pending reschedule and blocks confirmation
         BookingEntity bArrived = seedBooking(customer, providerId, tech, BookingStatus.ASSIGNED.name());
+        bArrived.setAssignmentStatus(AssignmentStatus.COMMITTED.name());
+        bArrived = bookingRepository.saveAndFlush(bArrived);
         var pArr = lifecycleService.requestReschedule(
                 customerActor(customer), bArrived.getId(), EtagSupport.format(bArrived.getVersion()),
                 new BookingDtos.RescheduleBookingRequest(futureStart, futureEnd, "Đổi trước khi thợ đến"));

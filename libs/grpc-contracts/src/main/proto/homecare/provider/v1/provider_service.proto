@@ -14,6 +14,9 @@ service ProviderAllocationService {
   rpc ListBookingTechnicianAvailability (BookingTechnicianAvailabilityRequest) returns (BookingTechnicianAvailabilityResponse);
   rpc AllocateTechnician (AllocateTechnicianRequest) returns (AllocateTechnicianResponse);
   rpc ReassignTechnician (ReassignTechnicianRequest) returns (AllocateTechnicianResponse);
+  rpc CommitBookingAllocation (CommitBookingAllocationRequest) returns (AllocateTechnicianResponse);
+  rpc PromotePlannedAllocation (PromotePlannedAllocationRequest) returns (AllocateTechnicianResponse);
+  rpc ReassignBookingAuto (ReassignBookingAutoRequest) returns (AllocateTechnicianResponse);
   rpc ReleaseBooking (ReleaseBookingRequest) returns (ReleaseBookingResponse);
   rpc GetBookingAllocation (GetBookingAllocationRequest) returns (GetBookingAllocationResponse);
   rpc VerifyOrganizationMembership (VerifyOrganizationMembershipRequest) returns (VerifyOrganizationMembershipResponse);
@@ -95,6 +98,11 @@ message PreviewOfferingAvailabilityResponse {
   string inspection_fee_policy = 9;
   string compatibility_status = 10;
   string compatibility_mode = 11;
+  bool feasible_via_replan = 12;
+  string outcome_status = 13;
+  int32 buffer_prep_minutes = 14;
+  int32 buffer_travel_minutes = 15;
+  int32 buffer_cleanup_minutes = 16;
 }
 
 message GetServiceCategoryRequest {
@@ -123,12 +131,24 @@ message AllocateTechnicianRequest {
   bool strict_provider_match = 8;
   string technician_id = 9;
   string operation_id = 10;
+  string service_area_code = 11;
+  repeated string excluded_technician_ids = 12;
+  string offer_expires_at_iso = 13;
+  bool force_commit = 14;
+  int64 min_assignment_generation = 15;
+}
+
+message PromotePlannedAllocationRequest {
+  string booking_id = 1;
+  int64 expected_generation = 2;
+  string offer_expires_at_iso = 3;
 }
 
 message ReleaseBookingRequest {
   string booking_id = 1;
   string operation_id = 2;
   string reason = 3;
+  int64 max_assignment_generation = 4;
 }
 
 message ReleaseBookingResponse {
@@ -145,6 +165,22 @@ message AllocateTechnicianResponse {
   string technician_profile_id = 6;
   string technician_name = 7;
   string allocation_id = 8;
+  string outcome_status = 9;
+  string assignment_status = 10;
+  int64 assignment_generation = 11;
+  string offer_expires_at_iso = 12;
+  repeated SwappedAllocation swapped_allocations = 13;
+}
+
+message SwappedAllocation {
+  string booking_id = 1;
+  string technician_id = 2;
+  string technician_profile_id = 3;
+  string technician_name = 4;
+  string allocation_id = 5;
+  string assignment_status = 6;
+  int64 assignment_generation = 7;
+  string offer_expires_at_iso = 8;
 }
 
 message VerifyOrganizationMembershipRequest {
@@ -175,6 +211,30 @@ message ReassignTechnicianRequest {
   string reason = 5;
   string service_id = 6;
   string device_type = 7;
+  string service_area_code = 8;
+  string offer_expires_at_iso = 9;
+  bool force_commit = 10;
+}
+
+message CommitBookingAllocationRequest {
+  string booking_id = 1;
+  string technician_id = 2;
+  int64 expected_generation = 3;
+}
+
+message ReassignBookingAutoRequest {
+  string booking_id = 1;
+  string service_id = 2;
+  string device_type = 3;
+  string preferred_start_iso = 4;
+  string preferred_end_iso = 5;
+  string provider_id = 6;
+  string service_area_code = 7;
+  repeated string excluded_technician_ids = 8;
+  string reason = 9;
+  string offer_expires_at_iso = 10;
+  // Generation reserved durably by Booking; retries reuse the same value.
+  int64 target_generation = 11;
 }
 
 message GetBookingAllocationRequest {
@@ -191,6 +251,9 @@ message GetBookingAllocationResponse {
   string allocation_id = 7;
   string operation_id = 8;
   string status = 9;
+  string assignment_status = 10;
+  int64 assignment_generation = 11;
+  string offer_expires_at_iso = 12;
 }
 
 message BookingTechnicianAvailabilityRequest {
@@ -201,6 +264,7 @@ message BookingTechnicianAvailabilityRequest {
   string starts_at_iso = 5;
   string ends_at_iso = 6;
   bool reassign = 7;
+  string service_area_code = 8;
 }
 message BookingTechnicianAvailabilityResponse {
   repeated Candidate candidates = 1;

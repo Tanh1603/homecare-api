@@ -34,11 +34,17 @@ public final class DomainEventContracts {
     public static final String PROVIDER_SCHEDULE_UPDATED = "provider.schedule.updated.v1";
     public static final String PROVIDER_SCHEDULE_REQUEST_CREATED = "provider.schedule.request.created.v1";
     public static final String PROVIDER_SCHEDULE_REQUEST_REVIEWED = "provider.schedule.request.reviewed.v1";
+    public static final String TECHNICIAN_EMERGENCY_LEAVE = "provider.technician.emergency_leave.v1";
     public static final String USER_SUSPENDED = "user.suspended.v1";
 
     // Booking lifecycle events
     public static final String BOOKING_REQUESTED = "booking.requested.v1";
     public static final String BOOKING_ASSIGNED = "booking.assigned.v1";
+    public static final String BOOKING_OFFERED = "booking.offered.v1";
+    public static final String BOOKING_OFFER_COMMITTED = "booking.offer.committed.v1";
+    public static final String BOOKING_OFFER_DECLINED = "booking.offer.declined.v1";
+    public static final String BOOKING_REASSIGNING = "booking.reassignment.searching.v1";
+    public static final String BOOKING_UNFULFILLABLE = "booking.assignment.unfulfillable.v1";
     public static final String BOOKING_REASSIGNED = "booking.reassigned.v1";
     public static final String BOOKING_CANCELLED = "booking.cancelled.v1";
     public static final String BOOKING_COMPLETED = "booking.completed.v1";

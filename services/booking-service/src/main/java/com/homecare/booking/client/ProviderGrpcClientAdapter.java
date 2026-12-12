@@ -10,6 +10,7 @@ import com.homecare.provider.v1.AllocateTechnicianRequest;
 import com.homecare.provider.v1.BookingTechnicianAvailabilityRequest;
 import com.homecare.provider.v1.BookingTechnicianAvailabilityResponse;
 import com.homecare.provider.v1.CheckDeviceCompatibilityRequest;
+import com.homecare.provider.v1.CommitBookingAllocationRequest;
 import com.homecare.provider.v1.PreviewOfferingAvailabilityRequest;
 import com.homecare.provider.v1.PreviewOfferingAvailabilityResponse;
 import com.homecare.provider.v1.AllocateTechnicianResponse;
@@ -20,7 +21,9 @@ import com.homecare.provider.v1.GetServiceCategoryResponse;
 import com.homecare.provider.v1.IsUserMemberOfProviderRequest;
 import com.homecare.provider.v1.IsUserMemberOfProviderResponse;
 import com.homecare.provider.v1.ListProviderNotificationRecipientsRequest;
+import com.homecare.provider.v1.PromotePlannedAllocationRequest;
 import com.homecare.provider.v1.ProviderAllocationServiceGrpc;
+import com.homecare.provider.v1.ReassignBookingAutoRequest;
 import com.homecare.provider.v1.ReassignTechnicianRequest;
 import com.homecare.provider.v1.ReleaseBookingRequest;
 import com.homecare.provider.v1.ReleaseBookingResponse;
@@ -46,6 +49,29 @@ public class ProviderGrpcClientAdapter implements OrganizationMembershipVerifier
     private static final Logger log = LoggerFactory.getLogger(ProviderGrpcClientAdapter.class);
     private static final Metadata.Key<String> WORKLOAD_TOKEN_KEY =
             WorkloadAuthClientInterceptor.WORKLOAD_TOKEN_KEY;
+
+    public record AllocationRequestHints(String serviceAreaCode, Instant offerExpiresAt, long minAssignmentGeneration) {
+        public AllocationRequestHints(String serviceAreaCode, Instant offerExpiresAt) {
+            this(serviceAreaCode, offerExpiresAt, 0L);
+        }
+    }
+
+    private static final ThreadLocal<AllocationRequestHints> ALLOCATION_HINTS = new ThreadLocal<>();
+
+    public static void setAllocationHints(String serviceAreaCode, Instant offerExpiresAt) {
+        setAllocationHints(serviceAreaCode, offerExpiresAt, 0L);
+    }
+
+    public static void setAllocationHints(
+            String serviceAreaCode,
+            Instant offerExpiresAt,
+            long minAssignmentGeneration) {
+        ALLOCATION_HINTS.set(new AllocationRequestHints(serviceAreaCode, offerExpiresAt, minAssignmentGeneration));
+    }
+
+    public static void clearAllocationHints() {
+        ALLOCATION_HINTS.remove();
+    }
 
     @GrpcClient("providerService")
     private ProviderAllocationServiceGrpc.ProviderAllocationServiceBlockingStub providerStub;
@@ -122,7 +148,20 @@ public class ProviderGrpcClientAdapter implements OrganizationMembershipVerifier
             long inspectionFee,
             String inspectionFeePolicy,
             String compatibilityStatus,
-            String compatibilityMode) {
+            String compatibilityMode,
+            boolean feasibleViaReplan,
+            String outcomeStatus,
+            int bufferPrepMinutes,
+            int bufferTravelMinutes,
+            int bufferCleanupMinutes) {
+        public AvailabilityPreviewResult(
+                String status, List<String> reasonCodes, List<String> messages, List<String> missingSpecKeys,
+                int estimatedDurationMinutes, String priceType, long basePrice, long inspectionFee,
+                String inspectionFeePolicy, String compatibilityStatus, String compatibilityMode) {
+            this(status, reasonCodes, messages, missingSpecKeys, estimatedDurationMinutes, priceType,
+                    basePrice, inspectionFee, inspectionFeePolicy, compatibilityStatus, compatibilityMode,
+                    false, "AVAILABLE".equals(status) ? "FEASIBLE" : "INFEASIBLE", 10, 15, 5);
+        }
     }
 
     public AvailabilityPreviewResult previewOfferingAvailability(
@@ -164,7 +203,14 @@ public class ProviderGrpcClientAdapter implements OrganizationMembershipVerifier
                 response.getInspectionFee(),
                 response.getInspectionFeePolicy(),
                 response.getCompatibilityStatus(),
-                response.getCompatibilityMode());
+                response.getCompatibilityMode(),
+                response.getFeasibleViaReplan(),
+                response.getOutcomeStatus().isBlank()
+                        ? ("AVAILABLE".equals(response.getStatus()) ? "FEASIBLE" : "INFEASIBLE")
+                        : response.getOutcomeStatus(),
+                response.getBufferPrepMinutes(),
+                response.getBufferTravelMinutes(),
+                response.getBufferCleanupMinutes());
     }
 
     public GetServiceCategoryResponse getServiceCategory(String code) {
@@ -212,6 +258,52 @@ public class ProviderGrpcClientAdapter implements OrganizationMembershipVerifier
             Instant preferredEnd,
             UUID providerId,
             boolean strictProviderMatch) {
+        AllocationRequestHints hints = ALLOCATION_HINTS.get();
+        ALLOCATION_HINTS.remove();
+        return allocateTechnician(operationId, intentId, bookingId, serviceId, deviceType,
+                preferredStart, preferredEnd, providerId, strictProviderMatch,
+                hints != null ? hints.serviceAreaCode() : null,
+                java.util.Set.of(),
+                hints != null ? hints.offerExpiresAt() : null,
+                false,
+                hints != null ? hints.minAssignmentGeneration() : 0L);
+    }
+
+    public AllocateTechnicianResponse allocateTechnician(
+            UUID operationId,
+            String intentId,
+            UUID bookingId,
+            UUID serviceId,
+            String deviceType,
+            Instant preferredStart,
+            Instant preferredEnd,
+            UUID providerId,
+            boolean strictProviderMatch,
+            String serviceAreaCode,
+            java.util.Set<UUID> excludedTechnicianIds,
+            Instant offerExpiresAt,
+            boolean forceCommit) {
+        return allocateTechnician(
+                operationId, intentId, bookingId, serviceId, deviceType,
+                preferredStart, preferredEnd, providerId, strictProviderMatch,
+                serviceAreaCode, excludedTechnicianIds, offerExpiresAt, forceCommit, 0L);
+    }
+
+    public AllocateTechnicianResponse allocateTechnician(
+            UUID operationId,
+            String intentId,
+            UUID bookingId,
+            UUID serviceId,
+            String deviceType,
+            Instant preferredStart,
+            Instant preferredEnd,
+            UUID providerId,
+            boolean strictProviderMatch,
+            String serviceAreaCode,
+            java.util.Set<UUID> excludedTechnicianIds,
+            Instant offerExpiresAt,
+            boolean forceCommit,
+            long minAssignmentGeneration) {
         AllocateTechnicianRequest.Builder builder = AllocateTechnicianRequest.newBuilder()
                 .setIntentId(intentId)
                 .setBookingId(bookingId.toString())
@@ -219,16 +311,94 @@ public class ProviderGrpcClientAdapter implements OrganizationMembershipVerifier
                 .setDeviceType(deviceType == null ? "" : deviceType)
                 .setPreferredStartIso(preferredStart.toString())
                 .setPreferredEndIso(preferredEnd.toString())
-                .setStrictProviderMatch(strictProviderMatch);
+                .setStrictProviderMatch(strictProviderMatch)
+                .setForceCommit(forceCommit)
+                .setMinAssignmentGeneration(minAssignmentGeneration);
         if (operationId != null) {
             builder.setOperationId(operationId.toString());
         }
         if (providerId != null) {
             builder.setProviderId(providerId.toString());
         }
+        if (serviceAreaCode != null && !serviceAreaCode.isBlank()) {
+            builder.setServiceAreaCode(serviceAreaCode);
+        }
+        if (excludedTechnicianIds != null) {
+            excludedTechnicianIds.forEach(id -> builder.addExcludedTechnicianIds(id.toString()));
+        }
+        if (offerExpiresAt != null) {
+            builder.setOfferExpiresAtIso(offerExpiresAt.toString());
+        }
         return withInternalMetadata(providerStub)
                 .withDeadlineAfter(3, TimeUnit.SECONDS)
                 .allocateTechnician(builder.build());
+    }
+
+    public AllocateTechnicianResponse commitBookingAllocation(
+            UUID bookingId,
+            UUID technicianId,
+            long expectedGeneration) {
+        CommitBookingAllocationRequest.Builder builder = CommitBookingAllocationRequest.newBuilder()
+                .setBookingId(bookingId.toString())
+                .setExpectedGeneration(expectedGeneration);
+        if (technicianId != null) {
+            builder.setTechnicianId(technicianId.toString());
+        }
+        return withInternalMetadata(providerStub)
+                .withDeadlineAfter(3, TimeUnit.SECONDS)
+                .commitBookingAllocation(builder.build());
+    }
+
+    public AllocateTechnicianResponse promotePlannedAllocation(
+            UUID bookingId,
+            long expectedGeneration,
+            Instant offerExpiresAt) {
+        PromotePlannedAllocationRequest.Builder builder = PromotePlannedAllocationRequest.newBuilder()
+                .setBookingId(bookingId.toString())
+                .setExpectedGeneration(expectedGeneration);
+        if (offerExpiresAt != null) {
+            builder.setOfferExpiresAtIso(offerExpiresAt.toString());
+        }
+        return withInternalMetadata(providerStub)
+                .withDeadlineAfter(3, TimeUnit.SECONDS)
+                .promotePlannedAllocation(builder.build());
+    }
+
+    public AllocateTechnicianResponse reassignBookingAuto(
+            UUID bookingId,
+            UUID serviceId,
+            String deviceType,
+            Instant preferredStart,
+            Instant preferredEnd,
+            UUID providerId,
+            String serviceAreaCode,
+            java.util.Set<UUID> excludedTechnicianIds,
+            String reason,
+            Instant offerExpiresAt,
+            long targetGeneration) {
+        ReassignBookingAutoRequest.Builder builder = ReassignBookingAutoRequest.newBuilder()
+                .setBookingId(bookingId.toString())
+                .setServiceId(serviceId.toString())
+                .setDeviceType(deviceType != null ? deviceType : "")
+                .setPreferredStartIso(preferredStart.toString())
+                .setPreferredEndIso(preferredEnd.toString())
+                .setReason(reason != null ? reason : "");
+        builder.setTargetGeneration(targetGeneration);
+        if (providerId != null) {
+            builder.setProviderId(providerId.toString());
+        }
+        if (serviceAreaCode != null && !serviceAreaCode.isBlank()) {
+            builder.setServiceAreaCode(serviceAreaCode);
+        }
+        if (excludedTechnicianIds != null) {
+            excludedTechnicianIds.forEach(id -> builder.addExcludedTechnicianIds(id.toString()));
+        }
+        if (offerExpiresAt != null) {
+            builder.setOfferExpiresAtIso(offerExpiresAt.toString());
+        }
+        return withInternalMetadata(providerStub)
+                .withDeadlineAfter(3, TimeUnit.SECONDS)
+                .reassignBookingAuto(builder.build());
     }
 
     @Override
@@ -260,13 +430,19 @@ public class ProviderGrpcClientAdapter implements OrganizationMembershipVerifier
 
     public AllocateTechnicianResponse assignTechnician(UUID operationId, UUID bookingId, UUID serviceId, String deviceType,
             Instant start, Instant end, UUID providerId, UUID technicianId) {
+        return assignTechnician(operationId, bookingId, serviceId, deviceType, start, end, providerId, technicianId, false);
+    }
+
+    public AllocateTechnicianResponse assignTechnician(UUID operationId, UUID bookingId, UUID serviceId, String deviceType,
+            Instant start, Instant end, UUID providerId, UUID technicianId, boolean forceCommit) {
         AllocateTechnicianRequest.Builder builder = AllocateTechnicianRequest.newBuilder()
                 .setOperationId(operationId.toString())
                 .setIntentId("op-" + operationId)
                 .setBookingId(bookingId.toString()).setServiceId(serviceId.toString())
                 .setDeviceType(deviceType == null ? "" : deviceType)
                 .setPreferredStartIso(start.toString()).setPreferredEndIso(end.toString())
-                .setStrictProviderMatch(providerId != null).setTechnicianId(technicianId.toString());
+                .setStrictProviderMatch(providerId != null).setTechnicianId(technicianId.toString())
+                .setForceCommit(forceCommit);
         if (providerId != null) {
             builder.setProviderId(providerId.toString());
         }
@@ -275,8 +451,13 @@ public class ProviderGrpcClientAdapter implements OrganizationMembershipVerifier
     }
 
     public ReleaseBookingResponse releaseBooking(UUID bookingId, UUID operationId, String reason) {
+        return releaseBooking(bookingId, operationId, reason, 0L);
+    }
+
+    public ReleaseBookingResponse releaseBooking(UUID bookingId, UUID operationId, String reason, long maxGeneration) {
         ReleaseBookingRequest.Builder builder = ReleaseBookingRequest.newBuilder()
                 .setBookingId(bookingId.toString())
+                .setMaxAssignmentGeneration(maxGeneration)
                 .setReason(reason == null ? "" : reason);
         if (operationId != null) {
             builder.setOperationId(operationId.toString());
@@ -303,10 +484,23 @@ public class ProviderGrpcClientAdapter implements OrganizationMembershipVerifier
             String reason,
             UUID serviceId,
             String deviceType) {
+        return reassignTechnician(operationId, bookingId, newTechnicianId, providerId, reason, serviceId, deviceType, false);
+    }
+
+    public AllocateTechnicianResponse reassignTechnician(
+            UUID operationId,
+            UUID bookingId,
+            UUID newTechnicianId,
+            UUID providerId,
+            String reason,
+            UUID serviceId,
+            String deviceType,
+            boolean forceCommit) {
         ReassignTechnicianRequest.Builder builder = ReassignTechnicianRequest.newBuilder()
                 .setBookingId(bookingId.toString())
                 .setNewTechnicianId(newTechnicianId.toString())
-                .setReason(reason == null ? "" : reason);
+                .setReason(reason == null ? "" : reason)
+                .setForceCommit(forceCommit);
         if (operationId != null) {
             builder.setOperationId(operationId.toString());
         }
@@ -318,6 +512,16 @@ public class ProviderGrpcClientAdapter implements OrganizationMembershipVerifier
         }
         if (deviceType != null && !deviceType.isBlank()) {
             builder.setDeviceType(deviceType);
+        }
+        AllocationRequestHints hints = ALLOCATION_HINTS.get();
+        ALLOCATION_HINTS.remove();
+        if (hints != null) {
+            if (hints.serviceAreaCode() != null && !hints.serviceAreaCode().isBlank()) {
+                builder.setServiceAreaCode(hints.serviceAreaCode());
+            }
+            if (hints.offerExpiresAt() != null) {
+                builder.setOfferExpiresAtIso(hints.offerExpiresAt().toString());
+            }
         }
         return withInternalMetadata(providerStub)
                 .withDeadlineAfter(3, TimeUnit.SECONDS)

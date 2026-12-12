@@ -96,6 +96,7 @@ public class TechnicianScheduleRequestService {
         }
         validateRequestedTimes(input);
 
+        reconciliationService.lockScheduleMutation();
         technicianRepository.lockById(tech.getId());
         if (requestRepository.existsOverlappingPending(tech.getId(), fromDate, toDate)) {
             throw new DomainException(
@@ -188,6 +189,7 @@ public class TechnicianScheduleRequestService {
             UUID requestId,
             ReviewScheduleChangeRequest input,
             ActorContext actor) {
+        reconciliationService.lockScheduleMutation();
         TechnicianScheduleChangeRequest req = requestRepository.findById(requestId)
                 .orElseThrow(() -> new DomainException(
                         HttpStatus.NOT_FOUND, ERROR_REQUEST_NOT_FOUND, "Không tìm thấy yêu cầu điều chỉnh lịch."));
@@ -222,7 +224,9 @@ public class TechnicianScheduleRequestService {
             String exceptionReason = note != null
                     ? note
                     : (req.getReason() != null ? req.getReason() : "Duyệt yêu cầu từ KTV");
-            // Atomically validates booking conflicts (throws 409 SCHEDULE_ALLOCATION_CONFLICT) & reconciles windows
+            boolean emergencyLeave = Boolean.TRUE.equals(input.emergency())
+                    && req.getRequestType() == ScheduleChangeRequestType.LEAVE;
+            // Atomically validates booking conflicts (throws 409 SCHEDULE_ALLOCATION_CONFLICT unless emergencyLeave) & reconciles windows
             recurringScheduleService.upsertExceptions(
                     tech.getId().toString(),
                     actor,
@@ -231,7 +235,8 @@ public class TechnicianScheduleRequestService {
                             req.getToDate(),
                             exceptionType,
                             exceptionReason,
-                            intervals));
+                            intervals,
+                            emergencyLeave));
             req.setStatus(ScheduleChangeRequestStatus.APPROVED);
         } else {
             req.setStatus(ScheduleChangeRequestStatus.REJECTED);

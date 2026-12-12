@@ -8,6 +8,7 @@ import com.fasterxml.jackson.annotation.JsonAlias;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
+import jakarta.validation.constraints.Size;
 import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.NoArgsConstructor;
@@ -31,7 +32,16 @@ public final class BookingDtos {
             UUID orderId,
             UUID orderLineId,
             String purpose,
-            List<UUID> issueMediaIds) {}
+            List<UUID> issueMediaIds,
+            @Size(max = 128) String clientRequestId) {
+        public CreateBookingRequest(
+                UUID serviceId, UUID deviceId, String deviceType, Instant preferredStart, Instant preferredEnd,
+                String address, String notes, String bookingType, UUID warrantyId, UUID preferredProviderId,
+                UUID serviceAddressId, UUID orderId, UUID orderLineId, String purpose, List<UUID> issueMediaIds) {
+            this(serviceId, deviceId, deviceType, preferredStart, preferredEnd, address, notes, bookingType,
+                    warrantyId, preferredProviderId, serviceAddressId, orderId, orderLineId, purpose, issueMediaIds, null);
+        }
+    }
 
     public record AddressSnapshotResponse(
             UUID addressId,
@@ -52,6 +62,14 @@ public final class BookingDtos {
     }
 
     public record AssignRequest(@NotNull UUID technicianId, String reason) {}
+
+    public record OfferDecisionRequest(Long generation, String reason) {}
+
+    public record FreeRescheduleRequest(
+            @NotNull Instant preferredStart,
+            @NotNull Instant preferredEnd,
+            String reason) {
+    }
 
     public record LinkDeviceRequest(@NotNull UUID deviceId) {
     }
@@ -145,6 +163,13 @@ public final class BookingDtos {
             String notes,
             String status,
             String allocationStatus,
+            String assignmentStatus,
+            long assignmentGeneration,
+            Instant offerExpiresAt,
+            Instant assignmentCommittedAt,
+            boolean technicianCommitted,
+            boolean freeRescheduleAvailable,
+            String reassignmentReason,
             long quotedPrice,
             Long version,
             Instant createdAt,
@@ -189,7 +214,20 @@ public final class BookingDtos {
             long inspectionFee,
             String inspectionFeePolicy,
             String compatibilityStatus,
-            String compatibilityMode) {
+            String compatibilityMode,
+            boolean feasibleViaReplan,
+            String outcomeStatus,
+            int bufferPrepMinutes,
+            int bufferTravelMinutes,
+            int bufferCleanupMinutes) {
+        public AvailabilityPreviewResponse(
+                String status, List<String> reasonCodes, List<String> messages, List<String> missingSpecKeys,
+                int estimatedDurationMinutes, String priceType, long basePrice, long inspectionFee,
+                String inspectionFeePolicy, String compatibilityStatus, String compatibilityMode) {
+            this(status, reasonCodes, messages, missingSpecKeys, estimatedDurationMinutes, priceType,
+                    basePrice, inspectionFee, inspectionFeePolicy, compatibilityStatus, compatibilityMode,
+                    false, "AVAILABLE".equals(status) ? "FEASIBLE" : "INFEASIBLE", 10, 15, 5);
+        }
     }
 
     public record VerifyBookingReviewEligibilityResponse(
