@@ -8,6 +8,7 @@ import com.fasterxml.jackson.annotation.JsonAlias;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
+import jakarta.validation.constraints.Size;
 import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.NoArgsConstructor;
@@ -32,7 +33,7 @@ public final class BookingDtos {
             UUID orderLineId,
             String purpose,
             List<UUID> issueMediaIds,
-            String clientRequestId) {
+            @Size(max = 128) String clientRequestId) {
         public CreateBookingRequest(
                 UUID serviceId, UUID deviceId, String deviceType, Instant preferredStart, Instant preferredEnd,
                 String address, String notes, String bookingType, UUID warrantyId, UUID preferredProviderId,

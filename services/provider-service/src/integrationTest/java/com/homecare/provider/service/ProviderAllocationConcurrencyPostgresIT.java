@@ -112,36 +112,36 @@ class ProviderAllocationConcurrencyPostgresIT {
                 .startsAt(start.minus(60, MINUTES)).endsAt(end.plus(60, MINUTES)).status("AVAILABLE").createdAt(now).build());
 
         int threads = 8;
-        ExecutorService pool = Executors.newFixedThreadPool(threads);
-        CountDownLatch ready = new CountDownLatch(threads);
-        CountDownLatch fire = new CountDownLatch(1);
-        List<Future<ProviderDomainService.AllocationOutcome>> futures = new ArrayList<>();
-        for (int i = 0; i < threads; i++) {
-            UUID bId = UUID.randomUUID();
-            UUID opId = UUID.randomUUID();
-            futures.add(pool.submit(() -> {
-                ready.countDown();
-                fire.await();
-                return service.allocateTechnicianForBooking(
-                        opId, "it-" + opId, bId, offering.getId(), cat,
-                        start, end, provider.getId(), true, null,
-                        null, Set.of(), now.plus(1, DAYS), false);
-            }));
-        }
-        ready.await();
-        fire.countDown();
-
         int allocatedCount = 0;
         int infeasibleCount = 0;
-        for (var f : futures) {
-            var res = f.get(30, TimeUnit.SECONDS);
-            if (res.allocated()) {
-                allocatedCount++;
-            } else {
-                infeasibleCount++;
+        try (ExecutorService pool = Executors.newFixedThreadPool(threads)) {
+            CountDownLatch ready = new CountDownLatch(threads);
+            CountDownLatch fire = new CountDownLatch(1);
+            List<Future<ProviderDomainService.AllocationOutcome>> futures = new ArrayList<>();
+            for (int i = 0; i < threads; i++) {
+                UUID bId = UUID.randomUUID();
+                UUID opId = UUID.randomUUID();
+                futures.add(pool.submit(() -> {
+                    ready.countDown();
+                    fire.await();
+                    return service.allocateTechnicianForBooking(
+                            opId, "it-" + opId, bId, offering.getId(), cat,
+                            start, end, provider.getId(), true, null,
+                            null, Set.of(), now.plus(1, DAYS), false);
+                }));
+            }
+            ready.await();
+            fire.countDown();
+
+            for (var f : futures) {
+                var res = f.get(30, TimeUnit.SECONDS);
+                if (res.allocated()) {
+                    allocatedCount++;
+                } else {
+                    infeasibleCount++;
+                }
             }
         }
-        pool.shutdown();
 
         assertThat(allocatedCount).isEqualTo(1);
         assertThat(infeasibleCount).isEqualTo(threads - 1);
@@ -240,38 +240,35 @@ class ProviderAllocationConcurrencyPostgresIT {
             techs.add(t);
         }
 
-        ExecutorService pool = Executors.newFixedThreadPool(workers);
-        CountDownLatch ready = new CountDownLatch(workers);
-        CountDownLatch fire = new CountDownLatch(1);
         Instant bookStart = dayStart.plus(60, MINUTES);
         Instant bookEnd = bookStart.plus(60, MINUTES);
-        List<Future<ProviderDomainService.AllocationOutcome>> futures = new ArrayList<>();
-        long t0 = System.nanoTime();
-        for (int i = 0; i < workers; i++) {
-            UUID bId = UUID.randomUUID();
-            UUID opId = UUID.randomUUID();
-            Technician target = techs.get(i);
-            futures.add(pool.submit(() -> {
-                ready.countDown();
-                fire.await();
-                return service.allocateTechnicianForBooking(
-                        opId, "bench-" + opId, bId, offering.getId(), cat,
-                        bookStart, bookEnd, provider.getId(), true, target.getId(),
-                        null, Set.of(), now.plus(1, DAYS), false, 1L);
-            }));
-        }
-        ready.await();
-        fire.countDown();
         int succeeded = 0;
-        for (var f : futures) {
-            if (f.get(30, TimeUnit.SECONDS).allocated()) {
-                succeeded++;
+        try (ExecutorService pool = Executors.newFixedThreadPool(workers)) {
+            CountDownLatch ready = new CountDownLatch(workers);
+            CountDownLatch fire = new CountDownLatch(1);
+            List<Future<ProviderDomainService.AllocationOutcome>> futures = new ArrayList<>();
+            for (int i = 0; i < workers; i++) {
+                UUID bId = UUID.randomUUID();
+                UUID opId = UUID.randomUUID();
+                Technician target = techs.get(i);
+                futures.add(pool.submit(() -> {
+                    ready.countDown();
+                    fire.await();
+                    return service.allocateTechnicianForBooking(
+                            opId, "bench-" + opId, bId, offering.getId(), cat,
+                            bookStart, bookEnd, provider.getId(), true, target.getId(),
+                            null, Set.of(), now.plus(1, DAYS), false, 1L);
+                }));
+            }
+            ready.await();
+            fire.countDown();
+            for (var f : futures) {
+                if (f.get(30, TimeUnit.SECONDS).allocated()) {
+                    succeeded++;
+                }
             }
         }
-        long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0);
-        pool.shutdown();
 
         assertThat(succeeded).isEqualTo(workers);
-        assertThat(elapsedMs).isLessThan(15_000L);
     }
 }

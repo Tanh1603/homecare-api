@@ -477,4 +477,95 @@ class BookingOfferLifecycleAndRescheduleTest {
                 .anyMatch(e -> DomainEventContracts.BOOKING_UNFULFILLABLE.equals(e.getEventType())
                         && booking.getId().equals(e.getAggregateId()));
     }
+
+    @Test
+    void providerDispatchStaffAndAdminCannotAcceptTechnicianOffer() {
+        var booking = bookingRepository.saveAndFlush(BookingEntity.builder()
+                .id(UUID.randomUUID()).requesterProfileId("cust-offer-rbac").serviceId(serviceId)
+                .providerId(providerId).deviceType("AC").serviceName("Vệ sinh AC")
+                .preferredStart(Instant.now().plus(4, ChronoUnit.HOURS))
+                .preferredEnd(Instant.now().plus(5, ChronoUnit.HOURS))
+                .address("123 Lê Lợi, Q1").status("ASSIGNED").allocationStatus("ALLOCATED")
+                .assignmentStatus("OFFERED").assignmentGeneration(1L)
+                .offerExpiresAt(Instant.now().plus(15, ChronoUnit.MINUTES))
+                .assignedTechnicianId(tech1Id).assignedTechnicianProfileId("assigned-tech-1")
+                .assignedTechnicianName("KTV 1")
+                .createdAt(Instant.now()).updatedAt(Instant.now()).build());
+
+        ActorContext dispatcher = new ActorContext(
+                "dispatcher-staff-1", AccessMode.ORGANIZATION, providerId,
+                Set.of(RbacConstants.ROLE_ORGANIZATION), Set.of(),
+                Set.of("ORG_STAFF"), Set.of(RbacConstants.PERM_BOOKING_DISPATCH, RbacConstants.PERM_BOOKING_READ));
+        ActorContext globalAdmin = new ActorContext(
+                "admin-1", AccessMode.PERSONAL, null,
+                Set.of(RbacConstants.ROLE_ADMIN), Set.of(), Set.of(), Set.of());
+
+        assertThatThrownBy(() -> service.acceptBookingOffer(
+                dispatcher, booking.getId(), new OfferDecisionRequest(1L, null),
+                EtagSupport.format(booking.getVersion())))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode").isEqualTo("RESOURCE_FORBIDDEN");
+        assertThatThrownBy(() -> service.acceptBookingOffer(
+                globalAdmin, booking.getId(), new OfferDecisionRequest(1L, null),
+                EtagSupport.format(booking.getVersion())))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode").isEqualTo("RESOURCE_FORBIDDEN");
+
+        BookingEntity unchanged = bookingRepository.findById(booking.getId()).orElseThrow();
+        assertThat(unchanged.getAssignmentStatus()).isEqualTo("OFFERED");
+        assertThat(unchanged.getAssignmentCommittedAt()).isNull();
+    }
+
+    @Test
+    void idempotentRetryNormalizesPurposeAndAddressAndRejectsOverlengthClientRequestId() {
+        Instant start = Instant.now().plus(6, ChronoUnit.HOURS);
+        UUID addressId = UUID.randomUUID();
+        String clientReqId = "req-norm-" + UUID.randomUUID();
+
+        when(providerGrpcClient.allocateTechnician(
+                any(), anyString(), any(), eq(serviceId), anyString(), any(), any(), eq(providerId), anyBoolean()))
+                .thenReturn(AllocateTechnicianResponse.newBuilder()
+                        .setAllocated(true)
+                        .setTechnicianId(tech1Id.toString())
+                        .setTechnicianProfileId("tech-norm-1")
+                        .setTechnicianName("KTV Norm")
+                        .setProviderId(providerId.toString())
+                        .setAssignmentStatus("OFFERED")
+                        .setAssignmentGeneration(1L)
+                        .setOfferExpiresAtIso(Instant.now().plus(15, ChronoUnit.MINUTES).toString())
+                        .build());
+
+        BookingResponse first = service.createBooking("cust-norm-1", CreateBookingRequest.builder()
+                .serviceId(serviceId)
+                .deviceType("AC")
+                .preferredStart(start)
+                .serviceAddressId(addressId)
+                .address("123 Lê Lợi, Q1")
+                .purpose(null)
+                .clientRequestId(clientReqId)
+                .build());
+
+        BookingResponse retried = service.createBooking("cust-norm-1", CreateBookingRequest.builder()
+                .serviceId(serviceId)
+                .deviceType("AC")
+                .preferredStart(start)
+                .serviceAddressId(addressId)
+                .address("  123 Lê Lợi, Q1  ")
+                .purpose(" repair ")
+                .clientRequestId(" " + clientReqId + " ")
+                .build());
+        assertThat(retried.id()).isEqualTo(first.id());
+
+        var overlengthReq = CreateBookingRequest.builder()
+                .serviceId(serviceId)
+                .deviceType("AC")
+                .preferredStart(start)
+                .serviceAddressId(addressId)
+                .address("123 Lê Lợi, Q1")
+                .clientRequestId("x".repeat(129))
+                .build();
+        assertThatThrownBy(() -> service.createBooking("cust-norm-1", overlengthReq))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode").isEqualTo("VALIDATION_FAILED");
+    }
 }
