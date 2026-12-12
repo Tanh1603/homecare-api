@@ -191,7 +191,9 @@ public class BookingExecutionService {
                 String targetProfileId,
                 String targetName,
                 boolean needsProviderCall,
-                boolean needsFreshAllocation) {}
+                boolean needsFreshAllocation,
+                UUID previousTechnicianId,
+                boolean previousCommitted) {}
 
         ResumeSnapshot ctx = tx.execute(status -> {
             BookingEntity booking = bookingRepository.lockById(bookingId)
@@ -218,6 +220,7 @@ public class BookingExecutionService {
                     ? request.technicianProfileId()
                     : booking.getAssignedTechnicianProfileId();
             String targetName = hasExplicitTech ? request.technicianName() : booking.getAssignedTechnicianName();
+            boolean previousCommitted = AssignmentStatus.COMMITTED.name().equalsIgnoreCase(booking.getAssignmentStatus());
             return new ResumeSnapshot(
                     booking.getServiceId(),
                     booking.getDeviceType(),
@@ -228,7 +231,9 @@ public class BookingExecutionService {
                     targetProfileId,
                     targetName,
                     needsProviderCall,
-                    needsFreshAllocation);
+                    needsFreshAllocation,
+                    booking.getAssignedTechnicianId(),
+                    previousCommitted);
         });
 
         UUID opId = ctx.needsProviderCall() ? UUID.randomUUID() : null;
@@ -268,7 +273,6 @@ public class BookingExecutionService {
                             booking,
                             resp,
                             opId,
-                            ctx.targetTechId(),
                             ctx.targetProfileId(),
                             ctx.targetName(),
                             true,
@@ -291,8 +295,17 @@ public class BookingExecutionService {
                 return lifecycleService.toBookingResponse(saved);
             });
         } catch (RuntimeException ex) {
-            if (resp != null && resp.getAllocated() && opId != null && ctx.needsFreshAllocation()) {
-                safeReleaseOrphanAllocation(bookingId, opId, "BOOKING_RESUME_CONFLICT");
+            if (resp != null && resp.getAllocated() && opId != null) {
+                compensateSameOrgAllocationFailure(
+                        tx,
+                        bookingId,
+                        opId,
+                        ctx.providerId(),
+                        ctx.serviceId(),
+                        ctx.deviceType(),
+                        ctx.needsFreshAllocation(),
+                        ctx.previousTechnicianId(),
+                        ctx.previousCommitted());
             }
             throw ex;
         }
@@ -321,7 +334,9 @@ public class BookingExecutionService {
                 Instant preferredEnd,
                 UUID providerId,
                 String currentStatus,
-                boolean needsFreshAllocation) {}
+                boolean needsFreshAllocation,
+                UUID previousTechnicianId,
+                boolean previousCommitted) {}
 
         ReassignSnapshot ctx = tx.execute(status -> {
             BookingEntity booking = bookingRepository.lockById(bookingId)
@@ -337,6 +352,7 @@ public class BookingExecutionService {
             }
             boolean needsFreshAllocation = !"ALLOCATED".equalsIgnoreCase(booking.getAllocationStatus())
                     || booking.getActiveAllocationOperationId() == null;
+            boolean previousCommitted = AssignmentStatus.COMMITTED.name().equalsIgnoreCase(booking.getAssignmentStatus());
             return new ReassignSnapshot(
                     booking.getServiceId(),
                     booking.getDeviceType(),
@@ -344,7 +360,9 @@ public class BookingExecutionService {
                     booking.getPreferredEnd(),
                     booking.getProviderId(),
                     booking.getStatus(),
-                    needsFreshAllocation);
+                    needsFreshAllocation,
+                    booking.getAssignedTechnicianId(),
+                    previousCommitted);
         });
 
         boolean forceCommit = BookingStatus.IN_PROGRESS.name().equals(ctx.currentStatus());
@@ -382,7 +400,6 @@ public class BookingExecutionService {
                         booking,
                         resp,
                         opId,
-                        request.technicianId(),
                         request.technicianProfileId(),
                         request.technicianName(),
                         forceCommit,
@@ -394,8 +411,17 @@ public class BookingExecutionService {
                 return lifecycleService.toBookingResponse(saved);
             });
         } catch (RuntimeException ex) {
-            if (resp != null && resp.getAllocated() && ctx.needsFreshAllocation()) {
-                safeReleaseOrphanAllocation(bookingId, opId, "SAME_ORG_REASSIGN_CONFLICT");
+            if (resp != null && resp.getAllocated()) {
+                compensateSameOrgAllocationFailure(
+                        tx,
+                        bookingId,
+                        opId,
+                        ctx.providerId(),
+                        ctx.serviceId(),
+                        ctx.deviceType(),
+                        ctx.needsFreshAllocation(),
+                        ctx.previousTechnicianId(),
+                        ctx.previousCommitted());
             }
             throw ex;
         }
@@ -415,7 +441,9 @@ public class BookingExecutionService {
             boolean forceCommit) {
         ProviderGrpcClientAdapter grpcClient = providerGrpcClientProvider.getIfAvailable();
         if (grpcClient == null || providerId == null || targetTechnicianId == null) {
-            return null;
+            throw new DomainException(
+                    BookingErrorCode.REASSIGNMENT_UNAVAILABLE,
+                    "Provider allocation client, providerId, or target technician is unavailable.");
         }
         AllocateTechnicianResponse resp;
         if (needsFreshAllocation) {
@@ -461,7 +489,12 @@ public class BookingExecutionService {
                             serviceId,
                             deviceType);
         }
-        if (resp != null && !resp.getAllocated()) {
+        if (resp == null) {
+            throw new DomainException(
+                    BookingErrorCode.REASSIGNMENT_UNAVAILABLE,
+                    "Provider service did not return an allocation response.");
+        }
+        if (!resp.getAllocated()) {
             throw new DomainException(
                     CommonErrorCode.CONFLICT,
                     BookingLifecycleService.mapAllocationFailureReason(
@@ -475,48 +508,100 @@ public class BookingExecutionService {
             BookingEntity booking,
             AllocateTechnicianResponse resp,
             UUID opId,
-            UUID fallbackTechnicianId,
             String fallbackProfileId,
             String fallbackName,
             boolean forceCommit,
             Instant now) {
-        if (resp != null && !resp.getTechnicianId().isBlank()) {
-            booking.setAssignedTechnicianId(UUID.fromString(resp.getTechnicianId()));
-            if (!resp.getTechnicianProfileId().isBlank()) {
-                booking.setAssignedTechnicianProfileId(resp.getTechnicianProfileId());
-            }
-            if (!resp.getTechnicianName().isBlank()) {
-                booking.setAssignedTechnicianName(resp.getTechnicianName());
-            }
-            if (opId != null) {
-                booking.setActiveAllocationOperationId(opId);
-            }
-            booking.setAllocationStatus("ALLOCATED");
-            String nextAssignmentStatus = !resp.getAssignmentStatus().isBlank()
-                    ? resp.getAssignmentStatus()
-                    : (forceCommit ? AssignmentStatus.COMMITTED.name() : AssignmentStatus.OFFERED.name());
-            booking.setAssignmentStatus(nextAssignmentStatus);
-            if (resp.getAssignmentGeneration() > 0) {
-                booking.setAssignmentGeneration(resp.getAssignmentGeneration());
-            }
-            boolean committed = AssignmentStatus.COMMITTED.name().equalsIgnoreCase(nextAssignmentStatus);
-            booking.setOfferExpiresAt(committed ? null : parseOptionalInstant(resp.getOfferExpiresAtIso(), booking.getOfferExpiresAt()));
-            booking.setAssignmentCommittedAt(committed ? now : null);
-            return;
+        if (resp == null || !resp.getAllocated() || resp.getTechnicianId().isBlank()) {
+            throw new DomainException(
+                    BookingErrorCode.REASSIGNMENT_UNAVAILABLE,
+                    "Provider allocation response is missing or did not allocate a technician.");
         }
-        booking.setAssignedTechnicianId(fallbackTechnicianId);
-        if (fallbackProfileId != null && !fallbackProfileId.isBlank()) {
+        booking.setAssignedTechnicianId(UUID.fromString(resp.getTechnicianId()));
+        if (!resp.getTechnicianProfileId().isBlank()) {
+            booking.setAssignedTechnicianProfileId(resp.getTechnicianProfileId());
+        } else if (fallbackProfileId != null && !fallbackProfileId.isBlank()) {
             booking.setAssignedTechnicianProfileId(fallbackProfileId.trim());
         }
-        if (fallbackName != null && !fallbackName.isBlank()) {
+        if (!resp.getTechnicianName().isBlank()) {
+            booking.setAssignedTechnicianName(resp.getTechnicianName());
+        } else if (fallbackName != null && !fallbackName.isBlank()) {
             booking.setAssignedTechnicianName(fallbackName.trim());
         }
-        booking.setAllocationStatus("ALLOCATED");
-        if (forceCommit) {
-            booking.setAssignmentStatus(AssignmentStatus.COMMITTED.name());
-            booking.setAssignmentCommittedAt(now);
-            booking.setOfferExpiresAt(null);
+        if (opId != null) {
+            booking.setActiveAllocationOperationId(opId);
         }
+        booking.setAllocationStatus("ALLOCATED");
+        String nextAssignmentStatus = !resp.getAssignmentStatus().isBlank()
+                ? resp.getAssignmentStatus()
+                : (forceCommit ? AssignmentStatus.COMMITTED.name() : AssignmentStatus.OFFERED.name());
+        booking.setAssignmentStatus(nextAssignmentStatus);
+        if (resp.getAssignmentGeneration() > 0) {
+            booking.setAssignmentGeneration(resp.getAssignmentGeneration());
+        }
+        boolean committed = AssignmentStatus.COMMITTED.name().equalsIgnoreCase(nextAssignmentStatus);
+        booking.setOfferExpiresAt(committed ? null : parseOptionalInstant(resp.getOfferExpiresAtIso(), booking.getOfferExpiresAt()));
+        booking.setAssignmentCommittedAt(committed ? now : null);
+    }
+
+    private void compensateSameOrgAllocationFailure(
+            TransactionTemplate tx,
+            UUID bookingId,
+            UUID opId,
+            UUID providerId,
+            UUID serviceId,
+            String deviceType,
+            boolean needsFreshAllocation,
+            UUID previousTechnicianId,
+            boolean previousCommitted) {
+        if (needsFreshAllocation || previousTechnicianId == null) {
+            safeReleaseOrphanAllocation(bookingId, opId, "SAME_ORG_REASSIGN_CONFLICT");
+            return;
+        }
+        BookingEntity latest = bookingRepository.findById(bookingId).orElse(null);
+        if (latest == null
+                || BookingStatus.CANCELLED.name().equals(latest.getStatus())
+                || "UNALLOCATED".equalsIgnoreCase(latest.getAllocationStatus())) {
+            safeReleaseOrphanAllocation(bookingId, opId, "SAME_ORG_REASSIGN_CONFLICT");
+            return;
+        }
+        if (!previousTechnicianId.equals(latest.getAssignedTechnicianId())) {
+            return;
+        }
+        ProviderGrpcClientAdapter grpcClient = providerGrpcClientProvider.getIfAvailable();
+        if (grpcClient == null || providerId == null) {
+            return;
+        }
+        UUID rollbackOpId = UUID.randomUUID();
+        try {
+            AllocateTechnicianResponse rollbackResp = grpcClient.reassignTechnician(
+                    rollbackOpId,
+                    bookingId,
+                    previousTechnicianId,
+                    providerId,
+                    "SAME_ORG_REASSIGN_CONFLICT_ROLLBACK",
+                    serviceId,
+                    deviceType,
+                    previousCommitted);
+            if (rollbackResp != null && rollbackResp.getAllocated()) {
+                tx.executeWithoutResult(status -> bookingRepository.lockById(bookingId).ifPresent(b -> {
+                    if (previousTechnicianId.equals(b.getAssignedTechnicianId())
+                            && "ALLOCATED".equalsIgnoreCase(b.getAllocationStatus())) {
+                        b.setActiveAllocationOperationId(rollbackOpId);
+                        if (rollbackResp.getAssignmentGeneration() > 0) {
+                            b.setAssignmentGeneration(rollbackResp.getAssignmentGeneration());
+                        }
+                        b.setUpdatedAt(Instant.now());
+                        bookingRepository.saveAndFlush(b);
+                    }
+                }));
+                return;
+            }
+        } catch (Exception rollbackEx) {
+            log.warn("Rollback reassignment to previous technician {} failed for booking {}: {}",
+                    previousTechnicianId, bookingId, rollbackEx.getMessage());
+        }
+        safeReleaseOrphanAllocation(bookingId, opId, "SAME_ORG_REASSIGN_CONFLICT_RELEASE");
     }
 
     private void safeReleaseOrphanAllocation(UUID bookingId, UUID opId, String reason) {

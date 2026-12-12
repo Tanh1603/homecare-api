@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -132,6 +133,10 @@ public class BookingLifecycleService {
         String normalizedClientRequestId = request.clientRequestId() != null && !request.clientRequestId().isBlank()
                 ? request.clientRequestId().trim()
                 : null;
+        if (normalizedClientRequestId != null && normalizedClientRequestId.length() > 128) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "clientRequestId must be at most 128 characters.");
+        }
         if (normalizedClientRequestId != null) {
             var existingByClientId = bookingRepository
                     .findByRequesterProfileIdAndClientRequestId(requesterProfileId, normalizedClientRequestId);
@@ -635,10 +640,16 @@ public class BookingLifecycleService {
 
     private String bookingRequestFingerprint(CreateBookingRequest request) {
         try {
+            String normalizedAddress = request.address() == null || request.address().isBlank()
+                    ? null
+                    : request.address().trim();
+            String normalizedPurpose = request.purpose() == null || request.purpose().isBlank()
+                    ? BookingPurpose.REPAIR.name()
+                    : request.purpose().trim().toUpperCase(Locale.ROOT);
             byte[] canonical = objectMapper.writeValueAsBytes(Arrays.asList(
                     request.serviceId(), request.deviceId(), request.deviceType(), request.preferredStart(), request.preferredEnd(),
-                    request.address(), request.notes(), request.bookingType(), request.warrantyId(), request.preferredProviderId(),
-                    request.serviceAddressId(), request.orderId(), request.orderLineId(), request.purpose(),
+                    normalizedAddress, request.notes(), request.bookingType(), request.warrantyId(), request.preferredProviderId(),
+                    request.serviceAddressId(), request.orderId(), request.orderLineId(), normalizedPurpose,
                     normalizeIssueMediaIds(request.issueMediaIds())));
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(canonical));
         } catch (NoSuchAlgorithmException ex) {
@@ -2162,7 +2173,7 @@ public class BookingLifecycleService {
         OfferTarget target = tx.execute(status -> {
             BookingEntity booking = bookingRepository.lockById(bookingId)
                     .orElseThrow(() -> new DomainException(BookingErrorCode.BOOKING_NOT_FOUND));
-            accessPolicy.assertCanAppendWorkUpdate(actor, booking);
+            accessPolicy.assertIsAssignedTechnician(actor, booking);
             EtagSupport.verifyIfMatch(ifMatch, booking.getVersion());
             if (!"ASSIGNED".equals(booking.getStatus())
                     || !Set.of("ALLOCATED", "COMMITTING").contains(booking.getAllocationStatus())) {

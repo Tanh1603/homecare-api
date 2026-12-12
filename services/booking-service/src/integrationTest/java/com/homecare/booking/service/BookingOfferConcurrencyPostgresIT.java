@@ -3,7 +3,6 @@ package com.homecare.booking.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
@@ -14,6 +13,7 @@ import com.homecare.booking.dto.BookingDtos.FreeRescheduleRequest;
 import com.homecare.booking.dto.BookingDtos.OfferDecisionRequest;
 import com.homecare.booking.entity.AssignmentAttemptEntity;
 import com.homecare.booking.entity.BookingEntity;
+import com.homecare.booking.exception.BookingErrorCode;
 import com.homecare.booking.repository.AssignmentAttemptRepository;
 import com.homecare.booking.repository.BookingOutboxEventRepository;
 import com.homecare.booking.repository.BookingRepository;
@@ -106,7 +106,10 @@ class BookingOfferConcurrencyPostgresIT {
                 var expiry = executor.submit(() -> service.handleExpiredOffer(booking.getId(), 1));
                 expiry.get(5, TimeUnit.SECONDS);
                 assertThatThrownBy(() -> service.declineBookingOffer(technician(), booking.getId(),
-                        new OfferDecisionRequest(1L, "busy"), etag)).isInstanceOf(DomainException.class);
+                        new OfferDecisionRequest(1L, "busy"), etag))
+                        .isInstanceOf(DomainException.class)
+                        .extracting("errorCode")
+                        .isEqualTo(BookingErrorCode.BOOKING_INVALID_STATE.name());
             } finally {
                 releaseProvider.countDown();
             }
