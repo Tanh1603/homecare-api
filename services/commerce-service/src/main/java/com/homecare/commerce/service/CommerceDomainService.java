@@ -91,6 +91,8 @@ import com.homecare.provider.v1.VerifyOfferingResponse;
 
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
+import com.homecare.common.idempotency.IdempotencyService;
+import org.springframework.http.HttpStatus;
 import tools.jackson.databind.ObjectMapper;
 import com.homecare.commerce.client.CommerceMediaAdapter;
 import com.homecare.commerce.entity.PartCompatibilityEntity;
@@ -390,6 +392,29 @@ public class CommerceDomainService {
     }
 
     public OrderResponse createOrder(String buyerProfileId, String buyerName, CreateOrderRequest request) {
+        return createOrder(buyerProfileId, buyerName, request, null);
+    }
+
+    private static void verifyReplay(String stored, String fingerprint) {
+        if (!fingerprint.equals(stored)) {
+            throw new IdempotencyService.IdempotencyException(HttpStatus.CONFLICT, "IDEMPOTENCY_KEY_REUSED",
+                    "Idempotency-Key was already used with a different request payload.");
+        }
+    }
+
+    private OrderResponse replayOrder(String buyer, String key, String fingerprint) {
+        return orderRepository.findByBuyerProfileIdAndIdempotencyKey(buyer, key).map(order -> {
+            verifyReplay(order.getRequestFingerprint(), fingerprint);
+            return toOrderResponse(order);
+        }).orElse(null);
+    }
+
+    public OrderResponse createOrder(String buyerProfileId, String buyerName, CreateOrderRequest request, String key) {
+        String fingerprint = key == null ? null : IdempotencyService.sha256Hex(objectMapper.writeValueAsString(request));
+        if (key != null) {
+            OrderResponse replay = replayOrder(buyerProfileId, key, fingerprint);
+            if (replay != null) return replay;
+        }
         if (request.installOfferingId() != null && request.serviceAddressId() == null) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
                     "serviceAddressId is required when installation is selected.");
@@ -439,9 +464,18 @@ public class CommerceDomainService {
 
         final UUID finalInstallProviderId = resolvedInstallProviderId;
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
-        return tx.execute(status -> createOrderInTx(
-                buyerProfileId, buyerName, request, resolvedAddress, resolvedServiceAddress,
-                installationOffering, finalInstallProviderId, canonicalShippingAddress));
+        try {
+            return tx.execute(status -> createOrderInTx(
+                    buyerProfileId, buyerName, request, resolvedAddress, resolvedServiceAddress,
+                    installationOffering, finalInstallProviderId, canonicalShippingAddress, key, fingerprint));
+        } catch (RuntimeException failure) {
+            // A competing checkout may win the unique key or reserve the last unit. Read after rollback.
+            if (key != null) {
+                OrderResponse winner = replayOrder(buyerProfileId, key, fingerprint);
+                if (winner != null) return winner;
+            }
+            throw failure;
+        }
     }
 
     private OrderResponse createOrderInTx(
@@ -452,7 +486,7 @@ public class CommerceDomainService {
             HouseholdAddressClient.ResolvedShippingAddress resolvedServiceAddress,
             VerifyOfferingResponse installationOffering,
             UUID installProviderId,
-            String canonicalShippingAddress) {
+            String canonicalShippingAddress, String checkoutKey, String fingerprint) {
         Set<UUID> merchantIds = new HashSet<>();
         long total = 0L;
         Instant now = Instant.now();
@@ -613,6 +647,8 @@ public class CommerceDomainService {
         }
 
         OrderEntity savedOrder = orderRepository.saveAndFlush(OrderEntity.builder()
+                .idempotencyKey(checkoutKey)
+                .requestFingerprint(fingerprint)
                 .id(orderId)
                 .buyerProfileId(buyerProfileId)
                 .buyerName(buyerName)
@@ -663,7 +699,24 @@ public class CommerceDomainService {
 
     @Transactional
     public PaymentAttemptResponse createPaymentAttempt(String buyerProfileId, UUID orderId, String customReturnUrl) {
-        OrderEntity order = requireOwnedOrder(buyerProfileId, orderId);
+        return createPaymentAttempt(buyerProfileId, orderId, customReturnUrl, null);
+    }
+
+    @Transactional
+    public PaymentAttemptResponse createPaymentAttempt(String buyerProfileId, UUID orderId, String customReturnUrl, String key) {
+        OrderEntity order = orderRepository.lockById(orderId)
+                .orElseThrow(() -> new DomainException(CommerceErrorCode.ORDER_NOT_FOUND));
+        if (!order.getBuyerProfileId().equals(buyerProfileId)) {
+            throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN, "Not the owner of this order.");
+        }
+        String fingerprint = key == null ? null : IdempotencyService.sha256Hex(customReturnUrl == null ? "" : customReturnUrl);
+        if (key != null) {
+            var replay = paymentAttemptRepository.findByBuyerProfileIdAndOrderIdAndIdempotencyKey(buyerProfileId, orderId, key);
+            if (replay.isPresent()) {
+                verifyReplay(replay.get().getRequestFingerprint(), fingerprint);
+                return toPaymentAttemptResponse(replay.get());
+            }
+        }
         if (!OrderStatus.AWAITING_PAYMENT.name().equals(order.getStatus())) {
             throw new DomainException(CommerceErrorCode.ORDER_INVALID_STATE, "Order is already paid.");
         }
@@ -676,6 +729,9 @@ public class CommerceDomainService {
                 txnRef, order.getTotalAmount(), "Thanh toan don hang " + order.getId(), customReturnUrl);
         Instant now = Instant.now();
         PaymentAttemptEntity saved = paymentAttemptRepository.save(PaymentAttemptEntity.builder()
+                .buyerProfileId(buyerProfileId)
+                .idempotencyKey(key)
+                .requestFingerprint(fingerprint)
                 .id(UUID.randomUUID())
                 .orderId(order.getId())
                 .txnRef(txnRef)

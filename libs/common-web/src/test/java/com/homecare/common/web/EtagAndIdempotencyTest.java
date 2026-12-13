@@ -42,6 +42,20 @@ class EtagAndIdempotencyTest {
     }
 
     @Test
+    void cachePressureAndExpiryCannotReplaceRunningOperation() {
+        for (var ttl : java.util.List.of(java.time.Duration.ZERO, java.time.Duration.ofHours(1))) {
+            var cache = new IdempotencyService(ttl, 1);
+            var key = "test-running-operation";
+            cache.execute("actor", "operation", key, "first", () -> {
+                cache.execute("actor", "operation", "other-operation-key", "other", () -> "second");
+                assertThatThrownBy(() -> cache.execute("actor", "operation", key, "changed", () -> "duplicate"))
+                        .hasMessageContaining("different request payload");
+                return "done";
+            });
+        }
+    }
+
+    @Test
     void idempotencyServiceReplaysSamePayloadAndRejectsReusedKeyWithDifferentPayloadOrInvalidKey() {
         IdempotencyService idempotencyService = new IdempotencyService();
 

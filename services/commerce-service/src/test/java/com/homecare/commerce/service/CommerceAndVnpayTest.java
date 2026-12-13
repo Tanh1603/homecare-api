@@ -192,6 +192,45 @@ class CommerceAndVnpayTest {
                 .isEqualTo("HOUSEHOLD_SERVICE_UNAVAILABLE");
     }
 
+    @Autowired com.homecare.common.web.servlet.ServletApiResponseFactory responses;
+
+    private com.homecare.commerce.controller.CommerceController coldController() {
+        return new com.homecare.commerce.controller.CommerceController(service, null, providerOrgClient, null,
+                new com.homecare.common.idempotency.IdempotencyService(), responses);
+    }
+
+    @Test
+    void orderKeySurvivesColdControllerAndRejectsPayloadChange() {
+        var jwt = org.springframework.security.oauth2.jwt.Jwt.withTokenValue("buyer")
+                .header("alg", "none").subject("replay-buyer").build();
+        var http = new org.springframework.mock.web.MockHttpServletRequest();
+        http.setAttribute(com.homecare.common.web.CorrelationIdSupport.REQUEST_ATTRIBUTE, "test-id");
+        String key = UUID.randomUUID().toString();
+        var lines = List.of(new OrderLineRequest(CommerceDataInitializer.PRODUCT_AC_FILTER_ID, 1));
+        var body = new CreateOrderRequest(lines, "100 Test Street");
+        UUID id = coldController().createOrder(jwt, null, key, body, http).getBody().data().id();
+        assertThat(coldController().createOrder(jwt, null, key, body, http).getBody().data().id()).isEqualTo(id);
+        assertThat(reservationRepository.findByOrderId(id)).hasSize(1);
+        assertThatThrownBy(() -> coldController().createOrder(jwt, null, key,
+                new CreateOrderRequest(lines, "200 Test Street"), http))
+                .isInstanceOf(com.homecare.common.idempotency.IdempotencyService.IdempotencyException.class);
+    }
+
+    @Test
+    void paymentKeySurvivesColdControllerAndAllowsNewOperation() {
+        var jwt = org.springframework.security.oauth2.jwt.Jwt.withTokenValue("buyer")
+                .header("alg", "none").subject("payment-replay").build();
+        var http = new org.springframework.mock.web.MockHttpServletRequest();
+        http.setAttribute(com.homecare.common.web.CorrelationIdSupport.REQUEST_ATTRIBUTE, "test-id");
+        String key = UUID.randomUUID().toString();
+        var lines = List.of(new OrderLineRequest(CommerceDataInitializer.PRODUCT_AC_FILTER_ID, 1));
+        var id = service.createOrder(jwt.getSubject(), new CreateOrderRequest(lines, "100 Test Street")).id();
+        var ref = coldController().createPaymentAttempt(jwt, null, id, null, key, http).getBody().data().txnRef();
+        assertThat(coldController().createPaymentAttempt(jwt, null, id, null, key, http).getBody().data().txnRef()).isEqualTo(ref);
+        assertThat(coldController().createPaymentAttempt(jwt, null, id, null, UUID.randomUUID().toString(), http)
+                .getBody().data().txnRef()).isNotEqualTo(ref);
+    }
+
     @Test
     void deliveredEventPreservesTargetDeviceLinkForPartOrders() throws Exception {
         UUID targetDeviceId = UUID.randomUUID();

@@ -79,7 +79,7 @@ public class HouseholdEventConsumer {
                                 deviceEligibility,
                                 blankToNull(stringField(data, "warrantyStartTrigger")),
                                 warrantyMonths,
-                                intField(data, "quantityDelivered"),
+                                data.containsKey("quantityDelivered") ? intField(data, "quantityDelivered") : 1,
                                 listStringField(data, "unitKeys"),
                                 addressFallback);
                     }
@@ -115,7 +115,7 @@ public class HouseholdEventConsumer {
                 case DomainEventContracts.ORDER_REFUND_SUCCEEDED -> domainService.voidProductWarrantyOnReturn(
                         uuidField(data, "orderId"),
                         uuidField(data, "orderLineId"),
-                        intField(data, "quantity"),
+                        data.containsKey("quantity") ? intField(data, "quantity") : 1,
                         listStringField(data, "unitKeys"));
                 default -> log.debug("HouseholdEventConsumer ignored event {}", eventType);
             }

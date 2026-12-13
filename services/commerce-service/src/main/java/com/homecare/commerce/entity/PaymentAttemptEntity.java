@@ -25,6 +25,15 @@ public class PaymentAttemptEntity {
     @Id
     private UUID id;
 
+    @Column(name = "idempotency_key", length = 128)
+    private String idempotencyKey;
+
+    @Column(name = "request_fingerprint", length = 64)
+    private String requestFingerprint;
+
+    @Column(name = "buyer_profile_id")
+    private String buyerProfileId;
+
     @Column(name = "order_id", nullable = false)
     private UUID orderId;
 

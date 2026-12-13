@@ -32,6 +32,38 @@ class DeviceLifecycleIntegrationTest {
     private CareRecordRepository careRecordRepository;
 
     @Test
+    void replayOfNumberedUnitNeverConsumesLegacyWarranty() {
+        UUID line = UUID.randomUUID();
+        UUID order = UUID.randomUUID();
+        String buyer = "refund-" + line;
+        service.autoActivateFromOrderLineDelivered(buyer, "Owner", null, "Shop", order, line, UUID.randomUUID(),
+                "AC", "AC", "Brand", "TYPE", "Model", "REQUIRED", "DELIVERY_DATE",
+                12, 1, List.of(line + ":1"), null);
+        service.autoActivateFromOrderLineDelivered(buyer, "Owner", null, "Shop", order, line, UUID.randomUUID(),
+                "AC", "AC", "Brand", "TYPE", "Model", "NONE", "DELIVERY_DATE",
+                12, 1, List.of(line + ":1"), null);
+        service.voidProductWarrantyOnReturn(order, line, 1, List.of(line + ":1"));
+        service.voidProductWarrantyOnReturn(order, line, 1, List.of(line + ":1"));
+        assertThat(warrantyRepository.findByUnitKey(line + ":1").orElseThrow().getValidityStatus()).isEqualTo("REVOKED");
+        assertThat(warrantyRepository.findByUnitKey(line + ":orderline").orElseThrow().getValidityStatus()).isEqualTo("ACTIVE");
+    }
+
+    @Test
+    void zeroQuantityCannotInventDeliveryOrRevokeAnExistingWarranty() {
+        UUID line = UUID.randomUUID();
+        UUID order = UUID.randomUUID();
+        String buyer = "empty-" + line;
+        assertThat(service.autoActivateFromOrderLineDelivered(buyer, "Owner", null, "Shop", order, line,
+                UUID.randomUUID(), "AC", "AC", "Brand", "TYPE", "Model", "REQUIRED", "DELIVERY_DATE",
+                12, 0, List.of(), null)).isEmpty();
+        service.autoActivateFromOrderLineDelivered(buyer, "Owner", null, "Shop", order, line, UUID.randomUUID(),
+                "AC", "AC", "Brand", "TYPE", "Model", "REQUIRED", "DELIVERY_DATE",
+                12, 1, List.of(line + ":1"), null);
+        service.voidProductWarrantyOnReturn(order, line, 0, List.of());
+        assertThat(warrantyRepository.findByUnitKey(line + ":1").orElseThrow().getValidityStatus()).isEqualTo("ACTIVE");
+    }
+
+    @Test
     void installationReplayIsIdempotentAndPartialQuantityDoesNotDuplicateUnits() {
         String owner = "lifecycle-" + UUID.randomUUID();
         UUID orderLine = UUID.randomUUID();

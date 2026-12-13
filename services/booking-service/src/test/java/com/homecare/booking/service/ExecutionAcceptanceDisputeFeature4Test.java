@@ -681,7 +681,9 @@ class ExecutionAcceptanceDisputeFeature4Test {
         // Outbox relay enriches customer reschedule events asynchronously and publishes them
         RabbitTemplate rabbitMock = mock(RabbitTemplate.class);
         BookingOutboxRelayWorker worker = new BookingOutboxRelayWorker(
-                outboxRepository, rabbitMock, providerGrpcClient, objectMapper);
+                outboxRepository, rabbitMock, providerGrpcClient, objectMapper,
+                mock(com.homecare.booking.repository.BookingPartsUsageRepository.class),
+                mock(com.homecare.booking.repository.WorkUpdateRepository.class));
         worker.relayPendingEvents();
         worker.relayPendingEvents();
 

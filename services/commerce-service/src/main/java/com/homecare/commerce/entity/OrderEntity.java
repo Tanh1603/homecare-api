@@ -26,6 +26,12 @@ public class OrderEntity {
     @Id
     private UUID id;
 
+    @Column(name = "idempotency_key", length = 128)
+    private String idempotencyKey;
+
+    @Column(name = "request_fingerprint", length = 64)
+    private String requestFingerprint;
+
     @Column(name = "buyer_profile_id", nullable = false, length = 255)
     private String buyerProfileId;
 
