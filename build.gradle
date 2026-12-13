@@ -76,10 +76,12 @@ configure(subprojects.findAll { it.path.startsWith(':services:') }) {
 		implementation 'org.springframework.boot:spring-boot-starter-actuator'
         testImplementation("org.springframework.security:spring-security-test")
 		testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
-		integrationTestImplementation 'org.springframework.boot:spring-boot-testcontainers'
-		integrationTestImplementation 'org.testcontainers:testcontainers-junit-jupiter'
-		integrationTestImplementation 'org.testcontainers:testcontainers-postgresql'
-		integrationTestImplementation 'org.testcontainers:testcontainers-rabbitmq'
+		if (project.name != 'gateway-service' && project.name != 'discovery-service') {
+			integrationTestImplementation 'org.springframework.boot:spring-boot-testcontainers'
+			integrationTestImplementation 'org.testcontainers:testcontainers-junit-jupiter'
+			integrationTestImplementation 'org.testcontainers:testcontainers-postgresql'
+			integrationTestImplementation 'org.testcontainers:testcontainers-rabbitmq'
+		}
 	}
 }
 
