@@ -339,7 +339,7 @@ class AllocationPlannerAndBufferTest {
         var areaMiss = service.allocateTechnicianForBooking(
                 UUID.randomUUID(), "op-miss-" + bAreaMiss, bAreaMiss, offering.getId(), catCode,
                 firstStart, firstEnd, provider.getId(), true, null,
-                "Q7", Set.of(), now.plus(1, DAYS), false);
+                "Q7", Set.of(), now.plus(1, DAYS), false, 0L);
         assertThat(areaMiss.allocated()).isFalse();
 
         // 2. First feasible start is 08:25 so the 25m prep and travel fit inside the shift.
@@ -347,14 +347,14 @@ class AllocationPlannerAndBufferTest {
         var beforeShift = service.allocateTechnicianForBooking(
                 UUID.randomUUID(), "op-early-" + bEarly, bEarly, offering.getId(), catCode,
                 shiftStart, shiftStart.plus(60, MINUTES), provider.getId(), true, null,
-                "Q1", Set.of(), now.plus(1, DAYS), false);
+                "Q1", Set.of(), now.plus(1, DAYS), false, 0L);
         assertThat(beforeShift.allocated()).isFalse();
 
         UUID bFirst = UUID.randomUUID();
         var first = service.allocateTechnicianForBooking(
                 UUID.randomUUID(), "op-first-" + bFirst, bFirst, offering.getId(), catCode,
                 firstStart, firstEnd, provider.getId(), true, null,
-                "Q1", Set.of(), now.plus(1, DAYS), false);
+                "Q1", Set.of(), now.plus(1, DAYS), false, 0L);
         assertThat(first.allocated()).isTrue();
         assertThat(first.assignmentStatus()).isEqualTo("PLANNED");
         assertThat(first.offerExpiresAt()).isNull();
@@ -369,7 +369,7 @@ class AllocationPlannerAndBufferTest {
         var tight = service.allocateTechnicianForBooking(
                 UUID.randomUUID(), "op-tight-" + bTight, bTight, offering.getId(), catCode,
                 firstEnd, firstEnd.plus(60, MINUTES), provider.getId(), true, null,
-                "Q1", Set.of(), now.plus(1, DAYS), false);
+                "Q1", Set.of(), now.plus(1, DAYS), false, 0L);
         assertThat(tight.allocated()).isFalse();
 
         // 4. Spanning across 12:00-13:00 BREAK (11:30 - 13:30) -> INFEASIBLE
@@ -377,14 +377,14 @@ class AllocationPlannerAndBufferTest {
         var onBreak = service.allocateTechnicianForBooking(
                 UUID.randomUUID(), "op-brk-" + bBreak, bBreak, offering.getId(), catCode,
                 shiftStart.plus(210, MINUTES), shiftStart.plus(330, MINUTES), provider.getId(), true, null,
-                "Q1", Set.of(), now.plus(1, DAYS), false);
+                "Q1", Set.of(), now.plus(1, DAYS), false, 0L);
         assertThat(onBreak.allocated()).isFalse();
 
         UUID bCleanup = UUID.randomUUID();
         var cleanupDuringBreak = service.allocateTechnicianForBooking(
                 UUID.randomUUID(), "op-cleanup-" + bCleanup, bCleanup, offering.getId(), catCode,
                 shiftStart.plus(180, MINUTES), shiftStart.plus(240, MINUTES), provider.getId(), true, null,
-                "Q1", Set.of(), now.plus(1, DAYS), false);
+                "Q1", Set.of(), now.plus(1, DAYS), false, 0L);
         assertThat(cleanupDuringBreak.allocated()).isFalse();
 
         // 5. After the offer is committed, an unsuccessful reassignment preserves the allocation.
@@ -413,7 +413,7 @@ class AllocationPlannerAndBufferTest {
         var expired = service.allocateTechnicianForBooking(
                 UUID.randomUUID(), "op-expired-" + bExpired, bExpired, offering.getId(), catCode,
                 expiredOfferStart, expiredOfferStart.plus(60, MINUTES), provider.getId(), true, null,
-                "Q1", Set.of(), now.minus(1, MINUTES), false);
+                "Q1", Set.of(), now.minus(1, MINUTES), false, 0L);
         assertThat(expired.allocated()).isTrue();
         assertThat(expired.assignmentStatus()).isEqualTo("PLANNED");
         var expiredPromoted = service.promotePlannedAllocation(bExpired, expired.assignmentGeneration(), now.minus(1, MINUTES));
@@ -431,7 +431,7 @@ class AllocationPlannerAndBufferTest {
         Instant expiresAt = now.plus(1, DAYS);
         var originalOffer = service.allocateTechnicianForBooking(
                 UUID.randomUUID(), "op-original-" + bReassigned, bReassigned, offering.getId(), catCode,
-                reassignStart, reassignEnd, provider.getId(), true, null, "Q1", Set.of(), expiresAt, false);
+                reassignStart, reassignEnd, provider.getId(), true, null, "Q1", Set.of(), expiresAt, false, 0L);
         assertThat(originalOffer.allocated()).isTrue();
         assertThat(originalOffer.technicianId()).isEqualTo(techQ1.getId());
 
@@ -524,7 +524,7 @@ class AllocationPlannerAndBufferTest {
         var plannedOutcome = service.allocateTechnicianForBooking(
                 plannedOpId, "op-" + plannedBookingId, plannedBookingId,
                 elecOffering.getId(), catElec, bookStart, bookEnd,
-                provider.getId(), true, oldTech.getId(), "Q1", Set.of(), now.plus(1, DAYS), false);
+                provider.getId(), true, oldTech.getId(), "Q1", Set.of(), now.plus(1, DAYS), false, 0L);
         assertThat(plannedOutcome.allocated())
                 .withFailMessage("plannedOutcome failed: reason=%s outcome=%s",
                         plannedOutcome.failureReason(), plannedOutcome.outcomeStatus())
@@ -538,7 +538,7 @@ class AllocationPlannerAndBufferTest {
         var outcome = service.allocateTechnicianForBooking(
                 incomingOpId, "op-" + incomingAcBookingId, incomingAcBookingId,
                 acOffering.getId(), catAc, bookStart, bookEnd,
-                provider.getId(), true, null, "Q1", Set.of(), now.plus(1, DAYS), false);
+                provider.getId(), true, null, "Q1", Set.of(), now.plus(1, DAYS), false, 0L);
 
         assertThat(outcome.allocated())
                 .withFailMessage("outcome failed: reason=%s outcome=%s",
@@ -601,7 +601,7 @@ class AllocationPlannerAndBufferTest {
         var elecOutcome = service.allocateTechnicianForBooking(
                 UUID.randomUUID(), "op-" + elecBookingId, elecBookingId,
                 elecOffering.getId(), catElec, bookStart, bookEnd,
-                provider.getId(), true, null, "Q1", Set.of(), null, false);
+                provider.getId(), true, null, "Q1", Set.of(), null, false, 0L);
         assertThat(elecOutcome.allocated()).isTrue();
         assertThat(elecOutcome.technicianId()).isEqualTo(ktvA.getId());
         assertThat(elecOutcome.assignmentStatus()).isEqualTo("PLANNED");
@@ -618,7 +618,7 @@ class AllocationPlannerAndBufferTest {
         var acOutcome = service.allocateTechnicianForBooking(
                 UUID.randomUUID(), "op-" + acBookingId, acBookingId,
                 acOffering.getId(), catAc, bookStart, bookEnd,
-                provider.getId(), true, null, "Q1", Set.of(), null, false);
+                provider.getId(), true, null, "Q1", Set.of(), null, false, 0L);
         assertThat(acOutcome.allocated()).isTrue();
         assertThat(acOutcome.technicianId()).isEqualTo(ktvA.getId());
         assertThat(acOutcome.assignmentStatus()).isEqualTo("PLANNED");
@@ -647,7 +647,7 @@ class AllocationPlannerAndBufferTest {
             var legacyOutcome = service.allocateTechnicianForBooking(
                     UUID.randomUUID(), "op-" + legacyBookingId, legacyBookingId,
                     elecOffering.getId(), catElec, legacyStart, legacyStart.plus(60, MINUTES),
-                    provider.getId(), true, null, "Q1", Set.of(), null, false);
+                    provider.getId(), true, null, "Q1", Set.of(), null, false, 0L);
             assertThat(legacyOutcome.allocated()).isTrue();
             assertThat(legacyOutcome.assignmentStatus()).isEqualTo("COMMITTED");
         } finally {

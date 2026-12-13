@@ -90,23 +90,25 @@ class ProviderDomainServiceTest {
         UUID bookingId = UUID.randomUUID();
         String intentId = "intent-" + bookingId;
 
-        AllocationOutcome outcome1 = service.allocateTechnicianForBooking(
+        AllocationOutcome outcome1 = service.allocateTechnicianForBooking(null,
                 intentId,
                 bookingId,
                 ProviderDataInitializer.SERVICE_AC_CLEAN_ID,
                 "AC",
                 start,
-                end);
+                end, null, false, null,
+                null, java.util.Set.of(), null, false, 0L);
         assertThat(outcome1.allocated()).isTrue();
         assertThat(outcome1.technicianId()).isEqualTo(ProviderDataInitializer.DEMO_TECH_ID);
 
-        AllocationOutcome outcome2 = service.allocateTechnicianForBooking(
+        AllocationOutcome outcome2 = service.allocateTechnicianForBooking(null,
                 intentId,
                 bookingId,
                 ProviderDataInitializer.SERVICE_AC_CLEAN_ID,
                 "AC",
                 start,
-                end);
+                end, null, false, null,
+                null, java.util.Set.of(), null, false, 0L);
         assertThat(outcome2.allocationId()).isEqualTo(outcome1.allocationId());
 
         assertThatThrownBy(() -> service.createScheduleWindow(
@@ -125,7 +127,7 @@ class ProviderDomainServiceTest {
 
         // Flow 1: Warranty claim locked to Organization 2 (PROVIDER_2_ID)
         UUID warrantyBookingId = UUID.randomUUID();
-        AllocationOutcome strictOrg2 = service.allocateTechnicianForBooking(
+        AllocationOutcome strictOrg2 = service.allocateTechnicianForBooking(null,
                 "intent-warranty-" + warrantyBookingId,
                 warrantyBookingId,
                 ProviderDataInitializer.SERVICE_AC_CLEAN_ID,
@@ -133,13 +135,14 @@ class ProviderDomainServiceTest {
                 start,
                 end,
                 ProviderDataInitializer.PROVIDER_2_ID,
-                true);
+                true, null,
+                null, java.util.Set.of(), null, false, 0L);
         assertThat(strictOrg2.allocated()).isTrue();
         assertThat(strictOrg2.providerId()).isEqualTo(ProviderDataInitializer.PROVIDER_2_ID);
 
         // If Organization 2's only technician is already allocated in [start, end], strictProviderMatch=true must NOT fallback to Organization 1
         UUID secondWarrantyBookingId = UUID.randomUUID();
-        AllocationOutcome strictBusy = service.allocateTechnicianForBooking(
+        AllocationOutcome strictBusy = service.allocateTechnicianForBooking(null,
                 "intent-warranty-" + secondWarrantyBookingId,
                 secondWarrantyBookingId,
                 ProviderDataInitializer.SERVICE_AC_CLEAN_ID,
@@ -147,14 +150,15 @@ class ProviderDomainServiceTest {
                 start,
                 end,
                 ProviderDataInitializer.PROVIDER_2_ID,
-                true);
+                true, null,
+                null, java.util.Set.of(), null, false, 0L);
         assertThat(strictBusy.allocated()).isFalse();
         assertThat(strictBusy.providerId()).isEqualTo(ProviderDataInitializer.PROVIDER_2_ID);
         assertThat(strictBusy.failureReason()).isEqualTo("NO_AVAILABLE_TECHNICIAN_IN_WARRANTY_ORGANIZATION");
 
         // Flow 2/3: Standard paid booking with preferredProviderId = PROVIDER_2_ID CAN fallback to Organization 1 when Organization 2 is busy
         UUID paidBookingId = UUID.randomUUID();
-        AllocationOutcome fallbackPaid = service.allocateTechnicianForBooking(
+        AllocationOutcome fallbackPaid = service.allocateTechnicianForBooking(null,
                 "intent-paid-" + paidBookingId,
                 paidBookingId,
                 ProviderDataInitializer.SERVICE_AC_CLEAN_ID,
@@ -162,7 +166,8 @@ class ProviderDomainServiceTest {
                 start,
                 end,
                 ProviderDataInitializer.PROVIDER_2_ID,
-                false);
+                false, null,
+                null, java.util.Set.of(), null, false, 0L);
         assertThat(fallbackPaid.allocated()).isTrue();
         assertThat(fallbackPaid.providerId()).isEqualTo(ProviderDataInitializer.PROVIDER_1_ID);
     }

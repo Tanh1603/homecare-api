@@ -300,25 +300,28 @@ class TechnicianCalendarAndPolicyTest {
         assertThat(offlineResp.isOnline()).isFalse();
 
         // Immediate booking must NOT allocate offline technician
-        var immOutcome = providerDomainService.allocateTechnicianForBooking(
+        var immOutcome = providerDomainService.allocateTechnicianForBooking(null,
                 "intent-imm-" + UUID.randomUUID(), UUID.randomUUID(), offering.getId(), "AC",
-                immStart, immEnd, tech.getProviderId(), true);
+                immStart, immEnd, tech.getProviderId(), true, null,
+                null, java.util.Set.of(), null, false, 0L);
         assertThat(immOutcome.allocated()).isFalse();
 
         // Scheduled future booking (>120 min ahead) MUST still allocate offline technician
         UUID futureBookingId = UUID.randomUUID();
-        var futOutcome = providerDomainService.allocateTechnicianForBooking(
+        var futOutcome = providerDomainService.allocateTechnicianForBooking(null,
                 "intent-fut-" + futureBookingId, futureBookingId, offering.getId(), "AC",
-                futStart, futEnd, tech.getProviderId(), true);
+                futStart, futEnd, tech.getProviderId(), true, null,
+                null, java.util.Set.of(), null, false, 0L);
         assertThat(futOutcome.allocated()).isTrue();
         assertThat(futOutcome.technicianId()).isEqualTo(tech.getId());
 
         // Toggling online -> immediate booking succeeds; toggling offline again does NOT cancel assigned bookings
         TechnicianResponse onlineResp = providerDomainService.updateMyOnlineStatus(tech.getProfileId(), true);
         assertThat(onlineResp.isOnline()).isTrue();
-        var immOutcomeOnline = providerDomainService.allocateTechnicianForBooking(
+        var immOutcomeOnline = providerDomainService.allocateTechnicianForBooking(null,
                 "intent-imm-ok-" + UUID.randomUUID(), UUID.randomUUID(), offering.getId(), "AC",
-                immStart, immEnd, tech.getProviderId(), true);
+                immStart, immEnd, tech.getProviderId(), true, null,
+                null, java.util.Set.of(), null, false, 0L);
         assertThat(immOutcomeOnline.allocated()).isTrue();
 
         providerDomainService.updateMyOnlineStatus(tech.getProfileId(), false);
@@ -328,9 +331,10 @@ class TechnicianCalendarAndPolicyTest {
         // AC-13: Online without schedule still cannot allocate
         Instant unscheduledStart = now.plus(48, ChronoUnit.HOURS);
         providerDomainService.updateMyOnlineStatus(tech.getProfileId(), true);
-        var noShiftOutcome = providerDomainService.allocateTechnicianForBooking(
+        var noShiftOutcome = providerDomainService.allocateTechnicianForBooking(null,
                 "intent-noshift-" + UUID.randomUUID(), UUID.randomUUID(), offering.getId(), "AC",
-                unscheduledStart, unscheduledStart.plus(60, ChronoUnit.MINUTES), tech.getProviderId(), true);
+                unscheduledStart, unscheduledStart.plus(60, ChronoUnit.MINUTES), tech.getProviderId(), true, null,
+                null, java.util.Set.of(), null, false, 0L);
         assertThat(noShiftOutcome.allocated()).isFalse();
     }
 
@@ -362,15 +366,17 @@ class TechnicianCalendarAndPolicyTest {
                 .build());
 
         UUID wrongBookingId = UUID.randomUUID();
-        var wrongSpecialty = providerDomainService.allocateTechnicianForBooking(
+        var wrongSpecialty = providerDomainService.allocateTechnicianForBooking(null,
                 "intent-" + wrongBookingId, wrongBookingId, offering.getId(), "WASHER",
-                start, end, tech.getProviderId(), true, tech.getId());
+                start, end, tech.getProviderId(), true, tech.getId(),
+                null, java.util.Set.of(), null, false, 0L);
         assertThat(wrongSpecialty.allocated()).isFalse();
 
         UUID bookingId = UUID.randomUUID();
-        var result = providerDomainService.allocateTechnicianForBooking(
+        var result = providerDomainService.allocateTechnicianForBooking(null,
                 "intent-" + bookingId, bookingId, offering.getId(), "AIR_CONDITIONER",
-                start, end, tech.getProviderId(), true, tech.getId());
+                start, end, tech.getProviderId(), true, tech.getId(),
+                null, java.util.Set.of(), null, false, 0L);
         assertThat(result.allocated()).isTrue();
         assertThat(result.technicianId()).isEqualTo(tech.getId());
     }
@@ -602,7 +608,8 @@ class TechnicianCalendarAndPolicyTest {
         UUID bookingId = UUID.randomUUID();
         var outcome = providerDomainService.allocateTechnicianForBooking(
                 UUID.randomUUID(), "alloc-" + bookingId, bookingId, offering.getId(), "AC",
-                start, end, orgId, true, assignedTech.getId());
+                start, end, orgId, true, assignedTech.getId(),
+                null, java.util.Set.of(), null, false, 0L);
         assertThat(outcome.allocated()).isTrue();
 
         var candidates = providerDomainService.listBookingTechnicianAvailability(
@@ -648,7 +655,8 @@ class TechnicianCalendarAndPolicyTest {
         UUID bookingId = UUID.randomUUID();
         var alloc = providerDomainService.allocateTechnicianForBooking(
                 UUID.randomUUID(), "op-emg-" + bookingId, bookingId,
-                offering.getId(), "AC", start, end, tech.getProviderId(), true, tech.getId());
+                offering.getId(), "AC", start, end, tech.getProviderId(), true, tech.getId(),
+                null, java.util.Set.of(), null, false, 0L);
         assertThat(alloc.allocated()).isTrue();
 
         if ("PLANNED".equals(alloc.assignmentStatus())) {

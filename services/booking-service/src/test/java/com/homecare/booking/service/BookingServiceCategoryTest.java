@@ -74,7 +74,7 @@ class BookingServiceCategoryTest {
                         .setDefaultWorkmanshipDays(30)
                         .setWarrantyEligible(true)
                         .build());
-        when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean()))
+        when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean(), org.mockito.ArgumentMatchers.any()))
                 .thenReturn(AllocateTechnicianResponse.newBuilder()
                         .setAllocated(true)
                         .setTechnicianId(techId.toString())
@@ -128,7 +128,7 @@ class BookingServiceCategoryTest {
                         .setWarrantyEligible(true)
                         .setEstimatedDurationMinutes(60)
                         .build());
-        when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean()))
+        when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean(), org.mockito.ArgumentMatchers.any()))
                 .thenReturn(AllocateTechnicianResponse.newBuilder()
                         .setAllocated(true)
                         .setTechnicianId(techId.toString())

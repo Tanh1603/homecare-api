@@ -608,6 +608,8 @@ public class BookingExecutionService {
             UUID previousOperationId,
             boolean previousCommitted,
             UUID claimToken) {
+        var recovery = new SameOrgRecovery(bookingId, opId, providerId, serviceId, deviceType,
+                preferredStart, preferredEnd, targetTechnicianId, previousTechnicianId, previousOperationId);
         BookingEntity latest = bookingRepository.findById(bookingId).orElse(null);
         if (needsFreshAllocation
                 || latest == null
@@ -617,9 +619,7 @@ public class BookingExecutionService {
             boolean released = safeReleaseOrphanAllocation(bookingId, opId, "SAME_ORG_REASSIGN_CONFLICT");
             if (!released && latest != null && !BookingStatus.CANCELLED.name().equals(latest.getStatus())) {
                 enqueueSameOrgRecoveryAttempt(
-                        tx, bookingId, opId, providerId, serviceId, deviceType,
-                        preferredStart, preferredEnd, "ALLOCATE", targetTechnicianId,
-                        previousTechnicianId, previousOperationId, "COMPENSATION_PENDING",
+                        tx, recovery, "ALLOCATE", "COMPENSATION_PENDING",
                         "SAME_ORG_REASSIGN_CONFLICT");
             }
             return;
@@ -631,9 +631,7 @@ public class BookingExecutionService {
         ProviderGrpcClientAdapter grpcClient = providerGrpcClientProvider.getIfAvailable();
         if (grpcClient == null || providerId == null) {
             enqueueSameOrgRecoveryAttempt(
-                    tx, bookingId, opId, providerId, serviceId, deviceType,
-                    preferredStart, preferredEnd, "REASSIGN", targetTechnicianId,
-                    previousTechnicianId, previousOperationId, "RECONCILIATION_PENDING",
+                    tx, recovery, "REASSIGN", "RECONCILIATION_PENDING",
                     "SAME_ORG_REASSIGN_CONFLICT_NO_CLIENT");
             return;
         }
@@ -686,54 +684,44 @@ public class BookingExecutionService {
         }
         // Rollback failed: never release Provider while leaving Booking ALLOCATED; defer to durable reconciliation.
         enqueueSameOrgRecoveryAttempt(
-                tx, bookingId, opId, providerId, serviceId, deviceType,
-                preferredStart, preferredEnd, "REASSIGN", targetTechnicianId,
-                previousTechnicianId, previousOperationId, "RECONCILIATION_PENDING",
+                tx, recovery, "REASSIGN", "RECONCILIATION_PENDING",
                 "SAME_ORG_REASSIGN_ROLLBACK_FAILED");
     }
 
+    private record SameOrgRecovery(
+            UUID bookingId, UUID opId, UUID providerId, UUID serviceId, String deviceType,
+            Instant preferredStart, Instant preferredEnd, UUID targetTechnicianId,
+            UUID previousTechnicianId, UUID previousOperationId) {}
+
     private void enqueueSameOrgRecoveryAttempt(
-            TransactionTemplate tx,
-            UUID bookingId,
-            UUID opId,
-            UUID providerId,
-            UUID serviceId,
-            String deviceType,
-            Instant preferredStart,
-            Instant preferredEnd,
-            String attemptType,
-            UUID targetTechnicianId,
-            UUID previousTechnicianId,
-            UUID previousOperationId,
-            String targetStatus,
-            String reason) {
+            TransactionTemplate tx, SameOrgRecovery recovery, String attemptType, String targetStatus, String reason) {
         AssignmentAttemptRepository attempts = attemptRepositoryProvider != null
                 ? attemptRepositoryProvider.getIfAvailable()
                 : null;
         tx.executeWithoutResult(status -> {
             Instant now = Instant.now();
-            bookingRepository.lockById(bookingId).ifPresent(b -> {
+            bookingRepository.lockById(recovery.bookingId()).ifPresent(b -> {
                 if (!BookingStatus.CANCELLED.name().equals(b.getStatus())
-                        && Objects.equals(previousOperationId, b.getActiveAllocationOperationId())) {
+                        && Objects.equals(recovery.previousOperationId(), b.getActiveAllocationOperationId())) {
                     b.setAllocationStatus(targetStatus);
                     b.setUpdatedAt(now);
                     bookingRepository.saveAndFlush(b);
                 }
             });
-            if (attempts != null && opId != null && !attempts.existsById(opId)) {
+            if (attempts != null && recovery.opId() != null && !attempts.existsById(recovery.opId())) {
                 attempts.saveAndFlush(AssignmentAttemptEntity.builder()
-                        .operationId(opId)
-                        .bookingId(bookingId)
-                        .serviceId(serviceId)
-                        .deviceType(deviceType)
-                        .preferredStart(preferredStart)
-                        .preferredEnd(preferredEnd)
-                        .providerId(providerId)
-                        .strictProviderMatch(providerId != null)
-                        .technicianId(targetTechnicianId)
+                        .operationId(recovery.opId())
+                        .bookingId(recovery.bookingId())
+                        .serviceId(recovery.serviceId())
+                        .deviceType(recovery.deviceType())
+                        .preferredStart(recovery.preferredStart())
+                        .preferredEnd(recovery.preferredEnd())
+                        .providerId(recovery.providerId())
+                        .strictProviderMatch(recovery.providerId() != null)
+                        .technicianId(recovery.targetTechnicianId())
                         .attemptType(attemptType)
-                        .previousTechnicianId(previousTechnicianId)
-                        .previousOperationId(previousOperationId)
+                        .previousTechnicianId(recovery.previousTechnicianId())
+                        .previousOperationId(recovery.previousOperationId())
                         .reason(reason)
                         .status(targetStatus)
                         .claimToken(UUID.randomUUID())

@@ -127,7 +127,7 @@ class ProviderAllocationConcurrencyPostgresIT {
                     return service.allocateTechnicianForBooking(
                             opId, "it-" + opId, bId, offering.getId(), cat,
                             start, end, provider.getId(), true, null,
-                            null, Set.of(), now.plus(1, DAYS), false);
+                            null, Set.of(), now.plus(1, DAYS), false, 0L);
                 }));
             }
             ready.await();

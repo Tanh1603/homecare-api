@@ -1233,13 +1233,7 @@ public class CredentialService {
                         .contentType(media.contentType())
                         .fileSize(media.fileSize());
             } else {
-                CredentialDocumentEntity tpl = plan.resolvedEntityTemplate();
-                builder.mediaId(tpl.getMediaId())
-                        .objectKey(tpl.getObjectKey())
-                        .bucket(tpl.getBucket())
-                        .fileName(tpl.getFileName())
-                        .contentType(tpl.getContentType())
-                        .fileSize(tpl.getFileSize());
+                copyDocumentFields(builder, plan.resolvedEntityTemplate());
             }
             result.add(builder.build());
         }
@@ -1247,15 +1241,19 @@ public class CredentialService {
     }
 
     private static CredentialDocumentEntity cloneDocumentFields(UUID credId, CredentialDocumentEntity src) {
-        return CredentialDocumentEntity.builder()
-                .credentialId(credId)
-                .mediaId(src.getMediaId())
+        var builder = CredentialDocumentEntity.builder().credentialId(credId);
+        copyDocumentFields(builder, src);
+        return builder.build();
+    }
+
+    private static void copyDocumentFields(
+            CredentialDocumentEntity.CredentialDocumentEntityBuilder builder, CredentialDocumentEntity src) {
+        builder.mediaId(src.getMediaId())
                 .objectKey(src.getObjectKey())
                 .bucket(src.getBucket())
                 .fileName(src.getFileName())
                 .contentType(src.getContentType())
-                .fileSize(src.getFileSize())
-                .build();
+                .fileSize(src.getFileSize());
     }
 
     private static String deriveFileName(String preferredName, String objectKey) {

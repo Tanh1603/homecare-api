@@ -72,7 +72,7 @@ class ProviderAvailabilityDurationTest {
                 mock(OrganizationMemberRepository.class), mock(ProviderAccessPolicy.class),
                 mock(PlatformTransactionManager.class), eligibility,
                 mock(OfferingEligibilityReconciliationService.class), mock(PlatformGovernanceService.class),
-                mock(ProviderOutboxEventRepository.class), new ObjectMapper(), scheduleTime,
+                mock(ProviderOutboxEventRepository.class), mock(ProviderOutboxPublisher.class), new ObjectMapper(), scheduleTime,
                 mock(ScheduleExceptionRepository.class), mock(WeeklyScheduleRuleRepository.class),
                 mock(TechnicianScheduleAuditRepository.class), mock(ProviderMediaAdapter.class),
                 mock(ServiceCategoryService.class), mock(ServiceCategoryRepository.class),

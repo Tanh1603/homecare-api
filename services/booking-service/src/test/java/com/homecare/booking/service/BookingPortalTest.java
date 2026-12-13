@@ -104,7 +104,7 @@ class BookingPortalTest {
                 .setName("Service").setCategory("AC").setBasePrice(100).setEstimatedDurationMinutes(60).build());
         Mockito.when(provider.allocateTechnician(ArgumentMatchers.any(), ArgumentMatchers.anyString(), ArgumentMatchers.any(),
                 ArgumentMatchers.any(), ArgumentMatchers.any(), ArgumentMatchers.any(),
-                ArgumentMatchers.any(), ArgumentMatchers.any(), ArgumentMatchers.anyBoolean()))
+                ArgumentMatchers.any(), ArgumentMatchers.any(), ArgumentMatchers.anyBoolean(), org.mockito.ArgumentMatchers.any()))
                 .thenReturn(AllocateTechnicianResponse.newBuilder().setAllocated(true)
                         .setTechnicianId(UUID.randomUUID().toString()).setTechnicianProfileId("fallback-tech")
                         .setTechnicianName("Tech").setProviderId(actual.toString()).build());

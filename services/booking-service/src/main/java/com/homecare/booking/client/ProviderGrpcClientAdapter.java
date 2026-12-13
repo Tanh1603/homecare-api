@@ -56,23 +56,6 @@ public class ProviderGrpcClientAdapter implements OrganizationMembershipVerifier
         }
     }
 
-    private static final ThreadLocal<AllocationRequestHints> ALLOCATION_HINTS = new ThreadLocal<>();
-
-    public static void setAllocationHints(String serviceAreaCode, Instant offerExpiresAt) {
-        setAllocationHints(serviceAreaCode, offerExpiresAt, 0L);
-    }
-
-    public static void setAllocationHints(
-            String serviceAreaCode,
-            Instant offerExpiresAt,
-            long minAssignmentGeneration) {
-        ALLOCATION_HINTS.set(new AllocationRequestHints(serviceAreaCode, offerExpiresAt, minAssignmentGeneration));
-    }
-
-    public static void clearAllocationHints() {
-        ALLOCATION_HINTS.remove();
-    }
-
     @GrpcClient("providerService")
     private ProviderAllocationServiceGrpc.ProviderAllocationServiceBlockingStub providerStub;
 
@@ -225,51 +208,6 @@ public class ProviderGrpcClientAdapter implements OrganizationMembershipVerifier
     }
 
     public AllocateTechnicianResponse allocateTechnician(
-            String intentId,
-            UUID bookingId,
-            UUID serviceId,
-            String deviceType,
-            Instant preferredStart,
-            Instant preferredEnd) {
-        return allocateTechnician(
-                intentId, bookingId, serviceId, deviceType, preferredStart, preferredEnd, null, false);
-    }
-
-    public AllocateTechnicianResponse allocateTechnician(
-            String intentId,
-            UUID bookingId,
-            UUID serviceId,
-            String deviceType,
-            Instant preferredStart,
-            Instant preferredEnd,
-            UUID providerId,
-            boolean strictProviderMatch) {
-        return allocateTechnician(null, intentId, bookingId, serviceId, deviceType,
-                preferredStart, preferredEnd, providerId, strictProviderMatch);
-    }
-
-    public AllocateTechnicianResponse allocateTechnician(
-            UUID operationId,
-            String intentId,
-            UUID bookingId,
-            UUID serviceId,
-            String deviceType,
-            Instant preferredStart,
-            Instant preferredEnd,
-            UUID providerId,
-            boolean strictProviderMatch) {
-        AllocationRequestHints hints = ALLOCATION_HINTS.get();
-        ALLOCATION_HINTS.remove();
-        return allocateTechnician(operationId, intentId, bookingId, serviceId, deviceType,
-                preferredStart, preferredEnd, providerId, strictProviderMatch,
-                hints != null ? hints.serviceAreaCode() : null,
-                java.util.Set.of(),
-                hints != null ? hints.offerExpiresAt() : null,
-                false,
-                hints != null ? hints.minAssignmentGeneration() : 0L);
-    }
-
-    public AllocateTechnicianResponse allocateTechnician(
             UUID operationId,
             String intentId,
             UUID bookingId,
@@ -279,14 +217,14 @@ public class ProviderGrpcClientAdapter implements OrganizationMembershipVerifier
             Instant preferredEnd,
             UUID providerId,
             boolean strictProviderMatch,
-            String serviceAreaCode,
-            java.util.Set<UUID> excludedTechnicianIds,
-            Instant offerExpiresAt,
-            boolean forceCommit) {
-        return allocateTechnician(
-                operationId, intentId, bookingId, serviceId, deviceType,
+            AllocationRequestHints hints) {
+        return allocateTechnician(operationId, intentId, bookingId, serviceId, deviceType,
                 preferredStart, preferredEnd, providerId, strictProviderMatch,
-                serviceAreaCode, excludedTechnicianIds, offerExpiresAt, forceCommit, 0L);
+                hints != null ? hints.serviceAreaCode() : null,
+                java.util.Set.of(),
+                hints != null ? hints.offerExpiresAt() : null,
+                false,
+                hints != null ? hints.minAssignmentGeneration() : 0L);
     }
 
     public AllocateTechnicianResponse allocateTechnician(
@@ -512,16 +450,6 @@ public class ProviderGrpcClientAdapter implements OrganizationMembershipVerifier
         }
         if (deviceType != null && !deviceType.isBlank()) {
             builder.setDeviceType(deviceType);
-        }
-        AllocationRequestHints hints = ALLOCATION_HINTS.get();
-        ALLOCATION_HINTS.remove();
-        if (hints != null) {
-            if (hints.serviceAreaCode() != null && !hints.serviceAreaCode().isBlank()) {
-                builder.setServiceAreaCode(hints.serviceAreaCode());
-            }
-            if (hints.offerExpiresAt() != null) {
-                builder.setOfferExpiresAtIso(hints.offerExpiresAt().toString());
-            }
         }
         return withInternalMetadata(providerStub)
                 .withDeadlineAfter(3, TimeUnit.SECONDS)

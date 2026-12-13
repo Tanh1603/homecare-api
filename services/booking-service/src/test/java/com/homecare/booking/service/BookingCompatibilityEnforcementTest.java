@@ -146,7 +146,7 @@ class BookingCompatibilityEnforcementTest {
         when(providerGrpcClient.checkDeviceCompatibility(
                 eq(serviceId), eq("AIR_CONDITIONER"), eq("Daikin"), eq("FTC35"), anyString()))
                 .thenReturn(new CompatibilityCheckResult("COMPATIBLE", List.of(), List.of()));
-        when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean()))
+        when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean(), org.mockito.ArgumentMatchers.any()))
                 .thenReturn(AllocateTechnicianResponse.newBuilder()
                         .setAllocated(true)
                         .setTechnicianId(techId.toString())
@@ -452,7 +452,7 @@ class BookingCompatibilityEnforcementTest {
                 eq(serviceId), eq("AIR_CONDITIONER"), eq("Daikin"), eq("FTC35"), anyString()))
                 .thenReturn(new CompatibilityCheckResult("COMPATIBLE", List.of(), List.of()));
         when(providerGrpcClient.allocateTechnician(
-                any(), anyString(), any(), eq(serviceId), anyString(), any(), any(), any(), anyBoolean()))
+                any(), anyString(), any(), eq(serviceId), anyString(), any(), any(), any(), anyBoolean(), org.mockito.ArgumentMatchers.any()))
                 .thenReturn(AllocateTechnicianResponse.newBuilder()
                         .setAllocated(true)
                         .setProviderId(providerId.toString())

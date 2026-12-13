@@ -245,20 +245,13 @@ public class AssignmentCompensationRecoveryWorker {
                 String intentId = freeReschedule
                         ? "free-resched:" + attempt.getBookingId() + ":" + attempt.getOperationId()
                         : "op-" + attempt.getOperationId();
-                try {
-                    if (freeReschedule) {
-                        String areaCsv = snapshot == null
-                                ? null
-                                : joinAreaCodes(snapshot.getProvinceCode(), snapshot.getWardCode());
-                        ProviderGrpcClientAdapter.setAllocationHints(areaCsv, fallbackExpiry, minGeneration);
-                    }
-                    res = providerGrpcClient.allocateTechnician(
-                            attempt.getOperationId(), intentId, attempt.getBookingId(),
-                            attempt.getServiceId(), attempt.getDeviceType(), attempt.getPreferredStart(),
-                            attempt.getPreferredEnd(), attempt.getProviderId(), attempt.isStrictProviderMatch());
-                } finally {
-                    ProviderGrpcClientAdapter.clearAllocationHints();
-                }
+                var hints = freeReschedule ? new ProviderGrpcClientAdapter.AllocationRequestHints(
+                        snapshot == null ? null : joinAreaCodes(snapshot.getProvinceCode(), snapshot.getWardCode()),
+                        fallbackExpiry, minGeneration) : null;
+                res = providerGrpcClient.allocateTechnician(
+                        attempt.getOperationId(), intentId, attempt.getBookingId(),
+                        attempt.getServiceId(), attempt.getDeviceType(), attempt.getPreferredStart(),
+                        attempt.getPreferredEnd(), attempt.getProviderId(), attempt.isStrictProviderMatch(), hints);
             }
 
             if (res != null && res.getAllocated()) {
