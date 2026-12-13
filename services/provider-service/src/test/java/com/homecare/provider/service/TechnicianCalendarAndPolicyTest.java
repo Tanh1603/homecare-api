@@ -687,6 +687,8 @@ class TechnicianCalendarAndPolicyTest {
                         && e.getPayloadJson().contains(bookingId.toString())
                         && e.getPayloadJson().contains("unavailableWindows")
                         && e.getPayloadJson().contains("affectedBookings")
+                        && e.getPayloadJson().contains("effectiveStartsAt")
+                        && e.getPayloadJson().contains("effectiveEndsAt")
                         && e.getPayloadJson().contains("\"assignmentGeneration\":1"))
                 .count()).isEqualTo(beforeEvents + 1);
     }

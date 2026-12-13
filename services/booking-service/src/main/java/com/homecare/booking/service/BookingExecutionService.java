@@ -315,7 +315,7 @@ public class BookingExecutionService {
                         ctx.targetTechId(),
                         ctx.previousTechnicianId(),
                         ctx.previousOperationId(),
-                        ctx.previousCommitted());
+                        ctx.previousCommitted(), null);
             }
             throw ex;
         }
@@ -337,17 +337,11 @@ public class BookingExecutionService {
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
         tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
 
-        record ReassignSnapshot(
-                UUID serviceId,
-                String deviceType,
-                Instant preferredStart,
-                Instant preferredEnd,
-                UUID providerId,
-                String currentStatus,
-                boolean needsFreshAllocation,
-                UUID previousTechnicianId,
-                UUID previousOperationId,
-                boolean previousCommitted) {}
+        UUID opId = UUID.randomUUID();
+        UUID token = UUID.randomUUID();
+        AssignmentAttemptRepository attempts = attemptRepositoryProvider.getObject();
+        record ReassignSnapshot(AssignmentAttemptEntity attempt, Long version, String previousAllocation,
+                                boolean needsFreshAllocation, boolean forceCommit, boolean previousCommitted) {}
 
         ReassignSnapshot ctx = tx.execute(status -> {
             BookingEntity booking = bookingRepository.lockById(bookingId)
@@ -364,41 +358,57 @@ public class BookingExecutionService {
             assertNoPendingRecovery(booking);
             boolean needsFreshAllocation = !"ALLOCATED".equalsIgnoreCase(booking.getAllocationStatus())
                     || booking.getActiveAllocationOperationId() == null;
-            boolean previousCommitted = AssignmentStatus.COMMITTED.name().equalsIgnoreCase(booking.getAssignmentStatus());
-            return new ReassignSnapshot(
-                    booking.getServiceId(),
-                    booking.getDeviceType(),
-                    booking.getPreferredStart(),
-                    booking.getPreferredEnd(),
-                    booking.getProviderId(),
-                    booking.getStatus(),
-                    needsFreshAllocation,
-                    booking.getAssignedTechnicianId(),
-                    booking.getActiveAllocationOperationId(),
-                    previousCommitted);
+            if (booking.getProviderId() == null || providerGrpcClientProvider.getIfAvailable() == null) {
+                throw new DomainException(BookingErrorCode.REASSIGNMENT_UNAVAILABLE);
+            }
+            Instant now = Instant.now();
+            Instant start = booking.getPreferredStart() != null ? booking.getPreferredStart() : now;
+            Instant end = booking.getPreferredEnd() != null ? booking.getPreferredEnd() : start.plus(Duration.ofHours(2));
+            String previousAllocation = booking.getAllocationStatus();
+            booking.setAllocationStatus("RECONCILIATION_PENDING");
+            booking.setUpdatedAt(now);
+            bookingRepository.saveAndFlush(booking);
+            var attempt = attempts.saveAndFlush(AssignmentAttemptEntity.builder()
+                    .operationId(opId).bookingId(bookingId).claimToken(token)
+                    .serviceId(booking.getServiceId()).deviceType(booking.getDeviceType())
+                    .preferredStart(start).preferredEnd(end).providerId(booking.getProviderId())
+                    .strictProviderMatch(true).technicianId(request.technicianId())
+                    .previousTechnicianId(booking.getAssignedTechnicianId())
+                    .previousOperationId(booking.getActiveAllocationOperationId())
+                    .attemptType("REASSIGN").reason(reason).status("RECONCILIATION_PENDING")
+                    .leaseUntil(now.plusSeconds(15)).createdAt(now).updatedAt(now).build());
+            return new ReassignSnapshot(attempt, booking.getVersion(), previousAllocation, needsFreshAllocation,
+                    BookingStatus.IN_PROGRESS.name().equals(booking.getStatus()),
+                    AssignmentStatus.COMMITTED.name().equalsIgnoreCase(booking.getAssignmentStatus()));
         });
 
-        boolean forceCommit = BookingStatus.IN_PROGRESS.name().equals(ctx.currentStatus());
-        UUID opId = UUID.randomUUID();
-        AllocateTechnicianResponse resp = executeSameOrgAllocationCall(
-                opId,
-                bookingId,
-                ctx.serviceId(),
-                ctx.deviceType(),
-                ctx.preferredStart(),
-                ctx.preferredEnd(),
-                ctx.providerId(),
-                request.technicianId(),
-                ctx.needsFreshAllocation(),
-                reason,
-                forceCommit);
+        var attempt = ctx.attempt();
+        AllocateTechnicianResponse resp;
+        try {
+            resp = executeSameOrgAllocationCall(opId, bookingId, attempt.getServiceId(), attempt.getDeviceType(),
+                    attempt.getPreferredStart(), attempt.getPreferredEnd(), attempt.getProviderId(),
+                    request.technicianId(), ctx.needsFreshAllocation(), reason, ctx.forceCommit());
+        } catch (DomainException ex) {
+            // Only a definitive rejection can release the claim. Lost replies need snapshot recovery.
+            if (CommonErrorCode.CONFLICT.name().equals(ex.errorCode())) {
+                tx.executeWithoutResult(status -> bookingRepository.lockById(bookingId).ifPresent(booking -> {
+                    if ("RECONCILIATION_PENDING".equals(booking.getAllocationStatus())
+                            && attempts.transitionWithFence(opId, token, "RECONCILIATION_PENDING",
+                                    "FAILED", ex.errorCode(), Instant.now()) == 1) {
+                        booking.setAllocationStatus(ctx.previousAllocation());
+                        bookingRepository.save(booking);
+                    }
+                }));
+            }
+            throw ex;
+        }
 
         try {
             return tx.execute(status -> {
                 BookingEntity booking = bookingRepository.lockById(bookingId)
                         .orElseThrow(() -> new DomainException(BookingErrorCode.BOOKING_NOT_FOUND));
                 accessPolicy.assertCanAssign(actor, booking);
-                EtagSupport.verifyIfMatch(ifMatch, booking.getVersion());
+                EtagSupport.verifyIfMatch(EtagSupport.format(ctx.version()), booking.getVersion());
                 if (!Set.of(
                         BookingStatus.WAITING_FOR_PARTS.name(),
                         BookingStatus.REVISION_REQUESTED.name(),
@@ -407,6 +417,11 @@ public class BookingExecutionService {
                             "Same-org technician reassignment is only allowed in WAITING_FOR_PARTS, REVISION_REQUESTED, or IN_PROGRESS.");
                 }
                 Instant now = Instant.now();
+                if (!"RECONCILIATION_PENDING".equals(booking.getAllocationStatus())
+                        || attempts.transitionWithFence(opId, token, "RECONCILIATION_PENDING",
+                                "ALLOCATED", null, now) != 1) {
+                    throw new DomainException(CommonErrorCode.CONFLICT);
+                }
                 String previous = booking.getStatus();
                 String oldTechnicianProfileId = booking.getAssignedTechnicianProfileId();
                 applySameOrgAllocationResponse(
@@ -415,7 +430,7 @@ public class BookingExecutionService {
                         opId,
                         request.technicianProfileId(),
                         request.technicianName(),
-                        forceCommit,
+                        ctx.forceCommit(),
                         now);
                 booking.setUpdatedAt(now);
                 BookingEntity saved = bookingRepository.saveAndFlush(booking);
@@ -424,21 +439,30 @@ public class BookingExecutionService {
                 return lifecycleService.toBookingResponse(saved);
             });
         } catch (RuntimeException ex) {
-            if (resp != null && resp.getAllocated()) {
-                compensateSameOrgAllocationFailure(
-                        tx,
-                        bookingId,
-                        opId,
-                        ctx.providerId(),
-                        ctx.serviceId(),
-                        ctx.deviceType(),
-                        ctx.preferredStart(),
-                        ctx.preferredEnd(),
-                        ctx.needsFreshAllocation(),
-                        request.technicianId(),
-                        ctx.previousTechnicianId(),
-                        ctx.previousOperationId(),
-                        ctx.previousCommitted());
+            // Fence late replies against a worker that already reclaimed the operation.
+            boolean rollback = Boolean.TRUE.equals(tx.execute(status -> {
+                var booking = bookingRepository.lockById(bookingId).orElseThrow();
+                Instant now = Instant.now();
+                if (ctx.needsFreshAllocation() || attempt.getPreviousTechnicianId() == null) {
+                    if (attempts.transitionWithFence(opId, token, "RECONCILIATION_PENDING",
+                            "COMPENSATION_PENDING", "TX2_CONFLICT", now) == 1
+                            && "RECONCILIATION_PENDING".equals(booking.getAllocationStatus())) {
+                        booking.setAllocationStatus("COMPENSATION_PENDING");
+                        bookingRepository.save(booking);
+                    }
+                    return false;
+                }
+                return attempts.transitionKeepingLease(opId, token, "RECONCILIATION_PENDING",
+                        "RECONCILIATION_PENDING", now.plusSeconds(15), "TX2_CONFLICT", now) == 1;
+            }));
+            if (rollback) {
+                compensateSameOrgAllocationFailure(tx, bookingId, opId, attempt.getProviderId(),
+                        attempt.getServiceId(), attempt.getDeviceType(), attempt.getPreferredStart(),
+                        attempt.getPreferredEnd(), false, request.technicianId(),
+                        attempt.getPreviousTechnicianId(), attempt.getPreviousOperationId(), ctx.previousCommitted(), token);
+                // If rollback failed, let recovery inspect Provider immediately.
+                tx.executeWithoutResult(status -> attempts.transitionWithFence(opId, token,
+                        "RECONCILIATION_PENDING", "RECONCILIATION_PENDING", "TX2_CONFLICT", Instant.now()));
             }
             throw ex;
         }
@@ -582,7 +606,8 @@ public class BookingExecutionService {
             UUID targetTechnicianId,
             UUID previousTechnicianId,
             UUID previousOperationId,
-            boolean previousCommitted) {
+            boolean previousCommitted,
+            UUID claimToken) {
         BookingEntity latest = bookingRepository.findById(bookingId).orElse(null);
         if (needsFreshAllocation
                 || latest == null
@@ -628,8 +653,13 @@ public class BookingExecutionService {
                     if (previousTechnicianId.equals(b.getAssignedTechnicianId())
                             && Objects.equals(previousOperationId, b.getActiveAllocationOperationId())
                             && rollbackResp.getAssignmentGeneration() >= b.getAssignmentGeneration()
-                            && "ALLOCATED".equalsIgnoreCase(b.getAllocationStatus())) {
+                            && (claimToken == null ? "ALLOCATED" : "RECONCILIATION_PENDING").equals(b.getAllocationStatus())) {
                         Instant syncNow = Instant.now();
+                        if (claimToken != null && attemptRepositoryProvider.getObject().transitionWithFence(
+                                opId, claimToken, "RECONCILIATION_PENDING", "FAILED", "ROLLED_BACK", syncNow) != 1) {
+                            return;
+                        }
+                        b.setAllocationStatus("ALLOCATED");
                         b.setActiveAllocationOperationId(rollbackOpId);
                         if (!rollbackResp.getAssignmentStatus().isBlank()) {
                             b.setAssignmentStatus(rollbackResp.getAssignmentStatus());

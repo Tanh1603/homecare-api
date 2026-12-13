@@ -708,6 +708,33 @@ class BookingOfferLifecycleAndRescheduleTest {
         assertThat(recovered.getAssignmentCommittedAt()).isNull();
     }
 
+    @Autowired ProviderGovernanceConsumer governance;
+
+    @Test
+    void emergencyOnlyInPreparationBufferReassignsCommittedJobOnce() throws Exception {
+        Instant start = Instant.now().plus(6, ChronoUnit.HOURS);
+        var job = bookingRepository.saveAndFlush(BookingEntity.builder()
+                .id(UUID.randomUUID()).requesterProfileId("buffer").serviceId(serviceId)
+                .providerId(providerId).deviceType("AC").serviceName("AC")
+                .preferredStart(start).preferredEnd(start.plusSeconds(3600))
+                .address("Test").status("ASSIGNED").allocationStatus("ALLOCATED")
+                .assignmentStatus("COMMITTED").assignmentGeneration(1L)
+                .assignedTechnicianId(tech1Id).assignedTechnicianProfileId("tech-buffer")
+                .createdAt(Instant.now()).updatedAt(Instant.now()).build());
+        String event = """
+                {"eventType":"%s","data":{"technicianId":"%s",
+                "unavailableWindows":[{"startsAt":"%s","endsAt":"%s"}],
+                "affectedBookings":[{"bookingId":"%s","assignmentGeneration":1,
+                "effectiveStartsAt":"%s","effectiveEndsAt":"%s"}]}}
+                """.formatted(DomainEventContracts.TECHNICIAN_EMERGENCY_LEAVE, tech1Id,
+                start.minusSeconds(600), start.minusSeconds(120), job.getId(), start.minusSeconds(900), start.plusSeconds(3600));
+        governance.onGovernanceEvent(event);
+        governance.onGovernanceEvent(event);
+        var saved = bookingRepository.findById(job.getId()).orElseThrow();
+        assertThat(saved.getAssignmentGeneration()).isEqualTo(2L);
+        assertThat(saved.getAssignmentStatus()).isEqualTo("REASSIGNING");
+    }
+
     @Test
     void staleEmergencyLeaveEventSkippedWhenRescheduledOutOfWindowOrGenerationMoved() {
         Instant dec15Start = Instant.parse("2026-12-15T02:00:00Z");
