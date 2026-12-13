@@ -40,9 +40,6 @@ public class ProviderScheduleProperties {
     @Min(0)
     private int freezeBeforeStartMinutes = 120;
 
-    @Min(0)
-    private int reassignCutoffMinutes = 30;
-
     @Min(100)
     private long solverTimeoutMillis = 1500L;
 
