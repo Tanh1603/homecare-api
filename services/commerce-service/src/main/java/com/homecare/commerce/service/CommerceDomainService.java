@@ -193,8 +193,13 @@ public class CommerceDomainService {
                 .collect(Collectors.groupingBy(OrderLineEntity::getOrderId));
         var attemptsByOrder = paymentAttemptRepository.findByOrderIdInOrderByCreatedAtDesc(orderIds).stream()
                 .collect(Collectors.groupingBy(PaymentAttemptEntity::getOrderId));
+        var installationIds = content.stream().filter(o -> o.getInstallOfferingId() != null)
+                .map(OrderEntity::getId).toList();
+        Map<UUID, OrderComponentSnapshotEntity> installations = installationIds.isEmpty() ? Map.of()
+                : componentSnapshotRepository.findByOrderIdInAndComponentType(installationIds, "INSTALLATION").stream()
+                        .collect(Collectors.toMap(OrderComponentSnapshotEntity::getOrderId, s -> s, (first, other) -> first));
         var items = content.stream()
-                .map(o -> toOrderResponse(o,
+                .map(o -> toOrderResponse(o, installations.get(o.getId()),
                         linesByOrder.getOrDefault(o.getId(), List.of()),
                         attemptsByOrder.getOrDefault(o.getId(), List.of())))
                 .toList();
@@ -2247,14 +2252,19 @@ public class CommerceDomainService {
     }
 
     private OrderResponse toOrderResponse(OrderEntity o) {
+        OrderComponentSnapshotEntity installSnap = o.getInstallOfferingId() == null ? null
+                : componentSnapshotRepository.findByOrderId(o.getId()).stream()
+                        .filter(s -> "INSTALLATION".equals(s.getComponentType()))
+                        .findFirst()
+                        .orElse(null);
         return toOrderResponse(
-                o,
+                o, installSnap,
                 orderLineRepository.findByOrderId(o.getId()),
                 paymentAttemptRepository.findByOrderIdOrderByCreatedAtDesc(o.getId()));
     }
 
     private OrderResponse toOrderResponse(
-            OrderEntity o,
+            OrderEntity o, OrderComponentSnapshotEntity installSnap,
             List<OrderLineEntity> orderLines,
             List<PaymentAttemptEntity> paymentAttempts) {
         List<OrderLineResponse> lines = orderLines
@@ -2278,11 +2288,6 @@ public class CommerceDomainService {
                 .stream()
                 .map(this::toPaymentAttemptResponse)
                 .toList();
-        OrderComponentSnapshotEntity installSnap = o.getInstallOfferingId() == null ? null
-                : componentSnapshotRepository.findByOrderId(o.getId()).stream()
-                        .filter(s -> "INSTALLATION".equals(s.getComponentType()))
-                        .findFirst()
-                        .orElse(null);
         return OrderResponse.builder()
                 .id(o.getId())
                 .buyerProfileId(o.getBuyerProfileId())
