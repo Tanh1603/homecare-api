@@ -43,6 +43,24 @@ import tools.jackson.databind.ObjectMapper;
 @SpringBootTest
 @ActiveProfiles("test")
 class ProviderPortalTest {
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void allocationQueryCount(@Autowired jakarta.persistence.EntityManagerFactory emf,
+            @Autowired ScheduleReconciliationService reconciliation) {
+        var stats = emf.unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        boolean enabled = stats.isStatisticsEnabled();
+        stats.setStatisticsEnabled(true);
+        try {
+            long before = stats.getPrepareStatementCount();
+            var ids = java.util.stream.Stream.generate(UUID::randomUUID).limit(20).toList();
+            assertThat(reconciliation.activeAllocations(ids)).isEmpty();
+            assertThat(stats.getPrepareStatementCount() - before).isEqualTo(1L);
+        } finally {
+            stats.setStatisticsEnabled(enabled);
+        }
+    }
+
     @Autowired
     WebApplicationContext context;
     @Autowired

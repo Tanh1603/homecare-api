@@ -37,6 +37,8 @@ public interface TechnicianAllocationRepository extends JpaRepository<Technician
             @Param("expectedGeneration") long expectedGeneration);
 
     Optional<TechnicianAllocation> findByBookingIdAndStatus(UUID bookingId, String status);
+
+    List<TechnicianAllocation> findByBookingIdInAndStatus(List<UUID> bookingIds, String status);
     List<TechnicianAllocation> findByTechnicianIdAndStatus(UUID technicianId, String status);
 
     @Query(value = "SELECT 1 FROM (SELECT pg_advisory_xact_lock(:lockKey)) t", nativeQuery = true)

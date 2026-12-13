@@ -118,9 +118,15 @@ public class ScheduleReconciliationService {
 
     public Map<UUID, TechnicianAllocation> activeAllocations(List<UUID> bookingIds) {
         Map<UUID, TechnicianAllocation> allocations = new LinkedHashMap<>();
+        if (bookingIds.isEmpty()) {
+            return allocations;
+        }
+        var active = allocationRepository.findByBookingIdInAndStatus(bookingIds, "ALLOCATED").stream()
+                .collect(java.util.stream.Collectors.toMap(TechnicianAllocation::getBookingId, a -> a));
         for (UUID bookingId : bookingIds) {
-            allocationRepository.findByBookingIdAndStatus(bookingId, "ALLOCATED")
-                    .ifPresent(alloc -> allocations.put(bookingId, alloc));
+            if (active.containsKey(bookingId)) {
+                allocations.put(bookingId, active.get(bookingId));
+            }
         }
         return allocations;
     }

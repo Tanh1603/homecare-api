@@ -15,6 +15,8 @@ import com.homecare.commerce.entity.OrderComponentSnapshotEntity;
 
 public interface OrderComponentSnapshotRepository extends JpaRepository<OrderComponentSnapshotEntity, UUID> {
     List<OrderComponentSnapshotEntity> findByOrderId(UUID orderId);
+
+    List<OrderComponentSnapshotEntity> findByOrderIdInAndComponentType(List<UUID> ids, String componentType);
     Optional<OrderComponentSnapshotEntity> findByOrderLineIdAndComponentType(UUID orderLineId, String componentType);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

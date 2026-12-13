@@ -68,6 +68,33 @@ import com.homecare.provider.v1.VerifyOfferingResponse;
 @SpringBootTest
 @ActiveProfiles("test")
 class CommerceAndVnpayTest {
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void orderQueryCount(@Autowired jakarta.persistence.EntityManagerFactory emf,
+            @Autowired com.homecare.commerce.repository.OrderRepository orders) {
+        String buyer = UUID.randomUUID().toString();
+        Instant now = Instant.now();
+        for (int i = 0; i < 20; i++) {
+            orders.save(com.homecare.commerce.entity.OrderEntity.builder()
+                    .id(UUID.randomUUID()).buyerProfileId(buyer).merchantId(CommerceDataInitializer.MERCHANT_1_ID)
+                    .shippingAddress("test").installOfferingId(UUID.randomUUID()).status("AWAITING_PAYMENT")
+                    .paymentStatus("PENDING").quoteExpiresAt(now.plusSeconds(300)).createdAt(now).updatedAt(now).build());
+        }
+        orders.flush();
+        var stats = emf.unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        boolean enabled = stats.isStatisticsEnabled();
+        stats.setStatisticsEnabled(true);
+        try {
+            long before = stats.getPrepareStatementCount();
+            var page = service.ordersPage(personalActor(buyer), null, null, null, 1, 20);
+            assertThat(page.items()).hasSize(20);
+            assertThat(stats.getPrepareStatementCount() - before).isEqualTo(5L);
+        } finally {
+            stats.setStatisticsEnabled(enabled);
+        }
+    }
+
     @MockitoBean
     private ProviderOrgClient providerOrgClient;
 
