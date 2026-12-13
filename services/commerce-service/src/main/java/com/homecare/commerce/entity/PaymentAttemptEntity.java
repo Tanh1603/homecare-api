@@ -14,7 +14,8 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 @Entity
-@Table(name = "payment_attempts")
+@Table(name = "payment_attempts", indexes = @jakarta.persistence.Index(name = "uq_attempts_buyer_order_key",
+        columnList = "buyer_profile_id, order_id, idempotency_key", unique = true))
 @Getter
 @Setter
 @Builder

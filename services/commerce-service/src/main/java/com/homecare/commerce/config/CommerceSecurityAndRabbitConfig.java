@@ -18,6 +18,8 @@ import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import com.homecare.commerce.service.CommerceDomainService;
+import com.homecare.commerce.service.InstallationCompletionConsumer;
+import org.springframework.amqp.core.Declarables;
 import com.homecare.commerce.service.CommerceOrganizationConsumer;
 import com.homecare.commerce.service.CommercePartsClaimRecoveryConsumer;
 import com.homecare.common.config.HomecareSecurityProperties;
@@ -122,6 +124,18 @@ public class CommerceSecurityAndRabbitConfig {
         return BindingBuilder.bind(commercePartsClaimRecoveryQueue)
                 .to(domainEventsExchange)
                 .with(DomainEventContracts.BOOKING_PARTS_CLAIM_RELEASE_RETRY);
+    }
+
+    @Bean
+    public Declarables installationCompletionBindings(TopicExchange domainEventsExchange, DirectExchange commerceEventsDlx) {
+        String name = InstallationCompletionConsumer.QUEUE;
+        String dead = DomainEventContracts.dlqName(name);
+        Queue queue = QueueBuilder.durable(name).deadLetterExchange(DomainEventContracts.DLX)
+                .deadLetterRoutingKey(dead).build();
+        Queue dlq = QueueBuilder.durable(dead).build();
+        return new Declarables(queue, dlq,
+                BindingBuilder.bind(queue).to(domainEventsExchange).with(DomainEventContracts.INSTALLATION_COMPLETED),
+                BindingBuilder.bind(dlq).to(commerceEventsDlx).with(dead));
     }
 
     @Bean

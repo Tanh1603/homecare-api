@@ -12,7 +12,6 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.homecare.booking.client.CommerceGrpcClientAdapter;
 import com.homecare.booking.dto.BookingDtos.BookingResponse;
 import com.homecare.booking.dto.BookingExecutionDtos.AcceptBookingRequest;
 import com.homecare.booking.dto.BookingExecutionDtos.AdminNotificationFailedBookingDetailResponse;
@@ -58,7 +57,6 @@ public class BookingAcceptanceService {
     private final BookingLifecycleService lifecycleService;
     private final DisputeService disputeService;
     private final ObjectProvider<WarrantySnapshotService> warrantySnapshotServiceProvider;
-    private final ObjectProvider<CommerceGrpcClientAdapter> commerceGrpcClientProvider;
 
     public static Instant computeAutoAcceptAt(Instant notifiedAt) {
         LocalDate day0 = notifiedAt.atZone(VN_ZONE).toLocalDate();
@@ -278,17 +276,6 @@ public class BookingAcceptanceService {
         lifecycleService.publishDomainEvent(DomainEventContracts.BOOKING_ACCEPTED, saved);
         if (BookingPurpose.INSTALLATION.name().equals(saved.getPurpose())) {
             lifecycleService.publishDomainEvent(DomainEventContracts.INSTALLATION_COMPLETED, saved);
-            if (saved.getOrderLineId() != null && commerceGrpcClientProvider != null) {
-                CommerceGrpcClientAdapter commerceClient = commerceGrpcClientProvider.getIfAvailable();
-                if (commerceClient != null) {
-                    try {
-                        commerceClient.markInstallationLifecycle(
-                                saved.getOrderLineId(), saved.getId(), "SERVICE_COMPLETED", acceptanceSource);
-                    } catch (Exception ignored) {
-                        // Entitlement transitions from BOOKED/SERVICE_STARTED; failure does not abort accepted work.
-                    }
-                }
-            }
         }
         return lifecycleService.toBookingResponse(saved);
     }
