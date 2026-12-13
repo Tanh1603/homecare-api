@@ -20,6 +20,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
@@ -96,6 +97,16 @@ public class AssignmentCompensationRecoveryWorker {
         recoverAllocation(tx, attempt, claimedStatus);
     }
 
+    private static final Set<String> REASSIGN_RECOVERY_STATUSES = Set.of(
+            "ASSIGNED", "IN_PROGRESS", "WAITING_FOR_PARTS", "REVISION_REQUESTED");
+
+    private boolean ownsReassignment(BookingEntity booking, AssignmentAttemptEntity attempt) {
+        return booking != null && REASSIGN_RECOVERY_STATUSES.contains(booking.getStatus())
+                && Set.of("REASSIGNING", "RECONCILIATION_PENDING").contains(booking.getAllocationStatus())
+                && Objects.equals(booking.getActiveAllocationOperationId(), attempt.getPreviousOperationId())
+                && Objects.equals(booking.getAssignedTechnicianId(), attempt.getPreviousTechnicianId());
+    }
+
     private void recoverReassignment(
             TransactionTemplate tx,
             AssignmentAttemptEntity attempt,
@@ -109,12 +120,12 @@ public class AssignmentCompensationRecoveryWorker {
             var snap = providerGrpcClient.getBookingAllocation(attempt.getBookingId());
             if (snap != null && snap.getFound()
                     && attempt.getTechnicianId() != null
+                    && attempt.getOperationId().toString().equals(snap.getOperationId())
                     && attempt.getTechnicianId().toString().equals(snap.getTechnicianId())) {
                 tx.executeWithoutResult(status -> {
                     Instant now = Instant.now();
                     BookingEntity booking = bookingRepository.lockById(attempt.getBookingId()).orElse(null);
-                    if (booking == null || !"ASSIGNED".equals(booking.getStatus())
-                            || !Set.of("REASSIGNING", "RECONCILIATION_PENDING").contains(booking.getAllocationStatus())
+                    if (!ownsReassignment(booking, attempt)
                             || snap.getAssignmentGeneration() <= booking.getAssignmentGeneration()) return;
                     int fenced = attemptRepository.transitionWithFence(
                             attempt.getOperationId(), attempt.getClaimToken(), expectedStatus, "ALLOCATED", null, now);
@@ -128,7 +139,7 @@ public class AssignmentCompensationRecoveryWorker {
                     booking.setAllocationStatus("ALLOCATED");
                     booking.setAssignmentStatus(nextStatus);
                     booking.setAssignmentGeneration(snap.getAssignmentGeneration());
-                    booking.setOfferExpiresAt(committed
+                    booking.setOfferExpiresAt(!"OFFERED".equals(nextStatus)
                             ? null
                             : (snap.getOfferExpiresAtIso().isBlank()
                                     ? now : Instant.parse(snap.getOfferExpiresAtIso())));
@@ -139,8 +150,8 @@ public class AssignmentCompensationRecoveryWorker {
                     historyRepository.save(BookingHistoryEntry.builder()
                             .id(UUID.randomUUID())
                             .bookingId(saved.getId())
-                            .fromStatus("ASSIGNED")
-                            .toStatus("ASSIGNED")
+                            .fromStatus(saved.getStatus())
+                            .toStatus(saved.getStatus())
                             .actorId("RECOVERY_WORKER")
                             .oldTechnicianId(attempt.getPreviousTechnicianId())
                             .newTechnicianId(attempt.getTechnicianId())
@@ -156,41 +167,54 @@ public class AssignmentCompensationRecoveryWorker {
                     && attempt.getPreviousTechnicianId().toString().equals(snap.getTechnicianId())) {
                 tx.executeWithoutResult(status -> {
                     Instant now = Instant.now();
+                    var b = bookingRepository.lockById(attempt.getBookingId()).orElse(null);
+                    if (!ownsReassignment(b, attempt)
+                            || snap.getAssignmentGeneration() < b.getAssignmentGeneration()) return;
                     int fenced = attemptRepository.transitionWithFence(
                             attempt.getOperationId(), attempt.getClaimToken(), expectedStatus, "FAILED",
                             "REASSIGN_REVERTED_TO_PREVIOUS", now);
-                    if (fenced == 1) {
-                        bookingRepository.lockById(attempt.getBookingId()).ifPresent(b -> {
-                            if (!"ASSIGNED".equals(b.getStatus())
-                                    || !Set.of("REASSIGNING", "RECONCILIATION_PENDING").contains(b.getAllocationStatus())) return;
-                            b.setAllocationStatus("ALLOCATED");
-                            b.setUpdatedAt(now);
-                            bookingRepository.save(b);
-                        });
+                    if (fenced == 0) return;
+                    b.setAllocationStatus("ALLOCATED");
+                    if (!snap.getOperationId().isBlank()) {
+                        b.setActiveAllocationOperationId(UUID.fromString(snap.getOperationId()));
                     }
+                    if (!snap.getAssignmentStatus().isBlank()) {
+                        b.setAssignmentStatus(snap.getAssignmentStatus());
+                    }
+                    b.setAssignmentGeneration(snap.getAssignmentGeneration());
+                    boolean committed = "COMMITTED".equalsIgnoreCase(b.getAssignmentStatus());
+                    b.setOfferExpiresAt("OFFERED".equals(b.getAssignmentStatus())
+                            ? (snap.getOfferExpiresAtIso().isBlank() ? now : Instant.parse(snap.getOfferExpiresAtIso()))
+                            : null);
+                    if (!committed) b.setAssignmentCommittedAt(null);
+                    else if (b.getAssignmentCommittedAt() == null) b.setAssignmentCommittedAt(now);
+                    b.setUpdatedAt(now);
+                    bookingRepository.save(b);
                 });
                 return;
             }
             if (snap != null && !snap.getFound()) {
                 tx.executeWithoutResult(status -> {
                     Instant now = Instant.now();
+                    var b = bookingRepository.lockById(attempt.getBookingId()).orElse(null);
+                    if (!ownsReassignment(b, attempt)) return;
                     int fenced = attemptRepository.transitionWithFence(
                             attempt.getOperationId(), attempt.getClaimToken(), expectedStatus, "FAILED",
                             "ALLOCATION_RELEASED_DURING_REASSIGN", now);
-                    if (fenced == 1) {
-                        bookingRepository.lockById(attempt.getBookingId()).ifPresent(b -> {
-                            if (!"ASSIGNED".equals(b.getStatus())
-                                    || !Set.of("REASSIGNING", "RECONCILIATION_PENDING").contains(b.getAllocationStatus())) return;
-                            b.setStatus("REQUESTED");
-                            b.setAllocationStatus("UNALLOCATED");
-                            b.setAssignedTechnicianId(null);
-                            b.setAssignedTechnicianProfileId(null);
-                            b.setAssignedTechnicianName(null);
-                            b.setActiveAllocationOperationId(null);
-                            b.setUpdatedAt(now);
-                            bookingRepository.save(b);
-                        });
+                    if (fenced == 0) return;
+                    if ("ASSIGNED".equals(b.getStatus())) {
+                        b.setStatus("REQUESTED");
                     }
+                    b.setAllocationStatus("UNALLOCATED");
+                    b.setAssignmentStatus(AssignmentStatus.UNASSIGNED.name());
+                    b.setAssignedTechnicianId(null);
+                    b.setAssignedTechnicianProfileId(null);
+                    b.setAssignedTechnicianName(null);
+                    b.setAssignmentCommittedAt(null);
+                    b.setOfferExpiresAt(null);
+                    b.setActiveAllocationOperationId(null);
+                    b.setUpdatedAt(now);
+                    bookingRepository.save(b);
                 });
                 return;
             }
@@ -422,6 +446,7 @@ public class AssignmentCompensationRecoveryWorker {
                         "MANUAL_INTERVENTION", error, now);
                 if (fenced == 1) {
                     bookingRepository.findById(attempt.getBookingId()).ifPresent(b -> {
+                        if ("REASSIGN".equals(attempt.getAttemptType()) && !ownsReassignment(b, attempt)) return;
                         b.setAllocationStatus("MANUAL_INTERVENTION");
                         b.setUpdatedAt(now);
                         bookingRepository.save(b);
@@ -437,6 +462,7 @@ public class AssignmentCompensationRecoveryWorker {
                     retryStatus, nextAttemptAt, error, now);
             if (fenced == 1) {
                 bookingRepository.findById(attempt.getBookingId()).ifPresent(b -> {
+                    if ("REASSIGN".equals(attempt.getAttemptType()) && !ownsReassignment(b, attempt)) return;
                     b.setAllocationStatus(retryStatus);
                     b.setUpdatedAt(now);
                     bookingRepository.save(b);

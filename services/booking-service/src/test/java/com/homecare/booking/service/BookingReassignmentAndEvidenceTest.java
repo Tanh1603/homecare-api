@@ -16,10 +16,12 @@ import com.homecare.booking.dto.BookingDtos.CreateBookingRequest;
 import com.homecare.booking.dto.BookingDtos.CreateWorkUpdateRequest;
 import com.homecare.booking.dto.BookingDtos.WorkEvidenceResponse;
 import com.homecare.booking.dto.BookingExecutionDtos.ResumeFromPartsRequest;
+import com.homecare.booking.entity.AssignmentAttemptEntity;
 import com.homecare.booking.entity.AssignmentStatus;
 import com.homecare.booking.entity.BookingEntity;
 import com.homecare.booking.entity.BookingStatus;
 import com.homecare.booking.exception.BookingErrorCode;
+import com.homecare.booking.repository.AssignmentAttemptRepository;
 import com.homecare.booking.repository.BookingOutboxEventRepository;
 import com.homecare.booking.repository.BookingPartsRequestRepository;
 import com.homecare.booking.repository.BookingRepository;
@@ -35,6 +37,7 @@ import com.homecare.common.security.OrgRolePermissionMapper;
 import com.homecare.common.security.RbacConstants;
 import com.homecare.common.web.EtagSupport;
 import com.homecare.provider.v1.AllocateTechnicianResponse;
+import com.homecare.provider.v1.GetBookingAllocationResponse;
 import com.homecare.provider.v1.VerifyOfferingResponse;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -91,6 +94,15 @@ class BookingReassignmentAndEvidenceTest {
 
     @Autowired
     private ObjectProvider<BookingPartsRequestRepository> partsRequestRepositoryProvider;
+
+    @Autowired
+    private ObjectProvider<AssignmentAttemptRepository> attemptRepositoryProvider;
+
+    @Autowired
+    private AssignmentAttemptRepository attemptRepository;
+
+    @Autowired
+    private AssignmentCompensationRecoveryWorker recoveryWorker;
 
     @Autowired
     private PlatformTransactionManager transactionManager;
@@ -343,6 +355,7 @@ class BookingReassignmentAndEvidenceTest {
                 service,
                 emptyClientProvider,
                 partsRequestRepositoryProvider,
+                attemptRepositoryProvider,
                 transactionManager);
         ActorContext dispatcher = new ActorContext(
                 "dispatcher-no-client", AccessMode.ORGANIZATION, providerId,
@@ -442,5 +455,122 @@ class BookingReassignmentAndEvidenceTest {
         assertThat(finalBooking.getAssignedTechnicianId()).isEqualTo(oldTechId);
         assertThat(finalBooking.getAssignmentGeneration()).isEqualTo(3L);
         assertThat(finalBooking.getActiveAllocationOperationId()).isNotEqualTo(initialOpId);
+    }
+
+    @Test
+    void reassignSameOrgTechnicianDefersToRecoveryWorkerWhenRollbackFailsAndRestoresInvariants() {
+        UUID providerId = UUID.randomUUID();
+        UUID serviceId = UUID.randomUUID();
+        UUID oldTechId = UUID.randomUUID();
+        UUID newTechId = UUID.randomUUID();
+        UUID initialOpId = UUID.randomUUID();
+        BookingEntity booking = bookingRepository.saveAndFlush(BookingEntity.builder()
+                .id(UUID.randomUUID())
+                .requesterProfileId("cust-sync-recovery")
+                .serviceId(serviceId)
+                .serviceName("Sửa điều hòa")
+                .deviceType("AC")
+                .providerId(providerId)
+                .assignedTechnicianId(oldTechId)
+                .assignedTechnicianProfileId("tech-old")
+                .assignedTechnicianName("Thợ Cũ")
+                .preferredStart(Instant.now().plus(2, ChronoUnit.HOURS))
+                .preferredEnd(Instant.now().plus(3, ChronoUnit.HOURS))
+                .address("789 Điện Biên Phủ")
+                .status(BookingStatus.IN_PROGRESS.name())
+                .allocationStatus("ALLOCATED")
+                .assignmentStatus(AssignmentStatus.COMMITTED.name())
+                .assignmentGeneration(1L)
+                .activeAllocationOperationId(initialOpId)
+                .createdAt(Instant.now())
+                .updatedAt(Instant.now())
+                .build());
+
+        ActorContext dispatcher = new ActorContext(
+                "dispatcher-recovery", AccessMode.ORGANIZATION, providerId,
+                Set.of(RbacConstants.ROLE_ORGANIZATION), Set.of(),
+                Set.of(RbacConstants.ORG_ROLE_ADMIN), OrgRolePermissionMapper.permissionsFor(RbacConstants.ORG_ROLE_ADMIN));
+        String initialEtag = EtagSupport.format(booking.getVersion());
+
+        when(providerGrpcClient.reassignTechnician(
+                any(), eq(booking.getId()), eq(newTechId), eq(providerId),
+                any(), eq(serviceId), eq("AC"), eq(true)))
+                .thenAnswer(invocation -> {
+                    BookingEntity concurrent = bookingRepository.findById(booking.getId()).orElseThrow();
+                    concurrent.setNotes("Concurrent edit bumped version");
+                    concurrent.setUpdatedAt(Instant.now());
+                    bookingRepository.saveAndFlush(concurrent);
+                    return AllocateTechnicianResponse.newBuilder()
+                            .setAllocated(true)
+                            .setTechnicianId(newTechId.toString())
+                            .setTechnicianProfileId("tech-new")
+                            .setTechnicianName("Thợ Mới")
+                            .setProviderId(providerId.toString())
+                            .setAssignmentStatus(AssignmentStatus.COMMITTED.name())
+                            .setAssignmentGeneration(2L)
+                            .build();
+                });
+
+        when(providerGrpcClient.reassignTechnician(
+                any(), eq(booking.getId()), eq(oldTechId), eq(providerId),
+                eq("SAME_ORG_REASSIGN_CONFLICT_ROLLBACK"), eq(serviceId), eq("AC"), eq(true)))
+                .thenThrow(new IllegalStateException("Provider rollback unavailable"));
+
+        assertThatThrownBy(() -> executionService.reassignSameOrgTechnician(
+                dispatcher, booking.getId(), initialEtag,
+                new ResumeFromPartsRequest(newTechId, "tech-new", "Thợ Mới", "Chuyển thợ")))
+                .isInstanceOf(EtagSupport.PreconditionException.class);
+
+        BookingEntity recovering = bookingRepository.findById(booking.getId()).orElseThrow();
+        assertThat(recovering.getAllocationStatus()).isEqualTo("RECONCILIATION_PENDING");
+        UUID opId = attemptRepository.findAll().stream()
+                .filter(a -> booking.getId().equals(a.getBookingId()))
+                .findFirst().orElseThrow()
+                .getOperationId();
+        AssignmentAttemptEntity attempt = attemptRepository.findById(opId).orElseThrow();
+        assertThat(attempt.getStatus()).isEqualTo("RECONCILIATION_PENDING");
+        attempt.setNextAttemptAt(Instant.now().minusSeconds(1));
+        attemptRepository.saveAndFlush(attempt);
+
+        // A different operation can pick the same technician. Do not adopt its snapshot.
+        when(providerGrpcClient.getBookingAllocation(booking.getId())).thenReturn(
+                GetBookingAllocationResponse.newBuilder().setFound(true)
+                        .setOperationId(UUID.randomUUID().toString()).setTechnicianId(newTechId.toString())
+                        .setAssignmentGeneration(2L).setAssignmentStatus("COMMITTED").build());
+        recoveryWorker.recoverPendingAttempts();
+        var pending = bookingRepository.findById(booking.getId()).orElseThrow();
+        assertThat(pending.getAllocationStatus()).isEqualTo("RECONCILIATION_PENDING");
+        assertThat(pending.getAssignedTechnicianId()).isEqualTo(oldTechId);
+        assertThatThrownBy(() -> executionService.reassignSameOrgTechnician(
+                dispatcher, booking.getId(), EtagSupport.format(pending.getVersion()),
+                new ResumeFromPartsRequest(newTechId, "tech-new", "New", "Retry")))
+                .isInstanceOf(DomainException.class);
+
+        attempt = attemptRepository.findById(opId).orElseThrow();
+        attempt.setLeaseUntil(Instant.now().minusSeconds(1));
+        attempt.setNextAttemptAt(Instant.now().minusSeconds(1));
+        attemptRepository.saveAndFlush(attempt);
+        when(providerGrpcClient.getBookingAllocation(booking.getId())).thenReturn(
+                GetBookingAllocationResponse.newBuilder()
+                        .setFound(true).setOperationId(opId.toString())
+                        .setBookingId(booking.getId().toString())
+                        .setTechnicianId(newTechId.toString())
+                        .setTechnicianProfileId("tech-new")
+                        .setTechnicianName("Thợ Mới")
+                        .setProviderId(providerId.toString())
+                        .setStatus("ALLOCATED")
+                        .setAssignmentStatus(AssignmentStatus.COMMITTED.name())
+                        .setAssignmentGeneration(2L)
+                        .build());
+
+        recoveryWorker.recoverPendingAttempts();
+
+        BookingEntity reconciled = bookingRepository.findById(booking.getId()).orElseThrow();
+        assertThat(reconciled.getStatus()).isEqualTo(BookingStatus.IN_PROGRESS.name());
+        assertThat(reconciled.getAllocationStatus()).isEqualTo("ALLOCATED");
+        assertThat(reconciled.getAssignmentStatus()).isEqualTo(AssignmentStatus.COMMITTED.name());
+        assertThat(reconciled.getAssignedTechnicianId()).isEqualTo(newTechId);
+        assertThat(reconciled.getAssignmentGeneration()).isEqualTo(2L);
+        assertThat(reconciled.getActiveAllocationOperationId()).isEqualTo(opId);
     }
 }

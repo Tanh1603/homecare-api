@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -35,8 +36,12 @@ import com.homecare.provider.v1.VerifyOfferingResponse;
 import com.homecare.provider.v1.ReleaseBookingResponse;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
@@ -567,5 +572,183 @@ class BookingOfferLifecycleAndRescheduleTest {
         assertThatThrownBy(() -> service.createBooking("cust-norm-1", overlengthReq))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode").isEqualTo("VALIDATION_FAILED");
+    }
+
+    @Test
+    void plannedAssignmentCannotBeAcceptedOrDeclinedBeforeOfferDispatch() {
+        var booking = bookingRepository.saveAndFlush(BookingEntity.builder()
+                .id(UUID.randomUUID()).requesterProfileId("cust-planned-guard").serviceId(serviceId)
+                .providerId(providerId).deviceType("AC").serviceName("Vệ sinh AC")
+                .preferredStart(Instant.now().plus(2, ChronoUnit.DAYS))
+                .preferredEnd(Instant.now().plus(2, ChronoUnit.DAYS).plus(1, ChronoUnit.HOURS))
+                .address("123 Lê Lợi, Q1").status("ASSIGNED").allocationStatus("ALLOCATED")
+                .assignmentStatus("PLANNED").assignmentGeneration(1L)
+                .assignedTechnicianId(tech1Id).assignedTechnicianProfileId("tech-planned-1")
+                .assignedTechnicianName("KTV Planned")
+                .createdAt(Instant.now()).updatedAt(Instant.now()).build());
+
+        assertThatThrownBy(() -> service.acceptBookingOffer(
+                techActor("tech-planned-1"), booking.getId(),
+                new OfferDecisionRequest(1L, null), EtagSupport.format(booking.getVersion())))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode").isEqualTo("BOOKING_INVALID_STATE");
+        assertThatThrownBy(() -> service.declineBookingOffer(
+                techActor("tech-planned-1"), booking.getId(),
+                new OfferDecisionRequest(1L, "Không nhận"), EtagSupport.format(booking.getVersion())))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode").isEqualTo("BOOKING_INVALID_STATE");
+
+        verify(providerGrpcClient, never()).commitBookingAllocation(any(), any(), anyLong());
+        BookingEntity unchanged = bookingRepository.findById(booking.getId()).orElseThrow();
+        assertThat(unchanged.getAssignmentStatus()).isEqualTo("PLANNED");
+        assertThat(unchanged.getAllocationStatus()).isEqualTo("ALLOCATED");
+    }
+
+    @Test
+    void acceptOfferAndEmergencyLeaveRaceDeferCommitAndReassignBooking() throws Exception {
+        Instant start = Instant.now().plus(8, ChronoUnit.HOURS);
+        Instant end = start.plus(1, ChronoUnit.HOURS);
+        var booking = bookingRepository.saveAndFlush(BookingEntity.builder()
+                .id(UUID.randomUUID()).requesterProfileId("cust-emg-race").serviceId(serviceId)
+                .providerId(providerId).deviceType("AC").serviceName("Vệ sinh AC")
+                .preferredStart(start).preferredEnd(end)
+                .address("45 Nguyễn Huệ, Q1").status("ASSIGNED").allocationStatus("ALLOCATED")
+                .assignmentStatus("OFFERED").assignmentGeneration(1L)
+                .offerExpiresAt(Instant.now().plus(15, ChronoUnit.MINUTES))
+                .assignedTechnicianId(tech1Id).assignedTechnicianProfileId("tech-emg-race-1")
+                .assignedTechnicianName("KTV 1")
+                .createdAt(Instant.now()).updatedAt(Instant.now()).build());
+
+        CountDownLatch enteredCommit = new CountDownLatch(1);
+        CountDownLatch releaseCommit = new CountDownLatch(1);
+        when(providerGrpcClient.commitBookingAllocation(booking.getId(), tech1Id, 1L))
+                .thenAnswer(inv -> {
+                    enteredCommit.countDown();
+                    assertThat(releaseCommit.await(10, TimeUnit.SECONDS)).isTrue();
+                    return AllocateTechnicianResponse.newBuilder()
+                            .setAllocated(false)
+                            .setFailureReason("TECHNICIAN_UNAVAILABLE_ON_EMERGENCY_LEAVE")
+                            .build();
+                });
+        when(providerGrpcClient.reassignBookingAuto(
+                eq(booking.getId()), any(), any(), any(), any(), eq(providerId),
+                any(), eq(Set.of(tech1Id)), any(), any(), eq(2L)))
+                .thenReturn(AllocateTechnicianResponse.newBuilder()
+                        .setAllocated(true)
+                        .setTechnicianId(tech2Id.toString())
+                        .setTechnicianProfileId("tech-backup-race")
+                        .setTechnicianName("KTV Dự Phòng")
+                        .setProviderId(providerId.toString())
+                        .setAssignmentStatus("OFFERED")
+                        .setAssignmentGeneration(2L)
+                        .setOfferExpiresAtIso(Instant.now().plus(15, ChronoUnit.MINUTES).toString())
+                        .build());
+
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var acceptFuture = pool.submit(() -> service.acceptBookingOffer(
+                    techActor("tech-emg-race-1"), booking.getId(),
+                    new OfferDecisionRequest(1L, null), EtagSupport.format(booking.getVersion())));
+            try {
+                assertThat(enteredCommit.await(10, TimeUnit.SECONDS)).isTrue();
+                service.handleTechnicianEmergencyLeave(booking.getId(), tech1Id, "Ốm đột xuất");
+            } finally {
+                releaseCommit.countDown();
+            }
+            assertThatThrownBy(() -> acceptFuture.get(10, TimeUnit.SECONDS))
+                    .hasCauseInstanceOf(DomainException.class);
+        }
+
+        BookingEntity afterRace = bookingRepository.findById(booking.getId()).orElseThrow();
+        assertThat(afterRace.getStatus()).isEqualTo("ASSIGNED");
+        assertThat(afterRace.getAllocationStatus()).isEqualTo("ALLOCATED");
+        assertThat(afterRace.getAssignmentStatus()).isEqualTo("OFFERED");
+        assertThat(afterRace.getAssignmentGeneration()).isEqualTo(2L);
+        assertThat(afterRace.getAssignedTechnicianId()).isEqualTo(tech2Id);
+        assertThat(afterRace.getDeclinedTechnicianIds()).contains(tech1Id.toString());
+
+        // Also verify crash-recovery path while COMMITTING with flagged emergency leave
+        var crashed = bookingRepository.saveAndFlush(BookingEntity.builder()
+                .id(UUID.randomUUID()).requesterProfileId("cust-emg-crash").serviceId(serviceId)
+                .providerId(providerId).deviceType("AC").serviceName("Vệ sinh AC")
+                .preferredStart(start).preferredEnd(end)
+                .address("45 Nguyễn Huệ, Q1").status("ASSIGNED").allocationStatus("COMMITTING")
+                .assignmentStatus("OFFERED").assignmentGeneration(1L)
+                .offerExpiresAt(Instant.now().plus(15, ChronoUnit.MINUTES))
+                .assignedTechnicianId(tech1Id).assignedTechnicianProfileId("tech-emg-crash")
+                .assignedTechnicianName("KTV Crash")
+                .createdAt(Instant.now()).updatedAt(Instant.now().minusSeconds(60)).build());
+        service.handleTechnicianEmergencyLeave(crashed.getId(), tech1Id, "Tai nạn giao thông");
+        when(providerGrpcClient.getBookingAllocation(crashed.getId())).thenReturn(
+                GetBookingAllocationResponse.newBuilder()
+                        .setFound(true)
+                        .setTechnicianId(tech1Id.toString())
+                        .setAssignmentGeneration(1L)
+                        .setAssignmentStatus("COMMITTED")
+                        .build());
+        when(providerGrpcClient.reassignBookingAuto(
+                eq(crashed.getId()), any(), any(), any(), any(), eq(providerId),
+                any(), eq(Set.of(tech1Id)), any(), any(), eq(2L)))
+                .thenReturn(AllocateTechnicianResponse.newBuilder()
+                        .setAllocated(true)
+                        .setTechnicianId(tech2Id.toString())
+                        .setTechnicianProfileId("tech-crash-backup")
+                        .setTechnicianName("KTV Thay Thế")
+                        .setProviderId(providerId.toString())
+                        .setAssignmentStatus("OFFERED")
+                        .setAssignmentGeneration(2L)
+                        .setOfferExpiresAtIso(Instant.now().plus(15, ChronoUnit.MINUTES).toString())
+                        .build());
+
+        service.recoverAssignment(crashed.getId(), 1L);
+
+        BookingEntity recovered = bookingRepository.findById(crashed.getId()).orElseThrow();
+        assertThat(recovered.getAssignedTechnicianId()).isEqualTo(tech2Id);
+        assertThat(recovered.getAssignmentGeneration()).isEqualTo(2L);
+        assertThat(recovered.getAssignmentStatus()).isEqualTo("OFFERED");
+        assertThat(recovered.getAssignmentCommittedAt()).isNull();
+    }
+
+    @Test
+    void staleEmergencyLeaveEventSkippedWhenRescheduledOutOfWindowOrGenerationMoved() {
+        Instant dec15Start = Instant.parse("2026-12-15T02:00:00Z");
+        Instant dec15LeaveStart = Instant.parse("2026-12-14T17:00:00Z");
+        Instant dec15LeaveEnd = Instant.parse("2026-12-15T17:00:00Z");
+        Instant dec17Start = Instant.parse("2026-12-17T02:00:00Z");
+        Instant dec17End = dec17Start.plus(1, ChronoUnit.HOURS);
+
+        var rescheduled = bookingRepository.saveAndFlush(BookingEntity.builder()
+                .id(UUID.randomUUID()).requesterProfileId("cust-emg-stale").serviceId(serviceId)
+                .providerId(providerId).deviceType("AC").serviceName("Vệ sinh AC")
+                .preferredStart(dec17Start).preferredEnd(dec17End)
+                .address("123 Lê Lợi").status("ASSIGNED").allocationStatus("ALLOCATED")
+                .assignmentStatus("OFFERED").assignmentGeneration(1L)
+                .assignedTechnicianId(tech1Id).assignedTechnicianProfileId("tech-emg-stale")
+                .createdAt(Instant.now()).updatedAt(Instant.now()).build());
+
+        // Redelivered Dec 15 event does not overlap Dec 17 booking -> skipped
+        service.handleTechnicianEmergencyLeave(
+                rescheduled.getId(), tech1Id, "Nghỉ ngày 15/12",
+                List.of(new BookingLifecycleService.EmergencyLeaveWindow(dec15LeaveStart, dec15LeaveEnd)),
+                1L);
+        assertThat(bookingRepository.findById(rescheduled.getId()).orElseThrow().getAssignmentStatus())
+                .isEqualTo("OFFERED");
+
+        // Overlapping window with stale generation (event gen=1, booking gen=2) -> skipped
+        var newerGenBooking = bookingRepository.saveAndFlush(BookingEntity.builder()
+                .id(UUID.randomUUID()).requesterProfileId("cust-emg-gen").serviceId(serviceId)
+                .providerId(providerId).deviceType("AC").serviceName("Vệ sinh AC")
+                .preferredStart(dec15Start).preferredEnd(dec15Start.plus(1, ChronoUnit.HOURS))
+                .address("123 Lê Lợi").status("ASSIGNED").allocationStatus("ALLOCATED")
+                .assignmentStatus("COMMITTED").assignmentGeneration(2L)
+                .assignedTechnicianId(tech1Id).assignedTechnicianProfileId("tech-emg-gen")
+                .createdAt(Instant.now()).updatedAt(Instant.now()).build());
+
+        service.handleTechnicianEmergencyLeave(
+                newerGenBooking.getId(), tech1Id, "Nghỉ cũ gen 1",
+                List.of(new BookingLifecycleService.EmergencyLeaveWindow(dec15LeaveStart, dec15LeaveEnd)),
+                1L);
+        BookingEntity untouched = bookingRepository.findById(newerGenBooking.getId()).orElseThrow();
+        assertThat(untouched.getAssignmentStatus()).isEqualTo("COMMITTED");
+        assertThat(untouched.getAssignmentGeneration()).isEqualTo(2L);
     }
 }

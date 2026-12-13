@@ -436,7 +436,9 @@ public class TechnicianRecurringScheduleService {
                 daySpan > 1 ? "BULK_DATES" : "THIS_DATE_ONLY",
                 fromDate, toDate, auditDetails);
         if (emergencyLeave && !affectedBookingIds.isEmpty()) {
-            enqueueEmergencyLeaveEvent(tech, fromDate, toDate, trimOrNull(request.reason()), affectedBookingIds, now);
+            enqueueEmergencyLeaveEvent(
+                    tech, fromDate, toDate, trimOrNull(request.reason()),
+                    affectedBookingIds, rules, intervals, now);
         }
 
         return saved.stream().map(this::toExceptionResponse).toList();
@@ -614,8 +616,13 @@ public class TechnicianRecurringScheduleService {
             LocalDate toDate,
             String reason,
             List<UUID> affectedBookingIds,
+            List<WeeklyScheduleRule> rules,
+            List<LocalTimeIntervalDto> intervals,
             Instant now) {
         UUID eventId = UUID.randomUUID();
+        Map<UUID, Long> generations = reconciliationService.activeAllocationGenerations(affectedBookingIds);
+        List<IntervalMath.TimeRange> unavailableWindows = reconciliationService.resolveUnavailableInstants(
+                rules, fromDate, toDate, intervals);
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("technicianId", tech.getId().toString());
         if (tech.getProfileId() != null) {
@@ -628,6 +635,20 @@ public class TechnicianRecurringScheduleService {
         data.put("toDate", toDate.toString());
         data.put("reason", reason != null ? reason : "Kỹ thuật viên nghỉ khẩn cấp");
         data.put("bookingIds", affectedBookingIds.stream().map(UUID::toString).toList());
+        data.put("unavailableWindows", unavailableWindows.stream()
+                .map(w -> Map.of("startsAt", w.start().toString(), "endsAt", w.end().toString()))
+                .toList());
+        data.put("affectedBookings", affectedBookingIds.stream()
+                .map(id -> {
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("bookingId", id.toString());
+                    Long gen = generations.get(id);
+                    if (gen != null) {
+                        item.put("assignmentGeneration", gen);
+                    }
+                    return item;
+                })
+                .toList());
         Map<String, Object> envelope = new LinkedHashMap<>();
         envelope.put(DomainEventContracts.FIELD_EVENT_ID, eventId.toString());
         envelope.put(DomainEventContracts.FIELD_EVENT_TYPE, DomainEventContracts.TECHNICIAN_EMERGENCY_LEAVE);

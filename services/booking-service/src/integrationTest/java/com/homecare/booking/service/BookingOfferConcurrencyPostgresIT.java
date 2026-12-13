@@ -141,6 +141,34 @@ class BookingOfferConcurrencyPostgresIT {
     }
 
     @Test
+    void emergencyAfterLostCommitReplyDoesNotPublishCommitForUnavailableTech() {
+        BookingEntity booking = offered();
+        when(provider.commitBookingAllocation(booking.getId(), booking.getAssignedTechnicianId(), 1))
+                .thenThrow(new IllegalStateException("response lost after Provider commit"));
+        assertThatThrownBy(() -> service.acceptBookingOffer(technician(), booking.getId(),
+                new OfferDecisionRequest(1L, null), EtagSupport.format(booking.getVersion())))
+                .isInstanceOf(IllegalStateException.class);
+        when(provider.getBookingAllocation(booking.getId())).thenReturn(GetBookingAllocationResponse.newBuilder()
+                .setFound(true).setTechnicianId(booking.getAssignedTechnicianId().toString())
+                .setAssignmentGeneration(1).setAssignmentStatus("COMMITTED").build());
+        service.handleTechnicianEmergencyLeave(booking.getId(), booking.getAssignedTechnicianId(), "Emergency leave");
+        when(provider.reassignBookingAuto(eq(booking.getId()), any(), anyString(), any(), any(), any(),
+                any(), eq(Set.of(booking.getAssignedTechnicianId())), any(), any(), eq(2L)))
+                .thenReturn(AllocateTechnicianResponse.newBuilder().setOutcomeStatus("UNKNOWN").build());
+        var pending = bookings.findById(booking.getId()).orElseThrow();
+        assertThat(pending.getAllocationStatus()).isEqualTo("COMMITTING");
+        pending.setUpdatedAt(Instant.now().minusSeconds(60));
+        bookings.saveAndFlush(pending);
+        worker.sweepExpiredOffers();
+        worker.sweepExpiredOffers();
+        var saved = bookings.findById(booking.getId()).orElseThrow();
+        assertThat(saved.getAssignmentGeneration()).isEqualTo(2);
+        assertThat(saved.getAssignmentStatus()).isEqualTo("REASSIGNING");
+        assertThat(outbox.findAll()).noneMatch(e -> booking.getId().equals(e.getAggregateId())
+                && DomainEventContracts.BOOKING_OFFER_COMMITTED.equals(e.getEventType()));
+    }
+
+    @Test
     void reassignRecoveryRetriesSameGenerationAcrossTimeoutAndUnknown() {
         var booking = offered();
         booking.setAssignmentStatus("REASSIGNING");
