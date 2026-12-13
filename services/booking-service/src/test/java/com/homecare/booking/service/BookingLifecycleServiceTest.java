@@ -673,7 +673,9 @@ class BookingLifecycleServiceTest {
                 outboxEventRepository,
                 rabbit,
                 mock(ProviderGrpcClientAdapter.class),
-                new ObjectMapper());
+                new ObjectMapper(),
+                mock(com.homecare.booking.repository.BookingPartsUsageRepository.class),
+                mock(com.homecare.booking.repository.WorkUpdateRepository.class));
         var event = outboxEventRepository.saveAndFlush(BookingOutboxEventEntity.builder()
                 .id(UUID.randomUUID())
                 .aggregateType("Booking")

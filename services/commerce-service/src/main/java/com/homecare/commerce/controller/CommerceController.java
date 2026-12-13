@@ -135,7 +135,7 @@ public class CommerceController {
                     "POST:/api/v1/orders",
                     idempotencyKey,
                     request.toString(),
-                    () -> service.createOrder(sub, buyerName, request));
+                    () -> service.createOrder(sub, buyerName, request, idempotencyKey));
         } else {
             created = service.createOrder(sub, buyerName, request);
         }
@@ -200,7 +200,7 @@ public class CommerceController {
                     "POST:/api/v1/orders/" + orderId + "/payment-attempts",
                     idempotencyKey,
                     orderId + "|" + (returnUrl == null ? "" : returnUrl),
-                    () -> service.createPaymentAttempt(sub, orderId, returnUrl));
+                    () -> service.createPaymentAttempt(sub, orderId, returnUrl, idempotencyKey));
         } else {
             attempt = service.createPaymentAttempt(sub, orderId, returnUrl);
         }

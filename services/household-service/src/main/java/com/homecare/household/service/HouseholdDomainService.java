@@ -368,6 +368,7 @@ public class HouseholdDomainService {
         return createWarranty(ownerProfileId, null, deviceId, request);
     }
 
+    @Transactional
     public WarrantyResponse createWarranty(
             String ownerProfileId, String ownerName, UUID deviceId, CreateWarrantyRequest request) {
         Device device = requireOwnedDevice(ownerProfileId, deviceId);
@@ -490,7 +491,7 @@ public class HouseholdDomainService {
             if (!normalizedKeys.isEmpty()) {
                 effectiveUnitKeys = normalizedKeys;
             } else {
-                int units = Math.max(1, quantityDelivered);
+                int units = quantityDelivered;
                 effectiveUnitKeys = IntStream.rangeClosed(1, units)
                         .mapToObj(i -> orderLineId + ":" + i)
                         .toList();
@@ -647,18 +648,19 @@ public class HouseholdDomainService {
                         .map(String::trim)
                         .filter(s -> !s.isEmpty())
                         .collect(Collectors.toCollection(LinkedHashSet::new));
-        int limit = targetKeys.isEmpty() ? Math.max(1, returnedQuantity) : targetKeys.size();
+        int limit = targetKeys.isEmpty() ? returnedQuantity : targetKeys.size();
         List<Warranty> candidates = warrantyRepository.findAllByOrderLineIdForUpdate(orderLineId).stream()
                 .filter(w -> "PRODUCT_MANUFACTURER".equalsIgnoreCase(w.getWarrantyCategory())
                         || "PARTS".equalsIgnoreCase(w.getWarrantyCategory()))
-                .filter(w -> !"REVOKED".equalsIgnoreCase(w.getValidityStatus()))
                 .toList();
         int voided = 0;
 
         if (!targetKeys.isEmpty()) {
             for (Warranty w : candidates) {
                 if (w.getUnitKey() != null && targetKeys.contains(w.getUnitKey())) {
-                    revokeWarrantyOnReturn(w, orderId);
+                    if (!"REVOKED".equalsIgnoreCase(w.getValidityStatus())) {
+                        revokeWarrantyOnReturn(w, orderId);
+                    }
                     voided++;
                 }
             }

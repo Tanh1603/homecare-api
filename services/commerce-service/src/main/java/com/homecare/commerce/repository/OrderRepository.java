@@ -16,6 +16,8 @@ import org.springframework.data.jpa.repository.Query;
 import com.homecare.commerce.entity.OrderEntity;
 
 public interface OrderRepository extends JpaRepository<OrderEntity, UUID>, JpaSpecificationExecutor<OrderEntity> {
+    Optional<OrderEntity> findByBuyerProfileIdAndIdempotencyKey(String buyer, String key);
+
     @Lock(PESSIMISTIC_WRITE)
     @Query("select o from OrderEntity o where o.id = :id")
     Optional<OrderEntity> lockById(UUID id);

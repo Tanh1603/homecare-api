@@ -104,6 +104,7 @@ class CommerceV02MigrationAndBrokerPostgresRabbitIT {
                             name VARCHAR(255) NOT NULL,
                             status VARCHAR(32) NOT NULL
                         );
+                        CREATE TABLE payment_attempts (id UUID PRIMARY KEY, order_id UUID NOT NULL);
                         CREATE TABLE orders (
                             id UUID PRIMARY KEY,
                             buyer_profile_id VARCHAR(255) NOT NULL,

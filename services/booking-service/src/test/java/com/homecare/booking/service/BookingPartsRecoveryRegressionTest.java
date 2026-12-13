@@ -202,6 +202,30 @@ class BookingPartsRecoveryRegressionTest {
     }
 
     @Test
+    void partsLookupFailureNeverPublishesRelease() {
+        var events = mock(BookingOutboxEventRepository.class);
+        var usage = mock(BookingPartsUsageRepository.class);
+        var broker = mock(RabbitTemplate.class);
+        var event = com.homecare.booking.entity.BookingOutboxEventEntity.builder()
+                .id(UUID.randomUUID()).status("PENDING").retryCount(0)
+                .eventType(DomainEventContracts.BOOKING_PARTS_CLAIM_RELEASE_RETRY)
+                .routingKey(DomainEventContracts.BOOKING_PARTS_CLAIM_RELEASE_RETRY)
+                .payloadJson("""
+                        {"data":{"claimOperationId":"used"}}
+                        """).build();
+        when(events.findPendingDueEvents(any())).thenReturn(java.util.List.of(event));
+        when(usage.existsByClaimOperationId("used")).thenThrow(new IllegalStateException("read timeout")).thenReturn(true);
+        var worker = new BookingOutboxRelayWorker(events, broker, providerGrpcClient, objectMapper, usage, workUpdateRepository);
+        worker.relayPendingEvents();
+        assertThat(event.getStatus()).isEqualTo("PENDING");
+        assertThat(event.getRetryCount()).isEqualTo(1);
+        assertThat(event.getNextAttemptAt()).isNotNull();
+        worker.relayPendingEvents();
+        assertThat(event.getStatus()).isEqualTo("PUBLISHED");
+        verify(broker, never()).convertAndSend(anyString(), anyString(), anyString());
+    }
+
+    @Test
     void outboxRelaySkipsReleaseRetryWhenRetryCommittedClaimAndPublishesWhenUncommitted() {
         UUID deviceId = UUID.randomUUID();
         UUID committedLine = UUID.randomUUID();

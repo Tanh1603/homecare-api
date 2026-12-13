@@ -66,7 +66,7 @@ public class IdempotencyService {
                 fingerprint, new CompletableFuture<>(), now.plus(ttl));
         StoredOperation<?> existing = store.putIfAbsent(compositeKey, candidate);
         while (existing != null) {
-            if (!existing.expiresAt().isAfter(now)) {
+            if (existing.future().isDone() && !existing.expiresAt().isAfter(now)) {
                 if (store.replace(compositeKey, existing, candidate)) {
                     existing = null;
                     break;
@@ -97,6 +97,9 @@ public class IdempotencyService {
         try {
             T result = action.get();
             candidate.future().complete(result);
+            if (store.size() > maxEntries) {
+                evictIfOverCapacity(Instant.now(), compositeKey);
+            }
             return result;
         } catch (Throwable t) {
             store.remove(compositeKey, candidate);
@@ -106,13 +109,13 @@ public class IdempotencyService {
     }
 
     private void evictIfOverCapacity(Instant now, String protectedKey) {
-        store.entrySet().removeIf(e -> !e.getKey().equals(protectedKey) && !e.getValue().expiresAt().isAfter(now));
+        store.entrySet().removeIf(e -> e.getValue().future().isDone() && !e.getKey().equals(protectedKey) && !e.getValue().expiresAt().isAfter(now));
         int excess = store.size() - maxEntries;
         if (excess <= 0) {
             return;
         }
         store.entrySet().stream()
-                .filter(e -> !e.getKey().equals(protectedKey))
+                .filter(e -> e.getValue().future().isDone() && !e.getKey().equals(protectedKey))
                 .sorted(Comparator.comparing(e -> e.getValue().expiresAt()))
                 .limit(excess)
                 .toList()

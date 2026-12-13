@@ -68,6 +68,17 @@ class HouseholdDomainServiceTest {
     @Autowired DeviceRepository devices;
 
     @Test
+    void ownerNameEntryHasWriteTransactionOnServiceProxy() throws Exception {
+        var source = webContext.getBean(org.springframework.transaction.interceptor.TransactionAttributeSource.class);
+        var method = HouseholdDomainService.class.getMethod("createWarranty", String.class, String.class,
+                UUID.class, CreateWarrantyRequest.class);
+        assertThat(org.springframework.aop.support.AopUtils.isAopProxy(service)).isTrue();
+        var tx = source.getTransactionAttribute(method, HouseholdDomainService.class);
+        assertThat(tx).isNotNull();
+        assertThat(tx.isReadOnly()).isFalse();
+    }
+
+    @Test
     void customerListsAndHouseholdDeleteAreOwnerScopedAndCascade() throws Exception {
         String owner = UUID.randomUUID().toString();
         var household = service.createHousehold(owner, new CreateHouseholdRequest("Home", "Address", null));

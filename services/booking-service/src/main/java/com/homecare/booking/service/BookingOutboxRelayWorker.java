@@ -8,7 +8,6 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -45,15 +44,6 @@ public class BookingOutboxRelayWorker {
     private final BookingPartsUsageRepository partsUsageRepository;
     private final WorkUpdateRepository workUpdateRepository;
 
-    public BookingOutboxRelayWorker(
-            BookingOutboxEventRepository repository,
-            RabbitTemplate rabbitTemplate,
-            ProviderGrpcClientAdapter providerGrpcClient,
-            ObjectMapper objectMapper) {
-        this(repository, rabbitTemplate, providerGrpcClient, objectMapper, null, null);
-    }
-
-    @Autowired
     public BookingOutboxRelayWorker(
             BookingOutboxEventRepository repository,
             RabbitTemplate rabbitTemplate,
@@ -106,28 +96,16 @@ public class BookingOutboxRelayWorker {
     }
 
     private boolean isCommittedPartsClaimRecoveryObsolete(BookingOutboxEventEntity event) {
-        if (!DomainEventContracts.BOOKING_PARTS_CLAIM_RELEASE_RETRY.equals(event.getEventType())
-                || objectMapper == null
-                || (partsUsageRepository == null && workUpdateRepository == null)) {
+        if (!DomainEventContracts.BOOKING_PARTS_CLAIM_RELEASE_RETRY.equals(event.getEventType())) {
             return false;
         }
-        try {
-            JsonNode root = objectMapper.readTree(event.getPayloadJson());
-            String opId = root.path(DomainEventContracts.FIELD_DATA).path("claimOperationId").asString("");
-            if (opId.isBlank()) {
-                return false;
-            }
-            boolean committed = (partsUsageRepository != null && partsUsageRepository.existsByClaimOperationId(opId))
-                    || (workUpdateRepository != null && workUpdateRepository.existsByClaimOperationId(opId));
-            if (committed) {
-                log.info("Skipping parts release retry {} because booking already committed claimOperationId={}",
-                        event.getId(), opId);
-            }
-            return committed;
-        } catch (Exception ex) {
-            log.warn("Unable to inspect parts release retry event {}: {}", event.getId(), ex.getMessage());
-            return false;
+        JsonNode root = objectMapper.readTree(event.getPayloadJson());
+        String opId = root.path(DomainEventContracts.FIELD_DATA).path("claimOperationId").asString("");
+        if (opId.isBlank()) {
+            throw new IllegalStateException("Missing claim operation id");
         }
+        return partsUsageRepository.existsByClaimOperationId(opId)
+                || workUpdateRepository.existsByClaimOperationId(opId);
     }
 
     private String enrichProviderRecipientsIfNeeded(BookingOutboxEventEntity event) {
