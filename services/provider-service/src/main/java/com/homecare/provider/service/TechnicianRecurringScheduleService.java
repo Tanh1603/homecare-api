@@ -620,7 +620,7 @@ public class TechnicianRecurringScheduleService {
             List<LocalTimeIntervalDto> intervals,
             Instant now) {
         UUID eventId = UUID.randomUUID();
-        Map<UUID, Long> generations = reconciliationService.activeAllocationGenerations(affectedBookingIds);
+        var allocations = reconciliationService.activeAllocations(affectedBookingIds);
         List<IntervalMath.TimeRange> unavailableWindows = reconciliationService.resolveUnavailableInstants(
                 rules, fromDate, toDate, intervals);
         Map<String, Object> data = new LinkedHashMap<>();
@@ -642,9 +642,13 @@ public class TechnicianRecurringScheduleService {
                 .map(id -> {
                     Map<String, Object> item = new LinkedHashMap<>();
                     item.put("bookingId", id.toString());
-                    Long gen = generations.get(id);
-                    if (gen != null) {
-                        item.put("assignmentGeneration", gen);
+                    var allocation = allocations.get(id);
+                    if (allocation != null) {
+                        item.put("assignmentGeneration", allocation.getGeneration());
+                        if (allocation.getEffectiveStartsAt() != null && allocation.getEffectiveEndsAt() != null) {
+                            item.put("effectiveStartsAt", allocation.getEffectiveStartsAt().toString());
+                            item.put("effectiveEndsAt", allocation.getEffectiveEndsAt().toString());
+                        }
                     }
                     return item;
                 })

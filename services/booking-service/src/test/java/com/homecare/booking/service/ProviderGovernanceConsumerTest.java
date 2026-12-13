@@ -241,6 +241,6 @@ class ProviderGovernanceConsumerTest {
                 techId,
                 "Nghỉ ốm",
                 List.of(new BookingLifecycleService.EmergencyLeaveWindow(wStart, wEnd)),
-                2L);
+                2L, null);
     }
 }

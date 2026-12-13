@@ -3056,6 +3056,12 @@ public class BookingLifecycleService {
             String reason,
             List<EmergencyLeaveWindow> unavailableWindows,
             Long expectedGeneration) {
+        handleTechnicianEmergencyLeave(bookingId, technicianId, reason, unavailableWindows, expectedGeneration, null);
+    }
+
+    void handleTechnicianEmergencyLeave(
+            UUID bookingId, UUID technicianId, String reason, List<EmergencyLeaveWindow> unavailableWindows,
+            Long expectedGeneration, EmergencyLeaveWindow effective) {
         if (bookingId == null || technicianId == null) {
             return;
         }
@@ -3077,12 +3083,13 @@ public class BookingLifecycleService {
                     && booking.getAssignmentGeneration() != expectedGeneration) {
                 return null;
             }
-            if (unavailableWindows != null && !unavailableWindows.isEmpty()
-                    && booking.getPreferredStart() != null && booking.getPreferredEnd() != null) {
+            // Only Provider knows the allocation's buffers. Older events carry no effective interval.
+            Instant start = effective == null ? booking.getPreferredStart() : effective.startsAt();
+            Instant end = effective == null ? booking.getPreferredEnd() : effective.endsAt();
+            if (unavailableWindows != null && !unavailableWindows.isEmpty() && start != null && end != null) {
                 boolean overlaps = unavailableWindows.stream()
                         .anyMatch(w -> w.startsAt() != null && w.endsAt() != null
-                                && booking.getPreferredStart().isBefore(w.endsAt())
-                                && booking.getPreferredEnd().isAfter(w.startsAt()));
+                                && start.isBefore(w.endsAt()) && end.isAfter(w.startsAt()));
                 if (!overlaps) {
                     return null;
                 }

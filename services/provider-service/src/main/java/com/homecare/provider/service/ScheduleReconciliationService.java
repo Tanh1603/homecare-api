@@ -116,19 +116,13 @@ public class ScheduleReconciliationService {
         return ZoneId.of(DEFAULT_TIMEZONE);
     }
 
-    public Map<UUID, Long> activeAllocationGenerations(List<UUID> bookingIds) {
-        Map<UUID, Long> generations = new LinkedHashMap<>();
-        if (bookingIds == null || bookingIds.isEmpty()) {
-            return generations;
-        }
+    public Map<UUID, TechnicianAllocation> activeAllocations(List<UUID> bookingIds) {
+        Map<UUID, TechnicianAllocation> allocations = new LinkedHashMap<>();
         for (UUID bookingId : bookingIds) {
-            if (bookingId == null) {
-                continue;
-            }
             allocationRepository.findByBookingIdAndStatus(bookingId, "ALLOCATED")
-                    .ifPresent(alloc -> generations.put(bookingId, alloc.getGeneration()));
+                    .ifPresent(alloc -> allocations.put(bookingId, alloc));
         }
-        return generations;
+        return allocations;
     }
 
     public List<TimeRange> resolveUnavailableInstants(

@@ -458,6 +458,75 @@ class BookingReassignmentAndEvidenceTest {
     }
 
     @Test
+    void sameOrgCrashAfterProviderCommitRecoversFromPreRpcAttempt() {
+        UUID providerId = UUID.randomUUID();
+        UUID serviceId = UUID.randomUUID();
+        UUID oldTechId = UUID.randomUUID();
+        UUID newTechId = UUID.randomUUID();
+        UUID initialOpId = UUID.randomUUID();
+        BookingEntity booking = bookingRepository.saveAndFlush(BookingEntity.builder()
+                .id(UUID.randomUUID())
+                .requesterProfileId("cust-sync-recovery")
+                .serviceId(serviceId)
+                .serviceName("Sửa điều hòa")
+                .deviceType("AC")
+                .providerId(providerId)
+                .assignedTechnicianId(oldTechId)
+                .assignedTechnicianProfileId("tech-old")
+                .assignedTechnicianName("Thợ Cũ")
+                .preferredStart(Instant.now().plus(2, ChronoUnit.HOURS))
+                .preferredEnd(Instant.now().plus(3, ChronoUnit.HOURS))
+                .address("789 Điện Biên Phủ")
+                .status(BookingStatus.IN_PROGRESS.name())
+                .allocationStatus("ALLOCATED")
+                .assignmentStatus(AssignmentStatus.COMMITTED.name())
+                .assignmentGeneration(1L)
+                .activeAllocationOperationId(initialOpId)
+                .createdAt(Instant.now())
+                .updatedAt(Instant.now())
+                .build());
+
+        ActorContext dispatcher = new ActorContext(
+                "dispatcher-recovery", AccessMode.ORGANIZATION, providerId,
+                Set.of(RbacConstants.ROLE_ORGANIZATION), Set.of(),
+                Set.of(RbacConstants.ORG_ROLE_ADMIN), OrgRolePermissionMapper.permissionsFor(RbacConstants.ORG_ROLE_ADMIN));
+        String initialEtag = EtagSupport.format(booking.getVersion());
+
+        when(providerGrpcClient.reassignTechnician(
+                any(), eq(booking.getId()), eq(newTechId), eq(providerId),
+                any(), eq(serviceId), eq("AC"), eq(true)))
+                .thenAnswer(call -> {
+                    UUID operation = call.getArgument(0);
+                    when(providerGrpcClient.getBookingAllocation(booking.getId())).thenReturn(
+                            GetBookingAllocationResponse.newBuilder().setFound(true)
+                                    .setOperationId(operation.toString()).setTechnicianId(newTechId.toString())
+                                    .setTechnicianProfileId("tech-new").setTechnicianName("New")
+                                    .setAssignmentGeneration(2L).setAssignmentStatus("COMMITTED").build());
+                    throw new AssertionError("process terminated before TX2");
+                });
+        assertThatThrownBy(() -> executionService.reassignSameOrgTechnician(
+                dispatcher, booking.getId(), initialEtag,
+                new ResumeFromPartsRequest(newTechId, "tech-new", "New", "Replace")))
+                .isInstanceOf(AssertionError.class).hasMessage("process terminated before TX2");
+        var attempt = attemptRepository.findAll().stream()
+                .filter(a -> booking.getId().equals(a.getBookingId())).findFirst().orElseThrow();
+        UUID opId = attempt.getOperationId();
+        attempt.setLeaseUntil(Instant.now().minusSeconds(1));
+        attempt.setNextAttemptAt(Instant.now().minusSeconds(1));
+        attemptRepository.saveAndFlush(attempt);
+        recoveryWorker.recoverPendingAttempts();
+        recoveryWorker.recoverPendingAttempts();
+        assertThat(attemptRepository.findById(opId).orElseThrow().getStatus()).isEqualTo("ALLOCATED");
+        BookingEntity reconciled = bookingRepository.findById(booking.getId()).orElseThrow();
+        assertThat(reconciled.getStatus()).isEqualTo(BookingStatus.IN_PROGRESS.name());
+        assertThat(reconciled.getAllocationStatus()).isEqualTo("ALLOCATED");
+        assertThat(reconciled.getAssignmentStatus()).isEqualTo(AssignmentStatus.COMMITTED.name());
+        assertThat(reconciled.getAssignedTechnicianId()).isEqualTo(newTechId);
+        assertThat(reconciled.getAssignmentGeneration()).isEqualTo(2L);
+        assertThat(reconciled.getActiveAllocationOperationId()).isEqualTo(opId);
+    }
+
+    @Test
     void reassignSameOrgTechnicianDefersToRecoveryWorkerWhenRollbackFailsAndRestoresInvariants() {
         UUID providerId = UUID.randomUUID();
         UUID serviceId = UUID.randomUUID();

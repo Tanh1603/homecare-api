@@ -93,14 +93,19 @@ public class ProviderGovernanceConsumer {
         }
         List<BookingLifecycleService.EmergencyLeaveWindow> unavailableWindows = parseUnavailableWindows(
                 data.get("unavailableWindows"));
-        Map<UUID, Long> targetBookingGenerations = new java.util.LinkedHashMap<>();
+        record Target(Long generation, BookingLifecycleService.EmergencyLeaveWindow effective) {}
+        Map<UUID, Target> targets = new java.util.LinkedHashMap<>();
         if (data.get("affectedBookings") instanceof List<?> affectedList) {
             for (Object item : affectedList) {
                 if (item instanceof Map<?, ?> entry) {
                     UUID bookingId = parseUuid(entry.get("bookingId"));
                     Long gen = parseLongOrNull(entry.get("assignmentGeneration"));
                     if (bookingId != null) {
-                        targetBookingGenerations.put(bookingId, gen);
+                        Instant start = parseInstantOrNull(entry.get("effectiveStartsAt"));
+                        Instant end = parseInstantOrNull(entry.get("effectiveEndsAt"));
+                        var effective = gen != null && gen > 0 && start != null && end != null && start.isBefore(end)
+                                ? new BookingLifecycleService.EmergencyLeaveWindow(start, end) : null;
+                        targets.put(bookingId, new Target(gen, effective));
                     }
                 }
             }
@@ -109,14 +114,12 @@ public class ProviderGovernanceConsumer {
             for (Object raw : rawIds) {
                 UUID bookingId = parseUuid(raw);
                 if (bookingId != null) {
-                    targetBookingGenerations.putIfAbsent(bookingId, null);
+                    targets.putIfAbsent(bookingId, new Target(null, null));
                 }
             }
         }
-        for (Map.Entry<UUID, Long> entry : targetBookingGenerations.entrySet()) {
-            lifecycle.handleTechnicianEmergencyLeave(
-                    entry.getKey(), technicianId, reason, unavailableWindows, entry.getValue());
-        }
+        targets.forEach((id, target) -> lifecycle.handleTechnicianEmergencyLeave(
+                id, technicianId, reason, unavailableWindows, target.generation(), target.effective()));
     }
 
     private static List<BookingLifecycleService.EmergencyLeaveWindow> parseUnavailableWindows(Object raw) {
