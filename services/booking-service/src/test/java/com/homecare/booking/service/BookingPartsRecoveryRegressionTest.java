@@ -19,6 +19,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -222,7 +223,7 @@ class BookingPartsRecoveryRegressionTest {
         assertThat(event.getNextAttemptAt()).isNotNull();
         worker.relayPendingEvents();
         assertThat(event.getStatus()).isEqualTo("PUBLISHED");
-        verify(broker, never()).convertAndSend(anyString(), anyString(), anyString());
+        verify(broker, never()).convertAndSend(anyString(), anyString(), anyString(), org.mockito.ArgumentMatchers.any(CorrelationData.class));
     }
 
     @Test
@@ -269,7 +270,7 @@ class BookingPartsRecoveryRegressionTest {
                 partsUsageRepository, workUpdateRepository);
         worker.relayPendingEvents();
 
-        verify(rabbitMock, never()).convertAndSend(anyString(), eq(DomainEventContracts.BOOKING_PARTS_CLAIM_RELEASE_RETRY), anyString());
+        verify(rabbitMock, never()).convertAndSend(anyString(), eq(DomainEventContracts.BOOKING_PARTS_CLAIM_RELEASE_RETRY), anyString(), org.mockito.ArgumentMatchers.any(CorrelationData.class));
         assertThat(outboxEventRepository.findByStatusOrderByCreatedAtAsc(EntityStatus.PENDING.name())).isEmpty();
     }
 

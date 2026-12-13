@@ -7,6 +7,7 @@ import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -75,7 +76,12 @@ public class BookingOutboxRelayWorker {
                     continue;
                 }
                 String payload = enrichProviderRecipientsIfNeeded(event);
-                rabbitTemplate.convertAndSend(BookingLifecycleService.EXCHANGE, event.getRoutingKey(), payload);
+                CorrelationData confirmation = new CorrelationData();
+                rabbitTemplate.convertAndSend(BookingLifecycleService.EXCHANGE, event.getRoutingKey(), payload, confirmation);
+                var ack = confirmation.getFuture().get(5, java.util.concurrent.TimeUnit.SECONDS);
+                if (!ack.ack() || confirmation.getReturned() != null) {
+                    throw new IllegalStateException("Broker rejected or returned outbox event");
+                }
                 event.setStatus(EntityStatus.PUBLISHED.name());
                 event.setPublishedAt(Instant.now());
                 repository.save(event);
