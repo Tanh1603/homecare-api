@@ -775,6 +775,16 @@ class CommerceAndVnpayTest {
                 "buyer-install-2", zeroOrder.id(), new UpdateInstallationConsentRequest(null, null, false, "v0.2")))
                 .isInstanceOf(DomainException.class)
                 .hasMessageContaining("started or completed");
+        var consumer = new InstallationCompletionConsumer(service, new ObjectMapper());
+        String completed = """
+                {"eventType":"INSTALLATION_COMPLETED","data":{"bookingId":"%s","orderLineId":"%s"}}
+                """.formatted(booking2, zeroLineId);
+        assertThatThrownBy(() -> consumer.onDomainEvent(completed.replace(booking2.toString(), UUID.randomUUID().toString())))
+                .isInstanceOf(IllegalStateException.class);
+        consumer.onDomainEvent(completed);
+        consumer.onDomainEvent(completed);
+        assertThat(componentSnapshotRepository.findByOrderLineIdAndComponentType(zeroLineId, "INSTALLATION")
+                .orElseThrow().getEntitlementStatus()).isEqualTo("SERVICE_COMPLETED");
         assertThat(service.markInstallationLifecycle(
                 zeroLineId, booking2, "SERVICE_COMPLETED", "ACCEPTED").entitlementStatus())
                 .isEqualTo("SERVICE_COMPLETED");

@@ -341,6 +341,52 @@ class CommerceV02MigrationAndBrokerPostgresRabbitIT {
     }
 
     @Test
+    void concurrentCheckoutAndPaymentReplayAcrossIndependentTransactions() throws Exception {
+        UUID partId = UUID.randomUUID();
+        UUID addrId = UUID.randomUUID();
+        UUID targetDeviceId = UUID.randomUUID();
+        productRepository.saveAndFlush(ProductEntity.builder()
+                .id(partId).merchantId(CommerceDataInitializer.MERCHANT_1_ID)
+                .sku("IT-REC-" + UUID.randomUUID().toString().substring(0, 6))
+                .name("Relay Recovery IT").category("OTHER").brand("Daikin").productType("SMALL_PART")
+                .unitPrice(120_000L).warrantyMonths(6).returnWindowDays(7)
+                .installable(false).status(EntityStatus.ACTIVE.name()).createdAt(Instant.now()).build());
+        inventoryRepository.saveAndFlush(InventoryEntity.builder()
+                .id(UUID.randomUUID()).productId(partId).availableQty(10).reservedQty(0).updatedAt(Instant.now()).build());
+
+        when(householdAddressClient.resolveUserAddress(addrId, "checkout-buyer"))
+                .thenReturn(new HouseholdAddressClient.ResolvedShippingAddress(
+                        addrId, "Binh", "0900002233", "20 Tran Phu", "001", "P1", "79", "HCM",
+                        "20 Tran Phu, HCM", 10.7, 106.6));
+        when(householdAddressClient.verifyDevice(targetDeviceId, "checkout-buyer"))
+                .thenReturn(new HouseholdAddressClient.ResolvedDevice(
+                        targetDeviceId, "AIR_CONDITIONER", "Daikin", "FTKZ35"));
+
+        var request = CreateOrderRequest.builder()
+                .items(List.of(new OrderLineRequest(partId, 2, targetDeviceId, null, true)))
+                .shippingAddress("20 Tran Phu").shippingAddressId(addrId).build();
+        String key = UUID.randomUUID().toString();
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var barrier = new java.util.concurrent.CyclicBarrier(2);
+            java.util.concurrent.Callable<UUID> checkout = () -> {
+                barrier.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                return service.createOrder("checkout-buyer", null, request, key).id();
+            };
+            var orders = executor.invokeAll(List.of(checkout, checkout));
+            UUID id = orders.getFirst().get();
+            assertThat(orders.getLast().get()).isEqualTo(id);
+            assertThat(jdbcTemplate.queryForObject("select reserved_qty from inventories where product_id = ?",
+                    Integer.class, partId)).isEqualTo(2);
+            java.util.concurrent.Callable<String> pay = () -> {
+                barrier.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                return service.createPaymentAttempt("checkout-buyer", id, null, key).txnRef();
+            };
+            var attempts = executor.invokeAll(List.of(pay, pay));
+            assertThat(attempts.getFirst().get()).isEqualTo(attempts.getLast().get());
+        }
+    }
+
+    @Test
     void enforcesConcurrentIdempotentPartsClaimReturnRaceAndRabbitRecoveryOnRealPostgresAndBroker() throws Exception {
         UUID partId = UUID.randomUUID();
         UUID addrId = UUID.randomUUID();
