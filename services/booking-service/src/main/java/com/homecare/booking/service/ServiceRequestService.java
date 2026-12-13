@@ -659,15 +659,10 @@ public class ServiceRequestService {
                                 "Kỹ thuật viên đã đến khảo sát, không thể hủy yêu cầu.");
                     }
                     String prevDiagStatus = diag.getStatus();
-                    if (lifecycle != null) {
-                        lifecycle.releaseActiveAllocationIfPresent(diag, "ServiceRequest cancelled: " + cancelReason);
-                    } else {
-                        diag.setActiveAllocationOperationId(null);
-                        diag.setAssignedTechnicianId(null);
-                        diag.setAssignedTechnicianProfileId(null);
-                        diag.setAssignedTechnicianName(null);
-                        diag.setAllocationStatus("UNALLOCATED");
+                    if (lifecycle == null) {
+                        throw new IllegalStateException("Diagnostic allocation release unavailable");
                     }
+                    lifecycle.releaseActiveAllocationIfPresent(diag, "ServiceRequest cancelled: " + cancelReason);
                     BookingLifecycleService.clearPendingReschedule(diag);
                     diag.setStatus("CANCELLED");
                     diag.setUpdatedAt(now);

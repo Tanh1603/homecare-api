@@ -5,6 +5,7 @@ import java.util.List;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -37,7 +38,12 @@ public class CommerceOutboxRelayWorker {
         }
         for (CommerceOutboxEventEntity event : pending) {
             try {
-                rabbitTemplate.convertAndSend(CommerceDomainService.EXCHANGE, event.getRoutingKey(), event.getPayloadJson());
+                CorrelationData confirmation = new CorrelationData();
+                rabbitTemplate.convertAndSend(CommerceDomainService.EXCHANGE, event.getRoutingKey(), event.getPayloadJson(), confirmation);
+                var ack = confirmation.getFuture().get(5, java.util.concurrent.TimeUnit.SECONDS);
+                if (!ack.ack() || confirmation.getReturned() != null) {
+                    throw new IllegalStateException("Broker rejected or returned outbox event");
+                }
                 event.setStatus(EntityStatus.PUBLISHED.name());
                 event.setPublishedAt(Instant.now());
                 repository.save(event);

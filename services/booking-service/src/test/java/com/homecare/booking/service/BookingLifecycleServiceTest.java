@@ -20,6 +20,7 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
+import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -668,7 +669,7 @@ class BookingLifecycleServiceTest {
     @Test
     void outboxEventTransitionsToDeadAfterMaxRetries() {
         var rabbit = mock(RabbitTemplate.class);
-        doThrow(new RuntimeException("broker down")).when(rabbit).convertAndSend(anyString(), anyString(), anyString());
+        doThrow(new RuntimeException("broker down")).when(rabbit).convertAndSend(anyString(), anyString(), anyString(), org.mockito.ArgumentMatchers.any(CorrelationData.class));
         var worker = new BookingOutboxRelayWorker(
                 outboxEventRepository,
                 rabbit,

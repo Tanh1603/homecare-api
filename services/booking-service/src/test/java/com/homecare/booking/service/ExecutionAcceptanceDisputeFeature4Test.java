@@ -17,6 +17,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -680,6 +681,11 @@ class ExecutionAcceptanceDisputeFeature4Test {
 
         // Outbox relay enriches customer reschedule events asynchronously and publishes them
         RabbitTemplate rabbitMock = mock(RabbitTemplate.class);
+        org.mockito.Mockito.doAnswer(invocation -> {
+            CorrelationData confirmation = invocation.getArgument(3);
+            confirmation.getFuture().complete(new CorrelationData.Confirm(true, null));
+            return null;
+        }).when(rabbitMock).convertAndSend(anyString(), anyString(), anyString(), any(CorrelationData.class));
         BookingOutboxRelayWorker worker = new BookingOutboxRelayWorker(
                 outboxRepository, rabbitMock, providerGrpcClient, objectMapper,
                 mock(com.homecare.booking.repository.BookingPartsUsageRepository.class),
@@ -736,7 +742,7 @@ class ExecutionAcceptanceDisputeFeature4Test {
         verify(rabbitMock, never()).convertAndSend(
                 eq(BookingLifecycleService.EXCHANGE),
                 eq(DomainEventContracts.BOOKING_RESCHEDULE_REQUESTED),
-                org.mockito.ArgumentMatchers.contains(bRetry.getId().toString()));
+                org.mockito.ArgumentMatchers.contains(bRetry.getId().toString()), org.mockito.ArgumentMatchers.any(CorrelationData.class));
 
         afterFirstTry.setNextAttemptAt(Instant.now().minusSeconds(1));
         outboxRepository.saveAndFlush(afterFirstTry);
