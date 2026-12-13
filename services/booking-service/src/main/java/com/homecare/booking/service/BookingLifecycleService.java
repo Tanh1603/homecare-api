@@ -468,7 +468,6 @@ public class BookingLifecycleService {
         AllocateTechnicianResponse alloc = null;
         Exception allocError = null;
         try {
-            ProviderGrpcClientAdapter.setAllocationHints(serviceAreaCode, initialOfferExpiresAt);
             alloc = providerGrpcClient.allocateTechnician(
                     operationId,
                     intentId,
@@ -478,12 +477,11 @@ public class BookingLifecycleService {
                     preferredStart,
                     preferredEnd,
                     targetProviderId,
-                    strictProviderMatch);
+                    strictProviderMatch,
+                    new ProviderGrpcClientAdapter.AllocationRequestHints(serviceAreaCode, initialOfferExpiresAt));
         } catch (Exception e) {
             log.warn("gRPC AllocateTechnician ambiguous/timeout for booking {}: {}", bookingId, e.getMessage());
             allocError = e;
-        } finally {
-            ProviderGrpcClientAdapter.clearAllocationHints();
         }
 
         final AllocateTechnicianResponse finalAlloc = alloc;
@@ -2790,14 +2788,12 @@ public class BookingLifecycleService {
         AllocateTechnicianResponse alloc = null;
         Exception rpcError = null;
         try {
-            ProviderGrpcClientAdapter.setAllocationHints(ctx.serviceAreaCode(), offerExpiry, ctx.targetGen());
             alloc = providerGrpcClient.allocateTechnician(
                     ctx.operationId(), intentId, bookingId, ctx.serviceId(), ctx.deviceType(),
-                    request.preferredStart(), effectiveEnd, ctx.providerId(), true);
+                    request.preferredStart(), effectiveEnd, ctx.providerId(), true,
+                    new ProviderGrpcClientAdapter.AllocationRequestHints(ctx.serviceAreaCode(), offerExpiry, ctx.targetGen()));
         } catch (Exception ex) {
             rpcError = ex;
-        } finally {
-            ProviderGrpcClientAdapter.clearAllocationHints();
         }
 
         if (rpcError != null) {
@@ -3045,21 +3041,8 @@ public class BookingLifecycleService {
     }
 
     // Never add @Transactional here: DB locks must NOT be held across gRPC calls.
-    public void handleTechnicianEmergencyLeave(UUID bookingId, UUID technicianId, String reason) {
-        handleTechnicianEmergencyLeave(bookingId, technicianId, reason, List.of(), null);
-    }
-
-    // Never add @Transactional here: DB locks must NOT be held across gRPC calls.
+    // Keep gRPC outside the lock transaction.
     public void handleTechnicianEmergencyLeave(
-            UUID bookingId,
-            UUID technicianId,
-            String reason,
-            List<EmergencyLeaveWindow> unavailableWindows,
-            Long expectedGeneration) {
-        handleTechnicianEmergencyLeave(bookingId, technicianId, reason, unavailableWindows, expectedGeneration, null);
-    }
-
-    void handleTechnicianEmergencyLeave(
             UUID bookingId, UUID technicianId, String reason, List<EmergencyLeaveWindow> unavailableWindows,
             Long expectedGeneration, EmergencyLeaveWindow effective) {
         if (bookingId == null || technicianId == null) {

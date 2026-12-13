@@ -151,11 +151,6 @@ public class ProviderDomainService {
     }
 
     @Transactional(readOnly = true)
-    public PageResponse<TechnicianResponse> techniciansPage(UUID providerId, String q, int page, int size) {
-        return techniciansPage(providerId, q, false, page, size);
-    }
-
-    @Transactional(readOnly = true)
     public PageResponse<TechnicianResponse> techniciansPage(
             UUID providerId, String q, boolean includeInactive, int page, int size) {
         var result = includeInactive
@@ -178,11 +173,6 @@ public class ProviderDomainService {
         ProviderEntity provider = providerRepository.findById(providerId)
                 .orElseThrow(() -> new DomainException(ProviderErrorCode.PROVIDER_NOT_FOUND));
         accessPolicy.assertCanManageProvider(actor, provider);
-    }
-
-    @Transactional
-    public ProviderResponse updateProvider(UUID id, ProviderInput input, ActorContext actor) {
-        return updateProvider(id, input, actor, null);
     }
 
     @Transactional
@@ -505,7 +495,7 @@ public class ProviderDomainService {
 
         ServiceOffering saved = offeringRepository.save(item);
         if (wasActive && !saved.isActive()) {
-            enqueueOfferingDeactivatedEvent(saved, "PROVIDER_DEACTIVATED");
+            outboxPublisher.enqueueOfferingDeactivatedEvent(saved, "PROVIDER_DEACTIVATED", null, List.of(), Instant.now());
         }
         return toOfferingResponse(saved);
     }
@@ -532,7 +522,7 @@ public class ProviderDomainService {
         item.transitionTo(PublicationStatus.INACTIVE);
         ServiceOffering saved = offeringRepository.saveAndFlush(item);
         if (wasActive) {
-            enqueueOfferingDeactivatedEvent(saved, "PROVIDER_DEACTIVATED");
+            outboxPublisher.enqueueOfferingDeactivatedEvent(saved, "PROVIDER_DEACTIVATED", null, List.of(), Instant.now());
         }
         return toOfferingResponse(saved);
     }
@@ -743,37 +733,6 @@ public class ProviderDomainService {
                     .build());
         }
         return getOfferingCoverage(offeringId);
-    }
-
-    private void enqueueOfferingDeactivatedEvent(ServiceOffering offering, String reason) {
-        Instant now = Instant.now();
-        Map<String, Object> data = new LinkedHashMap<>();
-        data.put("providerId", offering.getProviderId().toString());
-        data.put("serviceOfferingId", offering.getId().toString());
-        data.put("category", offering.getCategory());
-        data.put("reason", reason);
-        Map<String, Object> envelope = new LinkedHashMap<>();
-        envelope.put(DomainEventContracts.FIELD_EVENT_ID, UUID.randomUUID().toString());
-        envelope.put(DomainEventContracts.FIELD_EVENT_TYPE, DomainEventContracts.OFFERING_DEACTIVATED);
-        envelope.put(DomainEventContracts.FIELD_OCCURRED_AT, now.toString());
-        envelope.put(DomainEventContracts.FIELD_PRODUCER, "provider-service");
-        envelope.put(DomainEventContracts.FIELD_DATA, data);
-        try {
-            outboxRepository.save(ProviderOutboxEventEntity.builder()
-                    .id(UUID.randomUUID())
-                    .aggregateType("ServiceOffering")
-                    .aggregateId(offering.getId())
-                    .eventType(DomainEventContracts.OFFERING_DEACTIVATED)
-                    .routingKey(DomainEventContracts.OFFERING_DEACTIVATED)
-                    .payloadJson(objectMapper.writeValueAsString(envelope))
-                    .status(EntityStatus.PENDING.name())
-                    .retryCount(0)
-                    .nextAttemptAt(now)
-                    .createdAt(now)
-                    .build());
-        } catch (Exception ex) {
-            throw new IllegalStateException("Failed to serialize offering deactivated event.", ex);
-        }
     }
 
     @Transactional(readOnly = true)
@@ -1004,7 +963,7 @@ public class ProviderDomainService {
         item.setDeletedAt(now);
         ServiceOffering saved = offeringRepository.save(item);
         if (wasActive) {
-            enqueueOfferingDeactivatedEvent(saved, "PROVIDER_DEACTIVATED");
+            outboxPublisher.enqueueOfferingDeactivatedEvent(saved, "PROVIDER_DEACTIVATED", null, List.of(), Instant.now());
         }
     }
 
@@ -1247,6 +1206,7 @@ public class ProviderDomainService {
     private final OfferingEligibilityReconciliationService reconciliationService;
     private final PlatformGovernanceService governanceService;
     private final ProviderOutboxEventRepository outboxRepository;
+    private final ProviderOutboxPublisher outboxPublisher;
     private final ObjectMapper objectMapper;
     private final ScheduleReconciliationService scheduleReconciliationService;
     private final ScheduleExceptionRepository scheduleExceptionRepository;
@@ -1659,56 +1619,6 @@ public class ProviderDomainService {
         } catch (Exception ex) {
             throw new IllegalStateException("Failed to serialize manual schedule updated event.", ex);
         }
-    }
-
-    public AllocationOutcome allocateTechnicianForBooking(
-            String intentId,
-            UUID bookingId,
-            UUID serviceId,
-            String deviceType,
-            Instant preferredStart,
-            Instant preferredEnd) {
-        return allocateTechnicianForBooking(
-                intentId, bookingId, serviceId, deviceType, preferredStart, preferredEnd, null, false);
-    }
-
-    public AllocationOutcome allocateTechnicianForBooking(
-            String intentId,
-            UUID bookingId,
-            UUID serviceId,
-            String deviceType,
-            Instant preferredStart,
-            Instant preferredEnd,
-            UUID preferredProviderId,
-            boolean strictProviderMatch) {
-        return allocateTechnicianForBooking(intentId, bookingId, serviceId, deviceType, preferredStart, preferredEnd,
-                preferredProviderId, strictProviderMatch, null);
-    }
-
-    public AllocationOutcome allocateTechnicianForBooking(String intentId, UUID bookingId, UUID serviceId,
-            String deviceType, Instant preferredStart, Instant preferredEnd, UUID preferredProviderId,
-            boolean strictProviderMatch, UUID technicianId) {
-        return allocateTechnicianForBooking(null, intentId, bookingId, serviceId, deviceType,
-                preferredStart, preferredEnd, preferredProviderId, strictProviderMatch, technicianId);
-    }
-
-    public AllocationOutcome allocateTechnicianForBooking(UUID operationId, String intentId, UUID bookingId,
-            UUID serviceId, String deviceType, Instant preferredStart, Instant preferredEnd,
-            UUID preferredProviderId, boolean strictProviderMatch, UUID technicianId) {
-        return allocateTechnicianForBooking(
-                operationId, intentId, bookingId, serviceId, deviceType,
-                preferredStart, preferredEnd, preferredProviderId, strictProviderMatch, technicianId,
-                null, Set.of(), null, false);
-    }
-
-    public AllocationOutcome allocateTechnicianForBooking(UUID operationId, String intentId, UUID bookingId,
-            UUID serviceId, String deviceType, Instant preferredStart, Instant preferredEnd,
-            UUID preferredProviderId, boolean strictProviderMatch, UUID technicianId,
-            String serviceAreaCode, Set<UUID> excludedTechnicianIds, Instant offerExpiresAt, boolean forceCommit) {
-        return allocateTechnicianForBooking(
-                operationId, intentId, bookingId, serviceId, deviceType,
-                preferredStart, preferredEnd, preferredProviderId, strictProviderMatch, technicianId,
-                serviceAreaCode, excludedTechnicianIds, offerExpiresAt, forceCommit, 0L);
     }
 
     public AllocationOutcome allocateTechnicianForBooking(UUID operationId, String intentId, UUID bookingId,

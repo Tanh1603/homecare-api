@@ -136,7 +136,7 @@ class BookingOfferLifecycleAndRescheduleTest {
         String clientReqId = "req-" + UUID.randomUUID();
 
         when(providerGrpcClient.allocateTechnician(
-                any(), anyString(), any(), eq(serviceId), anyString(), any(), any(), eq(providerId), anyBoolean()))
+                any(), anyString(), any(), eq(serviceId), anyString(), any(), any(), eq(providerId), anyBoolean(), org.mockito.ArgumentMatchers.any()))
                 .thenReturn(AllocateTechnicianResponse.newBuilder()
                         .setAllocated(true)
                         .setTechnicianId(tech1Id.toString())
@@ -170,7 +170,7 @@ class BookingOfferLifecycleAndRescheduleTest {
         assertThat(first.technicianCommitted()).isFalse();
         assertThat(first.assignmentGeneration()).isEqualTo(1L);
         verify(providerGrpcClient, times(1)).allocateTechnician(
-                any(), anyString(), any(), eq(serviceId), anyString(), any(), any(), eq(providerId), anyBoolean());
+                any(), anyString(), any(), eq(serviceId), anyString(), any(), any(), eq(providerId), anyBoolean(), org.mockito.ArgumentMatchers.any());
 
         // Stale generation reject on accept
         assertThatThrownBy(() -> service.acceptBookingOffer(
@@ -226,7 +226,7 @@ class BookingOfferLifecycleAndRescheduleTest {
     void expiredOfferSweepBecomesUnfulfillableAndCustomerUsesFreeRescheduleWithoutConsumingQuota() {
         Instant start = Instant.now().plus(8, ChronoUnit.HOURS);
         when(providerGrpcClient.allocateTechnician(
-                any(), anyString(), any(), eq(serviceId), anyString(), any(), any(), eq(providerId), anyBoolean()))
+                any(), anyString(), any(), eq(serviceId), anyString(), any(), any(), eq(providerId), anyBoolean(), org.mockito.ArgumentMatchers.any()))
                 .thenReturn(AllocateTechnicianResponse.newBuilder()
                         .setAllocated(true)
                         .setTechnicianId(tech1Id.toString())
@@ -270,7 +270,7 @@ class BookingOfferLifecycleAndRescheduleTest {
         // Free reschedule succeeds without incrementing rescheduleCount
         Instant newStart = start.plus(1, ChronoUnit.DAYS);
         when(providerGrpcClient.allocateTechnician(
-                any(), anyString(), eq(created.id()), eq(serviceId), anyString(), eq(newStart), any(), eq(providerId), anyBoolean()))
+                any(), anyString(), eq(created.id()), eq(serviceId), anyString(), eq(newStart), any(), eq(providerId), anyBoolean(), org.mockito.ArgumentMatchers.any()))
                 .thenReturn(AllocateTechnicianResponse.newBuilder()
                         .setAllocated(true)
                         .setTechnicianId(tech2Id.toString())
@@ -453,7 +453,7 @@ class BookingOfferLifecycleAndRescheduleTest {
                         .setOfferExpiresAtIso(Instant.now().plus(15, ChronoUnit.MINUTES).toString())
                         .build());
 
-        service.handleTechnicianEmergencyLeave(booking.getId(), tech1Id, "Ốm đột xuất");
+        service.handleTechnicianEmergencyLeave(booking.getId(), tech1Id, "Ốm đột xuất", java.util.List.of(), null, null);
 
         BookingEntity reassigned = bookingRepository.findById(booking.getId()).orElseThrow();
         assertThat(reassigned.getStatus()).isEqualTo("ASSIGNED");
@@ -472,7 +472,7 @@ class BookingOfferLifecycleAndRescheduleTest {
                         .setFailureReason("NO_AVAILABLE_TECHNICIAN")
                         .build());
 
-        service.handleTechnicianEmergencyLeave(booking.getId(), tech2Id, "Sự cố giao thông");
+        service.handleTechnicianEmergencyLeave(booking.getId(), tech2Id, "Sự cố giao thông", java.util.List.of(), null, null);
 
         BookingEntity unfulfillable = bookingRepository.findById(booking.getId()).orElseThrow();
         assertThat(unfulfillable.getStatus()).isEqualTo("REQUESTED");
@@ -528,7 +528,7 @@ class BookingOfferLifecycleAndRescheduleTest {
         String clientReqId = "req-norm-" + UUID.randomUUID();
 
         when(providerGrpcClient.allocateTechnician(
-                any(), anyString(), any(), eq(serviceId), anyString(), any(), any(), eq(providerId), anyBoolean()))
+                any(), anyString(), any(), eq(serviceId), anyString(), any(), any(), eq(providerId), anyBoolean(), org.mockito.ArgumentMatchers.any()))
                 .thenReturn(AllocateTechnicianResponse.newBuilder()
                         .setAllocated(true)
                         .setTechnicianId(tech1Id.toString())
@@ -650,7 +650,7 @@ class BookingOfferLifecycleAndRescheduleTest {
                     new OfferDecisionRequest(1L, null), EtagSupport.format(booking.getVersion())));
             try {
                 assertThat(enteredCommit.await(10, TimeUnit.SECONDS)).isTrue();
-                service.handleTechnicianEmergencyLeave(booking.getId(), tech1Id, "Ốm đột xuất");
+                service.handleTechnicianEmergencyLeave(booking.getId(), tech1Id, "Ốm đột xuất", java.util.List.of(), null, null);
             } finally {
                 releaseCommit.countDown();
             }
@@ -677,7 +677,7 @@ class BookingOfferLifecycleAndRescheduleTest {
                 .assignedTechnicianId(tech1Id).assignedTechnicianProfileId("tech-emg-crash")
                 .assignedTechnicianName("KTV Crash")
                 .createdAt(Instant.now()).updatedAt(Instant.now().minusSeconds(60)).build());
-        service.handleTechnicianEmergencyLeave(crashed.getId(), tech1Id, "Tai nạn giao thông");
+        service.handleTechnicianEmergencyLeave(crashed.getId(), tech1Id, "Tai nạn giao thông", java.util.List.of(), null, null);
         when(providerGrpcClient.getBookingAllocation(crashed.getId())).thenReturn(
                 GetBookingAllocationResponse.newBuilder()
                         .setFound(true)
@@ -756,7 +756,7 @@ class BookingOfferLifecycleAndRescheduleTest {
         service.handleTechnicianEmergencyLeave(
                 rescheduled.getId(), tech1Id, "Nghỉ ngày 15/12",
                 List.of(new BookingLifecycleService.EmergencyLeaveWindow(dec15LeaveStart, dec15LeaveEnd)),
-                1L);
+                1L, null);
         assertThat(bookingRepository.findById(rescheduled.getId()).orElseThrow().getAssignmentStatus())
                 .isEqualTo("OFFERED");
 
@@ -773,7 +773,7 @@ class BookingOfferLifecycleAndRescheduleTest {
         service.handleTechnicianEmergencyLeave(
                 newerGenBooking.getId(), tech1Id, "Nghỉ cũ gen 1",
                 List.of(new BookingLifecycleService.EmergencyLeaveWindow(dec15LeaveStart, dec15LeaveEnd)),
-                1L);
+                1L, null);
         BookingEntity untouched = bookingRepository.findById(newerGenBooking.getId()).orElseThrow();
         assertThat(untouched.getAssignmentStatus()).isEqualTo("COMMITTED");
         assertThat(untouched.getAssignmentGeneration()).isEqualTo(2L);

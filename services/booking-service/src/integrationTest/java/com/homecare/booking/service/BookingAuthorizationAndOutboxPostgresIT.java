@@ -74,7 +74,7 @@ class BookingAuthorizationAndOutboxPostgresIT {
                         .setActive(true).setCategory("AC").setEstimatedDurationMinutes(60)
                         .setCoverageChecked(true).setCoverageMatched(true).build());
         when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(),
-                anyBoolean()))
+                anyBoolean(), org.mockito.ArgumentMatchers.any()))
                 .thenReturn(
                         AllocateTechnicianResponse.newBuilder()
                                 .setAllocated(true)
@@ -133,7 +133,7 @@ class BookingAuthorizationAndOutboxPostgresIT {
                         .setName("AC Clean").setBasePrice(300_000L).setActive(true).setCategory("AC")
                         .setEstimatedDurationMinutes(60).setCoverageChecked(true).setCoverageMatched(true).build());
         when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(),
-                anyBoolean()))
+                anyBoolean(), org.mockito.ArgumentMatchers.any()))
                 .thenReturn(AllocateTechnicianResponse.newBuilder()
                         .setAllocated(true)
                         .setProviderId(providerId.toString())

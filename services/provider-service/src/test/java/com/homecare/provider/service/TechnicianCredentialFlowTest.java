@@ -355,7 +355,8 @@ class TechnicianCredentialFlowTest {
         // Tech 3
         AllocationOutcome autoOutcome = providerDomainService.allocateTechnicianForBooking(
                 UUID.randomUUID(), "intent-auto-" + booking1, booking1, activeOffering.id(),
-                catCode, slotStart, slotEnd, providerId, true, null);
+                catCode, slotStart, slotEnd, providerId, true, null,
+                null, java.util.Set.of(), null, false, 0L);
         assertThat(autoOutcome.allocated()).isTrue();
         assertThat(autoOutcome.technicianId()).isIn(tech1.id(), tech3.id());
         assertThat(autoOutcome.technicianId()).isNotEqualTo(tech2.id());
@@ -395,7 +396,8 @@ class TechnicianCredentialFlowTest {
         UUID booking2 = UUID.randomUUID();
         AllocationOutcome manualBad = providerDomainService.allocateTechnicianForBooking(
                 UUID.randomUUID(), "intent-bad-" + booking2, booking2, activeOffering.id(),
-                catCode, slotStart, slotEnd, providerId, true, tech2.id());
+                catCode, slotStart, slotEnd, providerId, true, tech2.id(),
+                null, java.util.Set.of(), null, false, 0L);
         assertThat(manualBad.allocated()).isFalse();
         assertThat(manualBad.failureReason()).isEqualTo("TECHNICIAN_QUALIFICATION_REQUIRED");
 
@@ -522,7 +524,8 @@ class TechnicianCredentialFlowTest {
         UUID crossBooking = UUID.randomUUID();
         AllocationOutcome crossOutcome = providerDomainService.allocateTechnicianForBooking(
                 UUID.randomUUID(), "intent-cross-" + crossBooking, crossBooking, activeOffering2.id(),
-                catCode, slotStart, slotEnd, providerId, false, techB.id());
+                catCode, slotStart, slotEnd, providerId, false, techB.id(),
+                null, java.util.Set.of(), null, false, 0L);
         assertThat(crossOutcome.allocated()).isFalse();
 
         // 11. P1 regression: warranty on inactive category succeeds while org/tech are
@@ -543,7 +546,8 @@ class TechnicianCredentialFlowTest {
         UUID warrantyBooking = UUID.randomUUID();
         AllocationOutcome warrantyOk = providerDomainService.allocateTechnicianForBooking(
                 UUID.randomUUID(), "intent-warranty-" + warrantyBooking, warrantyBooking, activeOffering2.id(),
-                catCode, warrantyStart, warrantyEnd, providerId, true, tech1.id());
+                catCode, warrantyStart, warrantyEnd, providerId, true, tech1.id(),
+                null, java.util.Set.of(), null, false, 0L);
         assertThat(warrantyOk.allocated()).isTrue();
         assertThat(warrantyOk.technicianId()).isEqualTo(tech1.id());
 
@@ -556,7 +560,8 @@ class TechnicianCredentialFlowTest {
         AllocationOutcome blockedManual = providerDomainService.allocateTechnicianForBooking(
                 UUID.randomUUID(), "intent-org-exp-manual-" + manualAfterOrgExpiry, manualAfterOrgExpiry,
                 activeOffering2.id(), catCode, warrantyStart.plus(1, ChronoUnit.DAYS),
-                warrantyEnd.plus(1, ChronoUnit.DAYS), providerId, true, tech1.id());
+                warrantyEnd.plus(1, ChronoUnit.DAYS), providerId, true, tech1.id(),
+                null, java.util.Set.of(), null, false, 0L);
         assertThat(blockedManual.allocated()).isFalse();
         assertThat(blockedManual.failureReason()).isEqualTo("SERVICE_NOT_AVAILABLE");
 
@@ -564,7 +569,8 @@ class TechnicianCredentialFlowTest {
         AllocationOutcome blockedAuto = providerDomainService.allocateTechnicianForBooking(
                 UUID.randomUUID(), "intent-org-exp-auto-" + autoAfterOrgExpiry, autoAfterOrgExpiry,
                 activeOffering2.id(), catCode, warrantyStart.plus(1, ChronoUnit.DAYS),
-                warrantyEnd.plus(1, ChronoUnit.DAYS), providerId, true, null);
+                warrantyEnd.plus(1, ChronoUnit.DAYS), providerId, true, null,
+                null, java.util.Set.of(), null, false, 0L);
         assertThat(blockedAuto.allocated()).isFalse();
         assertThat(blockedAuto.failureReason()).isEqualTo("SERVICE_NOT_AVAILABLE");
     }

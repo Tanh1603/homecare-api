@@ -214,7 +214,8 @@ class TechnicianRecurringSchedulePostgresIT {
         var alloc = providerService.allocateTechnicianForBooking(
                 opId, "intent-" + bookingId, bookingId,
                 ProviderDataInitializer.SERVICE_AC_CLEAN_ID, "AC",
-                bookStart, bookEnd, ProviderDataInitializer.PROVIDER_1_ID, true, tech.getId());
+                bookStart, bookEnd, ProviderDataInitializer.PROVIDER_1_ID, true, tech.getId(),
+                null, java.util.Set.of(), null, false, 0L);
         assertThat(alloc.allocated()).isTrue();
 
         // Attempt to shorten shift to 08:00-12:00 -> MUST fail 409 CONFLICT with affected booking (AC-SCH-013)
@@ -325,7 +326,8 @@ class TechnicianRecurringSchedulePostgresIT {
                 return providerService.allocateTechnicianForBooking(
                         op, "conc-" + bId, bId,
                         ProviderDataInitializer.SERVICE_AC_CLEAN_ID, "AC",
-                        s, e, ProviderDataInitializer.PROVIDER_1_ID, true, tech.getId()).allocated();
+                        s, e, ProviderDataInitializer.PROVIDER_1_ID, true, tech.getId(),
+                null, java.util.Set.of(), null, false, 0L).allocated();
             };
             Future<Boolean> f1 = pool.submit(attempt);
             Future<Boolean> f2 = pool.submit(attempt);
@@ -379,7 +381,8 @@ class TechnicianRecurringSchedulePostgresIT {
         assertThat(providerService.allocateTechnicianForBooking(
                 UUID.randomUUID(), "reass-" + bookingId, bookingId,
                 ProviderDataInitializer.SERVICE_AC_CLEAN_ID, "AC",
-                bStart, bEnd, ProviderDataInitializer.PROVIDER_1_ID, true, techA.getId()).allocated()).isTrue();
+                bStart, bEnd, ProviderDataInitializer.PROVIDER_1_ID, true, techA.getId(),
+                null, java.util.Set.of(), null, false, 0L).allocated()).isTrue();
 
         assertThatThrownBy(() -> recurringService.upsertExceptions(
                 techA.getId().toString(), actor,
@@ -449,7 +452,8 @@ class TechnicianRecurringSchedulePostgresIT {
                 ProviderDataInitializer.SERVICE_AC_CLEAN_ID, "AC",
                 targetDay.atTime(10, 0).atZone(VN).toInstant(),
                 targetDay.atTime(12, 0).atZone(VN).toInstant(),
-                ProviderDataInitializer.PROVIDER_1_ID, true, manualTech.getId()).allocated()).isTrue();
+                ProviderDataInitializer.PROVIDER_1_ID, true, manualTech.getId(),
+                null, java.util.Set.of(), null, false, 0L).allocated()).isTrue();
 
         // Cancel/release booking -> MUST restore full merged 08:00-17:00 MANUAL window!
         providerService.releaseBooking(manualBookingId);

@@ -71,7 +71,7 @@ class BookingAddressSnapshotTest {
                 .setCoverageChecked(true)
                 .setCoverageMatched(true)
                 .build());
-        when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean()))
+        when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean(), org.mockito.ArgumentMatchers.any()))
                 .thenReturn(AllocateTechnicianResponse.newBuilder()
                         .setAllocated(true)
                         .setProviderId(providerId.toString())

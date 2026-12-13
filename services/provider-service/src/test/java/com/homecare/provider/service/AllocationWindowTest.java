@@ -39,8 +39,9 @@ class AllocationWindowTest {
     @Test void allocationMarksOnlyTheBookedInterval() {
         Instant start = Instant.now().truncatedTo(SECONDS).plusSeconds(7200);
         UUID booking = UUID.randomUUID();
-        var allocated = service.allocateTechnicianForBooking("test-" + booking, booking,
-                ProviderDataInitializer.SERVICE_AC_CLEAN_ID, "AC", start, start.plusSeconds(1800));
+        var allocated = service.allocateTechnicianForBooking(null, "test-" + booking, booking,
+                ProviderDataInitializer.SERVICE_AC_CLEAN_ID, "AC", start, start.plusSeconds(1800), null, false, null,
+                null, java.util.Set.of(), null, false, 0L);
         assertThat(allocated.allocated()).isTrue();
         assertThat(windows.findByTechnicianIdOrderByStartsAtAsc(allocated.technicianId()))
                 .anySatisfy(w -> {
@@ -55,8 +56,9 @@ class AllocationWindowTest {
     @Test void terminalEventReleasesBookingOnlyOnce() {
         Instant start = Instant.now().plusSeconds(10800);
         UUID booking = UUID.randomUUID();
-        var allocated = service.allocateTechnicianForBooking("release-" + booking, booking,
-                ProviderDataInitializer.SERVICE_AC_CLEAN_ID, "AC", start, start.plusSeconds(1800));
+        var allocated = service.allocateTechnicianForBooking(null, "release-" + booking, booking,
+                ProviderDataInitializer.SERVICE_AC_CLEAN_ID, "AC", start, start.plusSeconds(1800), null, false, null,
+                null, java.util.Set.of(), null, false, 0L);
         assertThat(allocated.allocated()).isTrue();
         int load = service.getTechnician(allocated.technicianId()).activeAllocations();
         var consumer = context.getBean(ProviderBookingConsumer.class);
@@ -70,8 +72,9 @@ class AllocationWindowTest {
     @Test void completedBookingKeepsItsSlotBookedAndFreesTechnicianLoadOnce() {
         Instant start = Instant.now().plusSeconds(14400);
         UUID booking = UUID.randomUUID();
-        var allocated = service.allocateTechnicianForBooking("complete-" + booking, booking,
-                ProviderDataInitializer.SERVICE_AC_CLEAN_ID, "AC", start, start.plusSeconds(1800));
+        var allocated = service.allocateTechnicianForBooking(null, "complete-" + booking, booking,
+                ProviderDataInitializer.SERVICE_AC_CLEAN_ID, "AC", start, start.plusSeconds(1800), null, false, null,
+                null, java.util.Set.of(), null, false, 0L);
         assertThat(allocated.allocated()).isTrue();
         int load = service.getTechnician(allocated.technicianId()).activeAllocations();
         var consumer = context.getBean(ProviderBookingConsumer.class);
@@ -93,9 +96,10 @@ class AllocationWindowTest {
                 orgAdminActor(ProviderDataInitializer.PROVIDER_1_ID),
                 new CreateScheduleWindowRequest(shiftStart, shiftEnd));
         UUID booking = UUID.randomUUID();
-        var allocated = service.allocateTechnicianForBooking("merge-" + booking, booking,
+        var allocated = service.allocateTechnicianForBooking(null, "merge-" + booking, booking,
                 ProviderDataInitializer.SERVICE_AC_CLEAN_ID, "AC", start, start.plusSeconds(1800),
-                ProviderDataInitializer.PROVIDER_1_ID, true, ProviderDataInitializer.DEMO_TECH_ID);
+                ProviderDataInitializer.PROVIDER_1_ID, true, ProviderDataInitializer.DEMO_TECH_ID,
+                null, java.util.Set.of(), null, false, 0L);
         assertThat(allocated.allocated()).isTrue();
         service.releaseBooking(booking);
         assertThat(windows.findAvailableCovering(allocated.technicianId(), shiftStart, shiftEnd)).isNotEmpty();
@@ -107,9 +111,10 @@ class AllocationWindowTest {
         try {
             Instant start = Instant.now().plusSeconds(21600);
             UUID booking = UUID.randomUUID();
-            var result = service.allocateTechnicianForBooking("suspended-" + booking, booking,
+            var result = service.allocateTechnicianForBooking(null, "suspended-" + booking, booking,
                     ProviderDataInitializer.SERVICE_AC_CLEAN_ID, "AC", start, start.plusSeconds(1800),
-                    provider.getId(), true, ProviderDataInitializer.DEMO_TECH_ID);
+                    provider.getId(), true, ProviderDataInitializer.DEMO_TECH_ID,
+                null, java.util.Set.of(), null, false, 0L);
             assertThat(result.allocated()).isFalse();
         } finally {
             provider.setStatus("ACTIVE"); providers.saveAndFlush(provider);
@@ -132,8 +137,9 @@ class AllocationWindowTest {
 
         try {
             UUID bookingId = UUID.randomUUID();
-            var result = service.allocateTechnicianForBooking("cand-race-" + bookingId, bookingId,
-                    ProviderDataInitializer.SERVICE_AC_CLEAN_ID, "AC", start, end);
+            var result = service.allocateTechnicianForBooking(null, "cand-race-" + bookingId, bookingId,
+                    ProviderDataInitializer.SERVICE_AC_CLEAN_ID, "AC", start, end, null, false, null,
+                null, java.util.Set.of(), null, false, 0L);
             assertThat(result.allocated()).isTrue();
             assertThat(result.technicianId()).isNotEqualTo(ProviderDataInitializer.DEMO_TECH_ID);
         } finally {
@@ -158,8 +164,9 @@ class AllocationWindowTest {
 
         try {
             UUID bookingId = UUID.randomUUID();
-            var result = service.allocateTechnicianForBooking("cand-nowait-" + bookingId, bookingId,
-                    ProviderDataInitializer.SERVICE_AC_CLEAN_ID, "AC", start, end);
+            var result = service.allocateTechnicianForBooking(null, "cand-nowait-" + bookingId, bookingId,
+                    ProviderDataInitializer.SERVICE_AC_CLEAN_ID, "AC", start, end, null, false, null,
+                null, java.util.Set.of(), null, false, 0L);
             assertThat(result.allocated()).isTrue();
             assertThat(result.technicianId()).isNotEqualTo(ProviderDataInitializer.DEMO_TECH_ID);
             Mockito.verify(technicians).lockByIdNoWait(ProviderDataInitializer.DEMO_TECH_ID);
@@ -175,9 +182,10 @@ class AllocationWindowTest {
         try {
             Instant start = Instant.now().plus(26, DAYS);
             UUID booking = UUID.randomUUID();
-            var result = service.allocateTechnicianForBooking("suspended-nostrict-" + booking, booking,
+            var result = service.allocateTechnicianForBooking(null, "suspended-nostrict-" + booking, booking,
                     ProviderDataInitializer.SERVICE_AC_CLEAN_ID, "AC", start, start.plusSeconds(1800),
-                    null, false, null);
+                    null, false, null,
+                null, java.util.Set.of(), null, false, 0L);
             assertThat(result.allocated()).isFalse();
             assertThat(result.failureReason()).isEqualTo("SERVICE_NOT_AVAILABLE");
         } finally {
@@ -219,7 +227,8 @@ class AllocationWindowTest {
         assertThat(relTombstone.released()).isTrue();
         var lateAlloc = service.allocateTechnicianForBooking(opTombstone, "op-" + opTombstone, booking1,
                 ProviderDataInitializer.SERVICE_AC_CLEAN_ID, "AC", start, end,
-                ProviderDataInitializer.PROVIDER_1_ID, true, ProviderDataInitializer.DEMO_TECH_ID);
+                ProviderDataInitializer.PROVIDER_1_ID, true, ProviderDataInitializer.DEMO_TECH_ID,
+                null, java.util.Set.of(), null, false, 0L);
         assertThat(lateAlloc.allocated()).isFalse();
         assertThat(lateAlloc.failureReason()).isEqualTo("OPERATION_ALREADY_RELEASED");
 
@@ -227,11 +236,13 @@ class AllocationWindowTest {
         UUID opSuccess = UUID.randomUUID();
         var alloc1 = service.allocateTechnicianForBooking(opSuccess, "op-" + opSuccess, booking1,
                 ProviderDataInitializer.SERVICE_AC_CLEAN_ID, "AC", start, end,
-                ProviderDataInitializer.PROVIDER_1_ID, true, ProviderDataInitializer.DEMO_TECH_ID);
+                ProviderDataInitializer.PROVIDER_1_ID, true, ProviderDataInitializer.DEMO_TECH_ID,
+                null, java.util.Set.of(), null, false, 0L);
         assertThat(alloc1.allocated()).isTrue();
         var alloc1Replay = service.allocateTechnicianForBooking(opSuccess, "op-" + opSuccess, booking1,
                 ProviderDataInitializer.SERVICE_AC_CLEAN_ID, "AC", start, end,
-                ProviderDataInitializer.PROVIDER_1_ID, true, ProviderDataInitializer.DEMO_TECH_ID);
+                ProviderDataInitializer.PROVIDER_1_ID, true, ProviderDataInitializer.DEMO_TECH_ID,
+                null, java.util.Set.of(), null, false, 0L);
         assertThat(alloc1Replay.allocationId()).isEqualTo(alloc1.allocationId());
 
         // Release with a DIFFERENT operationId must NOT release opSuccess's allocation
@@ -246,11 +257,13 @@ class AllocationWindowTest {
         Instant emptyStart = start.plus(10, DAYS);
         var fail1 = service.allocateTechnicianForBooking(opFail, "op-" + opFail, bookingFail,
                 ProviderDataInitializer.SERVICE_AC_CLEAN_ID, "AC", emptyStart, emptyStart.plusSeconds(1800),
-                ProviderDataInitializer.PROVIDER_1_ID, true, ProviderDataInitializer.DEMO_TECH_ID);
+                ProviderDataInitializer.PROVIDER_1_ID, true, ProviderDataInitializer.DEMO_TECH_ID,
+                null, java.util.Set.of(), null, false, 0L);
         assertThat(fail1.allocated()).isFalse();
         var fail2 = service.allocateTechnicianForBooking(opFail, "op-" + opFail, bookingFail,
                 ProviderDataInitializer.SERVICE_AC_CLEAN_ID, "AC", start, end,
-                ProviderDataInitializer.PROVIDER_1_ID, true, ProviderDataInitializer.DEMO_TECH_ID);
+                ProviderDataInitializer.PROVIDER_1_ID, true, ProviderDataInitializer.DEMO_TECH_ID,
+                null, java.util.Set.of(), null, false, 0L);
         assertThat(fail2.allocated()).isFalse();
         assertThat(fail2.failureReason()).isEqualTo(fail1.failureReason());
     }
@@ -289,7 +302,7 @@ class AllocationWindowTest {
                 .satisfies(c -> assertThat(c.unavailableReason()).isEmpty());
 
         UUID bookingId = UUID.randomUUID();
-        var alloc = service.allocateTechnicianForBooking(
+        var alloc = service.allocateTechnicianForBooking(null,
                 "span-" + bookingId,
                 bookingId,
                 ProviderDataInitializer.SERVICE_AC_CLEAN_ID,
@@ -298,7 +311,8 @@ class AllocationWindowTest {
                 reqEnd,
                 ProviderDataInitializer.PROVIDER_1_ID,
                 true,
-                ProviderDataInitializer.DEMO_TECH_ID);
+                ProviderDataInitializer.DEMO_TECH_ID,
+                null, java.util.Set.of(), null, false, 0L);
         assertThat(alloc.allocated()).isTrue();
         assertThat(windows.findByAllocatedBookingId(bookingId))
                 .singleElement()

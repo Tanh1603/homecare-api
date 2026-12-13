@@ -151,7 +151,7 @@ class BookingOfferConcurrencyPostgresIT {
         when(provider.getBookingAllocation(booking.getId())).thenReturn(GetBookingAllocationResponse.newBuilder()
                 .setFound(true).setTechnicianId(booking.getAssignedTechnicianId().toString())
                 .setAssignmentGeneration(1).setAssignmentStatus("COMMITTED").build());
-        service.handleTechnicianEmergencyLeave(booking.getId(), booking.getAssignedTechnicianId(), "Emergency leave");
+        service.handleTechnicianEmergencyLeave(booking.getId(), booking.getAssignedTechnicianId(), "Emergency leave", java.util.List.of(), null, null);
         when(provider.reassignBookingAuto(eq(booking.getId()), any(), anyString(), any(), any(), any(),
                 any(), eq(Set.of(booking.getAssignedTechnicianId())), any(), any(), eq(2L)))
                 .thenReturn(AllocateTechnicianResponse.newBuilder().setOutcomeStatus("UNKNOWN").build());
@@ -250,7 +250,7 @@ class BookingOfferConcurrencyPostgresIT {
 
         // 2. FREE_RESCHEDULE -> Provider receives synchronized generation = 3 and enforces offering duration
         when(provider.allocateTechnician(any(), anyString(), eq(booking.getId()), eq(booking.getServiceId()),
-                anyString(), any(), any(), eq(providerId), eq(true)))
+                anyString(), any(), any(), eq(providerId), eq(true), org.mockito.ArgumentMatchers.any()))
                 .thenAnswer(inv -> {
                     Instant pStart = inv.getArgument(5);
                     Instant pEnd = inv.getArgument(6);
@@ -330,7 +330,7 @@ class BookingOfferConcurrencyPostgresIT {
         AtomicReference<UUID> firstOpId = new AtomicReference<>();
         AtomicInteger callCount = new AtomicInteger();
         when(provider.allocateTechnician(any(), anyString(), eq(booking.getId()), eq(serviceId),
-                anyString(), any(), any(), eq(providerId), eq(true)))
+                anyString(), any(), any(), eq(providerId), eq(true), org.mockito.ArgumentMatchers.any()))
                 .thenAnswer(inv -> {
                     firstOpId.compareAndSet(null, inv.getArgument(0));
                     if (callCount.incrementAndGet() == 1) {
@@ -399,7 +399,7 @@ class BookingOfferConcurrencyPostgresIT {
         CountDownLatch releaseRpc = new CountDownLatch(1);
         AtomicReference<UUID> secondOpId = new AtomicReference<>();
         when(provider.allocateTechnician(any(), anyString(), eq(booking2.getId()), eq(serviceId),
-                anyString(), any(), any(), eq(providerId), eq(true)))
+                anyString(), any(), any(), eq(providerId), eq(true), org.mockito.ArgumentMatchers.any()))
                 .thenAnswer(inv -> {
                     secondOpId.set(inv.getArgument(0));
                     enteredRpc.countDown();
