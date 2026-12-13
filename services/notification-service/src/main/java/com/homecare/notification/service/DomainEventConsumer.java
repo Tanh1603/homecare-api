@@ -594,8 +594,7 @@ public class DomainEventConsumer {
                     String claimId = stringField(data, "claimId");
                     boolean verified = "VERIFIED".equalsIgnoreCase(stringField(data, "claimStatus"))
                             || "PENDING_PROVIDER_RESPONSE".equalsIgnoreCase(stringField(data, "claimStatus"));
-                    Map<String, String> meta = lifecycleData("claimId", claimId, "homecare://requests/" + bookingId);
-                    meta.put("bookingId", bookingId);
+                    Map<String, String> meta = claimRequestData(claimId, bookingId);
                     inboxService.recordIfAbsent(
                             eventId,
                             stringField(data, "requesterProfileId"),
@@ -627,8 +626,7 @@ public class DomainEventConsumer {
                     boolean accepted = !reworkBookingId.isBlank()
                             || "REWORK_CREATED".equalsIgnoreCase(stringField(data, "claimStatus"))
                             || "PROVIDER_ACCEPTED".equalsIgnoreCase(stringField(data, "claimStatus"));
-                    Map<String, String> meta = lifecycleData("claimId", claimId, "homecare://requests/" + bookingId);
-                    meta.put("bookingId", bookingId);
+                    Map<String, String> meta = claimRequestData(claimId, bookingId);
                     if (!reworkBookingId.isBlank()) {
                         meta.put("reworkBookingId", reworkBookingId);
                     }
@@ -645,8 +643,7 @@ public class DomainEventConsumer {
                 case DomainEventContracts.WARRANTY_CLAIM_SLA_ESCALATED -> {
                     String bookingId = stringField(data, "bookingId");
                     String claimId = stringField(data, "claimId");
-                    Map<String, String> meta = lifecycleData("claimId", claimId, "homecare://requests/" + bookingId);
-                    meta.put("bookingId", bookingId);
+                    Map<String, String> meta = claimRequestData(claimId, bookingId);
                     inboxService.recordIfAbsent(
                             eventId,
                             stringField(data, "requesterProfileId"),
@@ -768,6 +765,12 @@ public class DomainEventConsumer {
                     body + (targetId.isBlank() ? "" : " Xem chi tiết: " + deeplinkPrefix + targetId),
                     lifecycleData(targetIdField, targetId, targetId.isBlank() ? null : deeplinkPrefix + targetId));
         }
+
+    private Map<String, String> claimRequestData(String claimId, String bookingId) {
+        var meta = lifecycleData("claimId", claimId, "homecare://requests/" + bookingId);
+        meta.put("bookingId", bookingId);
+        return meta;
+    }
 
     private Map<String, String> lifecycleData(String idField, String id, String deeplink) {
             Map<String, String> data = new LinkedHashMap<>();

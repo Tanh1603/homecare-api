@@ -6,6 +6,12 @@ import com.homecare.review.dto.ReviewDtos.UpdateReviewRequest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.contains;
 
 import com.homecare.common.error.DomainException;
 import com.homecare.review.client.EvidenceVerificationClient;
@@ -30,6 +36,26 @@ import org.springframework.web.context.WebApplicationContext;
 @SpringBootTest
 @ActiveProfiles("test")
 class ReviewDomainServiceTest {
+    @MockitoBean
+    private org.springframework.amqp.rabbit.core.RabbitTemplate broker;
+
+    @Test
+    void adminResyncRepublishesAfterBrokerFailure(@Autowired ReviewRatingEventPublisher publisher) {
+        UUID providerId = UUID.randomUUID();
+        doThrow(new IllegalStateException("broker unavailable")).doNothing()
+                .when(broker).convertAndSend(anyString(),
+                        eq(com.homecare.common.event.DomainEventContracts.REVIEW_RATING_UPDATED),
+                        anyString());
+        var first = publisher.recomputeAndPublishBestEffort(providerId);
+        var replay = publisher.resyncProviderRatings(providerId).getFirst();
+        assertThat(replay.reviewCount()).isEqualTo(first.reviewCount());
+        assertThat(replay.calculatedAt()).isAfter(first.calculatedAt());
+        verify(broker, times(2))
+                .convertAndSend(anyString(),
+                        eq(com.homecare.common.event.DomainEventContracts.REVIEW_RATING_UPDATED),
+                        contains(providerId.toString()));
+    }
+
     @Autowired WebApplicationContext webContext;
 
     @Test

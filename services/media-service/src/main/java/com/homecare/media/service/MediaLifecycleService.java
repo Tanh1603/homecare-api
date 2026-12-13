@@ -103,10 +103,9 @@ public class MediaLifecycleService {
         }
 
         UUID mediaId = UUID.randomUUID();
-        String safeUser = uploaderUserId.replaceAll("[^a-zA-Z0-9_-]", "_");
         String ext = SupabaseStorageClient.resolveExtension(normalizedContentType, request.fileName());
         String initialBucket = purpose.isPublic() ? properties.getStagingBucket() : purpose.defaultBucket();
-        String initialKey = purpose.name().toLowerCase(Locale.ROOT) + "/" + safeUser + "/" + mediaId + ext;
+        String initialKey = uploadKey(purpose, uploaderUserId, mediaId, ext);
 
         Instant now = Instant.now();
         Instant uploadUrlExpiresAt = now.plusSeconds(SupabaseStorageClient.SIGNED_UPLOAD_URL_TTL_SECONDS);
@@ -636,10 +635,9 @@ public class MediaLifecycleService {
         ValidatedMedia validated = MediaContentValidator.validate(bytes, purpose);
 
         UUID mediaId = UUID.randomUUID();
-        String safeUser = uploaderUserId.replaceAll("[^a-zA-Z0-9_-]", "_");
         String ext = SupabaseStorageClient.resolveExtension(validated.detectedContentType(), fileName);
         String targetBucket = purpose.isPublic() ? properties.getPublicBucket() : purpose.defaultBucket();
-        String targetKey = purpose.name().toLowerCase(Locale.ROOT) + "/" + safeUser + "/" + mediaId + ext;
+        String targetKey = uploadKey(purpose, uploaderUserId, mediaId, ext);
 
         Instant now = Instant.now();
         Instant sessionExpires = now.plus(Duration.ofHours(Math.max(1, properties.getSessionTtlHours())));
@@ -980,6 +978,11 @@ public class MediaLifecycleService {
                 entity.getExpiresAt(),
                 entity.getCreatedAt(),
                 entity.getUpdatedAt());
+    }
+
+    private static String uploadKey(MediaPurpose purpose, String uploaderUserId, UUID mediaId, String ext) {
+        String safeUser = uploaderUserId.replaceAll("[^a-zA-Z0-9_-]", "_");
+        return purpose.name().toLowerCase(Locale.ROOT) + "/" + safeUser + "/" + mediaId + ext;
     }
 
     private static String localCacheKey(String bucket, String objectKey) {
