@@ -2744,11 +2744,19 @@ public class ProviderDomainService {
             return new AllocationOutcome(true, tech.getId(), tech.getProfileId(), tech.getFullName(),
                     alloc.getProviderId(), alloc.getId(), "", "FEASIBLE", "COMMITTED", alloc.getGeneration(), alloc.getOfferExpiresAt(), List.of());
         }
-        Instant now = Instant.now();
-        if (!Set.of("OFFERED", "PLANNED").contains(alloc.getAssignmentStatus())
+        Instant now = scheduleReconciliationService.now();
+        if (!"OFFERED".equalsIgnoreCase(alloc.getAssignmentStatus())
                 || (alloc.getOfferExpiresAt() != null && !now.isBefore(alloc.getOfferExpiresAt()))) {
             return new AllocationOutcome(false, null, "", "", alloc.getProviderId(), null,
                     "STALE_ASSIGNMENT_GENERATION", "INFEASIBLE", alloc.getAssignmentStatus(),
+                    alloc.getGeneration(), alloc.getOfferExpiresAt(), List.of());
+        }
+        Instant checkStart = alloc.getEffectiveStartsAt() != null ? alloc.getEffectiveStartsAt() : alloc.getStartsAt();
+        Instant checkEnd = alloc.getEffectiveEndsAt() != null ? alloc.getEffectiveEndsAt() : alloc.getEndsAt();
+        if (!EntityStatus.ACTIVE.name().equalsIgnoreCase(tech.getStatus())
+                || scheduleReconciliationService.hasUnavailableExceptionOverlap(tech.getId(), checkStart, checkEnd)) {
+            return new AllocationOutcome(false, null, "", "", alloc.getProviderId(), null,
+                    "TECHNICIAN_UNAVAILABLE_ON_EMERGENCY_LEAVE", "INFEASIBLE", alloc.getAssignmentStatus(),
                     alloc.getGeneration(), alloc.getOfferExpiresAt(), List.of());
         }
         alloc.setAssignmentStatus("COMMITTED");

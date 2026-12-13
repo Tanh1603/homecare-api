@@ -358,6 +358,8 @@ class AllocationPlannerAndBufferTest {
         assertThat(first.allocated()).isTrue();
         assertThat(first.assignmentStatus()).isEqualTo("PLANNED");
         assertThat(first.offerExpiresAt()).isNull();
+        assertThat(service.commitBookingAllocation(bFirst, techQ1.getId(), first.assignmentGeneration())
+                .allocated()).isFalse();
         var firstOffered = service.promotePlannedAllocation(bFirst, first.assignmentGeneration(), now.plus(1, DAYS));
         assertThat(firstOffered.allocated()).isTrue();
         assertThat(firstOffered.assignmentStatus()).isEqualTo("OFFERED");

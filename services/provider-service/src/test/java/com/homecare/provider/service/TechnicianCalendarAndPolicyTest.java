@@ -651,6 +651,11 @@ class TechnicianCalendarAndPolicyTest {
                 offering.getId(), "AC", start, end, tech.getProviderId(), true, tech.getId());
         assertThat(alloc.allocated()).isTrue();
 
+        if ("PLANNED".equals(alloc.assignmentStatus())) {
+            alloc = providerDomainService.promotePlannedAllocation(bookingId, alloc.assignmentGeneration(), start);
+        }
+        assertThat(alloc.assignmentStatus()).isEqualTo("OFFERED");
+
         // Standard (non-emergency) UNAVAILABLE still throws ScheduleAllocationConflictException
         assertThatThrownBy(() -> recurringService.upsertExceptions(
                 tech.getId().toString(),
@@ -670,13 +675,19 @@ class TechnicianCalendarAndPolicyTest {
                         leaveDate, leaveDate, ScheduleExceptionType.UNAVAILABLE,
                         "KTV nghỉ ốm đột xuất", List.of(), true));
         assertThat(exceptions).hasSize(1);
+        var rejected = providerDomainService.commitBookingAllocation(bookingId, tech.getId(), alloc.assignmentGeneration());
+        assertThat(rejected.allocated()).isFalse();
+        assertThat(rejected.failureReason()).isEqualTo("TECHNICIAN_UNAVAILABLE_ON_EMERGENCY_LEAVE");
         assertThat(scheduleWindowRepository.findByTechnicianIdOrderByStartsAtAsc(tech.getId()).stream()
                 .filter(w -> ScheduleWindowStatus.AVAILABLE.name().equals(w.getStatus())
                         && !w.getEndsAt().isAfter(shiftEnd) && !w.getStartsAt().isBefore(shiftStart)))
                 .isEmpty();
         assertThat(outboxRepository.findAll().stream()
                 .filter(e -> DomainEventContracts.TECHNICIAN_EMERGENCY_LEAVE.equals(e.getEventType())
-                        && e.getPayloadJson().contains(bookingId.toString()))
+                        && e.getPayloadJson().contains(bookingId.toString())
+                        && e.getPayloadJson().contains("unavailableWindows")
+                        && e.getPayloadJson().contains("affectedBookings")
+                        && e.getPayloadJson().contains("\"assignmentGeneration\":1"))
                 .count()).isEqualTo(beforeEvents + 1);
     }
 }

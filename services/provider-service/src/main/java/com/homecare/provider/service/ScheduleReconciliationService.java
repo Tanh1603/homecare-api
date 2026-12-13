@@ -7,6 +7,7 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -20,6 +21,7 @@ import com.homecare.provider.repository.TechnicianAllocationRepository;
 
 import com.homecare.common.domain.EntityStatus;
 import com.homecare.provider.config.ProviderScheduleProperties;
+import com.homecare.provider.dto.RecurringScheduleDtos.LocalTimeIntervalDto;
 import com.homecare.provider.dto.RecurringScheduleDtos.ScheduleConflictItem;
 import com.homecare.provider.entity.ScheduleException;
 import com.homecare.provider.entity.ScheduleExceptionType;
@@ -112,6 +114,44 @@ public class ScheduleReconciliationService {
             }
         }
         return ZoneId.of(DEFAULT_TIMEZONE);
+    }
+
+    public Map<UUID, Long> activeAllocationGenerations(List<UUID> bookingIds) {
+        Map<UUID, Long> generations = new LinkedHashMap<>();
+        if (bookingIds == null || bookingIds.isEmpty()) {
+            return generations;
+        }
+        for (UUID bookingId : bookingIds) {
+            if (bookingId == null) {
+                continue;
+            }
+            allocationRepository.findByBookingIdAndStatus(bookingId, "ALLOCATED")
+                    .ifPresent(alloc -> generations.put(bookingId, alloc.getGeneration()));
+        }
+        return generations;
+    }
+
+    public List<TimeRange> resolveUnavailableInstants(
+            List<WeeklyScheduleRule> rules,
+            LocalDate fromDate,
+            LocalDate toDate,
+            List<LocalTimeIntervalDto> intervals) {
+        ZoneId zone = resolveZone(rules);
+        List<TimeRange> ranges = new ArrayList<>();
+        if (intervals == null || intervals.isEmpty()) {
+            ranges.add(new TimeRange(
+                    fromDate.atStartOfDay(zone).toInstant(),
+                    toDate.plusDays(1).atStartOfDay(zone).toInstant()));
+            return ranges;
+        }
+        for (LocalDate d = fromDate; !d.isAfter(toDate); d = d.plusDays(1)) {
+            for (LocalTimeIntervalDto iv : intervals) {
+                ranges.add(new TimeRange(
+                        d.atTime(iv.startTime()).atZone(zone).toInstant(),
+                        d.atTime(iv.endTime()).atZone(zone).toInstant()));
+            }
+        }
+        return ranges;
     }
 
     public static boolean isBooked(ScheduleWindow w) {

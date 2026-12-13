@@ -152,11 +152,14 @@ class ProviderAllocationConcurrencyPostgresIT {
         var winner = allocations.findAll().stream()
                 .filter(a -> tech.getId().equals(a.getTechnicianId()) && "ALLOCATED".equals(a.getStatus()))
                 .findFirst().orElseThrow();
-        winner.setOfferExpiresAt(Instant.now().minusSeconds(1));
-        allocations.saveAndFlush(winner);
+        assertThat(service.promotePlannedAllocation(winner.getBookingId(), winner.getGeneration(),
+                Instant.now().plusSeconds(3600)).assignmentStatus()).isEqualTo("OFFERED");
+        var offered = allocations.findById(winner.getId()).orElseThrow();
+        offered.setOfferExpiresAt(Instant.now().minusSeconds(1));
+        allocations.saveAndFlush(offered);
         assertThat(service.commitBookingAllocation(winner.getBookingId(), tech.getId(), winner.getGeneration()).allocated()).isFalse();
-        winner.setOfferExpiresAt(Instant.now().plusSeconds(3600));
-        allocations.saveAndFlush(winner);
+        offered.setOfferExpiresAt(Instant.now().plusSeconds(3600));
+        allocations.saveAndFlush(offered);
         // Provider serialization settles accept/release without a stale commit resurrecting capacity.
         try (var race = Executors.newFixedThreadPool(2)) {
             CountDownLatch fireRace = new CountDownLatch(1);
@@ -197,6 +200,10 @@ class ProviderAllocationConcurrencyPostgresIT {
                 null, Set.of(), now.plus(1, DAYS), false, 3L);
         assertThat(freeResched.allocated()).isTrue();
         assertThat(freeResched.assignmentGeneration()).isEqualTo(3L);
+        assertThat(freeResched.assignmentStatus()).isEqualTo("PLANNED");
+        assertThat(service.commitBookingAllocation(winner.getBookingId(), tech.getId(), 3L).allocated()).isFalse();
+        assertThat(service.promotePlannedAllocation(winner.getBookingId(), 3L, Instant.now().plusSeconds(3600))
+                .assignmentStatus()).isEqualTo("OFFERED");
         var committedGen3 = service.commitBookingAllocation(winner.getBookingId(), tech.getId(), 3L);
         assertThat(committedGen3.allocated()).isTrue();
         assertThat(committedGen3.assignmentStatus()).isEqualTo("COMMITTED");

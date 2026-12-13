@@ -83,7 +83,7 @@ public class ProviderGovernanceConsumer {
 
     private void handleTechnicianEmergencyLeave(Map<String, Object> data) {
         UUID technicianId = parseUuid(data.get("technicianId"));
-        if (technicianId == null || !(data.get("bookingIds") instanceof List<?> rawIds)) {
+        if (technicianId == null) {
             return;
         }
         String reason = String.valueOf(data.getOrDefault("reason", "Kỹ thuật viên nghỉ khẩn cấp"));
@@ -91,11 +91,73 @@ public class ProviderGovernanceConsumer {
         if (lifecycle == null) {
             return;
         }
-        for (Object raw : rawIds) {
-            UUID bookingId = parseUuid(raw);
-            if (bookingId != null) {
-                lifecycle.handleTechnicianEmergencyLeave(bookingId, technicianId, reason);
+        List<BookingLifecycleService.EmergencyLeaveWindow> unavailableWindows = parseUnavailableWindows(
+                data.get("unavailableWindows"));
+        Map<UUID, Long> targetBookingGenerations = new java.util.LinkedHashMap<>();
+        if (data.get("affectedBookings") instanceof List<?> affectedList) {
+            for (Object item : affectedList) {
+                if (item instanceof Map<?, ?> entry) {
+                    UUID bookingId = parseUuid(entry.get("bookingId"));
+                    Long gen = parseLongOrNull(entry.get("assignmentGeneration"));
+                    if (bookingId != null) {
+                        targetBookingGenerations.put(bookingId, gen);
+                    }
+                }
             }
+        }
+        if (data.get("bookingIds") instanceof List<?> rawIds) {
+            for (Object raw : rawIds) {
+                UUID bookingId = parseUuid(raw);
+                if (bookingId != null) {
+                    targetBookingGenerations.putIfAbsent(bookingId, null);
+                }
+            }
+        }
+        for (Map.Entry<UUID, Long> entry : targetBookingGenerations.entrySet()) {
+            lifecycle.handleTechnicianEmergencyLeave(
+                    entry.getKey(), technicianId, reason, unavailableWindows, entry.getValue());
+        }
+    }
+
+    private static List<BookingLifecycleService.EmergencyLeaveWindow> parseUnavailableWindows(Object raw) {
+        if (!(raw instanceof List<?> list)) {
+            return List.of();
+        }
+        List<BookingLifecycleService.EmergencyLeaveWindow> result = new java.util.ArrayList<>();
+        for (Object item : list) {
+            if (item instanceof Map<?, ?> entry) {
+                Instant start = parseInstantOrNull(entry.get("startsAt"));
+                Instant end = parseInstantOrNull(entry.get("endsAt"));
+                if (start != null && end != null && end.isAfter(start)) {
+                    result.add(new BookingLifecycleService.EmergencyLeaveWindow(start, end));
+                }
+            }
+        }
+        return result;
+    }
+
+    private static Instant parseInstantOrNull(Object raw) {
+        if (raw == null) {
+            return null;
+        }
+        try {
+            return Instant.parse(String.valueOf(raw).trim());
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    private static Long parseLongOrNull(Object raw) {
+        if (raw instanceof Number num) {
+            return num.longValue();
+        }
+        if (raw == null) {
+            return null;
+        }
+        try {
+            return Long.parseLong(String.valueOf(raw).trim());
+        } catch (Exception ex) {
+            return null;
         }
     }
 

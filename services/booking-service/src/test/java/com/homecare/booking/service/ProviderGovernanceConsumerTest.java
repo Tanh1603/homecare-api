@@ -212,4 +212,35 @@ class ProviderGovernanceConsumerTest {
         assertThat(openBooking.getAdminReviewReason()).contains("USER_SUSPENDED");
         verify(bookingRepository).save(openBooking);
     }
+
+    @Test
+    void emergencyLeaveEventForwardsUnavailableWindowsAndExpectedGeneration() throws Exception {
+        BookingLifecycleService lifecycle = mock(BookingLifecycleService.class);
+        when(lifecycleProvider.getIfAvailable()).thenReturn(lifecycle);
+        UUID techId = UUID.randomUUID();
+        UUID bookingId = UUID.randomUUID();
+        Instant wStart = Instant.parse("2026-12-15T00:00:00Z");
+        Instant wEnd = Instant.parse("2026-12-16T00:00:00Z");
+
+        String payload = objectMapper.writeValueAsString(Map.of(
+                DomainEventContracts.FIELD_EVENT_TYPE, DomainEventContracts.TECHNICIAN_EMERGENCY_LEAVE,
+                DomainEventContracts.FIELD_DATA, Map.of(
+                        "technicianId", techId.toString(),
+                        "reason", "Nghỉ ốm",
+                        "bookingIds", List.of(bookingId.toString()),
+                        "unavailableWindows", List.of(Map.of(
+                                "startsAt", wStart.toString(),
+                                "endsAt", wEnd.toString())),
+                        "affectedBookings", List.of(Map.of(
+                                "bookingId", bookingId.toString(),
+                                "assignmentGeneration", 2L)))));
+        consumer.onGovernanceEvent(payload);
+
+        verify(lifecycle).handleTechnicianEmergencyLeave(
+                bookingId,
+                techId,
+                "Nghỉ ốm",
+                List.of(new BookingLifecycleService.EmergencyLeaveWindow(wStart, wEnd)),
+                2L);
+    }
 }
