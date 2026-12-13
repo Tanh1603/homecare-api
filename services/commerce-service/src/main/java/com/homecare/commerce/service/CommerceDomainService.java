@@ -1002,7 +1002,6 @@ public class CommerceDomainService {
             String reason,
             String expectedAttemptToken) {}
 
-    @Builder
     public record ClaimPartsResult(
             boolean claimed,
             String reason,
@@ -1019,12 +1018,27 @@ public class CommerceDomainService {
         INVALID_OPERATION
     }
 
-    @Builder
     public record ReleasePartsResult(
             boolean released,
             String reason,
             int remainingQuantity,
             ReleaseOutcome outcome) {}
+
+    private static ClaimPartsResult claimResult(
+            boolean claimed, String reason, OrderLineEntity line, ProductEntity product, int remaining) {
+        return new ClaimPartsResult(claimed, reason, product.getId(), line.getProductName(), product.getSku(), remaining);
+    }
+
+    private int returnedQuantity(OrderLineEntity line) {
+        return returnRequestRepository.findByOrderIdOrderByCreatedAtDesc(line.getOrderId()).stream()
+                .filter(r -> line.getId().equals(r.getOrderLineId()) && !"REJECTED".equalsIgnoreCase(r.getStatus()))
+                .mapToInt(OrderReturnRequestEntity::getQuantity)
+                .sum();
+    }
+
+    private static int remainingClaimable(OrderLineEntity line, int returnedQty) {
+        return Math.max(0, line.getDeliveredQuantity() - returnedQty - line.getPartsConsumedQty());
+    }
 
     @Transactional
     public ClaimPartsResult claimPartsOrderLine(ClaimPartsCommand cmd) {
@@ -1033,10 +1047,7 @@ public class CommerceDomainService {
                 || cmd.customerProfileId() == null
                 || cmd.customerProfileId().isBlank()
                 || cmd.quantity() <= 0) {
-            return ClaimPartsResult.builder()
-                    .claimed(false)
-                    .reason("orderLineId, customerProfileId, and positive quantity are required.")
-                    .build();
+            return new ClaimPartsResult(false, "orderLineId, customerProfileId, and positive quantity are required.", null, null, null, 0);
         }
         UUID orderLineId = cmd.orderLineId();
         String customerProfileId = cmd.customerProfileId();
@@ -1053,7 +1064,7 @@ public class CommerceDomainService {
 
         var lineOpt = orderLineRepository.lockById(orderLineId);
         if (lineOpt.isEmpty()) {
-            return ClaimPartsResult.builder().claimed(false).reason("Order line not found.").build();
+            return new ClaimPartsResult(false, "Order line not found.", null, null, null, 0);
         }
         // Always lock OrderLine before PartsClaimOperation so claim and release share the same lock order.
         PartsClaimOperationEntity existingOp = normalizedOpId != null
@@ -1062,61 +1073,29 @@ public class CommerceDomainService {
         OrderLineEntity line = lineOpt.get();
         OrderEntity order = orderRepository.findById(line.getOrderId()).orElse(null);
         if (order == null || !order.getBuyerProfileId().equals(customerProfileId)) {
-            return ClaimPartsResult.builder().claimed(false).reason("Order line does not belong to customer.").build();
+            return new ClaimPartsResult(false, "Order line does not belong to customer.", null, null, null, 0);
         }
         ProductEntity product = productRepository.findById(line.getProductId()).orElse(null);
         if (product == null) {
-            return ClaimPartsResult.builder()
-                    .claimed(false)
-                    .reason("Product not found for order line.")
-                    .productId(line.getProductId())
-                    .productName(line.getProductName())
-                    .build();
+            return new ClaimPartsResult(false, "Product not found for order line.", line.getProductId(), line.getProductName(), null, 0);
         }
         if (ProductType.LARGE_APPLIANCE.name().equalsIgnoreCase(product.getProductType())) {
-            return ClaimPartsResult.builder()
-                    .claimed(false)
-                    .reason("Whole appliances cannot be claimed as replacement parts.")
-                    .productId(product.getId())
-                    .productName(line.getProductName())
-                    .productSku(product.getSku())
-                    .build();
+            return claimResult(false, "Whole appliances cannot be claimed as replacement parts.", line, product, 0);
         }
         if (expectedProductId != null && !expectedProductId.equals(product.getId())) {
-            return ClaimPartsResult.builder()
-                    .claimed(false)
-                    .reason("Order line does not match expected purchased product.")
-                    .productId(product.getId())
-                    .productName(line.getProductName())
-                    .productSku(product.getSku())
-                    .build();
+            return claimResult(false, "Order line does not match expected purchased product.", line, product, 0);
         }
         boolean deliveredState = "DELIVERED".equals(line.getFulfillmentStatus())
                 || "PARTIALLY_DELIVERED".equals(line.getFulfillmentStatus())
                 || "PARTIALLY_RETURNED".equals(line.getFulfillmentStatus());
         if (!deliveredState || line.getDeliveredQuantity() <= 0) {
-            return ClaimPartsResult.builder()
-                    .claimed(false)
-                    .reason("Order line must be delivered before parts usage attribution.")
-                    .productId(product.getId())
-                    .productName(line.getProductName())
-                    .productSku(product.getSku())
-                    .build();
+            return claimResult(false, "Order line must be delivered before parts usage attribution.", line, product, 0);
         }
         if (line.getTargetDeviceId() != null && !line.getTargetDeviceId().equals(targetDeviceId)) {
-            return ClaimPartsResult.builder()
-                    .claimed(false)
-                    .reason("Order line was purchased for a different target device.")
-                    .productId(product.getId())
-                    .productName(line.getProductName())
-                    .productSku(product.getSku())
-                    .build();
+            return claimResult(false, "Order line was purchased for a different target device.", line, product, 0);
         }
-        int returnedQty = returnRequestRepository.findByOrderIdOrderByCreatedAtDesc(order.getId()).stream()
-                .filter(r -> orderLineId.equals(r.getOrderLineId()) && !"REJECTED".equalsIgnoreCase(r.getStatus()))
-                .mapToInt(OrderReturnRequestEntity::getQuantity)
-                .sum();
-        int remaining = Math.max(0, line.getDeliveredQuantity() - returnedQty - line.getPartsConsumedQty());
+        int returnedQty = returnedQuantity(line);
+        int remaining = remainingClaimable(line, returnedQty);
 
         if (existingOp != null) {
             boolean sameClaim = orderLineId.equals(existingOp.getOrderLineId())
@@ -1124,37 +1103,16 @@ public class CommerceDomainService {
                     && Objects.equals(targetDeviceId, existingOp.getTargetDeviceId())
                     && quantity == existingOp.getQuantity();
             if (!sameClaim) {
-                return ClaimPartsResult.builder()
-                        .claimed(false)
-                        .reason("Conflicting claimOperationId reuse.")
-                        .productId(product.getId())
-                        .productName(line.getProductName())
-                        .productSku(product.getSku())
-                        .remainingQuantity(remaining)
-                        .build();
+                return claimResult(false, "Conflicting claimOperationId reuse.", line, product, remaining);
             }
             if (isStaleAttemptForClaim(normalizedAttempt, existingOp.getLastAttemptToken(), existingOp.getStatus())) {
-                return ClaimPartsResult.builder()
-                        .claimed(false)
-                        .reason("Stale parts claim attempt superseded by a newer attempt.")
-                        .productId(product.getId())
-                        .productName(line.getProductName())
-                        .productSku(product.getSku())
-                        .remainingQuantity(remaining)
-                        .build();
+                return claimResult(false, "Stale parts claim attempt superseded by a newer attempt.", line, product, remaining);
             }
             Instant now = Instant.now();
             if ("RELEASED".equalsIgnoreCase(existingOp.getStatus())) {
                 if (quantity > remaining) {
-                    return ClaimPartsResult.builder()
-                            .claimed(false)
-                            .reason("Requested parts quantity exceeds remaining delivered unconsumed units (" + remaining
-                                    + ").")
-                            .productId(product.getId())
-                            .productName(line.getProductName())
-                            .productSku(product.getSku())
-                            .remainingQuantity(remaining)
-                            .build();
+                    return claimResult(false, "Requested parts quantity exceeds remaining delivered unconsumed units (" + remaining
+                                    + ").", line, product, remaining);
                 }
                 line.setPartsConsumedQty(line.getPartsConsumedQty() + quantity);
                 orderLineRepository.saveAndFlush(line);
@@ -1164,14 +1122,7 @@ public class CommerceDomainService {
                 }
                 existingOp.setUpdatedAt(now);
                 partsClaimOperationRepository.saveAndFlush(existingOp);
-                return ClaimPartsResult.builder()
-                        .claimed(true)
-                        .reason("CLAIMED")
-                        .productId(product.getId())
-                        .productName(line.getProductName())
-                        .productSku(product.getSku())
-                        .remainingQuantity(remaining - quantity)
-                        .build();
+                return claimResult(true, "CLAIMED", line, product, remaining - quantity);
             }
             if (normalizedAttempt != null && !normalizedAttempt.equals(existingOp.getLastAttemptToken())) {
                 // Advance attempt fence so stale compensation from an earlier attempt cannot undo a valid retry.
@@ -1179,25 +1130,11 @@ public class CommerceDomainService {
                 existingOp.setUpdatedAt(now);
                 partsClaimOperationRepository.saveAndFlush(existingOp);
             }
-            return ClaimPartsResult.builder()
-                    .claimed(true)
-                    .reason("CLAIMED")
-                    .productId(product.getId())
-                    .productName(line.getProductName())
-                    .productSku(product.getSku())
-                    .remainingQuantity(remaining)
-                    .build();
+            return claimResult(true, "CLAIMED", line, product, remaining);
         }
 
         if (quantity > remaining) {
-            return ClaimPartsResult.builder()
-                    .claimed(false)
-                    .reason("Requested parts quantity exceeds remaining delivered unconsumed units (" + remaining + ").")
-                    .productId(product.getId())
-                    .productName(line.getProductName())
-                    .productSku(product.getSku())
-                    .remainingQuantity(remaining)
-                    .build();
+            return claimResult(false, "Requested parts quantity exceeds remaining delivered unconsumed units (" + remaining + ").", line, product, remaining);
         }
         Instant now = Instant.now();
         line.setPartsConsumedQty(line.getPartsConsumedQty() + quantity);
@@ -1215,24 +1152,13 @@ public class CommerceDomainService {
                     .updatedAt(now)
                     .build());
         }
-        return ClaimPartsResult.builder()
-                .claimed(true)
-                .reason("CLAIMED")
-                .productId(product.getId())
-                .productName(line.getProductName())
-                .productSku(product.getSku())
-                .remainingQuantity(remaining - quantity)
-                .build();
+        return claimResult(true, "CLAIMED", line, product, remaining - quantity);
     }
 
     @Transactional
     public ReleasePartsResult releasePartsOrderLine(ReleasePartsCommand cmd) {
         if (cmd == null || cmd.claimOperationId() == null || cmd.claimOperationId().isBlank()) {
-            return ReleasePartsResult.builder()
-                    .released(false)
-                    .reason("claimOperationId is required.")
-                    .outcome(ReleaseOutcome.INVALID_OPERATION)
-                    .build();
+            return new ReleasePartsResult(false, "claimOperationId is required.", 0, ReleaseOutcome.INVALID_OPERATION);
         }
         String normalizedOpId = cmd.claimOperationId().trim();
         String normalizedExpectedAttempt = (cmd.expectedAttemptToken() == null || cmd.expectedAttemptToken().isBlank())
@@ -1246,78 +1172,39 @@ public class CommerceDomainService {
                         .map(PartsClaimOperationEntity::getOrderLineId)
                         .orElse(null);
         if (targetLineId == null) {
-            return ReleasePartsResult.builder()
-                    .released(false)
-                    .reason("Parts claim operation not found.")
-                    .outcome(ReleaseOutcome.OPERATION_NOT_FOUND)
-                    .build();
+            return new ReleasePartsResult(false, "Parts claim operation not found.", 0, ReleaseOutcome.OPERATION_NOT_FOUND);
         }
         OrderLineEntity line = orderLineRepository.lockById(targetLineId).orElse(null);
         if (line == null) {
-            return ReleasePartsResult.builder()
-                    .released(false)
-                    .reason("Order line not found.")
-                    .outcome(ReleaseOutcome.INVALID_OPERATION)
-                    .build();
+            return new ReleasePartsResult(false, "Order line not found.", 0, ReleaseOutcome.INVALID_OPERATION);
         }
         PartsClaimOperationEntity op = partsClaimOperationRepository.lockByOperationId(normalizedOpId).orElse(null);
         if (op == null) {
-            return ReleasePartsResult.builder()
-                    .released(false)
-                    .reason("Parts claim operation not found.")
-                    .outcome(ReleaseOutcome.OPERATION_NOT_FOUND)
-                    .build();
+            return new ReleasePartsResult(false, "Parts claim operation not found.", 0, ReleaseOutcome.OPERATION_NOT_FOUND);
         }
         if (!targetLineId.equals(op.getOrderLineId())) {
-            return ReleasePartsResult.builder()
-                    .released(false)
-                    .reason("claimOperationId does not match orderLineId.")
-                    .outcome(ReleaseOutcome.INVALID_OPERATION)
-                    .build();
+            return new ReleasePartsResult(false, "claimOperationId does not match orderLineId.", 0, ReleaseOutcome.INVALID_OPERATION);
         }
-        int returnedQty = returnRequestRepository.findByOrderIdOrderByCreatedAtDesc(line.getOrderId()).stream()
-                .filter(r -> line.getId().equals(r.getOrderLineId()) && !"REJECTED".equalsIgnoreCase(r.getStatus()))
-                .mapToInt(OrderReturnRequestEntity::getQuantity)
-                .sum();
-        int rem = Math.max(0, line.getDeliveredQuantity() - returnedQty - line.getPartsConsumedQty());
+        int returnedQty = returnedQuantity(line);
+        int rem = remainingClaimable(line, returnedQty);
         ReleaseOutcome attemptFence = evaluateReleaseAttempt(normalizedExpectedAttempt, op.getLastAttemptToken());
         if (attemptFence == ReleaseOutcome.STALE_ATTEMPT) {
-            return ReleasePartsResult.builder()
-                    .released(false)
-                    .reason("STALE_ATTEMPT")
-                    .remainingQuantity(rem)
-                    .outcome(ReleaseOutcome.STALE_ATTEMPT)
-                    .build();
+            return new ReleasePartsResult(false, "STALE_ATTEMPT", rem, ReleaseOutcome.STALE_ATTEMPT);
         }
         if (attemptFence == ReleaseOutcome.OPERATION_NOT_FOUND) {
-            return ReleasePartsResult.builder()
-                    .released(false)
-                    .reason("Expected parts claim attempt has not arrived yet.")
-                    .remainingQuantity(rem)
-                    .outcome(ReleaseOutcome.OPERATION_NOT_FOUND)
-                    .build();
+            return new ReleasePartsResult(false, "Expected parts claim attempt has not arrived yet.", rem, ReleaseOutcome.OPERATION_NOT_FOUND);
         }
         if ("RELEASED".equalsIgnoreCase(op.getStatus())) {
-            return ReleasePartsResult.builder()
-                    .released(true)
-                    .reason("ALREADY_RELEASED")
-                    .remainingQuantity(rem)
-                    .outcome(ReleaseOutcome.ALREADY_RELEASED)
-                    .build();
+            return new ReleasePartsResult(true, "ALREADY_RELEASED", rem, ReleaseOutcome.ALREADY_RELEASED);
         }
         line.setPartsConsumedQty(Math.max(0, line.getPartsConsumedQty() - op.getQuantity()));
         orderLineRepository.saveAndFlush(line);
         op.setStatus("RELEASED");
         op.setUpdatedAt(Instant.now());
         partsClaimOperationRepository.saveAndFlush(op);
-        int updatedRem = Math.max(0, line.getDeliveredQuantity() - returnedQty - line.getPartsConsumedQty());
+        int updatedRem = remainingClaimable(line, returnedQty);
         String resolvedReason = cmd.reason() != null && !cmd.reason().isBlank() ? cmd.reason() : "RELEASED";
-        return ReleasePartsResult.builder()
-                .released(true)
-                .reason(resolvedReason)
-                .remainingQuantity(updatedRem)
-                .outcome(ReleaseOutcome.RELEASED)
-                .build();
+        return new ReleasePartsResult(true, resolvedReason, updatedRem, ReleaseOutcome.RELEASED);
     }
 
     private static boolean isStaleAttemptForClaim(

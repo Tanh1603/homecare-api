@@ -395,60 +395,6 @@ public class HouseholdDomainService {
     }
 
     @Transactional
-    public WarrantyResponse autoActivateWarrantyFromOrderLineDelivered(
-            String buyerProfileId,
-            UUID organizationId,
-            String merchantName,
-            UUID orderId,
-            UUID orderLineId,
-            UUID productId,
-            String productName,
-            String category,
-            String brand,
-            String productType,
-            int warrantyMonths) {
-        return autoActivateWarrantyFromOrderLineDelivered(
-                buyerProfileId, null, organizationId, merchantName, orderId, orderLineId,
-                productId, productName, category, brand, productType, warrantyMonths);
-    }
-
-    @Transactional
-    public WarrantyResponse autoActivateWarrantyFromOrderLineDelivered(
-            String buyerProfileId,
-            String buyerName,
-            UUID organizationId,
-            String merchantName,
-            UUID orderId,
-            UUID orderLineId,
-            UUID productId,
-            String productName,
-            String category,
-            String brand,
-            String productType,
-            int warrantyMonths) {
-        List<WarrantyResponse> created = autoActivateFromOrderLineDelivered(
-                buyerProfileId,
-                buyerName,
-                organizationId,
-                merchantName,
-                orderId,
-                orderLineId,
-                productId,
-                productName,
-                category,
-                brand,
-                productType,
-                null,
-                null,
-                "DELIVERY_DATE",
-                warrantyMonths,
-                1,
-                List.of(),
-                null);
-        return created.isEmpty() ? null : created.getFirst();
-    }
-
-    @Transactional
     public List<WarrantyResponse> autoActivateFromOrderLineDelivered(
             String buyerProfileId,
             String buyerName,
@@ -625,11 +571,6 @@ public class HouseholdDomainService {
                         .build());
             }
         }
-    }
-
-    @Transactional
-    public void voidProductWarrantyOnReturn(UUID orderId, UUID orderLineId, int returnedQuantity) {
-        voidProductWarrantyOnReturn(orderId, orderLineId, returnedQuantity, List.of());
     }
 
     @Transactional
