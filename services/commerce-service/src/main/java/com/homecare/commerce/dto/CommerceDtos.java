@@ -127,6 +127,11 @@ public final class CommerceDtos {
             @NotBlank String reason) {
     }
 
+    public record DeliverCodOrderRequest(
+            @NotNull @Min(0) Long collectedAmount,
+            String note) {
+    }
+
     public record UpdateInstallationConsentRequest(
             UUID newInstallOfferingId,
             UUID newProviderId,

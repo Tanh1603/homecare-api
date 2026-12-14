@@ -24,6 +24,7 @@ import com.homecare.commerce.dto.CommerceDtos.ConfirmManualRefundRequest;
 import com.homecare.commerce.dto.CommerceDtos.CreateOrderRequest;
 import com.homecare.commerce.dto.CommerceDtos.CreateOrderReturnRequest;
 import com.homecare.commerce.dto.CommerceDtos.CreatePaymentAttemptRequest;
+import com.homecare.commerce.dto.CommerceDtos.DeliverCodOrderRequest;
 import com.homecare.commerce.dto.CommerceDtos.DeliveryFailedReturnRequest;
 import com.homecare.commerce.dto.CommerceDtos.FulfillOrderLineRequest;
 import com.homecare.commerce.dto.CommerceDtos.OrderResponse;
@@ -242,6 +243,21 @@ public class CommerceController {
         return ResponseEntity.ok(responseFactory.ok(
                 ApiMessages.PROCESSED,
                 service.dispatchCodOrder(actor, orderId),
+                httpRequest));
+    }
+
+    @PostMapping("/orders/{orderId}/cod-deliver")
+    public ResponseEntity<ApiResponse<OrderResponse>> deliverAndCollectCodOrder(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID orderId,
+            @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
+            @Valid @RequestBody DeliverCodOrderRequest request,
+            HttpServletRequest httpRequest) {
+        ActorContext actor = ActorContextResolver.resolve(jwt, ActorContextResolver.parseOrganizationId(rawOrgId),
+                providerOrgClient);
+        return ResponseEntity.ok(responseFactory.ok(
+                ApiMessages.PROCESSED,
+                service.deliverAndCollectCodOrder(actor, orderId, request),
                 httpRequest));
     }
 

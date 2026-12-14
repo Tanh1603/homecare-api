@@ -32,6 +32,7 @@ import com.homecare.commerce.dto.CommerceDtos.CommerceCapabilitiesResponse;
 import com.homecare.commerce.dto.CommerceDtos.ConfirmManualRefundRequest;
 import com.homecare.commerce.dto.CommerceDtos.CreateOrderRequest;
 import com.homecare.commerce.dto.CommerceDtos.CreateOrderReturnRequest;
+import com.homecare.commerce.dto.CommerceDtos.DeliverCodOrderRequest;
 import com.homecare.commerce.dto.CommerceDtos.DeliveryFailedReturnRequest;
 import com.homecare.commerce.dto.CommerceDtos.FulfillOrderLineRequest;
 import com.homecare.commerce.dto.CommerceDtos.OrderLineRequest;
@@ -1550,6 +1551,84 @@ public class CommerceDomainService {
     }
 
     @Transactional
+    public OrderResponse deliverAndCollectCodOrder(
+            ActorContext actor,
+            UUID orderId,
+            DeliverCodOrderRequest request) {
+        OrderEntity order = orderRepository.lockById(orderId)
+                .orElseThrow(() -> new DomainException(CommerceErrorCode.ORDER_NOT_FOUND));
+        MerchantEntity merchant = merchantRepository.findById(order.getMerchantId()).orElse(null);
+        accessPolicy.assertCanFulfillOrder(actor, merchant);
+        if (PaymentMethod.fromNullable(order.getPaymentMethod()) != PaymentMethod.COD) {
+            throw new DomainException(CommerceErrorCode.ORDER_INVALID_STATE,
+                    "Only COD orders can be delivered via cod-deliver.");
+        }
+        if (OrderStatus.DELIVERED.name().equals(order.getStatus())
+                && "PAID".equals(order.getPaymentStatus())) {
+            return toOrderResponse(order);
+        }
+        if (!OrderStatus.CONFIRMED.name().equals(order.getStatus())
+                || !"UNPAID".equals(order.getPaymentStatus())
+                || order.getDispatchedAt() == null
+                || order.getDeliveryFailedAt() != null) {
+            throw new DomainException(CommerceErrorCode.ORDER_INVALID_STATE,
+                    "COD order must be dispatched (CONFIRMED + UNPAID) before delivery and collection.");
+        }
+        if (request == null || request.collectedAmount() == null
+                || request.collectedAmount().longValue() != order.getTotalAmount()) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "Collected COD amount must exactly match order totalAmount.");
+        }
+
+        Instant now = Instant.now();
+        consumeReservations(order, now);
+
+        String merchantName = merchant != null ? merchant.getName() : "Cửa hàng HomeCare";
+        List<OrderLineEntity> lines = orderLineRepository.findByOrderId(orderId);
+        for (OrderLineEntity line : lines) {
+            List<String> unitKeys = new ArrayList<>(line.getQuantity());
+            for (int i = 1; i <= line.getQuantity(); i++) {
+                unitKeys.add(line.getId() + ":" + i);
+            }
+            line.setDeliveredQuantity(line.getQuantity());
+            line.setDeliveredUnitKeys(String.join(",", unitKeys));
+            line.setFulfillmentStatus("DELIVERED");
+            line.setDeliveredAt(now);
+            orderLineRepository.save(line);
+
+            ProductEntity product = productRepository.findById(line.getProductId()).orElse(null);
+            publishOrderLineDeliveredEvent(order, line, product, merchantName, unitKeys, now);
+        }
+
+        order.setStatus(OrderStatus.DELIVERED.name());
+        order.setPaymentStatus("PAID");
+        order.setCodCollectedAmount(order.getTotalAmount());
+        order.setCodCollectedAt(now);
+        order.setCodCollectedByProfileId(actor.userId());
+        order.setUpdatedAt(now);
+        orderRepository.save(order);
+        return toOrderResponse(order);
+    }
+
+    private void consumeReservations(OrderEntity order, Instant now) {
+        List<InventoryReservationEntity> reservations = reservationRepository.findByOrderId(order.getId())
+                .stream()
+                .sorted(Comparator.comparing(InventoryReservationEntity::getProductId))
+                .toList();
+        for (var reservation : reservations) {
+            if (!EntityStatus.ACTIVE.name().equals(reservation.getStatus())) {
+                continue;
+            }
+            var inventory = inventoryRepository.lockByProductId(reservation.getProductId()).orElseThrow();
+            inventory.setReservedQty(inventory.getReservedQty() - reservation.getQuantity());
+            inventoryRepository.save(inventory);
+            reservation.setStatus("CONSUMED");
+            reservation.setResolvedAt(now);
+            reservationRepository.save(reservation);
+        }
+    }
+
+    @Transactional
     public OrderResponse fulfillOrderLine(ActorContext actor, UUID orderId, UUID lineId) {
         return fulfillOrderLine(actor, orderId, lineId, null);
     }
@@ -1571,6 +1650,10 @@ public class CommerceDomainService {
             OrderEntity order,
             UUID lineId,
             FulfillOrderLineRequest request) {
+        if (PaymentMethod.fromNullable(order.getPaymentMethod()) == PaymentMethod.COD) {
+            throw new DomainException(CommerceErrorCode.ORDER_INVALID_STATE,
+                    "COD orders cannot be fulfilled per line; use cod-deliver to deliver and collect full payment atomically.");
+        }
         UUID orderId = order.getId();
         OrderLineEntity line = orderLineRepository.findById(lineId)
                 .orElseThrow(() -> new DomainException(CommerceErrorCode.ORDER_LINE_NOT_FOUND));
