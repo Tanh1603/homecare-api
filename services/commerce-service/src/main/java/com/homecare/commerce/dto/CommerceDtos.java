@@ -94,10 +94,37 @@ public final class CommerceDtos {
             UUID installProviderId,
             Boolean installConsentAccepted,
             String installConsentVersion,
-            UUID bookingId) {
+            UUID bookingId,
+            String paymentMethod) {
         public CreateOrderRequest(List<OrderLineRequest> items, String shippingAddress) {
-            this(items, shippingAddress, null, null, null, null, null, null, null, null);
+            this(items, shippingAddress, null, null, null, null, null, null, null, null, null);
         }
+
+        public CreateOrderRequest(
+                List<OrderLineRequest> items,
+                String shippingAddress,
+                UUID shippingAddressId,
+                UUID installOfferingId,
+                UUID serviceAddressId,
+                Instant preferredInstallStart,
+                UUID installProviderId,
+                Boolean installConsentAccepted,
+                String installConsentVersion,
+                UUID bookingId) {
+            this(items, shippingAddress, shippingAddressId, installOfferingId, serviceAddressId,
+                    preferredInstallStart, installProviderId, installConsentAccepted, installConsentVersion,
+                    bookingId, null);
+        }
+    }
+
+    public record CommerceCapabilitiesResponse(
+            boolean codEnabled,
+            boolean manualRefundClaimEnabled) {
+    }
+
+    public record DeliveryFailedReturnRequest(
+            @NotBlank String condition,
+            @NotBlank String reason) {
     }
 
     public record UpdateInstallationConsentRequest(
@@ -167,6 +194,12 @@ public final class CommerceDtos {
             long totalAmount,
             String status,
             String paymentStatus,
+            String paymentMethod,
+            Instant dispatchedAt,
+            Long codCollectedAmount,
+            Instant codCollectedAt,
+            String deliveryFailureReason,
+            String deliveryFailureCondition,
             Instant quoteExpiresAt,
             Long version,
             Instant createdAt,

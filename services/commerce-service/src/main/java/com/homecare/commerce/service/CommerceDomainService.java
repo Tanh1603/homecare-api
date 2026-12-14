@@ -28,9 +28,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 import com.homecare.commerce.client.HouseholdAddressClient;
 import com.homecare.commerce.client.ProviderOfferingClient;
 import com.homecare.commerce.config.CommerceAppProperties;
+import com.homecare.commerce.dto.CommerceDtos.CommerceCapabilitiesResponse;
 import com.homecare.commerce.dto.CommerceDtos.ConfirmManualRefundRequest;
 import com.homecare.commerce.dto.CommerceDtos.CreateOrderRequest;
 import com.homecare.commerce.dto.CommerceDtos.CreateOrderReturnRequest;
+import com.homecare.commerce.dto.CommerceDtos.DeliveryFailedReturnRequest;
 import com.homecare.commerce.dto.CommerceDtos.FulfillOrderLineRequest;
 import com.homecare.commerce.dto.CommerceDtos.OrderLineRequest;
 import com.homecare.commerce.dto.CommerceDtos.OrderLineResponse;
@@ -57,6 +59,7 @@ import com.homecare.commerce.entity.OrderStatus;
 import com.homecare.commerce.entity.PartsClaimOperationEntity;
 import com.homecare.commerce.entity.PaymentAttemptEntity;
 import com.homecare.commerce.entity.PaymentAttemptStatus;
+import com.homecare.commerce.entity.PaymentMethod;
 import com.homecare.commerce.entity.ProductEntity;
 import com.homecare.commerce.entity.ProductType;
 import com.homecare.commerce.entity.RefundOperationEntity;
@@ -331,6 +334,12 @@ public class CommerceDomainService {
         return toProductResponse(item);
     }
 
+    public CommerceCapabilitiesResponse getCapabilities() {
+        return new CommerceCapabilitiesResponse(
+                appProperties.getCommerce().isCodEnabled(),
+                appProperties.getCommerce().isManualRefundClaimEnabled());
+    }
+
     @Transactional
     public OrderResponse cancelOrder(UUID id, ActorContext actor) {
         var order = orderRepository.lockById(id)
@@ -343,9 +352,16 @@ public class CommerceDomainService {
     private OrderResponse cancelOrderInternal(OrderEntity order) {
         if (OrderStatus.CANCELLED.name().equals(order.getStatus()))
             return toOrderResponse(order);
-        if (!OrderStatus.AWAITING_PAYMENT.name().equals(order.getStatus()))
+        PaymentMethod method = PaymentMethod.fromNullable(order.getPaymentMethod());
+        boolean cancellableVnpay = method == PaymentMethod.VNPAY
+                && OrderStatus.AWAITING_PAYMENT.name().equals(order.getStatus());
+        boolean cancellableCod = method == PaymentMethod.COD
+                && OrderStatus.CONFIRMED.name().equals(order.getStatus())
+                && "UNPAID".equals(order.getPaymentStatus())
+                && order.getDispatchedAt() == null;
+        if (!cancellableVnpay && !cancellableCod)
             throw new DomainException(CommerceErrorCode.ORDER_INVALID_STATE);
-        releaseReservations(order);
+        releaseReservations(order, true);
         order.setStatus(OrderStatus.CANCELLED.name());
         order.setUpdatedAt(Instant.now());
         orderRepository.save(order);
@@ -354,19 +370,78 @@ public class CommerceDomainService {
     }
 
     @Transactional
+    public OrderResponse dispatchCodOrder(ActorContext actor, UUID orderId) {
+        OrderEntity order = orderRepository.lockById(orderId)
+                .orElseThrow(() -> new DomainException(CommerceErrorCode.ORDER_NOT_FOUND));
+        MerchantEntity merchant = merchantRepository.findById(order.getMerchantId()).orElse(null);
+        accessPolicy.assertCanFulfillOrder(actor, merchant);
+        if (PaymentMethod.fromNullable(order.getPaymentMethod()) != PaymentMethod.COD) {
+            throw new DomainException(CommerceErrorCode.ORDER_INVALID_STATE, "Only COD orders can be dispatched via this endpoint.");
+        }
+        if (!OrderStatus.CONFIRMED.name().equals(order.getStatus()) || !"UNPAID".equals(order.getPaymentStatus())) {
+            throw new DomainException(CommerceErrorCode.ORDER_INVALID_STATE, "COD order must be CONFIRMED and UNPAID to dispatch.");
+        }
+        if (order.getDispatchedAt() != null) {
+            return toOrderResponse(order);
+        }
+        Instant now = Instant.now();
+        order.setDispatchedAt(now);
+        order.setUpdatedAt(now);
+        orderRepository.save(order);
+        return toOrderResponse(order);
+    }
+
+    @Transactional
+    public OrderResponse recordCodDeliveryFailedReturn(ActorContext actor, UUID orderId, DeliveryFailedReturnRequest request) {
+        OrderEntity order = orderRepository.lockById(orderId)
+                .orElseThrow(() -> new DomainException(CommerceErrorCode.ORDER_NOT_FOUND));
+        MerchantEntity merchant = merchantRepository.findById(order.getMerchantId()).orElse(null);
+        accessPolicy.assertCanFulfillOrder(actor, merchant);
+        if (PaymentMethod.fromNullable(order.getPaymentMethod()) != PaymentMethod.COD) {
+            throw new DomainException(CommerceErrorCode.ORDER_INVALID_STATE, "Only COD orders support delivery-failed return.");
+        }
+        if (OrderStatus.CANCELLED.name().equals(order.getStatus()) && order.getDeliveryFailedAt() != null) {
+            return toOrderResponse(order);
+        }
+        if (!OrderStatus.CONFIRMED.name().equals(order.getStatus())
+                || !"UNPAID".equals(order.getPaymentStatus())
+                || order.getDispatchedAt() == null) {
+            throw new DomainException(CommerceErrorCode.ORDER_INVALID_STATE,
+                    "COD order must be dispatched (CONFIRMED + UNPAID) before recording delivery failure.");
+        }
+        String condition = request.condition().trim().toUpperCase();
+        if (!"RESELLABLE".equals(condition) && !"DAMAGED".equals(condition)) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "condition must be RESELLABLE or DAMAGED.");
+        }
+        Instant now = Instant.now();
+        releaseReservations(order, "RESELLABLE".equals(condition));
+        order.setStatus(OrderStatus.CANCELLED.name());
+        order.setDeliveryFailureCondition(condition);
+        order.setDeliveryFailureReason(request.reason().trim());
+        order.setDeliveryFailedAt(now);
+        order.setUpdatedAt(now);
+        orderRepository.save(order);
+        publishDomainEvent(DomainEventContracts.ORDER_CANCELLED, order);
+        return toOrderResponse(order);
+    }
+
+    @Transactional
     public void expireOrder(UUID id, Instant now) {
         var order = orderRepository.lockById(id).orElse(null);
-        if (order == null || !OrderStatus.AWAITING_PAYMENT.name().equals(order.getStatus())
+        if (order == null
+                || PaymentMethod.fromNullable(order.getPaymentMethod()) != PaymentMethod.VNPAY
+                || !OrderStatus.AWAITING_PAYMENT.name().equals(order.getStatus())
                 || order.getQuoteExpiresAt().isAfter(now))
             return;
-        releaseReservations(order);
+        releaseReservations(order, true);
         order.setStatus(OrderStatus.CANCELLED.name());
         order.setUpdatedAt(now);
         orderRepository.save(order);
         publishDomainEvent(DomainEventContracts.ORDER_CANCELLED, order);
     }
 
-    private void releaseReservations(OrderEntity order) {
+    private void releaseReservations(OrderEntity order, boolean restockAvailable) {
         List<InventoryReservationEntity> reservations = reservationRepository.findByOrderId(order.getId())
                 .stream()
                 .sorted(Comparator.comparing(InventoryReservationEntity::getProductId))
@@ -375,7 +450,9 @@ public class CommerceDomainService {
             if (!EntityStatus.ACTIVE.name().equals(reservation.getStatus()))
                 continue;
             var inventory = inventoryRepository.lockByProductId(reservation.getProductId()).orElseThrow();
-            inventory.setAvailableQty(Math.addExact(inventory.getAvailableQty(), reservation.getQuantity()));
+            if (restockAvailable) {
+                inventory.setAvailableQty(Math.addExact(inventory.getAvailableQty(), reservation.getQuantity()));
+            }
             inventory.setReservedQty(inventory.getReservedQty() - reservation.getQuantity());
             inventoryRepository.save(inventory);
             reservation.setStatus("RELEASED");
@@ -407,18 +484,76 @@ public class CommerceDomainService {
         }
     }
 
-    private OrderResponse replayOrder(String buyer, String key, String fingerprint) {
+    private record LegacyVnpayCreateOrderFingerprint(
+            List<OrderLineRequest> items,
+            String shippingAddress,
+            UUID shippingAddressId,
+            UUID installOfferingId,
+            UUID serviceAddressId,
+            Instant preferredInstallStart,
+            UUID installProviderId,
+            Boolean installConsentAccepted,
+            String installConsentVersion,
+            UUID bookingId) {
+    }
+
+    private String computeCreateOrderFingerprint(CreateOrderRequest request, PaymentMethod method) {
+        if (method == PaymentMethod.VNPAY) {
+            LegacyVnpayCreateOrderFingerprint legacy = new LegacyVnpayCreateOrderFingerprint(
+                    request.items(),
+                    request.shippingAddress(),
+                    request.shippingAddressId(),
+                    request.installOfferingId(),
+                    request.serviceAddressId(),
+                    request.preferredInstallStart(),
+                    request.installProviderId(),
+                    request.installConsentAccepted(),
+                    request.installConsentVersion(),
+                    request.bookingId());
+            return IdempotencyService.sha256Hex(objectMapper.writeValueAsString(legacy));
+        }
+        CreateOrderRequest normalized = new CreateOrderRequest(
+                request.items(),
+                request.shippingAddress(),
+                request.shippingAddressId(),
+                request.installOfferingId(),
+                request.serviceAddressId(),
+                request.preferredInstallStart(),
+                request.installProviderId(),
+                request.installConsentAccepted(),
+                request.installConsentVersion(),
+                request.bookingId(),
+                method.name());
+        return IdempotencyService.sha256Hex(objectMapper.writeValueAsString(normalized));
+    }
+
+    private OrderResponse replayOrder(String buyer, String key, String fingerprint, PaymentMethod requestedMethod) {
         return orderRepository.findByBuyerProfileIdAndIdempotencyKey(buyer, key).map(order -> {
             verifyReplay(order.getRequestFingerprint(), fingerprint);
+            if (PaymentMethod.fromNullable(order.getPaymentMethod()) != requestedMethod) {
+                throw new IdempotencyService.IdempotencyException(HttpStatus.CONFLICT, "IDEMPOTENCY_KEY_REUSED",
+                        "Idempotency-Key was already used with a different paymentMethod.");
+            }
             return toOrderResponse(order);
         }).orElse(null);
     }
 
     public OrderResponse createOrder(String buyerProfileId, String buyerName, CreateOrderRequest request, String key) {
-        String fingerprint = key == null ? null : IdempotencyService.sha256Hex(objectMapper.writeValueAsString(request));
+        PaymentMethod paymentMethod = PaymentMethod.fromNullable(request.paymentMethod());
+        String fingerprint = key == null ? null : computeCreateOrderFingerprint(request, paymentMethod);
         if (key != null) {
-            OrderResponse replay = replayOrder(buyerProfileId, key, fingerprint);
+            OrderResponse replay = replayOrder(buyerProfileId, key, fingerprint, paymentMethod);
             if (replay != null) return replay;
+        }
+        if (paymentMethod == PaymentMethod.COD) {
+            if (!appProperties.getCommerce().isCodEnabled()) {
+                throw new DomainException(CommerceErrorCode.ORDER_INVALID_STATE,
+                        "COD checkout is currently disabled.");
+            }
+            if (request.installOfferingId() != null || request.serviceAddressId() != null || request.bookingId() != null) {
+                throw new DomainException(CommerceErrorCode.ORDER_INVALID_STATE,
+                        "COD is not supported for orders with installation or linked service bookings.");
+            }
         }
         if (request.installOfferingId() != null && request.serviceAddressId() == null) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
@@ -472,11 +607,11 @@ public class CommerceDomainService {
         try {
             return tx.execute(status -> createOrderInTx(
                     buyerProfileId, buyerName, request, resolvedAddress, resolvedServiceAddress,
-                    installationOffering, finalInstallProviderId, canonicalShippingAddress, key, fingerprint));
+                    installationOffering, finalInstallProviderId, canonicalShippingAddress, key, fingerprint, paymentMethod));
         } catch (RuntimeException failure) {
             // A competing checkout may win the unique key or reserve the last unit. Read after rollback.
             if (key != null) {
-                OrderResponse winner = replayOrder(buyerProfileId, key, fingerprint);
+                OrderResponse winner = replayOrder(buyerProfileId, key, fingerprint, paymentMethod);
                 if (winner != null) return winner;
             }
             throw failure;
@@ -491,7 +626,7 @@ public class CommerceDomainService {
             HouseholdAddressClient.ResolvedShippingAddress resolvedServiceAddress,
             VerifyOfferingResponse installationOffering,
             UUID installProviderId,
-            String canonicalShippingAddress, String checkoutKey, String fingerprint) {
+            String canonicalShippingAddress, String checkoutKey, String fingerprint, PaymentMethod paymentMethod) {
         Set<UUID> merchantIds = new HashSet<>();
         long total = 0L;
         Instant now = Instant.now();
@@ -684,8 +819,11 @@ public class CommerceDomainService {
                 .installAmount(installationOffering != null ? installationOffering.getBasePrice() : 0L)
                 .totalAmount(Math.addExact(total,
                         installationOffering != null ? installationOffering.getBasePrice() : 0L))
-                .status(OrderStatus.AWAITING_PAYMENT.name())
+                .status(paymentMethod == PaymentMethod.COD
+                        ? OrderStatus.CONFIRMED.name()
+                        : OrderStatus.AWAITING_PAYMENT.name())
                 .paymentStatus("UNPAID")
+                .paymentMethod(paymentMethod.name())
                 .quoteExpiresAt(quoteExpiresAt)
                 .createdAt(now)
                 .updatedAt(now)
@@ -721,6 +859,10 @@ public class CommerceDomainService {
                 verifyReplay(replay.get().getRequestFingerprint(), fingerprint);
                 return toPaymentAttemptResponse(replay.get());
             }
+        }
+        if (PaymentMethod.fromNullable(order.getPaymentMethod()) == PaymentMethod.COD) {
+            throw new DomainException(CommerceErrorCode.ORDER_INVALID_STATE,
+                    "Online payment attempts are not allowed for COD orders.");
         }
         if (!OrderStatus.AWAITING_PAYMENT.name().equals(order.getStatus())) {
             throw new DomainException(CommerceErrorCode.ORDER_INVALID_STATE, "Order is already paid.");
@@ -2190,6 +2332,12 @@ public class CommerceDomainService {
                 .totalAmount(o.getTotalAmount())
                 .status(o.getStatus())
                 .paymentStatus(o.getPaymentStatus())
+                .paymentMethod(PaymentMethod.fromNullable(o.getPaymentMethod()).name())
+                .dispatchedAt(o.getDispatchedAt())
+                .codCollectedAmount(o.getCodCollectedAmount())
+                .codCollectedAt(o.getCodCollectedAt())
+                .deliveryFailureReason(o.getDeliveryFailureReason())
+                .deliveryFailureCondition(o.getDeliveryFailureCondition())
                 .quoteExpiresAt(o.getQuoteExpiresAt())
                 .version(o.getVersion())
                 .createdAt(o.getCreatedAt())

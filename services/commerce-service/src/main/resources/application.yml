@@ -87,6 +87,8 @@ app:
         refund-enabled: ${VNPAY_REFUND_ENABLED:false}
     commerce:
         allow-exchange-returns: ${COMMERCE_ALLOW_EXCHANGE_RETURNS:false}
+        cod-enabled: ${COMMERCE_COD_ENABLED:false}
+        manual-refund-claim-enabled: ${COMMERCE_MANUAL_REFUND_CLAIM_ENABLED:false}
 
 springdoc:
     api-docs:

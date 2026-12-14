@@ -19,10 +19,12 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.homecare.commerce.client.ProviderOrgClient;
+import com.homecare.commerce.dto.CommerceDtos.CommerceCapabilitiesResponse;
 import com.homecare.commerce.dto.CommerceDtos.ConfirmManualRefundRequest;
 import com.homecare.commerce.dto.CommerceDtos.CreateOrderRequest;
 import com.homecare.commerce.dto.CommerceDtos.CreateOrderReturnRequest;
 import com.homecare.commerce.dto.CommerceDtos.CreatePaymentAttemptRequest;
+import com.homecare.commerce.dto.CommerceDtos.DeliveryFailedReturnRequest;
 import com.homecare.commerce.dto.CommerceDtos.FulfillOrderLineRequest;
 import com.homecare.commerce.dto.CommerceDtos.OrderResponse;
 import com.homecare.commerce.dto.CommerceDtos.OrderReturnResponse;
@@ -125,6 +127,15 @@ public class CommerceController {
         return key;
     }
 
+    @GetMapping("/orders/capabilities")
+    public ResponseEntity<ApiResponse<CommerceCapabilitiesResponse>> getCapabilities(
+            HttpServletRequest httpRequest) {
+        return ResponseEntity.ok(responseFactory.ok(
+                ApiMessages.RETRIEVED,
+                service.getCapabilities(),
+                httpRequest));
+    }
+
     @PostMapping("/orders")
     public ResponseEntity<ApiResponse<OrderResponse>> createOrder(
             @AuthenticationPrincipal Jwt jwt,
@@ -217,6 +228,35 @@ public class CommerceController {
         return ResponseEntity.ok(responseFactory.ok(
                 ApiMessages.PROCESSED,
                 service.respondInstallationProviderConsent(sub, orderId, request),
+                httpRequest));
+    }
+
+    @PostMapping("/orders/{orderId}/dispatch")
+    public ResponseEntity<ApiResponse<OrderResponse>> dispatchCodOrder(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID orderId,
+            @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
+            HttpServletRequest httpRequest) {
+        ActorContext actor = ActorContextResolver.resolve(jwt, ActorContextResolver.parseOrganizationId(rawOrgId),
+                providerOrgClient);
+        return ResponseEntity.ok(responseFactory.ok(
+                ApiMessages.PROCESSED,
+                service.dispatchCodOrder(actor, orderId),
+                httpRequest));
+    }
+
+    @PostMapping("/orders/{orderId}/delivery-failed-return")
+    public ResponseEntity<ApiResponse<OrderResponse>> recordCodDeliveryFailedReturn(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID orderId,
+            @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
+            @Valid @RequestBody DeliveryFailedReturnRequest request,
+            HttpServletRequest httpRequest) {
+        ActorContext actor = ActorContextResolver.resolve(jwt, ActorContextResolver.parseOrganizationId(rawOrgId),
+                providerOrgClient);
+        return ResponseEntity.ok(responseFactory.ok(
+                ApiMessages.PROCESSED,
+                service.recordCodDeliveryFailedReturn(actor, orderId, request),
                 httpRequest));
     }
 

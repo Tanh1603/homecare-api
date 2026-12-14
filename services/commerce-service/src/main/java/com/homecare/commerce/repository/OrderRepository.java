@@ -23,4 +23,7 @@ public interface OrderRepository extends JpaRepository<OrderEntity, UUID>, JpaSp
     Optional<OrderEntity> lockById(UUID id);
 
     Page<OrderEntity> findByStatusAndQuoteExpiresAtBefore(String status, Instant now, Pageable pageable);
+
+    Page<OrderEntity> findByStatusAndPaymentMethodAndQuoteExpiresAtBefore(
+            String status, String paymentMethod, Instant now, Pageable pageable);
 }
