@@ -12,8 +12,14 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
@@ -759,9 +765,9 @@ class ServiceRequestLifecycleTest {
         ServiceRequestResponse booked = serviceRequestService.providerAccept(orgActor("p1", providerId), created.id(), 0L);
         BookingEntity diag = bookingRepository.findById(booked.diagnosticBookingId()).orElseThrow();
 
-        java.util.concurrent.CountDownLatch ready = new java.util.concurrent.CountDownLatch(2);
-        java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
-        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
             var f1 = pool.submit(() -> {
                 ready.countDown();
@@ -780,15 +786,15 @@ class ServiceRequestLifecycleTest {
                         new BookingDtos.CancelBookingRequest("Hủy lịch song song"));
                 return "BK_OK";
             });
-            ready.await(5, java.util.concurrent.TimeUnit.SECONDS);
+            ready.await(5, TimeUnit.SECONDS);
             start.countDown();
 
             int succeeded = 0;
             for (var fut : List.of(f1, f2)) {
                 try {
-                    fut.get(10, java.util.concurrent.TimeUnit.SECONDS);
+                    fut.get(10, TimeUnit.SECONDS);
                     succeeded++;
-                } catch (java.util.concurrent.ExecutionException ex) {
+                } catch (ExecutionException ex) {
                     assertThat(ex.getCause()).isInstanceOfAny(
                             DomainException.class,
                             EtagSupport.PreconditionException.class);
@@ -885,7 +891,7 @@ class ServiceRequestLifecycleTest {
                 new SelectFallbackProviderInput(otherProviderId, fallbackOffering, "FIXED", true, 0L, "NO_FEE"));
         assertThat(fb.inspectionFee()).isEqualTo(90_000L);
         assertThat(fb.inspectionFeePolicy()).isEqualTo("CREDIT_FULL");
-        org.mockito.Mockito.verify(providerGrpcClient, org.mockito.Mockito.times(1))
+        Mockito.verify(providerGrpcClient, Mockito.times(1))
                 .verifyOffering(fallbackOffering, "79", "26734");
     }
 

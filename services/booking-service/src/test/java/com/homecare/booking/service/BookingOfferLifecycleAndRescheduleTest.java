@@ -44,6 +44,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatchers;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -136,7 +137,7 @@ class BookingOfferLifecycleAndRescheduleTest {
         String clientReqId = "req-" + UUID.randomUUID();
 
         when(providerGrpcClient.allocateTechnician(
-                any(), anyString(), any(), eq(serviceId), anyString(), any(), any(), eq(providerId), anyBoolean(), org.mockito.ArgumentMatchers.any()))
+                any(), anyString(), any(), eq(serviceId), anyString(), any(), any(), eq(providerId), anyBoolean(), ArgumentMatchers.any()))
                 .thenReturn(AllocateTechnicianResponse.newBuilder()
                         .setAllocated(true)
                         .setTechnicianId(tech1Id.toString())
@@ -170,7 +171,7 @@ class BookingOfferLifecycleAndRescheduleTest {
         assertThat(first.technicianCommitted()).isFalse();
         assertThat(first.assignmentGeneration()).isEqualTo(1L);
         verify(providerGrpcClient, times(1)).allocateTechnician(
-                any(), anyString(), any(), eq(serviceId), anyString(), any(), any(), eq(providerId), anyBoolean(), org.mockito.ArgumentMatchers.any());
+                any(), anyString(), any(), eq(serviceId), anyString(), any(), any(), eq(providerId), anyBoolean(), ArgumentMatchers.any());
 
         // Stale generation reject on accept
         assertThatThrownBy(() -> service.acceptBookingOffer(
@@ -226,7 +227,7 @@ class BookingOfferLifecycleAndRescheduleTest {
     void expiredOfferSweepBecomesUnfulfillableAndCustomerUsesFreeRescheduleWithoutConsumingQuota() {
         Instant start = Instant.now().plus(8, ChronoUnit.HOURS);
         when(providerGrpcClient.allocateTechnician(
-                any(), anyString(), any(), eq(serviceId), anyString(), any(), any(), eq(providerId), anyBoolean(), org.mockito.ArgumentMatchers.any()))
+                any(), anyString(), any(), eq(serviceId), anyString(), any(), any(), eq(providerId), anyBoolean(), ArgumentMatchers.any()))
                 .thenReturn(AllocateTechnicianResponse.newBuilder()
                         .setAllocated(true)
                         .setTechnicianId(tech1Id.toString())
@@ -270,7 +271,7 @@ class BookingOfferLifecycleAndRescheduleTest {
         // Free reschedule succeeds without incrementing rescheduleCount
         Instant newStart = start.plus(1, ChronoUnit.DAYS);
         when(providerGrpcClient.allocateTechnician(
-                any(), anyString(), eq(created.id()), eq(serviceId), anyString(), eq(newStart), any(), eq(providerId), anyBoolean(), org.mockito.ArgumentMatchers.any()))
+                any(), anyString(), eq(created.id()), eq(serviceId), anyString(), eq(newStart), any(), eq(providerId), anyBoolean(), ArgumentMatchers.any()))
                 .thenReturn(AllocateTechnicianResponse.newBuilder()
                         .setAllocated(true)
                         .setTechnicianId(tech2Id.toString())
@@ -453,7 +454,7 @@ class BookingOfferLifecycleAndRescheduleTest {
                         .setOfferExpiresAtIso(Instant.now().plus(15, ChronoUnit.MINUTES).toString())
                         .build());
 
-        service.handleTechnicianEmergencyLeave(booking.getId(), tech1Id, "Ốm đột xuất", java.util.List.of(), null, null);
+        service.handleTechnicianEmergencyLeave(booking.getId(), tech1Id, "Ốm đột xuất", List.of(), null, null);
 
         BookingEntity reassigned = bookingRepository.findById(booking.getId()).orElseThrow();
         assertThat(reassigned.getStatus()).isEqualTo("ASSIGNED");
@@ -472,7 +473,7 @@ class BookingOfferLifecycleAndRescheduleTest {
                         .setFailureReason("NO_AVAILABLE_TECHNICIAN")
                         .build());
 
-        service.handleTechnicianEmergencyLeave(booking.getId(), tech2Id, "Sự cố giao thông", java.util.List.of(), null, null);
+        service.handleTechnicianEmergencyLeave(booking.getId(), tech2Id, "Sự cố giao thông", List.of(), null, null);
 
         BookingEntity unfulfillable = bookingRepository.findById(booking.getId()).orElseThrow();
         assertThat(unfulfillable.getStatus()).isEqualTo("REQUESTED");
@@ -528,7 +529,7 @@ class BookingOfferLifecycleAndRescheduleTest {
         String clientReqId = "req-norm-" + UUID.randomUUID();
 
         when(providerGrpcClient.allocateTechnician(
-                any(), anyString(), any(), eq(serviceId), anyString(), any(), any(), eq(providerId), anyBoolean(), org.mockito.ArgumentMatchers.any()))
+                any(), anyString(), any(), eq(serviceId), anyString(), any(), any(), eq(providerId), anyBoolean(), ArgumentMatchers.any()))
                 .thenReturn(AllocateTechnicianResponse.newBuilder()
                         .setAllocated(true)
                         .setTechnicianId(tech1Id.toString())
@@ -650,7 +651,7 @@ class BookingOfferLifecycleAndRescheduleTest {
                     new OfferDecisionRequest(1L, null), EtagSupport.format(booking.getVersion())));
             try {
                 assertThat(enteredCommit.await(10, TimeUnit.SECONDS)).isTrue();
-                service.handleTechnicianEmergencyLeave(booking.getId(), tech1Id, "Ốm đột xuất", java.util.List.of(), null, null);
+                service.handleTechnicianEmergencyLeave(booking.getId(), tech1Id, "Ốm đột xuất", List.of(), null, null);
             } finally {
                 releaseCommit.countDown();
             }
@@ -677,7 +678,7 @@ class BookingOfferLifecycleAndRescheduleTest {
                 .assignedTechnicianId(tech1Id).assignedTechnicianProfileId("tech-emg-crash")
                 .assignedTechnicianName("KTV Crash")
                 .createdAt(Instant.now()).updatedAt(Instant.now().minusSeconds(60)).build());
-        service.handleTechnicianEmergencyLeave(crashed.getId(), tech1Id, "Tai nạn giao thông", java.util.List.of(), null, null);
+        service.handleTechnicianEmergencyLeave(crashed.getId(), tech1Id, "Tai nạn giao thông", List.of(), null, null);
         when(providerGrpcClient.getBookingAllocation(crashed.getId())).thenReturn(
                 GetBookingAllocationResponse.newBuilder()
                         .setFound(true)

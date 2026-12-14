@@ -14,6 +14,7 @@ import com.homecare.media.repository.MediaProcessedEventRepository;
 import com.homecare.media.service.MediaLifecycleService;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
+import java.sql.PreparedStatement;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -275,7 +276,7 @@ class MediaLifecyclePostgresIT {
     }
 
     private static void insertLegacyRow(
-            java.sql.PreparedStatement stmt,
+            PreparedStatement stmt,
             UUID id,
             String uploader,
             UUID orgId,

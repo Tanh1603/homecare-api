@@ -14,7 +14,9 @@ import com.homecare.provider.repository.ServiceCategoryFieldRepository;
 import com.homecare.provider.repository.ServiceCategoryRepository;
 import com.homecare.provider.repository.ServiceOfferingRepository;
 import java.math.BigDecimal;
+import java.sql.Timestamp;
 import java.time.Clock;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -159,7 +161,7 @@ public class ServiceCatalogSearchService {
                   )
                 """);
 
-        MapSqlParameterSource params = new MapSqlParameterSource("now", java.sql.Timestamp.from(clock.instant()));
+        MapSqlParameterSource params = new MapSqlParameterSource("now", Timestamp.from(clock.instant()));
 
         if (normCategory != null) {
             where.append(" AND UPPER(o.category) = UPPER(:category)");
@@ -342,7 +344,7 @@ public class ServiceCatalogSearchService {
                 .filter(ServiceCategoryFieldEntity::isFilterable)
                 .collect(Collectors.toMap(ServiceCategoryFieldEntity::getCode, f -> f, (a, b) -> a));
 
-        List<ValidatedAttributeFilter> parsed = new java.util.ArrayList<>(nonBlank.size());
+        List<ValidatedAttributeFilter> parsed = new ArrayList<>(nonBlank.size());
         for (var entry : nonBlank.entrySet()) {
             ServiceCategoryFieldEntity field = filterableFields.get(entry.getKey());
             if (field == null) {

@@ -12,6 +12,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatchers;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -74,7 +75,7 @@ class BookingServiceCategoryTest {
                         .setDefaultWorkmanshipDays(30)
                         .setWarrantyEligible(true)
                         .build());
-        when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean(), org.mockito.ArgumentMatchers.any()))
+        when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean(), ArgumentMatchers.any()))
                 .thenReturn(AllocateTechnicianResponse.newBuilder()
                         .setAllocated(true)
                         .setTechnicianId(techId.toString())
@@ -128,7 +129,7 @@ class BookingServiceCategoryTest {
                         .setWarrantyEligible(true)
                         .setEstimatedDurationMinutes(60)
                         .build());
-        when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean(), org.mockito.ArgumentMatchers.any()))
+        when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean(), ArgumentMatchers.any()))
                 .thenReturn(AllocateTechnicianResponse.newBuilder()
                         .setAllocated(true)
                         .setTechnicianId(techId.toString())

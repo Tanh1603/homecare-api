@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -122,7 +123,7 @@ public class ScheduleReconciliationService {
             return allocations;
         }
         var active = allocationRepository.findByBookingIdInAndStatus(bookingIds, "ALLOCATED").stream()
-                .collect(java.util.stream.Collectors.toMap(TechnicianAllocation::getBookingId, a -> a));
+                .collect(Collectors.toMap(TechnicianAllocation::getBookingId, a -> a));
         for (UUID bookingId : bookingIds) {
             if (active.containsKey(bookingId)) {
                 allocations.put(bookingId, active.get(bookingId));

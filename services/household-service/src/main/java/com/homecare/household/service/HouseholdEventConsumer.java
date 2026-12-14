@@ -1,5 +1,6 @@
 package com.homecare.household.service;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -179,13 +180,13 @@ public class HouseholdEventConsumer {
         return result;
     }
 
-    private java.time.Instant instantField(Map<String, Object> data, String key) {
+    private Instant instantField(Map<String, Object> data, String key) {
         String value = blankToNull(stringField(data, key));
         if (value == null) {
             return null;
         }
         try {
-            return java.time.Instant.parse(value);
+            return Instant.parse(value);
         } catch (Exception e) {
             return null;
         }

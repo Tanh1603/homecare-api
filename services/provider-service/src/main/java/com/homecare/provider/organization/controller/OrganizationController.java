@@ -1,5 +1,6 @@
 package com.homecare.provider.organization.controller;
 
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -154,7 +155,7 @@ public class OrganizationController {
     }
 
     @GetMapping("/{id}/install-affiliations")
-    public ResponseEntity<ApiResponse<java.util.List<OrganizationDtos.InstallAffiliationResponse>>> listInstallAffiliations(
+    public ResponseEntity<ApiResponse<List<OrganizationDtos.InstallAffiliationResponse>>> listInstallAffiliations(
             @PathVariable UUID id,
             @AuthenticationPrincipal Jwt jwt,
             HttpServletRequest httpRequest) {

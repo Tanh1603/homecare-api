@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -17,7 +18,7 @@ class SupabaseJwtConverterSupportTest {
 
     @Test
     void extractsRolesAndPermissionsFromCustomClaims() {
-        var claims = new java.util.HashMap<String, Object>();
+        var claims = new HashMap<String, Object>();
         claims.put("sub", "user-uuid-12345");
         claims.put("email", "customer@homecare.com");
         claims.put("user_roles", List.of("CUSTOMER"));
@@ -55,7 +56,7 @@ class SupabaseJwtConverterSupportTest {
                 "user_roles", List.of("TECHNICIAN", "ADMIN"),
                 "permissions", List.of("technician:manage", "booking:dispatch"));
 
-        var claims = new java.util.HashMap<String, Object>();
+        var claims = new HashMap<String, Object>();
         claims.put("sub", "user-uuid-67890");
         claims.put("app_metadata", appMetadata);
 

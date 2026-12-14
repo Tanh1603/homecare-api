@@ -48,6 +48,7 @@ import com.homecare.provider.repository.ProviderRepository;
 import com.homecare.provider.repository.TechnicianRepository;
 import com.homecare.provider.service.PlatformGovernanceService;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -55,7 +56,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
@@ -549,7 +552,7 @@ public class OrganizationDomainService {
                 : credentialRepository.findByOwnerTypeAndOwnerIdInOrderByUpdatedAtDescCreatedAtDesc(
                         CredentialTargetScope.TECHNICIAN, techIds);
 
-        List<CredentialEntity> allCreds = new java.util.ArrayList<>(orgCreds.size() + techCreds.size());
+        List<CredentialEntity> allCreds = new ArrayList<>(orgCreds.size() + techCreds.size());
         allCreds.addAll(orgCreds);
         allCreds.addAll(techCreds);
 
@@ -557,7 +560,7 @@ public class OrganizationDomainService {
         Map<UUID, List<CredentialDocumentEntity>> docsByCred = credIds.isEmpty()
                 ? Map.of()
                 : credentialDocumentRepository.findByCredentialIdInOrderByCreatedAtAsc(credIds).stream()
-                        .collect(java.util.stream.Collectors.groupingBy(CredentialDocumentEntity::getCredentialId));
+                        .collect(Collectors.groupingBy(CredentialDocumentEntity::getCredentialId));
 
         List<CredentialHistoryEntity> orgHistory = credentialHistoryRepository
                 .findByOwnerTypeAndOwnerIdOrderByOccurredAtDesc(CredentialTargetScope.ORGANIZATION, provider.getId());
@@ -565,7 +568,7 @@ public class OrganizationDomainService {
                 ? List.of()
                 : credentialHistoryRepository.findByOwnerTypeAndOwnerIdInOrderByOccurredAtDesc(
                         CredentialTargetScope.TECHNICIAN, techIds);
-        List<CredentialHistoryEntity> allHistory = new java.util.ArrayList<>(orgHistory.size() + techHistory.size());
+        List<CredentialHistoryEntity> allHistory = new ArrayList<>(orgHistory.size() + techHistory.size());
         allHistory.addAll(orgHistory);
         allHistory.addAll(techHistory);
         return new EvidenceScopeData(allCreds, docsByCred, allHistory);
@@ -1534,7 +1537,7 @@ public class OrganizationDomainService {
 
     private List<String> listActiveProviderMemberIds(
             UUID providerId,
-            java.util.function.Predicate<OrgRole> rolePredicate) {
+            Predicate<OrgRole> rolePredicate) {
         if (providerId == null) {
             return List.of();
         }

@@ -39,6 +39,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
+import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -278,8 +279,8 @@ class OrganizationControllerWebTest {
                 .andExpect(status().isBadRequest());
 
         String credTypeId = "22222222-2222-4222-8222-222222222202";
-        String futureExpiry = java.time.Instant.now().plusSeconds(86400 * 90L).toString();
-        tools.jackson.databind.ObjectMapper jsonMapper = new tools.jackson.databind.ObjectMapper();
+        String futureExpiry = Instant.now().plusSeconds(86400 * 90L).toString();
+        ObjectMapper jsonMapper = new ObjectMapper();
 
         // Unknown objectKey without mediaId must be rejected instead of bypassing Media Service
         String unverifiedKeyBody = jsonMapper.writeValueAsString(Map.of(
@@ -392,8 +393,8 @@ class OrganizationControllerWebTest {
                         .userId(staffUserId)
                         .role(OrgRole.ORG_STAFF)
                         .status("ACTIVE")
-                        .joinedAt(java.time.Instant.now())
-                        .createdAt(java.time.Instant.now())
+                        .joinedAt(Instant.now())
+                        .createdAt(Instant.now())
                         .build(),
                 OrganizationMemberEntity.builder()
                         .id(UUID.randomUUID())
@@ -401,8 +402,8 @@ class OrganizationControllerWebTest {
                         .userId(techUserId)
                         .role(OrgRole.ORG_TECHNICIAN)
                         .status("ACTIVE")
-                        .joinedAt(java.time.Instant.now())
-                        .createdAt(java.time.Instant.now())
+                        .joinedAt(Instant.now())
+                        .createdAt(Instant.now())
                         .build()));
 
         for (String unauthorizedUser : List.of(staffUserId, techUserId)) {

@@ -5,6 +5,7 @@ import static org.mockito.Mockito.*;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 import com.homecare.commerce.entity.InstallationRefundEntity;
@@ -52,6 +53,6 @@ class InstallationCancellationConsumerTest {
 
         verify(snapshots, times(1)).save(snapshot);
         verify(refunds, times(1)).save(any(InstallationRefundEntity.class));
-        org.assertj.core.api.Assertions.assertThat(snapshot.getRefundableRemainingAmount()).isZero();
+        Assertions.assertThat(snapshot.getRefundableRemainingAmount()).isZero();
     }
 }

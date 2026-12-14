@@ -2,19 +2,31 @@ package com.homecare.common.web;
 
 import static org.assertj.core.api.Assertions.*;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import tools.jackson.databind.ObjectMapper;
 
 import com.homecare.common.idempotency.IdempotencyService;
 import com.homecare.common.security.SupabaseJwtConverterSupport;
+import com.homecare.common.web.servlet.BaseApiExceptionHandler;
+import com.homecare.common.web.servlet.ServletApiResponseFactory;
 
 class EtagAndIdempotencyTest {
 
@@ -43,7 +55,7 @@ class EtagAndIdempotencyTest {
 
     @Test
     void cachePressureAndExpiryCannotReplaceRunningOperation() {
-        for (var ttl : java.util.List.of(java.time.Duration.ZERO, java.time.Duration.ofHours(1))) {
+        for (var ttl : List.of(Duration.ZERO, Duration.ofHours(1))) {
             var cache = new IdempotencyService(ttl, 1);
             var key = "test-running-operation";
             cache.execute("actor", "operation", key, "first", () -> {
@@ -89,8 +101,8 @@ class EtagAndIdempotencyTest {
         CountDownLatch entered = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         String concurrentKey = "idem_concurrent_1234567890";
-        var r1 = new java.util.concurrent.atomic.AtomicReference<String>();
-        var r2 = new java.util.concurrent.atomic.AtomicReference<String>();
+        var r1 = new AtomicReference<String>();
+        var r2 = new AtomicReference<String>();
         Thread t1 = new Thread(() -> r1.set(idempotencyService.execute(
                 "user-1", "POST /orders", concurrentKey, "{\"x\":1}", () -> {
                     runs.incrementAndGet();
@@ -129,7 +141,7 @@ class EtagAndIdempotencyTest {
         assertThat(r2.get()).isEqualTo("order-abc");
         assertThat(runs.get()).isEqualTo(1);
 
-        IdempotencyService bounded = new IdempotencyService(java.time.Duration.ofMillis(50), 2);
+        IdempotencyService bounded = new IdempotencyService(Duration.ofMillis(50), 2);
         bounded.execute("u1", "OP", "idem_key_00000000000001", "p1", () -> "v1");
         bounded.execute("u1", "OP", "idem_key_00000000000002", "p2", () -> "v2");
         bounded.execute("u1", "OP", "idem_key_00000000000003", "p3", () -> "v3");
@@ -165,11 +177,11 @@ class EtagAndIdempotencyTest {
         assertThat(CorrelationIdSupport.resolveOrGenerate("invalid id with spaces!")).hasSize(36);
         assertThat(CorrelationIdSupport.resolveOrGenerate(null)).hasSize(36);
 
-        var request = new org.springframework.mock.web.MockHttpServletRequest();
+        var request = new MockHttpServletRequest();
         request.setAttribute(CorrelationIdSupport.REQUEST_ATTRIBUTE, "corr-servlet-test");
 
-        var factory = new com.homecare.common.web.servlet.ServletApiResponseFactory(null);
-        var handler = new com.homecare.common.web.servlet.BaseApiExceptionHandler(factory) {
+        var factory = new ServletApiResponseFactory(null);
+        var handler = new BaseApiExceptionHandler(factory) {
         };
 
         var preconditionResp = handler.handlePreconditionException(
@@ -182,19 +194,19 @@ class EtagAndIdempotencyTest {
         assertThat(preconditionResp.getBody().errorCode()).isEqualTo("RESOURCE_VERSION_MISMATCH");
         assertThat(preconditionResp.getBody().traceId()).isEqualTo("corr-servlet-test");
 
-        var mapper = new tools.jackson.databind.ObjectMapper();
+        var mapper = new ObjectMapper();
         var json = mapper.valueToTree(preconditionResp.getBody());
         assertThat(json.has("data")).isTrue();
         assertThat(json.path("data").isNull()).isTrue();
         assertThat(json.has("errors")).isFalse();
 
-        var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders
+        var mvc = MockMvcBuilders
                 .standaloneSetup(new DummyForbiddenController())
                 .setControllerAdvice(new DummyForbiddenAdvice(factory))
                 .build();
         try {
             var res = mvc
-                    .perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/dummy-forbidden")
+                    .perform(MockMvcRequestBuilders.get("/dummy-forbidden")
                             .requestAttr(CorrelationIdSupport.REQUEST_ATTRIBUTE, "corr-forbidden-test"))
                     .andReturn()
                     .getResponse();
@@ -205,18 +217,18 @@ class EtagAndIdempotencyTest {
         }
     }
 
-    @org.springframework.web.bind.annotation.RestControllerAdvice
-    static class DummyForbiddenAdvice extends com.homecare.common.web.servlet.BaseApiExceptionHandler {
-        DummyForbiddenAdvice(com.homecare.common.web.servlet.ServletApiResponseFactory responseFactory) {
+    @RestControllerAdvice
+    static class DummyForbiddenAdvice extends BaseApiExceptionHandler {
+        DummyForbiddenAdvice(ServletApiResponseFactory responseFactory) {
             super(responseFactory);
         }
     }
 
-    @org.springframework.web.bind.annotation.RestController
+    @RestController
     static class DummyForbiddenController {
-        @org.springframework.web.bind.annotation.GetMapping("/dummy-forbidden")
+        @GetMapping("/dummy-forbidden")
         public String forbidden() {
-            throw new org.springframework.security.access.AccessDeniedException("Denied");
+            throw new AccessDeniedException("Denied");
         }
     }
 }

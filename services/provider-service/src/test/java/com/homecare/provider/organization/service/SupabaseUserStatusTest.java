@@ -6,9 +6,21 @@ import static org.assertj.core.api.Assertions.*;
 import com.homecare.common.error.DomainException;
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mockito;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.security.oauth2.jwt.Jwt;
 import com.homecare.common.event.DomainEventContracts;
 import com.homecare.common.web.CorrelationIdSupport;
 import com.homecare.common.web.servlet.ServletApiResponseFactory;
@@ -98,34 +110,34 @@ class SupabaseUserStatusTest {
     }
 
     @Test void adminUserControllerSyncsRedisBlacklistOnSuspendAndRestore() {
-        var roleClient = org.mockito.Mockito.mock(SupabaseRoleClient.class);
-        var redis = org.mockito.Mockito.mock(org.springframework.data.redis.core.StringRedisTemplate.class);
-        var ops = (org.springframework.data.redis.core.ValueOperations<String, String>)
-                org.mockito.Mockito.mock(org.springframework.data.redis.core.ValueOperations.class);
-        org.mockito.Mockito.when(redis.opsForValue()).thenReturn(ops);
-        org.springframework.beans.factory.ObjectProvider<org.springframework.data.redis.core.StringRedisTemplate> provider =
-                org.mockito.Mockito.mock(org.springframework.beans.factory.ObjectProvider.class);
-        org.mockito.Mockito.when(provider.getIfAvailable()).thenReturn(redis);
+        var roleClient = Mockito.mock(SupabaseRoleClient.class);
+        var redis = Mockito.mock(StringRedisTemplate.class);
+        var ops = (ValueOperations<String, String>)
+                Mockito.mock(ValueOperations.class);
+        Mockito.when(redis.opsForValue()).thenReturn(ops);
+        ObjectProvider<StringRedisTemplate> provider =
+                Mockito.mock(ObjectProvider.class);
+        Mockito.when(provider.getIfAvailable()).thenReturn(redis);
 
         var controller = new AdminUserController(
                 roleClient, new ServletApiResponseFactory(), provider);
         UUID target = UUID.randomUUID();
-        var jwt = org.springframework.security.oauth2.jwt.Jwt.withTokenValue("tok")
+        var jwt = Jwt.withTokenValue("tok")
                 .header("alg", "none").subject("admin-1").build();
-        var req = new org.springframework.mock.web.MockHttpServletRequest();
+        var req = new MockHttpServletRequest();
         req.setAttribute(CorrelationIdSupport.REQUEST_ATTRIBUTE, "test-trace-id");
 
         controller.updateStatus(target, new AdminUserController.StatusRequest("SUSPENDED", "Policy violation"), jwt, req);
-        org.mockito.Mockito.verify(ops).set("auth:blacklist:user:" + target, "SUSPENDED", java.time.Duration.ofHours(24));
+        Mockito.verify(ops).set("auth:blacklist:user:" + target, "SUSPENDED", Duration.ofHours(24));
 
         controller.updateStatus(target, new AdminUserController.StatusRequest("ACTIVE"), jwt, req);
-        org.mockito.Mockito.verify(redis).delete("auth:blacklist:user:" + target);
+        Mockito.verify(redis).delete("auth:blacklist:user:" + target);
     }
 
     @Test
     void filterSortAndPaginateUsersFindsMatchBeyondPageOneAndExcludesSelf() {
-        java.time.Instant base = java.time.Instant.parse("2026-01-01T00:00:00Z");
-        java.util.List<OrganizationDtos.AdminUserResponse> all = new java.util.ArrayList<>();
+        Instant base = Instant.parse("2026-01-01T00:00:00Z");
+        List<OrganizationDtos.AdminUserResponse> all = new ArrayList<>();
         all.add(new OrganizationDtos.AdminUserResponse(
                 "admin-self", "Quản Trị Chính", "admin@homecare.vn", "ADMIN", "ACTIVE", base.plusSeconds(100)));
         for (int i = 1; i <= 25; i++) {
@@ -157,11 +169,11 @@ class SupabaseUserStatusTest {
 
     @Test
     void suspendUserPersistsOutboxEventWithNonNullRoutingKey() {
-        var roleClient = org.mockito.Mockito.mock(SupabaseRoleClient.class);
-        var redisProvider = org.mockito.Mockito.mock(org.springframework.beans.factory.ObjectProvider.class);
-        var outboxRepo = org.mockito.Mockito.mock(ProviderOutboxEventRepository.class);
-        var outboxProvider = org.mockito.Mockito.mock(org.springframework.beans.factory.ObjectProvider.class);
-        org.mockito.Mockito.when(outboxProvider.getIfAvailable()).thenReturn(outboxRepo);
+        var roleClient = Mockito.mock(SupabaseRoleClient.class);
+        var redisProvider = Mockito.mock(ObjectProvider.class);
+        var outboxRepo = Mockito.mock(ProviderOutboxEventRepository.class);
+        var outboxProvider = Mockito.mock(ObjectProvider.class);
+        Mockito.when(outboxProvider.getIfAvailable()).thenReturn(outboxRepo);
 
         var controller = new AdminUserController(
                 roleClient,
@@ -173,9 +185,9 @@ class SupabaseUserStatusTest {
                 outboxProvider,
                 null);
         UUID target = UUID.randomUUID();
-        var jwt = org.springframework.security.oauth2.jwt.Jwt.withTokenValue("tok")
+        var jwt = Jwt.withTokenValue("tok")
                 .header("alg", "none").subject("admin-1").build();
-        var req = new org.springframework.mock.web.MockHttpServletRequest();
+        var req = new MockHttpServletRequest();
         req.setAttribute(CorrelationIdSupport.REQUEST_ATTRIBUTE, "test-trace-id");
 
         var response = controller.updateStatus(
@@ -187,15 +199,15 @@ class SupabaseUserStatusTest {
         assertThat(response.getBody().data().id()).isEqualTo(target);
         assertThat(response.getBody().data().status()).isEqualTo("SUSPENDED");
 
-        var captor = org.mockito.ArgumentCaptor.forClass(ProviderOutboxEventEntity.class);
-        org.mockito.Mockito.verify(outboxRepo).save(captor.capture());
+        var captor = ArgumentCaptor.forClass(ProviderOutboxEventEntity.class);
+        Mockito.verify(outboxRepo).save(captor.capture());
         assertThat(captor.getValue().getRoutingKey())
                 .isEqualTo(DomainEventContracts.USER_SUSPENDED);
     }
 
     @Test
     void updateUserStatusSucceedsForManagedAccountWithoutProfileRow() throws Exception {
-        var authCalls = new java.util.concurrent.atomic.AtomicInteger();
+        var authCalls = new AtomicInteger();
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/auth/v1/admin/users", exchange -> {
             authCalls.incrementAndGet();
@@ -241,7 +253,7 @@ class SupabaseUserStatusTest {
         server.start();
         try {
             var client = new SupabaseRoleClient("http://127.0.0.1:" + server.getAddress().getPort(), "test-secret", "role");
-            var result = client.fetchProfilesBatch(java.util.List.of("cust-1", "tech-1"));
+            var result = client.fetchProfilesBatch(List.of("cust-1", "tech-1"));
             assertThat(result).containsOnlyKeys("cust-1", "tech-1");
             assertThat(result.get("cust-1").fullName()).isEqualTo("Khách Hàng A");
             assertThat(result.get("tech-1").fullName()).isEqualTo("Nguyễn Văn Kỹ Thuật");
@@ -309,7 +321,7 @@ class SupabaseUserStatusTest {
         server.start();
         try {
             var client = new SupabaseRoleClient("http://127.0.0.1:" + server.getAddress().getPort(), "test-secret", "role");
-            var result = client.fetchProfilesBatch(java.util.List.of("bad-1", "tech-2"));
+            var result = client.fetchProfilesBatch(List.of("bad-1", "tech-2"));
             assertThat(result).containsOnlyKeys("tech-2");
             assertThat(result.get("tech-2").fullName()).isEqualTo("KTV Hai");
             assertThat(result.get("tech-2").email()).isEqualTo("tech2@homecare.vn");

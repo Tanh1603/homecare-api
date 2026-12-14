@@ -11,6 +11,8 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -587,7 +589,7 @@ public class ProviderDomainService {
 
     private List<String> evaluatePublishReadiness(
             ServiceOffering item, ProviderEntity providerEntity, ServiceCategoryEntity category) {
-        List<String> reasons = new java.util.ArrayList<>();
+        List<String> reasons = new ArrayList<>();
         if (!"ACTIVE".equalsIgnoreCase(providerEntity.getStatus())) {
             reasons.add("Đơn vị cung cấp hiện không ở trạng thái ACTIVE.");
         }
@@ -609,7 +611,7 @@ public class ProviderDomainService {
     }
 
     private List<String> evaluateOfferingPayloadReadiness(ServiceOffering item, ServiceCategoryEntity category) {
-        List<String> reasons = new java.util.ArrayList<>();
+        List<String> reasons = new ArrayList<>();
         if (item.getName() == null || item.getName().isBlank()) {
             reasons.add("Thiếu tên dịch vụ.");
         }
@@ -683,7 +685,7 @@ public class ProviderDomainService {
             }
         }
 
-        List<OfferingMediaItem> ordered = new java.util.ArrayList<>(nextIds.size());
+        List<OfferingMediaItem> ordered = new ArrayList<>(nextIds.size());
         for (int i = 0; i < nextIds.size(); i++) {
             UUID mid = nextIds.get(i);
             String url = addedUrls.containsKey(mid) ? addedUrls.get(mid) : existingUrls.get(mid);
@@ -762,7 +764,7 @@ public class ProviderDomainService {
                 .toList();
         Set<UUID> orgIds = rawProviders.stream()
                 .map(ProviderEntity::getOrganizationId)
-                .filter(java.util.Objects::nonNull)
+                .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
         Map<UUID, OrganizationStatus> orgStatusById = orgIds.isEmpty()
                 ? Map.of()
@@ -845,7 +847,7 @@ public class ProviderDomainService {
         if (type != OrganizationType.COMMERCE && type != OrganizationType.BOTH) {
             return List.of();
         }
-        Set<UUID> allowedOrgIds = new java.util.LinkedHashSet<>();
+        Set<UUID> allowedOrgIds = new LinkedHashSet<>();
         if (type == OrganizationType.BOTH) {
             allowedOrgIds.add(merchantOrgId);
         }
@@ -1003,7 +1005,7 @@ public class ProviderDomainService {
                             .map(ServiceCategoryEntity::normalizeCode)
                             .filter(s -> !s.isEmpty())
                             .collect(Collectors.toSet());
-            Set<String> normalized = new java.util.LinkedHashSet<>();
+            Set<String> normalized = new LinkedHashSet<>();
             for (String rawSpec : input.specialties()) {
                 String code = ServiceCategoryEntity.normalizeCode(rawSpec);
                 if (code.isEmpty()) {
@@ -1769,7 +1771,7 @@ public class ProviderDomainService {
                                         offering.getCategory())))
                 .toList();
 
-        Set<ProviderCategoryKey> orgKeys = new java.util.HashSet<>();
+        Set<ProviderCategoryKey> orgKeys = new HashSet<>();
         orgKeys.add(new ProviderCategoryKey(offering.getProviderId(), normalizedCategory));
         matchingCandidates.stream()
                 .map(Technician::getProviderId)
@@ -1920,7 +1922,7 @@ public class ProviderDomainService {
                 .filter(Objects::nonNull)
                 .map(ServiceCategoryEntity::normalizeCode)
                 .collect(Collectors.toSet());
-        Map<String, Map<UUID, Boolean>> qualCache = new java.util.HashMap<>();
+        Map<String, Map<UUID, Boolean>> qualCache = new HashMap<>();
         for (String cat : activeCategories) {
             qualCache.put(cat, qualificationEligibilityService.evaluateTechniciansQualifiedForCategory(
                     allProviderTechnicians, cat, effectiveNow));
@@ -3585,7 +3587,7 @@ public class ProviderDomainService {
         List<ServiceCoverageAreaEntity> coverage = coverageAreaRepository
                 .findByProviderIdInAndActiveTrue(List.of(p.getId()));
         long publishedCount = offeringRepository.findByProviderIdInAndActiveTrue(List.of(p.getId())).size();
-        List<String> missing = new java.util.ArrayList<>();
+        List<String> missing = new ArrayList<>();
         if (p.getLogoUrl() == null || p.getLogoUrl().isBlank())
             missing.add("logo");
         if (p.getCoverUrl() == null || p.getCoverUrl().isBlank())

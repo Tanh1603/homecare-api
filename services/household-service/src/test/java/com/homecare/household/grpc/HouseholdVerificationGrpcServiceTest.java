@@ -13,12 +13,13 @@ import org.junit.jupiter.api.Test;
 import com.homecare.common.domain.EntityStatus;
 import com.homecare.grpc.interceptor.WorkloadAuthClientInterceptor;
 import com.homecare.grpc.interceptor.WorkloadAuthServerInterceptor;
-import com.homecare.household.dto.HouseholdDtos.VerifyDeviceReferenceResponse;
-import com.homecare.household.dto.HouseholdDtos.VerifyWarrantyResponse;
+import com.homecare.household.dto.HouseholdDtos;
 import com.homecare.household.service.AddressBookService;
 import com.homecare.household.service.HouseholdDomainService;
 import com.homecare.household.v1.VerifyDeviceReferenceRequest;
+import com.homecare.household.v1.VerifyDeviceReferenceResponse;
 import com.homecare.household.v1.VerifyWarrantyRequest;
+import com.homecare.household.v1.VerifyWarrantyResponse;
 
 import io.grpc.Metadata;
 import io.grpc.StatusRuntimeException;
@@ -45,7 +46,7 @@ class HouseholdVerificationGrpcServiceTest {
         String requester = "user-profile-123";
 
         when(domainService.verifyDeviceReference(eq(deviceId), eq(requester)))
-                .thenReturn(VerifyDeviceReferenceResponse.builder()
+                .thenReturn(HouseholdDtos.VerifyDeviceReferenceResponse.builder()
                         .valid(true)
                         .deviceId(deviceId)
                         .householdId(householdId)
@@ -56,7 +57,7 @@ class HouseholdVerificationGrpcServiceTest {
                         .model("FTKF25")
                         .build());
 
-        final com.homecare.household.v1.VerifyDeviceReferenceResponse[] holder = new com.homecare.household.v1.VerifyDeviceReferenceResponse[1];
+        final VerifyDeviceReferenceResponse[] holder = new VerifyDeviceReferenceResponse[1];
 
         grpcService.verifyDeviceReference(
                 VerifyDeviceReferenceRequest.newBuilder()
@@ -65,7 +66,7 @@ class HouseholdVerificationGrpcServiceTest {
                         .build(),
                 new StreamObserver<>() {
                     @Override
-                    public void onNext(com.homecare.household.v1.VerifyDeviceReferenceResponse value) {
+                    public void onNext(VerifyDeviceReferenceResponse value) {
                         holder[0] = value;
                     }
 
@@ -89,7 +90,7 @@ class HouseholdVerificationGrpcServiceTest {
 
     @Test
     void verifyDeviceReference_whenException_returnsInvalidStatus() {
-        final com.homecare.household.v1.VerifyDeviceReferenceResponse[] holder = new com.homecare.household.v1.VerifyDeviceReferenceResponse[1];
+        final VerifyDeviceReferenceResponse[] holder = new VerifyDeviceReferenceResponse[1];
 
         grpcService.verifyDeviceReference(
                 VerifyDeviceReferenceRequest.newBuilder()
@@ -98,7 +99,7 @@ class HouseholdVerificationGrpcServiceTest {
                         .build(),
                 new StreamObserver<>() {
                     @Override
-                    public void onNext(com.homecare.household.v1.VerifyDeviceReferenceResponse value) {
+                    public void onNext(VerifyDeviceReferenceResponse value) {
                         holder[0] = value;
                     }
 
@@ -125,7 +126,7 @@ class HouseholdVerificationGrpcServiceTest {
         LocalDate endsOn = LocalDate.now().plusMonths(6);
 
         when(domainService.verifyWarrantyEligibility(eq(warrantyId), eq(requester)))
-                .thenReturn(VerifyWarrantyResponse.builder()
+                .thenReturn(HouseholdDtos.VerifyWarrantyResponse.builder()
                         .valid(true)
                         .expired(false)
                         .warrantyId(warrantyId)
@@ -140,7 +141,7 @@ class HouseholdVerificationGrpcServiceTest {
                         .verificationStatus("UNVERIFIED")
                         .build());
 
-        final com.homecare.household.v1.VerifyWarrantyResponse[] holder = new com.homecare.household.v1.VerifyWarrantyResponse[1];
+        final VerifyWarrantyResponse[] holder = new VerifyWarrantyResponse[1];
 
         grpcService.verifyWarranty(
                 VerifyWarrantyRequest.newBuilder()
@@ -149,7 +150,7 @@ class HouseholdVerificationGrpcServiceTest {
                         .build(),
                 new StreamObserver<>() {
                     @Override
-                    public void onNext(com.homecare.household.v1.VerifyWarrantyResponse value) {
+                    public void onNext(VerifyWarrantyResponse value) {
                         holder[0] = value;
                     }
 
@@ -175,7 +176,7 @@ class HouseholdVerificationGrpcServiceTest {
 
     @Test
     void verifyWarranty_whenException_returnsInvalidStatus() {
-        final com.homecare.household.v1.VerifyWarrantyResponse[] holder = new com.homecare.household.v1.VerifyWarrantyResponse[1];
+        final VerifyWarrantyResponse[] holder = new VerifyWarrantyResponse[1];
 
         grpcService.verifyWarranty(
                 VerifyWarrantyRequest.newBuilder()
@@ -184,7 +185,7 @@ class HouseholdVerificationGrpcServiceTest {
                         .build(),
                 new StreamObserver<>() {
                     @Override
-                    public void onNext(com.homecare.household.v1.VerifyWarrantyResponse value) {
+                    public void onNext(VerifyWarrantyResponse value) {
                         holder[0] = value;
                     }
 

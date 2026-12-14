@@ -52,6 +52,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -315,7 +316,7 @@ class CredentialExpiryWorkerTest {
     @Test
     void supportsCustomThresholdsCoalescesMissedMilestonesAndIgnoresBackwardsThresholdsOrEmptyConfig() {
         List<Integer> originalThresholds = credentialProperties.getReminderThresholdsDays();
-        List<UUID> createdCredIds = new java.util.ArrayList<>();
+        List<UUID> createdCredIds = new ArrayList<>();
         try {
             credentialProperties.setReminderThresholdsDays(List.of(30, 14, 7));
 

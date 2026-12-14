@@ -16,6 +16,7 @@ import java.util.concurrent.TimeUnit;
 
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatchers;
 import org.springframework.amqp.core.AmqpAdmin;
 import org.springframework.amqp.core.Binding;
 import org.springframework.amqp.core.BindingBuilder;
@@ -94,8 +95,8 @@ class NotificationPostgresAndRabbitDlqIT {
                         eq(failingEventId),
                         eq(failingRecipient),
                         eq(DomainEventContracts.BOOKING_COMPLETION_PENDING_ACCEPTANCE),
-                        org.mockito.ArgumentMatchers.anyString(),
-                        org.mockito.ArgumentMatchers.anyString(),
+                        ArgumentMatchers.anyString(),
+                        ArgumentMatchers.anyString(),
                         anyMap());
 
         sendEvent(DomainEventContracts.BOOKING_COMPLETION_PENDING_ACCEPTANCE, failingEventId, Map.of(

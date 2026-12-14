@@ -19,6 +19,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatchers;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
@@ -46,7 +47,9 @@ import com.homecare.booking.entity.BookingAllocationSagaEntity;
 import com.homecare.booking.repository.AssignmentAttemptRepository;
 import com.homecare.booking.repository.BookingAllocationSagaRepository;
 import com.homecare.booking.repository.BookingOutboxEventRepository;
+import com.homecare.booking.repository.BookingPartsUsageRepository;
 import com.homecare.booking.repository.BookingRepository;
+import com.homecare.booking.repository.WorkUpdateRepository;
 import com.homecare.common.error.DomainException;
 import com.homecare.common.security.AccessMode;
 import com.homecare.common.security.ActorContext;
@@ -130,7 +133,7 @@ class BookingLifecycleServiceTest {
                         .setCategory("AC")
                         .setEstimatedDurationMinutes(60)
                         .build());
-        when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean(), org.mockito.ArgumentMatchers.any()))
+        when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean(), ArgumentMatchers.any()))
                 .thenReturn(AllocateTechnicianResponse.newBuilder()
                         .setAllocated(true)
                         .setTechnicianId(techId.toString())
@@ -268,7 +271,7 @@ class BookingLifecycleServiceTest {
                         .setEstimatedDurationMinutes(90)
                         .build());
         when(providerGrpcClient.allocateTechnician(
-                any(), anyString(), any(), eq(serviceId), eq("AC"), any(), any(), eq(orgId), eq(true), org.mockito.ArgumentMatchers.any()))
+                any(), anyString(), any(), eq(serviceId), eq("AC"), any(), any(), eq(orgId), eq(true), ArgumentMatchers.any()))
                 .thenReturn(AllocateTechnicianResponse.newBuilder()
                         .setAllocated(true)
                         .setTechnicianId(techId.toString())
@@ -330,7 +333,7 @@ class BookingLifecycleServiceTest {
                         .setCategory("AC")
                         .setEstimatedDurationMinutes(90)
                         .build());
-        when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean(), org.mockito.ArgumentMatchers.any()))
+        when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean(), ArgumentMatchers.any()))
                 .thenReturn(AllocateTechnicianResponse.newBuilder()
                         .setAllocated(false)
                         .setOutcomeStatus("INFEASIBLE")
@@ -354,7 +357,7 @@ class BookingLifecycleServiceTest {
         UUID warrantyId = UUID.randomUUID();
         UUID providerId = UUID.fromString("11111111-1111-1111-1111-111111111111");
         when(householdVerificationClient.verifyWarranty(warrantyId, "customer-sub-2"))
-                .thenReturn(new com.homecare.booking.client.HouseholdVerificationClient.WarrantyVerificationResult(
+                .thenReturn(new HouseholdVerificationClient.WarrantyVerificationResult(
                         warrantyId, UUID.randomUUID(), "AC", providerId, "HomeCare Partner"));
         BookingResponse created = service.createBooking(
                 "customer-sub-2",
@@ -411,7 +414,7 @@ class BookingLifecycleServiceTest {
                 .isEqualTo("SERVICE_NOT_AVAILABLE");
 
         // Create a valid ASSIGNED booking to verify state machine, If-Match, and org membership checks
-        when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean(), org.mockito.ArgumentMatchers.any()))
+        when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean(), ArgumentMatchers.any()))
                 .thenReturn(AllocateTechnicianResponse.newBuilder()
                         .setAllocated(true)
                         .setTechnicianId(techId.toString())
@@ -474,9 +477,9 @@ class BookingLifecycleServiceTest {
         // REQUESTED -> IN_PROGRESS must be rejected (use WARRANTY_CLAIM unallocated to enter REQUESTED state)
         UUID wReqId = UUID.randomUUID();
         when(householdVerificationClient.verifyWarranty(wReqId, "customer-sec-2"))
-                .thenReturn(new com.homecare.booking.client.HouseholdVerificationClient.WarrantyVerificationResult(
+                .thenReturn(new HouseholdVerificationClient.WarrantyVerificationResult(
                         wReqId, UUID.randomUUID(), "AC", providerId, "HomeCare Partner"));
-        when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean(), org.mockito.ArgumentMatchers.any()))
+        when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean(), ArgumentMatchers.any()))
                 .thenReturn(AllocateTechnicianResponse.newBuilder()
                         .setAllocated(false)
                         .setFailureReason("NO_AVAILABLE_TECHNICIAN")
@@ -514,7 +517,7 @@ class BookingLifecycleServiceTest {
                 .setActive(true).setCategory("AC").setEstimatedDurationMinutes(90).build());
 
         // 1. createBooking gRPC timeout -> RECONCILIATION_PENDING + AssignmentAttemptEntity
-        when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean(), org.mockito.ArgumentMatchers.any()))
+        when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean(), ArgumentMatchers.any()))
                 .thenThrow(Status.DEADLINE_EXCEEDED.asRuntimeException());
         BookingResponse pending = service.createBooking("timeout-cust-1",
                 MarketplaceBookingTestFixtures.withSavedAddress(CreateBookingRequest.builder()
@@ -546,7 +549,7 @@ class BookingLifecycleServiceTest {
                         .setTechnicianProfileId("tech-1").setTechnicianName("Tech 1")
                         .setProviderId(providerId.toString()).build())
                 .when(providerGrpcClient).allocateTechnician(
-                        eq(attempt.getOperationId()), anyString(), eq(pending.id()), any(), anyString(), any(), any(), any(), anyBoolean(), org.mockito.ArgumentMatchers.any());
+                        eq(attempt.getOperationId()), anyString(), eq(pending.id()), any(), anyString(), any(), any(), any(), anyBoolean(), ArgumentMatchers.any());
         recoveryWorker.recoverPendingAttempts();
         var reconciledBooking = bookingRepository.findById(pending.id()).orElseThrow();
         assertThat(reconciledBooking.getStatus()).isEqualTo("ASSIGNED");
@@ -555,10 +558,10 @@ class BookingLifecycleServiceTest {
         // 2. assignTechnician timeout -> 503 + RECONCILIATION_PENDING; if booking cancelled before recovery -> COMPENSATED
         UUID wReq2Id = UUID.randomUUID();
         when(householdVerificationClient.verifyWarranty(wReq2Id, "timeout-cust-2"))
-                .thenReturn(new com.homecare.booking.client.HouseholdVerificationClient.WarrantyVerificationResult(
+                .thenReturn(new HouseholdVerificationClient.WarrantyVerificationResult(
                         wReq2Id, UUID.randomUUID(), "AC", providerId, "HomeCare Partner"));
         doReturn(AllocateTechnicianResponse.newBuilder().setAllocated(false).setFailureReason("BUSY").build())
-                .when(providerGrpcClient).allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean(), org.mockito.ArgumentMatchers.any());
+                .when(providerGrpcClient).allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean(), ArgumentMatchers.any());
         BookingResponse req2 = service.createBooking("timeout-cust-2",
                 CreateBookingRequest.builder()
                         .serviceId(serviceId)
@@ -669,14 +672,14 @@ class BookingLifecycleServiceTest {
     @Test
     void outboxEventTransitionsToDeadAfterMaxRetries() {
         var rabbit = mock(RabbitTemplate.class);
-        doThrow(new RuntimeException("broker down")).when(rabbit).convertAndSend(anyString(), anyString(), anyString(), org.mockito.ArgumentMatchers.any(CorrelationData.class));
+        doThrow(new RuntimeException("broker down")).when(rabbit).convertAndSend(anyString(), anyString(), anyString(), ArgumentMatchers.any(CorrelationData.class));
         var worker = new BookingOutboxRelayWorker(
                 outboxEventRepository,
                 rabbit,
                 mock(ProviderGrpcClientAdapter.class),
                 new ObjectMapper(),
-                mock(com.homecare.booking.repository.BookingPartsUsageRepository.class),
-                mock(com.homecare.booking.repository.WorkUpdateRepository.class));
+                mock(BookingPartsUsageRepository.class),
+                mock(WorkUpdateRepository.class));
         var event = outboxEventRepository.saveAndFlush(BookingOutboxEventEntity.builder()
                 .id(UUID.randomUUID())
                 .aggregateType("Booking")
@@ -749,7 +752,7 @@ class BookingLifecycleServiceTest {
                         .setInstallAmount(0L)
                         .setProductReady(true)
                         .build());
-        when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean(), org.mockito.ArgumentMatchers.any()))
+        when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean(), ArgumentMatchers.any()))
                 .thenReturn(AllocateTechnicianResponse.newBuilder()
                         .setAllocated(true)
                         .setTechnicianId(UUID.randomUUID().toString())

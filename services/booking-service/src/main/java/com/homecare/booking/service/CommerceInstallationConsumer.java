@@ -1,6 +1,7 @@
 package com.homecare.booking.service;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -44,7 +45,7 @@ public class CommerceInstallationConsumer {
                 UUID orderLineId = UUID.fromString(String.valueOf(data.get("orderLineId")));
                 Object rawKeys = data.get("unitKeys");
                 Instant now = Instant.now();
-                if (rawKeys instanceof java.util.List<?> keys && !keys.isEmpty()) {
+                if (rawKeys instanceof List<?> keys && !keys.isEmpty()) {
                     for (Object k : keys) {
                         if (k == null) continue;
                         bookingRepository.findByOrderLineIdAndUnitKeyAndPurpose(
@@ -58,7 +59,7 @@ public class CommerceInstallationConsumer {
                 }
                 bookingRepository.findAllByOrderLineIdAndPurpose(orderLineId, BookingPurpose.INSTALLATION.name())
                         .stream()
-                        .filter(b -> b.getUnitKey() == null || !(rawKeys instanceof java.util.List<?> keys && !keys.isEmpty()))
+                        .filter(b -> b.getUnitKey() == null || !(rawKeys instanceof List<?> keys && !keys.isEmpty()))
                         .forEach(booking -> {
                             booking.setProductReady(true);
                             booking.setUpdatedAt(now);

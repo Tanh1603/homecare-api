@@ -32,6 +32,7 @@ import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -244,7 +245,7 @@ class AllocationPlannerAndBufferTest {
     @Test
     void enforcesBufferBreaksAreaFilterAndPersistentReplanAndCommitFlow() {
         Instant now = Instant.now();
-        String catCode = "TEST_PLANNER_" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(java.util.Locale.ROOT);
+        String catCode = "TEST_PLANNER_" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
         categories.saveAndFlush(ServiceCategoryEntity.builder()
                 .id(UUID.randomUUID())
                 .code(catCode)
@@ -481,8 +482,8 @@ class AllocationPlannerAndBufferTest {
                 .status(EntityStatus.ACTIVE.name()).ratingAvg(5.0)
                 .bufferPrepMinutes(10).bufferTravelMinutes(15).bufferCleanupMinutes(5).createdAt(now).build());
 
-        String catAc = "AC_REV_" + UUID.randomUUID().toString().substring(0, 6).toUpperCase(java.util.Locale.ROOT);
-        String catElec = "EL_REV_" + UUID.randomUUID().toString().substring(0, 6).toUpperCase(java.util.Locale.ROOT);
+        String catAc = "AC_REV_" + UUID.randomUUID().toString().substring(0, 6).toUpperCase(Locale.ROOT);
+        String catElec = "EL_REV_" + UUID.randomUUID().toString().substring(0, 6).toUpperCase(Locale.ROOT);
         categories.saveAndFlush(ServiceCategoryEntity.builder()
                 .id(UUID.randomUUID()).code(catAc).name("Điều hòa").active(true).build());
         categories.saveAndFlush(ServiceCategoryEntity.builder()
@@ -571,8 +572,8 @@ class AllocationPlannerAndBufferTest {
                 .status(EntityStatus.ACTIVE.name()).ratingAvg(5.0)
                 .bufferPrepMinutes(10).bufferTravelMinutes(15).bufferCleanupMinutes(5).createdAt(now).build());
 
-        String catAc = "AC_P2_" + UUID.randomUUID().toString().substring(0, 6).toUpperCase(java.util.Locale.ROOT);
-        String catElec = "EL_P2_" + UUID.randomUUID().toString().substring(0, 6).toUpperCase(java.util.Locale.ROOT);
+        String catAc = "AC_P2_" + UUID.randomUUID().toString().substring(0, 6).toUpperCase(Locale.ROOT);
+        String catElec = "EL_P2_" + UUID.randomUUID().toString().substring(0, 6).toUpperCase(Locale.ROOT);
         categories.saveAndFlush(ServiceCategoryEntity.builder()
                 .id(UUID.randomUUID()).code(catAc).name("Điều hòa").active(true).build());
         categories.saveAndFlush(ServiceCategoryEntity.builder()

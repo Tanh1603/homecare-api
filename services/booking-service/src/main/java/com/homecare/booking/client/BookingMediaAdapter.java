@@ -24,6 +24,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import net.devh.boot.grpc.client.inject.GrpcClient;
 import org.slf4j.Logger;
@@ -162,7 +163,7 @@ public class BookingMediaAdapter implements WorkEvidenceStoragePort {
         if (mediaIds == null || mediaIds.isEmpty()) {
             return;
         }
-        List<UUID> nonNullIds = mediaIds.stream().filter(java.util.Objects::nonNull).distinct().toList();
+        List<UUID> nonNullIds = mediaIds.stream().filter(Objects::nonNull).distinct().toList();
         if (nonNullIds.isEmpty() || (localFallbackEnabled && overrideClient == null)) {
             return;
         }

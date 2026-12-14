@@ -48,6 +48,7 @@ import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatchers;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -137,7 +138,7 @@ class CredentialExpiryPostgresIT {
 
             doThrow(new IllegalStateException("Simulated outbox failure"))
                     .when(outboxPublisher)
-                    .enqueueProviderEvent(anyString(), org.mockito.ArgumentMatchers.eq(rollbackCred.getId()), anyString(), any(), any());
+                    .enqueueProviderEvent(anyString(), ArgumentMatchers.eq(rollbackCred.getId()), anyString(), any(), any());
 
             assertThatThrownBy(() -> credentialExpiryWorker.scheduledRun())
                     .isInstanceOf(IllegalStateException.class)

@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatchers;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -146,7 +147,7 @@ class BookingCompatibilityEnforcementTest {
         when(providerGrpcClient.checkDeviceCompatibility(
                 eq(serviceId), eq("AIR_CONDITIONER"), eq("Daikin"), eq("FTC35"), anyString()))
                 .thenReturn(new CompatibilityCheckResult("COMPATIBLE", List.of(), List.of()));
-        when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean(), org.mockito.ArgumentMatchers.any()))
+        when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(), anyBoolean(), ArgumentMatchers.any()))
                 .thenReturn(AllocateTechnicianResponse.newBuilder()
                         .setAllocated(true)
                         .setTechnicianId(techId.toString())
@@ -452,7 +453,7 @@ class BookingCompatibilityEnforcementTest {
                 eq(serviceId), eq("AIR_CONDITIONER"), eq("Daikin"), eq("FTC35"), anyString()))
                 .thenReturn(new CompatibilityCheckResult("COMPATIBLE", List.of(), List.of()));
         when(providerGrpcClient.allocateTechnician(
-                any(), anyString(), any(), eq(serviceId), anyString(), any(), any(), any(), anyBoolean(), org.mockito.ArgumentMatchers.any()))
+                any(), anyString(), any(), eq(serviceId), anyString(), any(), any(), any(), anyBoolean(), ArgumentMatchers.any()))
                 .thenReturn(AllocateTechnicianResponse.newBuilder()
                         .setAllocated(true)
                         .setProviderId(providerId.toString())

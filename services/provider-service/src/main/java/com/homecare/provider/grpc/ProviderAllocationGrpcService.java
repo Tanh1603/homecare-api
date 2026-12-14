@@ -42,7 +42,10 @@ import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import net.devh.boot.grpc.server.service.GrpcService;
 import com.homecare.provider.v1.VerifyInstallProviderAffiliationRequest;
@@ -267,10 +270,10 @@ public class ProviderAllocationGrpcService extends ProviderAllocationServiceGrpc
         Instant start = parseInstantOrDefault(request.getPreferredStartIso(), Instant.now().plus(2, ChronoUnit.HOURS));
         Instant end = parseInstantOrDefault(request.getPreferredEndIso(), start.plus(90, ChronoUnit.MINUTES));
         UUID preferredProviderId = parseUuidOrNull(request.getProviderId());
-        java.util.Set<UUID> excludedTechIds = request.getExcludedTechnicianIdsList().stream()
+        Set<UUID> excludedTechIds = request.getExcludedTechnicianIdsList().stream()
                 .map(this::parseUuidOrNull)
-                .filter(java.util.Objects::nonNull)
-                .collect(java.util.stream.Collectors.toSet());
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
         Instant offerExpiresAt = parseInstantOrDefault(request.getOfferExpiresAtIso(), null);
 
         AllocationOutcome outcome = domainService.allocateTechnicianForBooking(
@@ -344,10 +347,10 @@ public class ProviderAllocationGrpcService extends ProviderAllocationServiceGrpc
             StreamObserver<AllocateTechnicianResponse> responseObserver) {
         Instant start = parseInstantOrDefault(request.getPreferredStartIso(), Instant.now().plus(2, ChronoUnit.HOURS));
         Instant end = parseInstantOrDefault(request.getPreferredEndIso(), start.plus(60, ChronoUnit.MINUTES));
-        java.util.Set<UUID> excluded = request.getExcludedTechnicianIdsList().stream()
+        Set<UUID> excluded = request.getExcludedTechnicianIdsList().stream()
                 .map(this::parseUuidOrNull)
-                .filter(java.util.Objects::nonNull)
-                .collect(java.util.stream.Collectors.toSet());
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
         AllocationOutcome outcome = domainService.reassignBookingAuto(
                 UUID.fromString(request.getBookingId()),
                 UUID.fromString(request.getServiceId()),

@@ -10,6 +10,8 @@ import com.homecare.booking.repository.BookingRepository;
 import com.homecare.booking.repository.ServiceRequestRepository;
 import com.homecare.common.event.DomainEventContracts;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -94,7 +96,7 @@ public class ProviderGovernanceConsumer {
         List<BookingLifecycleService.EmergencyLeaveWindow> unavailableWindows = parseUnavailableWindows(
                 data.get("unavailableWindows"));
         record Target(Long generation, BookingLifecycleService.EmergencyLeaveWindow effective) {}
-        Map<UUID, Target> targets = new java.util.LinkedHashMap<>();
+        Map<UUID, Target> targets = new LinkedHashMap<>();
         if (data.get("affectedBookings") instanceof List<?> affectedList) {
             for (Object item : affectedList) {
                 if (item instanceof Map<?, ?> entry) {
@@ -126,7 +128,7 @@ public class ProviderGovernanceConsumer {
         if (!(raw instanceof List<?> list)) {
             return List.of();
         }
-        List<BookingLifecycleService.EmergencyLeaveWindow> result = new java.util.ArrayList<>();
+        List<BookingLifecycleService.EmergencyLeaveWindow> result = new ArrayList<>();
         for (Object item : list) {
             if (item instanceof Map<?, ?> entry) {
                 Instant start = parseInstantOrNull(entry.get("startsAt"));

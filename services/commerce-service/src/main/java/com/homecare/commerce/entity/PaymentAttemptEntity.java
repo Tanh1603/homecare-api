@@ -6,6 +6,7 @@ import java.util.UUID;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -14,7 +15,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 @Entity
-@Table(name = "payment_attempts", indexes = @jakarta.persistence.Index(name = "uq_attempts_buyer_order_key",
+@Table(name = "payment_attempts", indexes = @Index(name = "uq_attempts_buyer_order_key",
         columnList = "buyer_profile_id, order_id, idempotency_key", unique = true))
 @Getter
 @Setter

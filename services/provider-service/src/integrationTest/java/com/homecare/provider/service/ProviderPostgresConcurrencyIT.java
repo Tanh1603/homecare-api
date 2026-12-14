@@ -74,7 +74,7 @@ class ProviderPostgresConcurrencyIT {
         var outcome = service.allocateTechnicianForBooking(op1, "op-" + op1, bookingId,
                 ProviderDataInitializer.SERVICE_AC_CLEAN_ID, "AC", start, end,
                 ProviderDataInitializer.PROVIDER_1_ID, true, ProviderDataInitializer.DEMO_TECH_ID,
-                null, java.util.Set.of(), null, false, 0L);
+                null, Set.of(), null, false, 0L);
         assertThat(outcome.allocated()).isTrue();
 
         assertThatThrownBy(() -> allocationRepository.saveAndFlush(TechnicianAllocation.builder()
@@ -96,7 +96,7 @@ class ProviderPostgresConcurrencyIT {
         var late = service.allocateTechnicianForBooking(tombstoneOp, "op-" + tombstoneOp, bookingId,
                 ProviderDataInitializer.SERVICE_AC_CLEAN_ID, "AC", start, end,
                 ProviderDataInitializer.PROVIDER_1_ID, true, ProviderDataInitializer.DEMO_TECH_ID,
-                null, java.util.Set.of(), null, false, 0L);
+                null, Set.of(), null, false, 0L);
         assertThat(late.allocated()).isFalse();
         assertThat(late.failureReason()).isEqualTo("OPERATION_ALREADY_RELEASED");
     }

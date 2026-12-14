@@ -14,6 +14,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.contains;
 
 import com.homecare.common.error.DomainException;
+import com.homecare.common.event.DomainEventContracts;
 import com.homecare.review.client.EvidenceVerificationClient;
 import com.homecare.review.client.EvidenceVerificationClient.BookingEligibility;
 import com.homecare.review.client.EvidenceVerificationClient.OrderLineEligibility;
@@ -22,6 +23,7 @@ import com.homecare.review.dto.ReviewDtos.CreateServiceReviewRequest;
 import com.homecare.review.dto.ReviewDtos.ReviewResponse;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors;
@@ -37,14 +39,14 @@ import org.springframework.web.context.WebApplicationContext;
 @ActiveProfiles("test")
 class ReviewDomainServiceTest {
     @MockitoBean
-    private org.springframework.amqp.rabbit.core.RabbitTemplate broker;
+    private RabbitTemplate broker;
 
     @Test
     void adminResyncRepublishesAfterBrokerFailure(@Autowired ReviewRatingEventPublisher publisher) {
         UUID providerId = UUID.randomUUID();
         doThrow(new IllegalStateException("broker unavailable")).doNothing()
                 .when(broker).convertAndSend(anyString(),
-                        eq(com.homecare.common.event.DomainEventContracts.REVIEW_RATING_UPDATED),
+                        eq(DomainEventContracts.REVIEW_RATING_UPDATED),
                         anyString());
         var first = publisher.recomputeAndPublishBestEffort(providerId);
         var replay = publisher.resyncProviderRatings(providerId).getFirst();
@@ -52,7 +54,7 @@ class ReviewDomainServiceTest {
         assertThat(replay.calculatedAt()).isAfter(first.calculatedAt());
         verify(broker, times(2))
                 .convertAndSend(anyString(),
-                        eq(com.homecare.common.event.DomainEventContracts.REVIEW_RATING_UPDATED),
+                        eq(DomainEventContracts.REVIEW_RATING_UPDATED),
                         contains(providerId.toString()));
     }
 

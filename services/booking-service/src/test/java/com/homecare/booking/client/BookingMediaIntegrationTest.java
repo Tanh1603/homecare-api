@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
@@ -152,7 +153,7 @@ class BookingMediaIntegrationTest {
                 unCommittedRes, "NOT_COMMITTED", "booking-service", "DISPUTE", "disp-1", List.of());
 
         // Cross-org gRPC rejection translates cleanly to DomainException
-        org.mockito.Mockito.doThrow(new StatusRuntimeException(Status.PERMISSION_DENIED.withDescription("Wrong tenant")))
+        Mockito.doThrow(new StatusRuntimeException(Status.PERMISSION_DENIED.withDescription("Wrong tenant")))
                 .when(mockClient)
                 .reserveMedia(any(), anyList(), anyString(), any(), anyString(), anyString(), anyString(), anyString());
         assertThatThrownBy(() -> adapter.reserveRawEvidenceRefs(

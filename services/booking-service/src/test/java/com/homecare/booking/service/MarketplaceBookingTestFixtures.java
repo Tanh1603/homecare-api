@@ -1,5 +1,6 @@
 package com.homecare.booking.service;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -31,8 +32,8 @@ final class MarketplaceBookingTestFixtures {
     }
 
     static CreateBookingRequest request(
-            UUID serviceId, UUID deviceId, String deviceType, java.time.Instant start,
-            java.time.Instant end, String address, String notes) {
+            UUID serviceId, UUID deviceId, String deviceType, Instant start,
+            Instant end, String address, String notes) {
         return new CreateBookingRequest(serviceId, deviceId, deviceType, start, end, address, notes,
                 "STANDARD", null, null, UUID.randomUUID(), null, null, "REPAIR", List.of());
     }

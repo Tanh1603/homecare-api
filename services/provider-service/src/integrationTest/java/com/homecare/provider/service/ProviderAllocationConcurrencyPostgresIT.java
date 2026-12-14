@@ -28,6 +28,7 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -81,7 +82,7 @@ class ProviderAllocationConcurrencyPostgresIT {
     @Test
     void advisoryLockSerializesEightConcurrentBookingsWithoutDeadlockOrOverbooking() throws Exception {
         Instant now = Instant.now();
-        String cat = "IT_LOCK_" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(java.util.Locale.ROOT);
+        String cat = "IT_LOCK_" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
         categories.saveAndFlush(ServiceCategoryEntity.builder()
                 .id(UUID.randomUUID()).code(cat).name("IT Lock").active(true).build());
         UUID orgId = UUID.randomUUID();
@@ -213,7 +214,7 @@ class ProviderAllocationConcurrencyPostgresIT {
     @Test
     void benchmarksGlobalAdvisoryLockContentionUnderBurstLoad() throws Exception {
         Instant now = Instant.now();
-        String cat = "IT_BENCH_" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(java.util.Locale.ROOT);
+        String cat = "IT_BENCH_" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
         categories.saveAndFlush(ServiceCategoryEntity.builder()
                 .id(UUID.randomUUID()).code(cat).name("IT Bench").active(true).build());
         UUID orgId = UUID.randomUUID();

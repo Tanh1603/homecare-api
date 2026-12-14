@@ -14,6 +14,8 @@ import com.homecare.provider.repository.TechnicianRepository;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -108,8 +110,8 @@ public class CredentialExpiryWorker {
     private ExpirySweepSummary executeSweep(Instant now) {
         int batchSize = credentialProperties.getBatchSize();
 
-        Map<UUID, List<String>> serviceManagerCache = new java.util.HashMap<>();
-        Set<UUID> reconciledProviders = new java.util.HashSet<>();
+        Map<UUID, List<String>> serviceManagerCache = new HashMap<>();
+        Set<UUID> reconciledProviders = new HashSet<>();
         int expiredProcessed = 0;
         int offeringsDeactivated = 0;
         for (CredentialEntity cred : credentialRepository.lockExpiredVerifiedCredentials(now, batchSize)) {
