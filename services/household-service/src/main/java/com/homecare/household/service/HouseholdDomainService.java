@@ -1,5 +1,7 @@
 package com.homecare.household.service;
 
+import com.homecare.household.entity.WarrantyRefundReceipt;
+import com.homecare.household.repository.WarrantyRefundReceiptRepository;
 import tools.jackson.databind.ObjectMapper;
 
 import com.homecare.common.domain.EntityStatus;
@@ -100,6 +102,7 @@ public class HouseholdDomainService {
     private final DeviceRepository deviceRepository;
     private final DeviceLinkedPartOrderRepository linkedPartOrderRepository;
     private final WarrantyRepository warrantyRepository;
+    private final WarrantyRefundReceiptRepository refundReceipts;
     private final MaintenanceScheduleRepository scheduleRepository;
     private final MaintenancePolicyRepository maintenancePolicyRepository;
     private final CareRecordRepository careRecordRepository;
@@ -416,7 +419,7 @@ public class HouseholdDomainService {
             String shippingAddressFallback) {
         boolean createsDevice = "REQUIRED".equalsIgnoreCase(deviceEligibility)
                 || "OPTIONAL".equalsIgnoreCase(deviceEligibility);
-        if (!createsDevice && warrantyMonths <= 0) {
+        if (quantityDelivered <= 0 || (!createsDevice && warrantyMonths <= 0)) {
             return List.of();
         }
 
@@ -426,6 +429,7 @@ public class HouseholdDomainService {
                 : warrantyStartTrigger.trim().toUpperCase();
         boolean activateNow = "DELIVERY_DATE".equals(trigger) || "PURCHASE".equals(trigger);
 
+        var receipt = warrantyMonths > 0 ? lockRefundReceipt(orderId, orderLineId) : null;
         List<String> effectiveUnitKeys;
         if (createsDevice) {
             List<String> normalizedKeys = unitKeys == null ? List.of()
@@ -448,7 +452,7 @@ public class HouseholdDomainService {
 
         UUID householdId = createsDevice ? ensureDefaultHouseholdId(buyerProfileId, shippingAddressFallback) : null;
         LocalDate today = LocalDate.now();
-        List<WarrantyResponse> results = new ArrayList<>();
+        List<Warranty> results = new ArrayList<>();
 
         for (String unitKey : effectiveUnitKeys) {
             Optional<Warranty> existingWarranty = warrantyRepository.findByUnitKey(unitKey);
@@ -456,7 +460,7 @@ public class HouseholdDomainService {
                 existingWarranty = warrantyRepository.findFirstByOrderLineIdOrderByCreatedAtAsc(orderLineId);
             }
             if (existingWarranty.isPresent()) {
-                results.add(toWarrantyResponse(existingWarranty.get()));
+                results.add(existingWarranty.get());
                 continue;
             }
 
@@ -506,10 +510,13 @@ public class HouseholdDomainService {
                         .notes("Bảo hành điện tử tự động kích hoạt (" + warrantyMonths + " tháng) từ đơn hàng #" + orderId)
                         .status(status)
                         .build());
-                results.add(toWarrantyResponse(savedWarranty));
+                results.add(savedWarranty);
             }
         }
-        return results;
+        if (receipt != null && receipt.getRefundState() != null) {
+            applyPendingRefunds(receipt, readRefundState(receipt));
+        }
+        return results.stream().map(this::toWarrantyResponse).toList();
     }
 
     @Transactional
@@ -541,6 +548,7 @@ public class HouseholdDomainService {
                     .build());
         }
         if (warrantyMonths > 0 && deviceRepository.existsById(targetDeviceId)) {
+            var receipt = lockRefundReceipt(orderId, orderLineId);
             String partUnitKey = orderLineId + ":part";
             if (warrantyRepository.findByUnitKey(partUnitKey).isEmpty()) {
                 LocalDate today = LocalDate.now(clock);
@@ -570,58 +578,80 @@ public class HouseholdDomainService {
                         .status(EntityStatus.ACTIVE.name())
                         .build());
             }
+            if (receipt.getRefundState() != null) {
+                applyPendingRefunds(receipt, readRefundState(receipt));
+            }
         }
+    }
+
+    private record RefundState(Set<String> seen, Set<String> pendingKeys, int pendingQuantity) {}
+
+    private WarrantyRefundReceipt lockRefundReceipt(UUID orderId, UUID lineId) {
+        refundReceipts.ensureLine(lineId, orderId);
+        var receipt = refundReceipts.findByOrderLineId(lineId);
+        if (!receipt.getOrderId().equals(orderId)) {
+            throw new IllegalStateException("Refund order does not match order line");
+        }
+        return receipt;
+    }
+
+    private RefundState readRefundState(WarrantyRefundReceipt receipt) {
+        return receipt.getRefundState() == null
+                ? new RefundState(new LinkedHashSet<>(), new LinkedHashSet<>(), 0)
+                : objectMapper.readValue(receipt.getRefundState(), RefundState.class);
     }
 
     @Transactional
     public void voidProductWarrantyOnReturn(
-            UUID orderId,
-            UUID orderLineId,
-            int returnedQuantity,
-            List<String> returnedUnitKeys) {
-        if (orderLineId == null) {
+            UUID orderId, UUID orderLineId, int returnedQuantity, List<String> returnedUnitKeys, String refundId) {
+        if (orderLineId == null || returnedQuantity <= 0) {
             return;
         }
-        Set<String> targetKeys = returnedUnitKeys == null
-                ? Set.of()
-                : returnedUnitKeys.stream()
-                        .filter(Objects::nonNull)
-                        .map(String::trim)
-                        .filter(s -> !s.isEmpty())
-                        .collect(Collectors.toCollection(LinkedHashSet::new));
-        int limit = targetKeys.isEmpty() ? returnedQuantity : targetKeys.size();
-        List<Warranty> candidates = warrantyRepository.findAllByOrderLineIdForUpdate(orderLineId).stream()
+        var receipt = lockRefundReceipt(orderId, orderLineId);
+        var state = readRefundState(receipt);
+        var keys = returnedUnitKeys == null ? List.<String>of() : returnedUnitKeys.stream()
+                .filter(Objects::nonNull).map(String::trim).filter(k -> !k.isEmpty()).distinct().toList();
+        if (refundId == null || refundId.isBlank()) {
+            if (keys.isEmpty()) {
+                throw new IllegalArgumentException("Unkeyed refund requires returnId or eventId");
+            }
+        } else if (!state.seen().add(refundId)) {
+            return;
+        }
+        state.pendingKeys().addAll(keys);
+        int pending = keys.isEmpty() ? Math.addExact(state.pendingQuantity(), returnedQuantity) : state.pendingQuantity();
+        applyPendingRefunds(receipt, new RefundState(state.seen(), state.pendingKeys(), pending));
+    }
+
+    private void applyPendingRefunds(WarrantyRefundReceipt receipt, RefundState state) {
+        var keys = state.pendingKeys();
+        int pending = state.pendingQuantity();
+        var candidates = warrantyRepository.findAllByOrderLineIdForUpdate(receipt.getOrderLineId()).stream()
                 .filter(w -> "PRODUCT_MANUFACTURER".equalsIgnoreCase(w.getWarrantyCategory())
                         || "PARTS".equalsIgnoreCase(w.getWarrantyCategory()))
                 .toList();
-        int voided = 0;
-
-        if (!targetKeys.isEmpty()) {
-            for (Warranty w : candidates) {
-                if (w.getUnitKey() != null && targetKeys.contains(w.getUnitKey())) {
-                    if (!"REVOKED".equalsIgnoreCase(w.getValidityStatus())) {
-                        revokeWarrantyOnReturn(w, orderId);
-                    }
-                    voided++;
-                }
+        // Account for exact matches, including already revoked units, before any legacy fallback.
+        for (Warranty w : candidates) {
+            if (keys.remove(w.getUnitKey()) && !"REVOKED".equalsIgnoreCase(w.getValidityStatus())) {
+                revokeWarrantyOnReturn(w, receipt.getOrderId());
             }
         }
-        // Fallback only for unmatched quantity when unitKey is legacy-null, :orderline, or linked :part
         for (Warranty w : candidates) {
-            if (voided >= limit) {
-                break;
-            }
             if ("REVOKED".equalsIgnoreCase(w.getValidityStatus())) {
                 continue;
             }
-            boolean nonNumberedUnitKey = w.getUnitKey() == null
-                    || w.getUnitKey().endsWith(":part")
+            boolean legacy = w.getUnitKey() == null || w.getUnitKey().endsWith(":part")
                     || w.getUnitKey().endsWith(":orderline");
-            if (targetKeys.isEmpty() || nonNumberedUnitKey) {
-                revokeWarrantyOnReturn(w, orderId);
-                voided++;
+            if (legacy && !keys.isEmpty()) {
+                keys.remove(keys.iterator().next());
+            } else if (pending > 0) {
+                pending--;
+            } else {
+                continue;
             }
+            revokeWarrantyOnReturn(w, receipt.getOrderId());
         }
+        receipt.setRefundState(objectMapper.writeValueAsString(new RefundState(state.seen(), keys, pending)));
     }
 
     private void revokeWarrantyOnReturn(Warranty w, UUID orderId) {
@@ -679,16 +709,19 @@ public class HouseholdDomainService {
             if (!"INSTALLATION_COMPLETED".equalsIgnoreCase(warranty.getStartTrigger())) {
                 continue;
             }
-            boolean alreadyActive = "ACTIVE".equalsIgnoreCase(warranty.getStatus());
-            if (device == null || device.getSerialNumber() == null || device.getSerialNumber().isBlank()) {
-                warranty.setStatus("PENDING_SERIAL");
-            } else if (!alreadyActive) {
-                activateInstallationWarranty(warranty);
-            }
-            if (!alreadyActive) {
-                warranty.setWarrantyResponsibleOrgId(executorOrgId != null ? executorOrgId : warranty.getWarrantyResponsibleOrgId());
-                warranty.setTriggerEvidenceRef(String.join(",", evidenceRefs));
-                warrantyRepository.save(warranty);
+            // Installation history survives returns, but a returned product cannot regain coverage.
+            if (!"REVOKED".equalsIgnoreCase(warranty.getValidityStatus())) {
+                boolean alreadyActive = "ACTIVE".equalsIgnoreCase(warranty.getStatus());
+                if (device == null || device.getSerialNumber() == null || device.getSerialNumber().isBlank()) {
+                    warranty.setStatus("PENDING_SERIAL");
+                } else if (!alreadyActive) {
+                    activateInstallationWarranty(warranty);
+                }
+                if (!alreadyActive) {
+                    warranty.setWarrantyResponsibleOrgId(executorOrgId != null ? executorOrgId : warranty.getWarrantyResponsibleOrgId());
+                    warranty.setTriggerEvidenceRef(String.join(",", evidenceRefs));
+                    warrantyRepository.save(warranty);
+                }
             }
             if (device != null && careRecordRepository.findFirstByDeviceIdAndKindOrderByCreatedAtAsc(
                     device.getId(), "INSTALLATION").isEmpty()) {
@@ -721,6 +754,7 @@ public class HouseholdDomainService {
         Device saved = deviceRepository.saveAndFlush(device);
         warrantyRepository.findByDeviceIdOrderByEndsOnDesc(deviceId).stream()
                 .filter(w -> "PENDING_SERIAL".equalsIgnoreCase(w.getStatus()))
+                .filter(w -> !"REVOKED".equalsIgnoreCase(w.getValidityStatus()))
                 .forEach(w -> {
                     activateInstallationWarranty(w);
                     warrantyRepository.save(w);

@@ -3,6 +3,11 @@ package com.homecare.household;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.concurrent.Executors;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.Callable;
+import java.util.List;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Set;
@@ -55,6 +60,37 @@ class HouseholdWarrantyVerificationPostgresIT {
 
     @MockitoBean ProviderOrgClient providerOrgClient;
     @MockitoBean BookingUsageGrpcClient bookingUsageGrpcClient;
+
+    @Test
+    void concurrentFirstDeliveryAndLegacyRefundSerializeEvenBeforeWarrantyExists() throws Exception {
+        UUID order = UUID.randomUUID();
+        UUID line = UUID.randomUUID();
+        String delivery = """
+                {"eventId":"%s","eventType":"order.line.delivered.v1","data":{
+                 "orderId":"%s","orderLineId":"%s","buyerProfileId":"%s","productId":"%s",
+                 "deviceEligibility":"REQUIRED","warrantyMonths":12,"quantityDelivered":3}}
+                """.formatted(UUID.randomUUID(), order, line, UUID.randomUUID(), UUID.randomUUID());
+        String refund = """
+                {"eventId":"%s","eventType":"order.refund.succeeded.v1","data":{
+                 "orderId":"%s","orderLineId":"%s","quantity":1}}
+                """.formatted(UUID.randomUUID(), order, line);
+        var barrier = new CyclicBarrier(3);
+        try (var pool = Executors.newFixedThreadPool(3)) {
+            var tasks = List.of(delivery, refund, refund).stream().<Callable<Void>>map(payload -> () -> {
+                barrier.await(10, TimeUnit.SECONDS);
+                eventConsumer.onDomainEvent(payload);
+                return null;
+            }).toList();
+            for (var result : pool.invokeAll(tasks, 30, TimeUnit.SECONDS)) {
+                result.get();
+            }
+        }
+        eventConsumer.onDomainEvent(refund);
+        eventConsumer.onDomainEvent(delivery);
+        var warranties = warrantyRepository.findAllByOrderLineId(line);
+        assertThat(warranties).hasSize(3);
+        assertThat(warranties).filteredOn(w -> "REVOKED".equals(w.getValidityStatus())).hasSize(1);
+    }
 
     @Test
     void refundEventPersistsRevokedProductWarrantyWithoutViolatingCheckConstraintAndPreservesWorkmanshipOnPostgres() {
