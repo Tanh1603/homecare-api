@@ -22,5 +22,7 @@ public class CommerceAppProperties {
     @Setter
     public static class Commerce {
         private boolean allowExchangeReturns = false;
+        private boolean codEnabled = false;
+        private boolean manualRefundClaimEnabled = false;
     }
 }
