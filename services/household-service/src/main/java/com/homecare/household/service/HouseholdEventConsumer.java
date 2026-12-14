@@ -40,6 +40,10 @@ public class HouseholdEventConsumer {
 
             switch (eventType) {
                 case DomainEventContracts.ORDER_LINE_DELIVERED -> {
+                    int quantity = data.containsKey("quantityDelivered") ? intField(data, "quantityDelivered") : 1;
+                    if (quantity <= 0) {
+                        return;
+                    }
                     UUID targetDeviceId = uuidField(data, "targetDeviceId");
                     int warrantyMonths = intField(data, "warrantyMonths");
                     String deviceEligibility = blankToNull(stringField(data, "deviceEligibility"));
@@ -80,7 +84,7 @@ public class HouseholdEventConsumer {
                                 deviceEligibility,
                                 blankToNull(stringField(data, "warrantyStartTrigger")),
                                 warrantyMonths,
-                                data.containsKey("quantityDelivered") ? intField(data, "quantityDelivered") : 1,
+                                quantity,
                                 listStringField(data, "unitKeys"),
                                 addressFallback);
                     }
@@ -117,7 +121,10 @@ public class HouseholdEventConsumer {
                         uuidField(data, "orderId"),
                         uuidField(data, "orderLineId"),
                         data.containsKey("quantity") ? intField(data, "quantity") : 1,
-                        listStringField(data, "unitKeys"));
+                        listStringField(data, "unitKeys"),
+                        stringField(data, "returnId").isBlank()
+                                ? stringField(root, DomainEventContracts.FIELD_EVENT_ID)
+                                : stringField(data, "returnId"));
                 default -> log.debug("HouseholdEventConsumer ignored event {}", eventType);
             }
         } catch (Exception e) {
