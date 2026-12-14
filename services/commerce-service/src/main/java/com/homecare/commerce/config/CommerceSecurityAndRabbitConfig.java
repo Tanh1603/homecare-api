@@ -24,7 +24,6 @@ import com.homecare.commerce.service.CommerceOrganizationConsumer;
 import com.homecare.commerce.service.CommercePartsClaimRecoveryConsumer;
 import com.homecare.common.config.HomecareSecurityProperties;
 import com.homecare.common.event.DomainEventContracts;
-import com.homecare.common.idempotency.IdempotencyService;
 import com.homecare.common.security.SupabaseJwtConverterSupport;
 import com.homecare.common.web.servlet.BaseApiExceptionHandler;
 import com.homecare.common.web.servlet.GatewayOriginFilter;
@@ -136,11 +135,6 @@ public class CommerceSecurityAndRabbitConfig {
         return new Declarables(queue, dlq,
                 BindingBuilder.bind(queue).to(domainEventsExchange).with(DomainEventContracts.INSTALLATION_COMPLETED),
                 BindingBuilder.bind(dlq).to(commerceEventsDlx).with(dead));
-    }
-
-    @Bean
-    public IdempotencyService idempotencyService() {
-        return new IdempotencyService();
     }
 
     @Bean

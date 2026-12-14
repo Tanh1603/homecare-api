@@ -233,8 +233,7 @@ class CommerceAndVnpayTest {
     @Autowired ServletApiResponseFactory responses;
 
     private CommerceController coldController() {
-        return new CommerceController(service, null, providerOrgClient, null,
-                new IdempotencyService(), responses);
+        return new CommerceController(service, null, providerOrgClient, null, responses);
     }
 
     @Test
@@ -300,8 +299,30 @@ class CommerceAndVnpayTest {
                 .isEqualTo(targetDeviceId.toString());
     }
 
+    @Test
+    void warmAndColdReplayReadThePaidResource() {
+        var jwt = Jwt.withTokenValue("buyer").header("alg", "none").subject("warm-replay").build();
+        var http = new MockHttpServletRequest();
+        http.setAttribute(CorrelationIdSupport.REQUEST_ATTRIBUTE, "test-id");
+        String key = UUID.randomUUID().toString();
+        var body = new CreateOrderRequest(List.of(new OrderLineRequest(CommerceDataInitializer.PRODUCT_AC_FILTER_ID, 1)), "Test Street");
+        var warm = coldController();
+        var id = warm.createOrder(jwt, null, key, body, http).getBody().data().id();
+        var attempt = warm.createPaymentAttempt(jwt, null, id, null, key, http).getBody().data();
+        confirmPayment(attempt);
+        for (var client : List.of(warm, coldController())) {
+            assertThat(client.createOrder(jwt, null, key, body, http).getBody().data().paymentStatus()).isEqualTo("PAID");
+            assertThat(client.createPaymentAttempt(jwt, null, id, null, key, http).getBody().data().status()).isEqualTo("SUCCEEDED");
+        }
+        assertThatThrownBy(() -> warm.createOrder(jwt, null, "short", body, http))
+                .isInstanceOf(IdempotencyService.IdempotencyException.class);
+    }
+
     private void payOrderViaVnpay(String buyerProfileId, UUID orderId) {
-        var attempt = service.createPaymentAttempt(buyerProfileId, orderId);
+        confirmPayment(service.createPaymentAttempt(buyerProfileId, orderId));
+    }
+
+    private void confirmPayment(PaymentAttemptResponse attempt) {
         var params = new HashMap<String, String>();
         params.put("vnp_TxnRef", attempt.txnRef());
         params.put("vnp_Amount", Long.toString(attempt.amount() * 100));
@@ -801,11 +822,22 @@ class CommerceAndVnpayTest {
         assertThat(service.releaseInstallationEntitlement(zeroLineId, booking1, "CUSTOMER_CANCELLED").updated())
                 .isTrue();
 
+        var delayed = new InstallationCompletionConsumer(service, new ObjectMapper());
+        String stale = """
+                {"eventType":"INSTALLATION_COMPLETED","data":{"bookingId":"%s","orderLineId":"%s"}}
+                """.formatted(booking1, zeroLineId);
+        assertThatThrownBy(() -> delayed.onDomainEvent(stale)).isInstanceOf(IllegalStateException.class);
+        assertThat(componentSnapshotRepository.findByOrderLineIdAndComponentType(zeroLineId, "INSTALLATION")
+                .orElseThrow().getEntitlementStatus()).isEqualTo("ACTIVE");
+
         // Rebook -> start work -> blocks declining consent
         UUID booking2 = UUID.randomUUID();
         assertThat(service.claimInstallationEntitlement(
                 zeroLineId, "buyer-install-2", booking2, providerId, freeOfferingId).claimed())
                 .isTrue();
+        assertThatThrownBy(() -> delayed.onDomainEvent(stale)).isInstanceOf(IllegalStateException.class);
+        assertThat(componentSnapshotRepository.findByOrderLineIdAndComponentType(zeroLineId, "INSTALLATION")
+                .orElseThrow().getInstallationBookingId()).isEqualTo(booking2);
         assertThat(service.markInstallationLifecycle(
                 zeroLineId, booking2, "SERVICE_STARTED", "STARTED").updated())
                 .isTrue();

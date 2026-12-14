@@ -60,7 +60,6 @@ public class CommerceController {
     private final PartCompatibilityService partCompatibilityService;
     private final ProviderOrgClient providerOrgClient;
     private final CommerceAccessPolicy accessPolicy;
-    private final IdempotencyService idempotencyService;
     private final ServletApiResponseFactory responseFactory;
 
     @GetMapping("/products")
@@ -118,6 +117,14 @@ public class CommerceController {
                 httpRequest));
     }
 
+    private static String validatedKey(String key) {
+        if (key == null || key.isBlank()) {
+            return null;
+        }
+        IdempotencyService.validateKey(key);
+        return key;
+    }
+
     @PostMapping("/orders")
     public ResponseEntity<ApiResponse<OrderResponse>> createOrder(
             @AuthenticationPrincipal Jwt jwt,
@@ -128,17 +135,7 @@ public class CommerceController {
         String sub = ActorContextResolver.resolvePersonalOnly(jwt, ActorContextResolver.parseOrganizationId(rawOrgId))
                 .userId();
         String buyerName = SupabaseJwtConverterSupport.extractDisplayName(jwt);
-        OrderResponse created;
-        if (idempotencyKey != null && !idempotencyKey.isBlank()) {
-            created = idempotencyService.execute(
-                    sub,
-                    "POST:/api/v1/orders",
-                    idempotencyKey,
-                    request.toString(),
-                    () -> service.createOrder(sub, buyerName, request, idempotencyKey));
-        } else {
-            created = service.createOrder(sub, buyerName, request);
-        }
+        OrderResponse created = service.createOrder(sub, buyerName, request, validatedKey(idempotencyKey));
         return ResponseEntity.status(HttpStatus.CREATED)
                 .header(HttpHeaders.ETAG, EtagSupport.format(created.version()))
                 .body(responseFactory.created(ApiMessages.CREATED, created, httpRequest));
@@ -193,17 +190,7 @@ public class CommerceController {
         String sub = ActorContextResolver.resolvePersonalOnly(jwt, ActorContextResolver.parseOrganizationId(rawOrgId))
                 .userId();
         String returnUrl = body != null ? body.returnUrl() : null;
-        PaymentAttemptResponse attempt;
-        if (idempotencyKey != null && !idempotencyKey.isBlank()) {
-            attempt = idempotencyService.execute(
-                    sub,
-                    "POST:/api/v1/orders/" + orderId + "/payment-attempts",
-                    idempotencyKey,
-                    orderId + "|" + (returnUrl == null ? "" : returnUrl),
-                    () -> service.createPaymentAttempt(sub, orderId, returnUrl, idempotencyKey));
-        } else {
-            attempt = service.createPaymentAttempt(sub, orderId, returnUrl);
-        }
+        PaymentAttemptResponse attempt = service.createPaymentAttempt(sub, orderId, returnUrl, validatedKey(idempotencyKey));
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(responseFactory.created(ApiMessages.CREATED, attempt, httpRequest));
     }
