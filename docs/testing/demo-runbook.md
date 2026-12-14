@@ -45,7 +45,26 @@ python .\seed\scripts\seed_dev.py
 python .\seed\scripts\demo_journeys.py
 ```
 
-## 5. Current DEV Persistence & Auth Status
+## 5. DEV Baseline Backup & Explicit Safe Restore (`seed/seed.ps1`)
 
-- **Actual DEV persisted entities & interactive DEV Supabase Auth provisioning:** **`BLOCKED`** in this automated PR #34 run (requires explicit DEV Supabase service-role credentials and running DEV stack; intentionally NOT claimed as verified using TEST `/e2e/token`).
-- **Never** run `e2e.ps1 reset` against DEV. Any pre-defense DEV reset must be an explicit manual operation with prior backup.
+Copy `seed/.env.dev.example` to `seed/.env.dev` (git-ignored) and use `seed/seed.ps1` (uses system Python 3, independent of `homecare-ai-agent/.venv`):
+
+```powershell
+.\seed\seed.ps1 validate
+.\seed\seed.ps1 provision
+.\seed\seed.ps1 journeys
+.\seed\seed.ps1 backup -Name baseline-v1
+.\seed\seed.ps1 backups
+
+# Stop DEV application writers/workers before restore, then:
+.\seed\seed.ps1 restore -Name baseline-v1 -ConfirmDevRestore
+```
+
+- **Included local DEV databases (`compose.infra.yml`):** `household_db`, `provider_db`, `booking_db`, `commerce_db`, `review_db`, `notification_db`, `media_db` (add `ai_agent_db` in `DEV_BACKUP_DATABASES` only if AI Agent uses local Postgres; remote Neon AI DB is separate).
+- **Safety:** Verifies exact `DEV_APPROVED_SUPABASE_PROJECT_REF`, manifest `targetBinding`, SHA-256 dump checksums, stopped DEV writers, creates automatic `pre-restore-<timestamp>` rollback backup, restores via `pg_restore`, flushes only DEV Redis, and preserves Supabase Auth users/UUIDs. Never runs automatically at startup and never touches TEST (`homecare-e2e`).
+
+## 6. Current DEV Persistence & Restore Status
+
+- **Actual DEV persisted entities & interactive DEV Supabase Auth provisioning:** **`BLOCKED`** until executed against the approved DEV Supabase project.
+- **Live DEV `pg_dump` / `pg_restore` execution:** **`UNVERIFIED`** against a running DEV stack (all safety guards, checksum verification, rollback creation, and writer-stop checks are unit-tested: `14/14 PASS`).
+- **Never** run `e2e.ps1 reset` against DEV.

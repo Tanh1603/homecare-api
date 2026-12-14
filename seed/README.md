@@ -3,6 +3,7 @@
 `seed/` holds the frozen realistic catalog snapshot, synthetic Vietnamese business dataset, local category illustrations, and idempotent DEV provisioning scripts.
 
 **Environment rule (3 environments only: `DEV`, `TEST`, `PROD`):**
+
 - **`e2e/`** is isolated **TEST** infrastructure (`homecare-e2e`, local JWKS, deterministic `base-seed.json`, disposable).
 - **`seed/`** is the **DEV / demo dataset** (persistent DEV database, real approved DEV Supabase Auth users, non-destructive).
 - **`PROD`** is strictly forbidden for synthetic accounts, demo orders, bookings, or reviews.
@@ -36,31 +37,35 @@ seed/
   - **Household Appliances (`POST /api/v1/devices`):** `name`, `deviceType` (from `deviceCategory`), `brand`, `model`, `serialNumber`, `purchaseDate`, plus child warranty, maintenance schedule (using `maintenanceCadenceMonths`), and care history.
   - **Reference-only (not stored in extra production columns):** `specs` map (`capacityHp`, `inverter`, `refrigerant`, etc.), `provenance` (`factOrigin`, `sourceUrl`, `collectedAtUtc`).
 
-## Usage
+## Usage (`seed/seed.ps1` — System Python 3, Independent of AI Agent Venv)
 
-### 1. Validate catalog & run Python seed tests
-```powershell
-python .\seed\scripts\validate_catalog.py
-python -m unittest discover -s seed/tests -v
-```
-
-### 2. Provision into DEV (requires real DEV Supabase Auth + explicit approval)
-DEV never trusts fake TEST `/e2e/token` JWTs. If DEV Supabase credentials are missing, `seed_dev.py` exits with code `2` (`DEV SEED BLOCKED`).
+1. Copy `seed/.env.dev.example` to `seed/.env.dev` (git-ignored) and set `DEV_APPROVED_SUPABASE_PROJECT_REF`, `DEV_SUPABASE_URL`, DEV keys, and `HOMECARE_DEV_SEED_APPROVED=true`.
+2. Run commands from `homecare-api/`:
 
 ```powershell
-$env:SEED_TARGET_ENV = "DEV"
-$env:HOMECARE_DEV_SEED_APPROVED = "true"
-$env:SEED_GATEWAY_URL = "http://127.0.0.1:8080"
-$env:DEV_SUPABASE_URL = "https://<approved-dev-project>.supabase.co"
-$env:DEV_SUPABASE_ANON_KEY = "<dev-anon-key>"
-$env:DEV_SUPABASE_SERVICE_ROLE_KEY = "<dev-service-role-key>"
-$env:DEV_DEMO_USER_PASSWORD = "<local-dev-demo-password>"
+# Validate catalog provenance + run all 14 unit/guard/backup/restore tests
+.\seed\seed.ps1 validate
 
-python .\seed\scripts\seed_dev.py
-python .\seed\scripts\demo_journeys.py
+# Provision catalog + synthetic business data into approved DEV (real Supabase Auth)
+.\seed\seed.ps1 provision
+
+# Generate 18 idempotent business journeys
+.\seed\seed.ps1 journeys
+
+# Inspect current DEV seed/backup status or list local backups
+.\seed\seed.ps1 status
+.\seed\seed.ps1 backups
+
+# Create a verified DEV baseline backup (native pg_dump + SHA-256 manifest + Auth UUID map)
+.\seed\seed.ps1 backup -Name baseline-v1
+
+# Explicitly restore an approved DEV baseline (stop DEV writers first; auto-creates rollback backup)
+.\seed\seed.ps1 restore -Name baseline-v1 -ConfirmDevRestore
 ```
 
-### 3. Safety & Recovery Guarantees
-- **Manifest binding:** `resolved-dev-seed.json` and `demo-journeys-manifest.json` store `targetBinding` (`environment`, `gatewayUrl`, `authMode`, `authIssuer`, `runtimeIdentity`); mismatched manifests are refused.
-- **Crash recovery:** Re-running `seed_dev.py` resumes unpublished/inactive offerings, uninitialized product inventory (without ever replenishing consumed stock), and missing device warranties/schedules/care history.
-- **No broad error swallowing:** Unexpected Gateway errors raise immediately.
+## DEV Database Topology, Safety & Verification Status
+
+- **Backed-up local DEV databases (`compose.infra.yml`, container `postgres`):** `household_db, provider_db, booking_db, commerce_db, review_db, notification_db, media_db` (configurable via `DEV_BACKUP_DATABASES`; add `ai_agent_db` only if AI Agent uses local Postgres — remote Neon AI DB is managed separately).
+- **Supabase Auth preservation:** Ordinary DEV backup/restore preserves existing Supabase Auth users and UUIDs (never deletes users or resets passwords).
+- **Manifest binding & crash recovery:** Manifests bind `{environment, gatewayUrl, authMode, authIssuer, runtimeIdentity, supabaseProjectRef}`. Never replenishes sold-out products with missing manifests; unexpected Gateway errors raise immediately.
+- **Verification status:** All safety guards, SHA-256 integrity checks, rollback creation, and writer-stop checks are unit-tested (`14/14 PASS`). Live end-to-end DEV `pg_dump` / `pg_restore` against a running approved DEV stack remains **`UNVERIFIED`** until executed manually on DEV.

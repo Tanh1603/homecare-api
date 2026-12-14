@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -24,6 +25,12 @@ for p in (SEED_SCRIPTS, E2E_SCRIPTS):
         sys.path.insert(0, str(p))
 
 from demo_journeys import run_journeys  # noqa: E402
+from dev_backup_restore import (  # noqa: E402
+    create_dev_backup,
+    list_backups,
+    restore_dev_backup,
+    verify_backup_integrity,
+)
 from e2e_seed import GatewayHttpError  # noqa: E402
 from seed_dev import (  # noqa: E402
     DevAuthBlockedError,
@@ -869,6 +876,241 @@ class SeedIdempotencyAndRecoveryTest(unittest.TestCase):
         self.assertFalse(any(m == "POST" and "/lines/" in p and p.endswith("/returns") for m, p in fake.calls))
         self.assertFalse(any(m == "POST" and p.endswith("/resolve") for m, p in fake.calls))
         self.assertFalse(any(m == "POST" and p.endswith("/receive") for m, p in fake.calls))
+
+
+class DevBackupAndRestoreTest(unittest.TestCase):
+    def _dev_cfg(self, ref: str = "approveddev123456789") -> TargetConfig:
+        return TargetConfig(
+            target_env="DEV",
+            gateway_url="http://127.0.0.1:8080",
+            auth_mode="supabase-dev",
+            auth_issuer=f"https://{ref}.supabase.co/auth/v1",
+            runtime_identity="homecare-dev",
+            supabase_url=f"https://{ref}.supabase.co",
+            approved_supabase_project_ref=ref,
+            supabase_anon_key="anon-key",
+            supabase_service_role_key="service-role-key",
+            dev_user_password="dev-password",
+        )
+
+    def _dev_env(self) -> dict[str, str]:
+        return {
+            "HOMECARE_DEV_SEED_APPROVED": "true",
+            "DEV_BACKUP_DATABASES": "household_db,commerce_db",
+            "DEV_POSTGRES_CONTAINER": "postgres",
+            "DEV_POSTGRES_USER": "postgres",
+            "DEV_REDIS_CONTAINER": "redis",
+        }
+
+    def test_wrong_env_and_unapproved_supabase_ref_rejected(self) -> None:
+        test_cfg = TargetConfig(
+            "TEST",
+            "http://127.0.0.1:18080",
+            "local-jwks",
+            "http://127.0.0.1:18090/auth/v1",
+            "homecare-e2e",
+            jwks_url="http://127.0.0.1:18090",
+        )
+        with tempfile.TemporaryDirectory() as td:
+            bdir = Path(td) / "backups"
+            smanifest = Path(td) / "resolved-dev-seed.json"
+            with self.assertRaises(RuntimeError):
+                create_dev_backup(
+                    "baseline-v1",
+                    test_cfg,
+                    backups_dir=bdir,
+                    seed_manifest_path=smanifest,
+                    env_map=self._dev_env(),
+                )
+            bad_ref_cfg = TargetConfig(
+                target_env="DEV",
+                gateway_url="http://127.0.0.1:8080",
+                auth_mode="supabase-dev",
+                auth_issuer="https://wrongref123456789012.supabase.co/auth/v1",
+                runtime_identity="homecare-dev",
+                supabase_url="https://wrongref123456789012.supabase.co",
+                approved_supabase_project_ref="approveddev123456789",
+                supabase_anon_key="anon",
+                supabase_service_role_key="srv",
+                dev_user_password="pw",
+            )
+            with self.assertRaises(RuntimeError):
+                create_dev_backup(
+                    "baseline-v1",
+                    bad_ref_cfg,
+                    backups_dir=bdir,
+                    seed_manifest_path=smanifest,
+                    env_map=self._dev_env(),
+                )
+
+    def test_restore_refused_without_confirm_or_missing_or_corrupted_or_mismatched(
+        self,
+    ) -> None:
+        cfg = self._dev_cfg()
+        with tempfile.TemporaryDirectory() as td:
+            bdir = Path(td) / "backups"
+            smanifest = Path(td) / "resolved-dev-seed.json"
+            smanifest.write_text(
+                json.dumps(
+                    {
+                        "identities": {
+                            "cust_01": {
+                                "sub": "11111111-1111-1111-1111-111111111111",
+                                "email": "cust1@homecare.test",
+                                "role": "CUSTOMER",
+                            }
+                        },
+                        "uploadedMedia": {"prod:SKU-1": "media-1"},
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            with self.assertRaises(RuntimeError) as ctx_conf:
+                restore_dev_backup(
+                    "baseline-v1",
+                    cfg,
+                    confirm_dev_restore=False,
+                    backups_dir=bdir,
+                    seed_manifest_path=smanifest,
+                    env_map=self._dev_env(),
+                )
+            self.assertIn("ConfirmDevRestore", str(ctx_conf.exception))
+
+            with self.assertRaises(FileNotFoundError):
+                restore_dev_backup(
+                    "does-not-exist",
+                    cfg,
+                    confirm_dev_restore=True,
+                    backups_dir=bdir,
+                    seed_manifest_path=smanifest,
+                    env_map=self._dev_env(),
+                )
+
+            def fake_cmd(
+                args: list[str], *, input_bytes: bytes | None = None
+            ) -> subprocess.CompletedProcess[bytes]:
+                if args[:2] == ["docker", "inspect"]:
+                    return subprocess.CompletedProcess(args, 0, b"true\n", b"")
+                if "pg_dump" in args:
+                    return subprocess.CompletedProcess(
+                        args, 0, f"PGDMP-{args[-1]}".encode(), b""
+                    )
+                if "psql" in args:
+                    return subprocess.CompletedProcess(args, 0, b"V12\n", b"")
+                if args[:2] == ["docker", "ps"]:
+                    return subprocess.CompletedProcess(args, 0, b"postgres\nredis\n", b"")
+                return subprocess.CompletedProcess(args, 0, b"OK\n", b"")
+
+            m = create_dev_backup(
+                "baseline-v1",
+                cfg,
+                backups_dir=bdir,
+                seed_manifest_path=smanifest,
+                env_map=self._dev_env(),
+                run_cmd=fake_cmd,
+            )
+            self.assertEqual(
+                m["authUserMapping"]["cust_01"]["sub"],
+                "11111111-1111-1111-1111-111111111111",
+            )
+            self.assertNotIn("dev-password", json.dumps(m))
+            self.assertEqual(len(list_backups(bdir)), 1)
+
+            other_cfg = self._dev_cfg(ref="otherdevproj98765432")
+            with self.assertRaises(RuntimeError) as ctx_mm:
+                verify_backup_integrity(bdir / "baseline-v1", other_cfg)
+            self.assertIn("Manifest target mismatch", str(ctx_mm.exception))
+
+            (bdir / "baseline-v1" / "commerce_db.dump").write_bytes(b"CORRUPTED")
+            with self.assertRaises(RuntimeError) as ctx_sha:
+                verify_backup_integrity(bdir / "baseline-v1", cfg)
+            self.assertIn("integrity check FAILED", str(ctx_sha.exception))
+
+    def test_restore_blocks_running_writers_and_creates_rollback_when_stopped(
+        self,
+    ) -> None:
+        cfg = self._dev_cfg()
+        with tempfile.TemporaryDirectory() as td:
+            bdir = Path(td) / "backups"
+            smanifest = Path(td) / "resolved-dev-seed.json"
+            smanifest.write_text(
+                json.dumps(
+                    {
+                        "identities": {
+                            "cust_01": {
+                                "sub": "11111111-1111-1111-1111-111111111111",
+                                "email": "cust1@homecare.test",
+                                "role": "CUSTOMER",
+                            }
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            recorded_cmds: list[list[str]] = []
+            writers_running = True
+
+            def fake_cmd(
+                args: list[str], *, input_bytes: bytes | None = None
+            ) -> subprocess.CompletedProcess[bytes]:
+                recorded_cmds.append(args)
+                if args[:2] == ["docker", "inspect"]:
+                    return subprocess.CompletedProcess(args, 0, b"true\n", b"")
+                if "pg_dump" in args:
+                    return subprocess.CompletedProcess(
+                        args, 0, f"PGDMP-{args[-1]}".encode(), b""
+                    )
+                if "psql" in args:
+                    return subprocess.CompletedProcess(args, 0, b"V12\n", b"")
+                if args[:2] == ["docker", "ps"]:
+                    out = (
+                        b"postgres\nredis\napi-gateway\nbooking-service\n"
+                        if writers_running
+                        else b"postgres\nredis\n"
+                    )
+                    return subprocess.CompletedProcess(args, 0, out, b"")
+                return subprocess.CompletedProcess(args, 0, b"OK\n", b"")
+
+            create_dev_backup(
+                "baseline-v1",
+                cfg,
+                backups_dir=bdir,
+                seed_manifest_path=smanifest,
+                env_map=self._dev_env(),
+                run_cmd=fake_cmd,
+            )
+
+            with self.assertRaises(RuntimeError) as ctx_w:
+                restore_dev_backup(
+                    "baseline-v1",
+                    cfg,
+                    confirm_dev_restore=True,
+                    backups_dir=bdir,
+                    seed_manifest_path=smanifest,
+                    env_map=self._dev_env(),
+                    run_cmd=fake_cmd,
+                )
+            self.assertIn("Stop DEV application writers", str(ctx_w.exception))
+
+            writers_running = False
+            res = restore_dev_backup(
+                "baseline-v1",
+                cfg,
+                confirm_dev_restore=True,
+                backups_dir=bdir,
+                seed_manifest_path=smanifest,
+                env_map=self._dev_env(),
+                run_cmd=fake_cmd,
+            )
+            self.assertEqual(res["restoredDatabases"], ["household_db", "commerce_db"])
+            self.assertTrue(res["supabaseAuthUsersPreserved"])
+            self.assertEqual(res["preservedAuthUserCount"], 1)
+            self.assertTrue(res["redisCacheInvalidated"])
+            self.assertTrue(
+                (bdir / res["rollbackBackup"] / "backup-manifest.json").exists()
+            )
+            self.assertEqual(sum(1 for c in recorded_cmds if "pg_restore" in c), 2)
 
 
 if __name__ == "__main__":
