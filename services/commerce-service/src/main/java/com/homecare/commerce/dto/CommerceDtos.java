@@ -244,7 +244,8 @@ public final class CommerceDtos {
 
     public record TakeoverManualRefundRequest(
             @NotNull Boolean statementChecked,
-            @NotBlank String note) {
+            @NotBlank String note,
+            @NotNull Long expectedClaimVersion) {
     }
 
     public record ConfirmManualRefundRequest(
@@ -280,6 +281,7 @@ public final class CommerceDtos {
             Instant receivedAt,
             String receivedCondition,
             String inspectionNote,
+            Long refundAmount,
             String refundReference,
             String refundStatus,
             String refundMethod,
