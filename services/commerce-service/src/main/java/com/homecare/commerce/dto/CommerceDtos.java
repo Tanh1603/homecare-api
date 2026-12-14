@@ -237,6 +237,11 @@ public final class CommerceDtos {
             String resolutionNote) {
     }
 
+    public record ReceiveOrderReturnRequest(
+            @NotBlank String condition,
+            String inspectionNote) {
+    }
+
     public record ConfirmManualRefundRequest(
             @NotBlank String reference,
             String note) {
@@ -260,7 +265,20 @@ public final class CommerceDtos {
             Instant createdAt,
             Instant resolvedAt,
             Long version,
-            List<String> unitKeys) {
+            List<String> unitKeys,
+            Instant receivedAt,
+            String receivedCondition,
+            String inspectionNote,
+            String refundReference,
+            String refundStatus,
+            String refundMethod,
+            Long claimVersion,
+            String claimedByProfileId,
+            Instant claimedAt,
+            Instant claimExpiresAt,
+            UUID proofMediaId,
+            String proofObjectKey,
+            Instant completedAt) {
     }
 
     public record VerifyOrderLineReviewEligibilityResponse(

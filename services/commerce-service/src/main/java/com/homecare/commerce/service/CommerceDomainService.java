@@ -42,6 +42,7 @@ import com.homecare.commerce.dto.CommerceDtos.OrderReturnResponse;
 import com.homecare.commerce.dto.CommerceDtos.PaymentAttemptResponse;
 import com.homecare.commerce.dto.CommerceDtos.ProductInput;
 import com.homecare.commerce.dto.CommerceDtos.ProductResponse;
+import com.homecare.commerce.dto.CommerceDtos.ReceiveOrderReturnRequest;
 import com.homecare.commerce.dto.CommerceDtos.ResolveOrderReturnRequest;
 import com.homecare.commerce.dto.CommerceDtos.ShippingAddressSnapshotResponse;
 import com.homecare.commerce.dto.CommerceDtos.UpdateInstallationConsentRequest;
@@ -1971,25 +1972,6 @@ public class CommerceDomainService {
         if ("APPROVE".equals(action) || "APPROVED".equals(action)) {
             OrderLineEntity line = orderLineRepository.findById(ret.getOrderLineId()).orElseThrow();
             if ("REFUND".equalsIgnoreCase(ret.getReturnType())) {
-                int priorReturned = returnRequestRepository.findByOrderIdOrderByCreatedAtDesc(orderId)
-                        .stream()
-                        .filter(r -> line.getId().equals(r.getOrderLineId())
-                                && !r.getId().equals(ret.getId())
-                                && isCountedReturnStatus(r.getStatus()))
-                        .mapToInt(OrderReturnRequestEntity::getQuantity)
-                        .sum();
-                line.setFulfillmentStatus(priorReturned + ret.getQuantity() >= line.getQuantity()
-                        ? "RETURNED"
-                        : "PARTIALLY_RETURNED");
-                if (!ret.isRestocked()) {
-                    inventoryRepository.lockByProductId(ret.getProductId()).ifPresent(inv -> {
-                        inv.setAvailableQty(inv.getAvailableQty() + ret.getQuantity());
-                        inventoryRepository.save(inv);
-                    });
-                    ret.setRestocked(true);
-                }
-                boolean refundEnabled = appProperties.getVnpay().isRefundEnabled();
-                ret.setStatus(refundEnabled ? "REFUND_FAILED" : "APPROVED_PENDING_MANUAL_REFUND");
                 long refundAmount = Math.multiplyExact(line.getUnitPrice(), (long) ret.getQuantity());
                 var productSnapshotOpt = componentSnapshotRepository
                         .lockByOrderLineIdAndComponentType(line.getId(), "PRODUCT");
@@ -1999,34 +1981,13 @@ public class CommerceDomainService {
                         throw new DomainException(CommerceErrorCode.RETURN_QUANTITY_EXCEEDED,
                                 "Refund amount exceeds remaining refundable product component balance.");
                     }
-                    productSnapshot.setRefundableRemainingAmount(
-                            productSnapshot.getRefundableRemainingAmount() - refundAmount);
-                    componentSnapshotRepository.save(productSnapshot);
                 }
-                PaymentAttemptEntity paidAttempt = paymentAttemptRepository
-                        .findByOrderIdOrderByCreatedAtDesc(orderId)
-                        .stream()
-                        .filter(a -> PaymentAttemptStatus.SUCCEEDED.name().equals(a.getStatus()))
-                        .findFirst()
-                        .orElse(null);
-                refundOperationRepository.findByReturnRequestId(ret.getId())
-                        .orElseGet(() -> refundOperationRepository.save(RefundOperationEntity.builder()
-                                .id(UUID.randomUUID())
-                                .returnRequestId(ret.getId())
-                                .orderId(orderId)
-                                .txnRef(paidAttempt != null ? paidAttempt.getTxnRef() : null)
-                                .vnpTransactionNo(paidAttempt != null ? paidAttempt.getVnpTransactionNo() : null)
-                                .amount(refundAmount)
-                                .status(refundEnabled ? "REFUND_FAILED" : "PENDING_MANUAL_REFUND")
-                                .note(request.resolutionNote())
-                                .createdAt(now)
-                                .updatedAt(now)
-                                .build()));
+                ret.setStatus("APPROVED");
             } else {
                 ret.setStatus("APPROVED");
                 line.setFulfillmentStatus("EXCHANGED");
+                orderLineRepository.save(line);
             }
-            orderLineRepository.save(line);
             publishReturnApprovedEvent(order, ret, now);
         } else if ("REJECT".equals(action) || "REJECTED".equals(action)) {
             ret.setStatus("REJECTED");
@@ -2035,6 +1996,115 @@ public class CommerceDomainService {
         }
 
         return toOrderReturnResponse(returnRequestRepository.saveAndFlush(ret));
+    }
+
+    @Transactional
+    public OrderReturnResponse receiveOrderReturn(
+            ActorContext actor,
+            UUID orderId,
+            UUID returnId,
+            ReceiveOrderReturnRequest request,
+            String ifMatch) {
+        OrderEntity order = orderRepository.lockById(orderId)
+                .orElseThrow(() -> new DomainException(CommerceErrorCode.ORDER_NOT_FOUND));
+        MerchantEntity merchant = merchantRepository.findById(order.getMerchantId()).orElse(null);
+        accessPolicy.assertCanResolveReturn(actor, merchant);
+        OrderReturnRequestEntity ret = returnRequestRepository.findById(returnId)
+                .orElseThrow(() -> new DomainException(CommerceErrorCode.RETURN_REQUEST_NOT_FOUND));
+        if (!ret.getOrderId().equals(orderId)) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
+        }
+        if (ifMatch != null && !ifMatch.isBlank()) {
+            EtagSupport.verifyIfMatch(ifMatch, ret.getVersion());
+        }
+        if (("APPROVED_PENDING_MANUAL_REFUND".equals(ret.getStatus()) || "REFUND_FAILED".equals(ret.getStatus()))
+                && ret.getReceivedAt() != null) {
+            return toOrderReturnResponse(ret);
+        }
+        if (!"APPROVED".equals(ret.getStatus()) || !"REFUND".equalsIgnoreCase(ret.getReturnType())) {
+            throw new DomainException(CommerceErrorCode.RETURN_ALREADY_RESOLVED,
+                    "Return request must be in APPROVED status for REFUND before receiving physical goods.");
+        }
+        String condition = request.condition().trim().toUpperCase();
+        if (!"RESELLABLE".equals(condition) && !"DAMAGED".equals(condition)) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "condition must be RESELLABLE or DAMAGED.");
+        }
+
+        Instant now = Instant.now();
+        OrderLineEntity line = orderLineRepository.findById(ret.getOrderLineId()).orElseThrow();
+        int priorReceivedOrRefunded = returnRequestRepository.findByOrderIdOrderByCreatedAtDesc(orderId)
+                .stream()
+                .filter(r -> line.getId().equals(r.getOrderLineId())
+                        && !r.getId().equals(ret.getId())
+                        && isReceivedOrRefundedReturnStatus(r.getStatus()))
+                .mapToInt(OrderReturnRequestEntity::getQuantity)
+                .sum();
+        line.setFulfillmentStatus(priorReceivedOrRefunded + ret.getQuantity() >= line.getQuantity()
+                ? "RETURNED"
+                : "PARTIALLY_RETURNED");
+        orderLineRepository.save(line);
+
+        if ("RESELLABLE".equals(condition) && !ret.isRestocked()) {
+            inventoryRepository.lockByProductId(ret.getProductId()).ifPresent(inv -> {
+                inv.setAvailableQty(Math.addExact(inv.getAvailableQty(), ret.getQuantity()));
+                inventoryRepository.save(inv);
+            });
+            ret.setRestocked(true);
+        }
+
+        long refundAmount = Math.multiplyExact(line.getUnitPrice(), (long) ret.getQuantity());
+        var productSnapshotOpt = componentSnapshotRepository
+                .lockByOrderLineIdAndComponentType(line.getId(), "PRODUCT");
+        if (productSnapshotOpt.isPresent()) {
+            OrderComponentSnapshotEntity productSnapshot = productSnapshotOpt.get();
+            if (refundAmount > productSnapshot.getRefundableRemainingAmount()) {
+                throw new DomainException(CommerceErrorCode.RETURN_QUANTITY_EXCEEDED,
+                        "Refund amount exceeds remaining refundable product component balance.");
+            }
+            productSnapshot.setRefundableRemainingAmount(
+                    productSnapshot.getRefundableRemainingAmount() - refundAmount);
+            componentSnapshotRepository.save(productSnapshot);
+        }
+
+        PaymentMethod paymentMethod = PaymentMethod.fromNullable(order.getPaymentMethod());
+        boolean vnpayAutoRefundEnabled = paymentMethod == PaymentMethod.VNPAY
+                && appProperties.getVnpay().isRefundEnabled();
+        ret.setReceivedAt(now);
+        ret.setReceivedByProfileId(actor.userId());
+        ret.setReceivedCondition(condition);
+        ret.setInspectionNote(request.inspectionNote() != null ? request.inspectionNote().trim() : null);
+        ret.setStatus(vnpayAutoRefundEnabled ? "REFUND_FAILED" : "APPROVED_PENDING_MANUAL_REFUND");
+
+        PaymentAttemptEntity paidAttempt = paymentMethod == PaymentMethod.VNPAY
+                ? paymentAttemptRepository.findByOrderIdOrderByCreatedAtDesc(orderId)
+                        .stream()
+                        .filter(a -> PaymentAttemptStatus.SUCCEEDED.name().equals(a.getStatus()))
+                        .findFirst()
+                        .orElse(null)
+                : null;
+
+        refundOperationRepository.findByReturnRequestId(ret.getId())
+                .orElseGet(() -> refundOperationRepository.save(RefundOperationEntity.builder()
+                        .id(UUID.randomUUID())
+                        .returnRequestId(ret.getId())
+                        .orderId(orderId)
+                        .txnRef(paidAttempt != null ? paidAttempt.getTxnRef() : null)
+                        .vnpTransactionNo(paidAttempt != null ? paidAttempt.getVnpTransactionNo() : null)
+                        .amount(refundAmount)
+                        .status(vnpayAutoRefundEnabled ? "REFUND_FAILED" : "PENDING_MANUAL_REFUND")
+                        .refundReference(generateRefundReference(ret.getId()))
+                        .note(ret.getInspectionNote() != null ? ret.getInspectionNote() : ret.getResolutionNote())
+                        .createdAt(now)
+                        .updatedAt(now)
+                        .build()));
+
+        return toOrderReturnResponse(returnRequestRepository.saveAndFlush(ret));
+    }
+
+    private static String generateRefundReference(UUID returnId) {
+        return "RF-" + returnId.toString().substring(0, 8).toUpperCase()
+                + "-" + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase();
     }
 
     @Transactional
@@ -2466,6 +2536,7 @@ public class CommerceDomainService {
     }
 
     private OrderReturnResponse toOrderReturnResponse(OrderReturnRequestEntity r) {
+        RefundOperationEntity op = refundOperationRepository.findByReturnRequestId(r.getId()).orElse(null);
         return OrderReturnResponse.builder()
                 .id(r.getId())
                 .orderId(r.getOrderId())
@@ -2484,13 +2555,30 @@ public class CommerceDomainService {
                 .resolvedAt(r.getResolvedAt())
                 .version(r.getVersion())
                 .unitKeys(parseUnitKeys(r.getReturnedUnitKeys()))
+                .receivedAt(r.getReceivedAt())
+                .receivedCondition(r.getReceivedCondition())
+                .inspectionNote(r.getInspectionNote())
+                .refundReference(op != null ? op.getRefundReference() : null)
+                .refundStatus(op != null ? op.getStatus() : null)
+                .refundMethod(op != null ? op.getRefundMethod() : null)
+                .claimVersion(op != null ? op.getClaimVersion() : null)
+                .claimedByProfileId(op != null ? op.getClaimedByProfileId() : null)
+                .claimedAt(op != null ? op.getClaimedAt() : null)
+                .claimExpiresAt(op != null ? op.getClaimExpiresAt() : null)
+                .proofMediaId(op != null ? op.getProofMediaId() : null)
+                .proofObjectKey(op != null ? op.getProofObjectKey() : null)
+                .completedAt(op != null ? op.getCompletedAt() : null)
                 .build();
     }
 
-    private static boolean isCountedReturnStatus(String status) {
+    private static boolean isReceivedOrRefundedReturnStatus(String status) {
         return "APPROVED_PENDING_MANUAL_REFUND".equalsIgnoreCase(status)
                 || "REFUND_FAILED".equalsIgnoreCase(status)
-                || "REFUNDED".equalsIgnoreCase(status)
+                || "REFUNDED".equalsIgnoreCase(status);
+    }
+
+    private static boolean isCountedReturnStatus(String status) {
+        return isReceivedOrRefundedReturnStatus(status)
                 || "APPROVED".equalsIgnoreCase(status);
     }
 

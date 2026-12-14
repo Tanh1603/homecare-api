@@ -21,6 +21,7 @@ import com.homecare.commerce.dto.CommerceDtos.OrderResponse;
 import com.homecare.commerce.dto.CommerceDtos.OrderReturnResponse;
 import com.homecare.commerce.dto.CommerceDtos.PaymentAttemptResponse;
 import com.homecare.commerce.dto.CommerceDtos.ProductResponse;
+import com.homecare.commerce.dto.CommerceDtos.ReceiveOrderReturnRequest;
 import com.homecare.commerce.dto.CommerceDtos.ResolveOrderReturnRequest;
 import com.homecare.commerce.dto.CommerceDtos.UpdateInstallationConsentRequest;
 import com.homecare.commerce.entity.InventoryEntity;
@@ -473,7 +474,15 @@ class CommerceAndVnpayTest {
                 order.id(),
                 createdReturn.id(),
                 new ResolveOrderReturnRequest("APPROVE", "Cửa hàng đồng ý hoàn tiền 100% và nhận lại bộ ốc vít"));
-        assertThat(approved.status()).isEqualTo("APPROVED_PENDING_MANUAL_REFUND");
+        assertThat(approved.status()).isEqualTo("APPROVED");
+
+        OrderReturnResponse received = service.receiveOrderReturn(
+                merchantOwner,
+                order.id(),
+                createdReturn.id(),
+                new ReceiveOrderReturnRequest("RESELLABLE", "Đã nhận lại bộ ốc vít nguyên vẹn"),
+                EtagSupport.format(approved.version()));
+        assertThat(received.status()).isEqualTo("APPROVED_PENDING_MANUAL_REFUND");
 
         ProductResponse afterRefund = service.getProduct(CommerceDataInitializer.PRODUCT_WRENCH_SCREW_KIT_ID);
         assertThat(afterRefund.availableQty()).isEqualTo(initialStock);
@@ -925,7 +934,11 @@ class CommerceAndVnpayTest {
         var resolved = service.resolveOrderReturnRequest(
                 admin, order.id(), ret.id(), new ResolveOrderReturnRequest("APPROVE", "OK"),
                 EtagSupport.format(ret.version()));
-        assertThat(resolved.status()).isEqualTo("APPROVED_PENDING_MANUAL_REFUND");
+        assertThat(resolved.status()).isEqualTo("APPROVED");
+        var received = service.receiveOrderReturn(
+                admin, order.id(), ret.id(), new ReceiveOrderReturnRequest("RESELLABLE", "Received #2"),
+                EtagSupport.format(resolved.version()));
+        assertThat(received.status()).isEqualTo("APPROVED_PENDING_MANUAL_REFUND");
         assertThat(service.getOrderForPortal(personalActor("buyer-partial-ret"), order.id())
                 .lines().getFirst().fulfillmentStatus()).isEqualTo("PARTIALLY_RETURNED");
 

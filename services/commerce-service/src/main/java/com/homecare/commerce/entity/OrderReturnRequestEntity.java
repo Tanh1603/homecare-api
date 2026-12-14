@@ -80,6 +80,18 @@ public class OrderReturnRequestEntity {
     @Column(name = "returned_unit_keys", columnDefinition = "text")
     private String returnedUnitKeys;
 
+    @Column(name = "received_at")
+    private Instant receivedAt;
+
+    @Column(name = "received_by_profile_id", length = 255)
+    private String receivedByProfileId;
+
+    @Column(name = "received_condition", length = 32)
+    private String receivedCondition;
+
+    @Column(name = "inspection_note", length = 1000)
+    private String inspectionNote;
+
     @Version
     @Builder.Default
     @Column(columnDefinition = "bigint default 0")
