@@ -44,13 +44,40 @@ function Resolve-PythonExe() {
 }
 
 function Invoke-Preflight([switch]$ForCleanup, [switch]$RequireExternalSupabase, [switch]$RequireExternalVnpay) {
-    $argsList = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $preflightScript, "-EnvFile", $EnvFile)
+    $resolvedTmp = Join-Path ([System.IO.Path]::GetTempPath()) ("homecare-e2e-resolved-" + [Guid]::NewGuid().ToString("N") + ".json")
+    $argsList = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $preflightScript, "-EnvFile", $EnvFile, "-ResolvedOutPath", $resolvedTmp)
     if ($ForCleanup) { $argsList += "-ForCleanup" }
     if ($RequireExternalSupabase) { $argsList += "-RequireExternalSupabase" }
     if ($RequireExternalVnpay) { $argsList += "-RequireExternalVnpay" }
-    & powershell @argsList
-    if ($LASTEXITCODE -ne 0) {
-        throw "E2E safety preflight failed (exit=$LASTEXITCODE). Aborting fail-closed."
+    try {
+        & powershell @argsList
+        if ($LASTEXITCODE -ne 0) {
+            throw "E2E safety preflight failed (exit=$LASTEXITCODE). Aborting fail-closed."
+        }
+        if (Test-Path $resolvedTmp) {
+            return (Get-Content $resolvedTmp -Raw | ConvertFrom-Json)
+        }
+        return $null
+    } finally {
+        if (Test-Path $resolvedTmp) { Remove-Item -Force $resolvedTmp -ErrorAction SilentlyContinue }
+    }
+}
+
+function Invoke-WithResolvedEnv([object]$Resolved, [scriptblock]$Action) {
+    $keys = @("E2E_GATEWAY_PORT", "E2E_JWKS_PORT", "E2E_AI_PORT", "E2E_GATEWAY_URL", "E2E_JWKS_URL", "E2E_AI_URL")
+    $saved = @{}
+    foreach ($k in $keys) {
+        $saved[$k] = [Environment]::GetEnvironmentVariable($k)
+        if ($null -ne $Resolved -and $null -ne $Resolved.$k) {
+            [Environment]::SetEnvironmentVariable($k, [string]$Resolved.$k)
+        }
+    }
+    try {
+        & $Action
+    } finally {
+        foreach ($k in $keys) {
+            [Environment]::SetEnvironmentVariable($k, $saved[$k])
+        }
     }
 }
 
@@ -105,12 +132,14 @@ switch ($Command) {
         Write-Output "Started homecare-e2e profile '$Profile' (all healthchecks passing)."
     }
     "seed" {
-        Invoke-Preflight
+        $resolvedCfg = Invoke-Preflight
         $py = Resolve-PythonExe
         $runId = "seed-" + [DateTimeOffset]::UtcNow.ToString("yyyyMMdd-HHmmss")
         $resolvedPath = Join-Path $reportsDir "resolved-seed.json"
         $env:E2E_RESOLVED_SEED_PATH = $resolvedPath
-        & $py $seedScript
+        Invoke-WithResolvedEnv $resolvedCfg {
+            & $py $seedScript
+        }
         if ($LASTEXITCODE -ne 0) { throw "Real E2E seed provisioning failed (exit=$LASTEXITCODE)." }
         $seedObj = Get-Content $resolvedPath -Raw | ConvertFrom-Json
         $manifestPath = Write-RunManifest $runId @{
@@ -129,7 +158,7 @@ switch ($Command) {
         Write-Output "Seed manifest recorded at $manifestPath"
     }
     "run" {
-        Invoke-Preflight
+        $resolvedCfg = Invoke-Preflight
         if (Test-Path $retainLockPath) {
             $lockInfo = Get-Content $retainLockPath -Raw
             throw "Refused: A previously failed E2E run is retained for debugging ($retainLockPath). Run 'e2e.ps1 reset' before starting a new run. Details: $lockInfo"
@@ -148,7 +177,9 @@ switch ($Command) {
         if ($Suite -in @("security", "household", "commerce", "booking", "ai-live", "all")) {
             $scenarioOut = Join-Path $runDir "scenarios.json"
             $cmdStr = "$py $scenariosScript --suite $Suite --out $scenarioOut"
-            & $py $scenariosScript --suite $Suite --out $scenarioOut
+            Invoke-WithResolvedEnv $resolvedCfg {
+                & $py $scenariosScript --suite $Suite --out $scenarioOut
+            }
             $code = $LASTEXITCODE
             if ($code -eq 2) {
                 Add-RunResult "live-gateway-$Suite" "BLOCKED" $code "Resolved seed missing or stack unavailable" $cmdStr
@@ -210,12 +241,21 @@ switch ($Command) {
         $manifestPath = Write-RunManifest $runId $manifest
 
         if ($agg.status -eq "PASS" -and $AutoCleanup) {
-            Invoke-Preflight -ForCleanup
+            Invoke-Preflight -ForCleanup | Out-Null
+            $prevEap = $ErrorActionPreference
+            $ErrorActionPreference = "Continue"
             docker compose -p homecare-e2e -f $composeFile --env-file $EnvFile --profile full down -v --remove-orphans
-            if ($LASTEXITCODE -eq 0) {
+            $downCode = $LASTEXITCODE
+            $ErrorActionPreference = $prevEap
+            if ($downCode -eq 0) {
                 $manifest.cleanupAction = "CLEANED_AFTER_PASS"
-                Write-RunManifest $runId $manifest | Out-Null
+            } else {
+                $manifest.cleanupAction = "CLEANUP_FAILED"
+                $manifest.overallStatus = "FAIL"
+                $manifest.exitCode = 1
+                $agg = @{ status = "FAIL"; exitCode = 1 }
             }
+            Write-RunManifest $runId $manifest | Out-Null
         }
 
         Write-Output "Run $runId finished ($($agg.status), exit=$($agg.exitCode)). Manifest: $manifestPath"

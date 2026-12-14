@@ -2,7 +2,8 @@ param(
     [string]$EnvFile = "",
     [switch]$ForCleanup,
     [switch]$RequireExternalSupabase,
-    [switch]$RequireExternalVnpay
+    [switch]$RequireExternalVnpay,
+    [string]$ResolvedOutPath = ""
 )
 
 Set-StrictMode -Version Latest
@@ -236,7 +237,26 @@ if ($errors.Count -gt 0) {
     exit 1
 }
 
+$resolvedGatewayUrl = Get-EffectiveValue $fileValues "E2E_GATEWAY_URL" ("http://127.0.0.1:" + $ports.E2E_GATEWAY_PORT)
+$resolvedJwksUrl = Get-EffectiveValue $fileValues "E2E_JWKS_URL" ("http://127.0.0.1:" + $ports.E2E_JWKS_PORT)
+$resolvedAiUrl = Get-EffectiveValue $fileValues "E2E_AI_URL" ("http://127.0.0.1:" + $ports.E2E_AI_PORT)
+
+if (-not [string]::IsNullOrWhiteSpace($ResolvedOutPath)) {
+    $resolvedDir = Split-Path -Parent $ResolvedOutPath
+    if (-not [string]::IsNullOrWhiteSpace($resolvedDir)) {
+        New-Item -ItemType Directory -Force -Path $resolvedDir | Out-Null
+    }
+    @{
+        E2E_GATEWAY_PORT = $ports.E2E_GATEWAY_PORT
+        E2E_JWKS_PORT    = $ports.E2E_JWKS_PORT
+        E2E_AI_PORT      = $ports.E2E_AI_PORT
+        E2E_GATEWAY_URL  = $resolvedGatewayUrl
+        E2E_JWKS_URL     = $resolvedJwksUrl
+        E2E_AI_URL       = $resolvedAiUrl
+    } | ConvertTo-Json | Set-Content -Path $ResolvedOutPath -Encoding UTF8
+}
+
 $mode = if ($ForCleanup) { "CLEANUP" } else { "RUN" }
-Write-Output ("PREFLIGHT OK [{0}] env={1} ctx={2} project={3} auth={4} pg=127.0.0.1:{5} redis=127.0.0.1:{6} mq=127.0.0.1:{7} jwks=127.0.0.1:{8} gw=http://127.0.0.1:{9}" -f `
-    $mode, $homecareEnv, $dockerCtx, $composeProject, $authMode, $ports.E2E_POSTGRES_PORT, $ports.E2E_REDIS_PORT, $ports.E2E_RABBITMQ_PORT, $ports.E2E_JWKS_PORT, $ports.E2E_GATEWAY_PORT)
+Write-Output ("PREFLIGHT OK [{0}] env={1} ctx={2} project={3} auth={4} pg=127.0.0.1:{5} redis=127.0.0.1:{6} mq=127.0.0.1:{7} jwks={8} gw={9} ai={10}" -f `
+    $mode, $homecareEnv, $dockerCtx, $composeProject, $authMode, $ports.E2E_POSTGRES_PORT, $ports.E2E_REDIS_PORT, $ports.E2E_RABBITMQ_PORT, $resolvedJwksUrl, $resolvedGatewayUrl, $resolvedAiUrl)
 exit 0
