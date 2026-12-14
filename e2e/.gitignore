@@ -1,0 +1,10 @@
+# Ignore local E2E secrets, runtime evidence, and generated artifacts
+.env.e2e
+.env.e2e.local
+reports/*
+!reports/.gitkeep
+*.log
+*.png
+*.sql
+*.tmp
+*token*

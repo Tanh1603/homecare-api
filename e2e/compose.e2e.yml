@@ -1,0 +1,380 @@
+name: homecare-e2e
+
+# Disposable, isolated full-system E2E stack.
+# - Zero hardcoded container_name: safe side-by-side with DEV (homecare-infra / homecare-backend).
+# - Dedicated internal bridge network (never attaches to homecare-shared).
+# - Non-colliding host ports (15432, 16379, 15673, 25672, 18080, 18000).
+# - Commerce P1 feature flags enabled ONLY here; production defaults remain false.
+
+x-java-env: &java-common-env
+  HOMECARE_ENV: ${HOMECARE_ENV:-E2E}
+  DB_USER: ${E2E_POSTGRES_USER:-postgres}
+  DB_PASSWORD: ${E2E_POSTGRES_PASSWORD:-e2e_disposable_pg_password}
+  FLYWAY_ENABLED: "true"
+  JPA_DDL_AUTO: update
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  RABBITMQ_HOST: rabbitmq
+  RABBITMQ_PORT: "5672"
+  RABBITMQ_DEFAULT_USER: ${E2E_RABBITMQ_USER:-homecare_e2e}
+  RABBITMQ_DEFAULT_PASS: ${E2E_RABBITMQ_PASS:-e2e_disposable_mq_password}
+  EUREKA_ENABLED: "false"
+  HOMECARE_SECURITY_ENFORCE_GATEWAY: "true"
+  INTERNAL_GATEWAY_SECRET: ${E2E_INTERNAL_GATEWAY_SECRET:-e2e-internal-gateway-secret}
+  INTERNAL_WORKLOAD_TOKEN: ${E2E_INTERNAL_WORKLOAD_TOKEN:-e2e-internal-workload-token}
+  SUPABASE_URL: ${E2E_SUPABASE_URL:-https://e2e-placeholder.supabase.co}
+  SUPABASE_JWKS_URI: ${E2E_SUPABASE_JWKS_URI:-https://e2e-placeholder.supabase.co/auth/v1/.well-known/jwks.json}
+  SUPABASE_JWT_ISSUER: ${E2E_SUPABASE_JWT_ISSUER:-https://e2e-placeholder.supabase.co/auth/v1}
+  SUPABASE_JWT_AUDIENCE: ${E2E_SUPABASE_JWT_AUDIENCE:-authenticated}
+  HOUSEHOLD_GRPC_ADDRESS: static://household-service:9082
+  PROVIDER_GRPC_ADDRESS: static://provider-service:9083
+  BOOKING_GRPC_ADDRESS: static://booking-service:9084
+  COMMERCE_GRPC_ADDRESS: static://commerce-service:9085
+  MEDIA_GRPC_ADDRESS: static://media-service:9088
+  JAVA_TOOL_OPTIONS: "-XX:+UseSerialGC -Xms96m -Xmx256m -XX:MaxMetaspaceSize=128m"
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: ${E2E_POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${E2E_POSTGRES_PASSWORD:-e2e_disposable_pg_password}
+      POSTGRES_MULTIPLE_DATABASES: household_db,provider_db,booking_db,commerce_db,review_db,notification_db,media_db,ai_agent_db
+    ports:
+      - "${E2E_POSTGRES_PORT:-15432}:5432"
+    volumes:
+      - e2e_postgres_data:/var/lib/postgresql/data
+      - ../docker/postgres/init-multiple-dbs.sh:/docker-entrypoint-initdb.d/init-multiple-dbs.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${E2E_POSTGRES_USER:-postgres}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - e2e
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "${E2E_REDIS_PORT:-16379}:6379"
+    command: redis-server --save "" --appendonly no
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - e2e
+
+  rabbitmq:
+    image: rabbitmq:4.0-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${E2E_RABBITMQ_USER:-homecare_e2e}
+      RABBITMQ_DEFAULT_PASS: ${E2E_RABBITMQ_PASS:-e2e_disposable_mq_password}
+    ports:
+      - "${E2E_RABBITMQ_PORT:-15673}:5672"
+      - "${E2E_RABBITMQ_MGMT_PORT:-25672}:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - e2e
+
+  media-service:
+    profiles: ["full", "core"]
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        SERVICE: media-service
+    environment:
+      <<: *java-common-env
+      DB_URL: jdbc:postgresql://postgres:5432/media_db
+      MEDIA_LOCAL_FALLBACK_ENABLED: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8088/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks:
+      - e2e
+
+  provider-service:
+    profiles: ["full", "core"]
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        SERVICE: provider-service
+    environment:
+      <<: *java-common-env
+      DB_URL: jdbc:postgresql://postgres:5432/provider_db
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      media-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8083/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks:
+      - e2e
+
+  household-service:
+    profiles: ["full", "core"]
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        SERVICE: household-service
+    environment:
+      <<: *java-common-env
+      DB_URL: jdbc:postgresql://postgres:5432/household_db
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      media-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8082/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks:
+      - e2e
+
+  commerce-service:
+    profiles: ["full", "core"]
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        SERVICE: commerce-service
+    environment:
+      <<: *java-common-env
+      DB_URL: jdbc:postgresql://postgres:5432/commerce_db
+      COMMERCE_COD_ENABLED: "true"
+      COMMERCE_MANUAL_REFUND_CLAIM_ENABLED: "true"
+      VNPAY_TMN_CODE: ${E2E_VNPAY_TMN_CODE:-HOMECARE01}
+      VNPAY_HASH_SECRET: ${E2E_VNPAY_HASH_SECRET:-HOMECARE_VNPAY_SANDBOX_SECRET_KEY_2026}
+      VNPAY_PAY_URL: https://sandbox.vnpayment.vn/paymentv2/vpcpay.html
+      VNPAY_RETURN_URL: ${E2E_VNPAY_RETURN_URL:-http://localhost:13000/orders/payment-result}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      provider-service:
+        condition: service_healthy
+      household-service:
+        condition: service_healthy
+      media-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8085/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks:
+      - e2e
+
+  booking-service:
+    profiles: ["full", "core"]
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        SERVICE: booking-service
+    environment:
+      <<: *java-common-env
+      DB_URL: jdbc:postgresql://postgres:5432/booking_db
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      provider-service:
+        condition: service_healthy
+      household-service:
+        condition: service_healthy
+      commerce-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8084/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks:
+      - e2e
+
+  review-service:
+    profiles: ["full"]
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        SERVICE: review-service
+    environment:
+      <<: *java-common-env
+      DB_URL: jdbc:postgresql://postgres:5432/review_db
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      booking-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8086/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks:
+      - e2e
+
+  notification-service:
+    profiles: ["full"]
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        SERVICE: notification-service
+    environment:
+      <<: *java-common-env
+      DB_URL: jdbc:postgresql://postgres:5432/notification_db
+      FCM_CREDENTIALS_JSON: ""
+      FCM_CREDENTIALS_PATH: ""
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8087/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks:
+      - e2e
+
+  gateway:
+    profiles: ["full", "core"]
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        SERVICE: gateway-service
+    environment:
+      <<: *java-common-env
+      HOUSEHOLD_URL: http://household-service:8082
+      PROVIDER_URL: http://provider-service:8083
+      BOOKING_URL: http://booking-service:8084
+      COMMERCE_URL: http://commerce-service:8085
+      REVIEW_URL: http://review-service:8086
+      NOTIFICATION_URL: http://notification-service:8087
+      MEDIA_URL: http://media-service:8088
+      AI_URL: http://ai-api:8000
+      CORS_ALLOWED_ORIGINS: http://localhost:13000,http://127.0.0.1:13000
+    ports:
+      - "${E2E_GATEWAY_PORT:-18080}:8080"
+    depends_on:
+      household-service:
+        condition: service_healthy
+      provider-service:
+        condition: service_healthy
+      booking-service:
+        condition: service_healthy
+      commerce-service:
+        condition: service_healthy
+      media-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks:
+      - e2e
+
+  ai-api:
+    profiles: ["ai", "full"]
+    build:
+      context: ${HOMECARE_AI_AGENT_DIR:-../../homecare-ai-agent}
+      dockerfile: Dockerfile
+    environment:
+      APP_ENV: test
+      AI_DATABASE_URL: postgresql+psycopg://${E2E_POSTGRES_USER:-postgres}:${E2E_POSTGRES_PASSWORD:-e2e_disposable_pg_password}@postgres:5432/ai_agent_db
+      AI_ALLOW_REMOTE_DATABASE: "true"
+      AI_REDIS_URL: redis://redis:6379/0
+      AI_RABBITMQ_URL: amqp://${E2E_RABBITMQ_USER:-homecare_e2e}:${E2E_RABBITMQ_PASS:-e2e_disposable_mq_password}@rabbitmq:5672/
+      AI_GATEWAY_URL: http://gateway:8080
+      AI_GATEWAY_SECRET: ${E2E_INTERNAL_GATEWAY_SECRET:-e2e-internal-gateway-secret}
+      AI_ALLOW_REMOTE_HTTP: "true"
+      AI_JWT_ISSUER: ${E2E_SUPABASE_JWT_ISSUER:-https://e2e-placeholder.supabase.co/auth/v1}
+      AI_JWT_AUDIENCE: ${E2E_SUPABASE_JWT_AUDIENCE:-authenticated}
+      AI_JWKS_URL: ${E2E_SUPABASE_JWKS_URI:-https://e2e-placeholder.supabase.co/auth/v1/.well-known/jwks.json}
+      LLM_PROVIDER: ${E2E_LLM_PROVIDER:-ollama}
+      LLM_BASE_URL: ${E2E_LLM_BASE_URL:-http://host.docker.internal:11434/v1}
+      LLM_ALLOW_REMOTE: "false"
+    ports:
+      - "${E2E_AI_PORT:-18000}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - e2e
+
+  ai-worker:
+    profiles: ["ai", "full"]
+    build:
+      context: ${HOMECARE_AI_AGENT_DIR:-../../homecare-ai-agent}
+      dockerfile: Dockerfile
+    command: ["python", "-m", "homecare_ai.worker"]
+    environment:
+      APP_ENV: test
+      AI_DATABASE_URL: postgresql+psycopg://${E2E_POSTGRES_USER:-postgres}:${E2E_POSTGRES_PASSWORD:-e2e_disposable_pg_password}@postgres:5432/ai_agent_db
+      AI_ALLOW_REMOTE_DATABASE: "true"
+      AI_REDIS_URL: redis://redis:6379/0
+      AI_RABBITMQ_URL: amqp://${E2E_RABBITMQ_USER:-homecare_e2e}:${E2E_RABBITMQ_PASS:-e2e_disposable_mq_password}@rabbitmq:5672/
+      AI_GATEWAY_URL: http://gateway:8080
+      AI_GATEWAY_SECRET: ${E2E_INTERNAL_GATEWAY_SECRET:-e2e-internal-gateway-secret}
+      AI_ALLOW_REMOTE_HTTP: "true"
+      LLM_PROVIDER: ${E2E_LLM_PROVIDER:-ollama}
+      LLM_BASE_URL: ${E2E_LLM_BASE_URL:-http://host.docker.internal:11434/v1}
+      LLM_ALLOW_REMOTE: "false"
+    depends_on:
+      ai-api:
+        condition: service_healthy
+    networks:
+      - e2e
+
+volumes:
+  e2e_postgres_data:
+    driver: local
+
+networks:
+  e2e:
+    driver: bridge
