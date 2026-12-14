@@ -14,6 +14,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import org.springframework.transaction.PlatformTransactionManager;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
@@ -72,6 +73,7 @@ import tools.jackson.databind.ObjectMapper;
 @SpringBootTest
 @ActiveProfiles("test")
 class BookingLifecycleServiceTest {
+    @Autowired PlatformTransactionManager transactionManager;
 
     @BeforeEach
     void configureMarketplaceFixtures() {
@@ -679,7 +681,7 @@ class BookingLifecycleServiceTest {
                 mock(ProviderGrpcClientAdapter.class),
                 new ObjectMapper(),
                 mock(BookingPartsUsageRepository.class),
-                mock(WorkUpdateRepository.class));
+                mock(WorkUpdateRepository.class), transactionManager);
         var event = outboxEventRepository.saveAndFlush(BookingOutboxEventEntity.builder()
                 .id(UUID.randomUUID())
                 .aggregateType("Booking")

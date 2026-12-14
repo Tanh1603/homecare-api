@@ -219,7 +219,7 @@ class BookingPartsRecoveryRegressionTest {
                         """).build();
         when(events.findPendingDueEvents(any())).thenReturn(List.of(event));
         when(usage.existsByClaimOperationId("used")).thenThrow(new IllegalStateException("read timeout")).thenReturn(true);
-        var worker = new BookingOutboxRelayWorker(events, broker, providerGrpcClient, objectMapper, usage, workUpdateRepository);
+        var worker = new BookingOutboxRelayWorker(events, broker, providerGrpcClient, objectMapper, usage, workUpdateRepository, transactionManager);
         worker.relayPendingEvents();
         assertThat(event.getStatus()).isEqualTo("PENDING");
         assertThat(event.getRetryCount()).isEqualTo(1);
@@ -270,7 +270,7 @@ class BookingPartsRecoveryRegressionTest {
         RabbitTemplate rabbitMock = mock(RabbitTemplate.class);
         BookingOutboxRelayWorker worker = new BookingOutboxRelayWorker(
                 outboxEventRepository, rabbitMock, providerGrpcClient, objectMapper,
-                partsUsageRepository, workUpdateRepository);
+                partsUsageRepository, workUpdateRepository, transactionManager);
         worker.relayPendingEvents();
 
         verify(rabbitMock, never()).convertAndSend(anyString(), eq(DomainEventContracts.BOOKING_PARTS_CLAIM_RELEASE_RETRY), anyString(), ArgumentMatchers.any(CorrelationData.class));

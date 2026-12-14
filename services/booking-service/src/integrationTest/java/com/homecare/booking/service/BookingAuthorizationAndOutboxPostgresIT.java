@@ -4,6 +4,13 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+import org.springframework.amqp.rabbit.connection.CorrelationData;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import com.homecare.booking.entity.BookingOutboxEventEntity;
+import com.homecare.booking.repository.BookingPartsUsageRepository;
+import com.homecare.common.event.DomainEventContracts;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -38,9 +45,37 @@ import com.homecare.common.error.DomainException;
 @Testcontainers
 @TestPropertySource(properties = {
         "spring.task.scheduling.enabled=false",
+        "homecare.outbox.relay-interval-ms=3600000",
         "spring.rabbitmq.listener.simple.auto-startup=false"
 })
 class BookingAuthorizationAndOutboxPostgresIT {
+    @MockitoSpyBean BookingPartsUsageRepository usage;
+    @MockitoBean RabbitTemplate broker;
+
+    @Test
+    void postgresAbortDuringClaimLookupMustCommitRetry(@Autowired JdbcTemplate jdbc,
+            @Autowired BookingOutboxRelayWorker relay) {
+        String op = UUID.randomUUID().toString();
+        String type = DomainEventContracts.BOOKING_PARTS_CLAIM_RELEASE_RETRY;
+        var event = outboxRepository.saveAndFlush(BookingOutboxEventEntity.builder()
+                .id(UUID.randomUUID()).aggregateType("Booking").aggregateId(UUID.randomUUID())
+                .eventType(type).routingKey(type).status("PENDING").createdAt(Instant.now())
+                .payloadJson("""
+                        {"data":{"claimOperationId":"%s"}}
+                        """.formatted(op)).build());
+        doAnswer(call -> jdbc.queryForObject("select 1/0", Boolean.class))
+                .when(usage).existsByClaimOperationId(op);
+        relay.relayPendingEvents();
+        verify(usage).existsByClaimOperationId(op);
+        var stored = outboxRepository.findById(event.getId()).orElseThrow();
+        assertThat(stored.getStatus()).isEqualTo("PENDING");
+        assertThat(stored.getPublishedAt()).isNull();
+        assertThat(stored.getRetryCount()).isOne();
+        assertThat(stored.getNextAttemptAt()).isNotNull();
+        verify(broker, never()).convertAndSend(anyString(), eq(type), anyString(),
+                any(CorrelationData.class));
+    }
+
 
     @Container
     @ServiceConnection
