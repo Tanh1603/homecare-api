@@ -15,6 +15,7 @@ build/
 !**/.env.example
 !**/.env.docker.example
 !**/.env.local.example
+!**/.env.e2e.example
 
 ### STS ###
 .apt_generated

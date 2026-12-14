@@ -3,14 +3,14 @@ name: homecare-e2e
 # Disposable, isolated full-system E2E stack.
 # - Zero hardcoded container_name: safe side-by-side with DEV (homecare-infra / homecare-backend).
 # - Dedicated internal bridge network (never attaches to homecare-shared).
-# - Non-colliding host ports (15432, 16379, 15673, 25672, 18080, 18000).
-# - Commerce P1 feature flags enabled ONLY here; production defaults remain false.
+# - All host ports bound strictly to 127.0.0.1 (loopback) on non-colliding ports.
+# - Commerce P1 feature flags controlled via env (enabled in E2E; production defaults remain false).
 
 x-java-env: &java-common-env
   HOMECARE_ENV: ${HOMECARE_ENV:-E2E}
   DB_USER: ${E2E_POSTGRES_USER:-postgres}
   DB_PASSWORD: ${E2E_POSTGRES_PASSWORD:-e2e_disposable_pg_password}
-  FLYWAY_ENABLED: "true"
+  FLYWAY_ENABLED: "false"
   JPA_DDL_AUTO: update
   REDIS_HOST: redis
   REDIS_PORT: "6379"
@@ -22,16 +22,18 @@ x-java-env: &java-common-env
   HOMECARE_SECURITY_ENFORCE_GATEWAY: "true"
   INTERNAL_GATEWAY_SECRET: ${E2E_INTERNAL_GATEWAY_SECRET:-e2e-internal-gateway-secret}
   INTERNAL_WORKLOAD_TOKEN: ${E2E_INTERNAL_WORKLOAD_TOKEN:-e2e-internal-workload-token}
-  SUPABASE_URL: ${E2E_SUPABASE_URL:-https://e2e-placeholder.supabase.co}
-  SUPABASE_JWKS_URI: ${E2E_SUPABASE_JWKS_URI:-https://e2e-placeholder.supabase.co/auth/v1/.well-known/jwks.json}
-  SUPABASE_JWT_ISSUER: ${E2E_SUPABASE_JWT_ISSUER:-https://e2e-placeholder.supabase.co/auth/v1}
+  SUPABASE_URL: ${E2E_SUPABASE_URL:-http://e2e-jwks:8090}
+  SUPABASE_JWKS_URI: ${E2E_SUPABASE_JWKS_URI:-http://e2e-jwks:8090/auth/v1/.well-known/jwks.json}
+  SUPABASE_JWT_ISSUER: ${E2E_SUPABASE_JWT_ISSUER:-http://e2e-jwks:8090/auth/v1}
   SUPABASE_JWT_AUDIENCE: ${E2E_SUPABASE_JWT_AUDIENCE:-authenticated}
+  OUTBOX_RELAY_INTERVAL_MS: "1000"
+  ORGANIZATION_OUTBOX_POLL_MS: "1000"
   HOUSEHOLD_GRPC_ADDRESS: static://household-service:9082
   PROVIDER_GRPC_ADDRESS: static://provider-service:9083
   BOOKING_GRPC_ADDRESS: static://booking-service:9084
   COMMERCE_GRPC_ADDRESS: static://commerce-service:9085
   MEDIA_GRPC_ADDRESS: static://media-service:9088
-  JAVA_TOOL_OPTIONS: "-XX:+UseSerialGC -Xms96m -Xmx256m -XX:MaxMetaspaceSize=128m"
+  JAVA_TOOL_OPTIONS: "-XX:+UseSerialGC -Xms128m -Xmx384m -XX:MaxMetaspaceSize=256m"
 
 services:
   postgres:
@@ -40,9 +42,9 @@ services:
       POSTGRES_DB: postgres
       POSTGRES_USER: ${E2E_POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${E2E_POSTGRES_PASSWORD:-e2e_disposable_pg_password}
-      POSTGRES_MULTIPLE_DATABASES: household_db,provider_db,booking_db,commerce_db,review_db,notification_db,media_db,ai_agent_db
+      POSTGRES_MULTIPLE_DATABASES: household_db,provider_db,booking_db,commerce_db,review_db,notification_db,media_db,ai_agent_db,ai_test
     ports:
-      - "${E2E_POSTGRES_PORT:-15432}:5432"
+      - "127.0.0.1:${E2E_POSTGRES_PORT:-15432}:5432"
     volumes:
       - e2e_postgres_data:/var/lib/postgresql/data
       - ../docker/postgres/init-multiple-dbs.sh:/docker-entrypoint-initdb.d/init-multiple-dbs.sh:ro
@@ -57,7 +59,7 @@ services:
   redis:
     image: redis:7-alpine
     ports:
-      - "${E2E_REDIS_PORT:-16379}:6379"
+      - "127.0.0.1:${E2E_REDIS_PORT:-16379}:6379"
     command: redis-server --save "" --appendonly no
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -73,12 +75,31 @@ services:
       RABBITMQ_DEFAULT_USER: ${E2E_RABBITMQ_USER:-homecare_e2e}
       RABBITMQ_DEFAULT_PASS: ${E2E_RABBITMQ_PASS:-e2e_disposable_mq_password}
     ports:
-      - "${E2E_RABBITMQ_PORT:-15673}:5672"
-      - "${E2E_RABBITMQ_MGMT_PORT:-25672}:15672"
+      - "127.0.0.1:${E2E_RABBITMQ_PORT:-15673}:5672"
+      - "127.0.0.1:${E2E_RABBITMQ_MGMT_PORT:-25672}:15672"
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 5s
       timeout: 5s
+      retries: 10
+    networks:
+      - e2e
+
+  e2e-jwks:
+    image: python:3.12-slim-bookworm
+    command: ["python", "/app/e2e_jwks_server.py"]
+    environment:
+      PORT: "8090"
+      E2E_JWT_ISSUER: ${E2E_SUPABASE_JWT_ISSUER:-http://e2e-jwks:8090/auth/v1}
+      E2E_JWT_AUDIENCE: ${E2E_SUPABASE_JWT_AUDIENCE:-authenticated}
+    volumes:
+      - ./scripts/e2e_jwks_server.py:/app/e2e_jwks_server.py:ro
+    ports:
+      - "127.0.0.1:${E2E_JWKS_PORT:-18090}:8090"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
       retries: 10
     networks:
       - e2e
@@ -99,11 +120,13 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      e2e-jwks:
+        condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8088/actuator/health || exit 1"]
       interval: 10s
       timeout: 5s
-      retries: 12
+      retries: 18
     networks:
       - e2e
 
@@ -122,13 +145,15 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      e2e-jwks:
+        condition: service_healthy
       media-service:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8083/actuator/health || exit 1"]
       interval: 10s
       timeout: 5s
-      retries: 12
+      retries: 18
     networks:
       - e2e
 
@@ -147,13 +172,15 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      e2e-jwks:
+        condition: service_healthy
       media-service:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8082/actuator/health || exit 1"]
       interval: 10s
       timeout: 5s
-      retries: 12
+      retries: 18
     networks:
       - e2e
 
@@ -167,12 +194,12 @@ services:
     environment:
       <<: *java-common-env
       DB_URL: jdbc:postgresql://postgres:5432/commerce_db
-      COMMERCE_COD_ENABLED: "true"
-      COMMERCE_MANUAL_REFUND_CLAIM_ENABLED: "true"
+      COMMERCE_COD_ENABLED: ${COMMERCE_COD_ENABLED:-true}
+      COMMERCE_MANUAL_REFUND_CLAIM_ENABLED: ${COMMERCE_MANUAL_REFUND_CLAIM_ENABLED:-true}
       VNPAY_TMN_CODE: ${E2E_VNPAY_TMN_CODE:-HOMECARE01}
       VNPAY_HASH_SECRET: ${E2E_VNPAY_HASH_SECRET:-HOMECARE_VNPAY_SANDBOX_SECRET_KEY_2026}
-      VNPAY_PAY_URL: https://sandbox.vnpayment.vn/paymentv2/vpcpay.html
-      VNPAY_RETURN_URL: ${E2E_VNPAY_RETURN_URL:-http://localhost:13000/orders/payment-result}
+      VNPAY_PAY_URL: ${E2E_VNPAY_PAY_URL:-https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
+      VNPAY_RETURN_URL: ${E2E_VNPAY_RETURN_URL:-http://127.0.0.1:13000/orders/payment-result}
     depends_on:
       postgres:
         condition: service_healthy
@@ -188,7 +215,7 @@ services:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8085/actuator/health || exit 1"]
       interval: 10s
       timeout: 5s
-      retries: 12
+      retries: 18
     networks:
       - e2e
 
@@ -217,7 +244,7 @@ services:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8084/actuator/health || exit 1"]
       interval: 10s
       timeout: 5s
-      retries: 12
+      retries: 18
     networks:
       - e2e
 
@@ -242,7 +269,7 @@ services:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8086/actuator/health || exit 1"]
       interval: 10s
       timeout: 5s
-      retries: 12
+      retries: 18
     networks:
       - e2e
 
@@ -263,11 +290,13 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      e2e-jwks:
+        condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8087/actuator/health || exit 1"]
       interval: 10s
       timeout: 5s
-      retries: 12
+      retries: 18
     networks:
       - e2e
 
@@ -288,10 +317,12 @@ services:
       NOTIFICATION_URL: http://notification-service:8087
       MEDIA_URL: http://media-service:8088
       AI_URL: http://ai-api:8000
-      CORS_ALLOWED_ORIGINS: http://localhost:13000,http://127.0.0.1:13000
+      CORS_ALLOWED_ORIGINS: http://127.0.0.1:13000,http://localhost:13000
     ports:
-      - "${E2E_GATEWAY_PORT:-18080}:8080"
+      - "127.0.0.1:${E2E_GATEWAY_PORT:-18080}:8080"
     depends_on:
+      e2e-jwks:
+        condition: service_healthy
       household-service:
         condition: service_healthy
       provider-service:
@@ -303,18 +334,22 @@ services:
       media-service:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/actuator/health || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/api/v1/service-categories > /dev/null || exit 1"]
       interval: 10s
       timeout: 5s
-      retries: 12
+      retries: 18
     networks:
       - e2e
 
   ai-api:
     profiles: ["ai", "full"]
     build:
-      context: ${HOMECARE_AI_AGENT_DIR:-../../homecare-ai-agent}
+      context: ${E2E_AI_BUILD_CONTEXT:-../../homecare-ai-agent}
       dockerfile: Dockerfile
+    command:
+      - sh
+      - -c
+      - "python -c 'import os; from sqlalchemy import create_engine; from homecare_ai.conversation.repository import Base; e = create_engine(os.environ[\"AI_DATABASE_URL\"]); Base.metadata.create_all(e); e.dispose()' && exec uvicorn homecare_ai.main:app --host 0.0.0.0 --port 8000"
     environment:
       APP_ENV: test
       AI_DATABASE_URL: postgresql+psycopg://${E2E_POSTGRES_USER:-postgres}:${E2E_POSTGRES_PASSWORD:-e2e_disposable_pg_password}@postgres:5432/ai_agent_db
@@ -324,14 +359,17 @@ services:
       AI_GATEWAY_URL: http://gateway:8080
       AI_GATEWAY_SECRET: ${E2E_INTERNAL_GATEWAY_SECRET:-e2e-internal-gateway-secret}
       AI_ALLOW_REMOTE_HTTP: "true"
-      AI_JWT_ISSUER: ${E2E_SUPABASE_JWT_ISSUER:-https://e2e-placeholder.supabase.co/auth/v1}
+      AI_JWT_ISSUER: ${E2E_SUPABASE_JWT_ISSUER:-http://e2e-jwks:8090/auth/v1}
       AI_JWT_AUDIENCE: ${E2E_SUPABASE_JWT_AUDIENCE:-authenticated}
-      AI_JWKS_URL: ${E2E_SUPABASE_JWKS_URI:-https://e2e-placeholder.supabase.co/auth/v1/.well-known/jwks.json}
+      AI_JWKS_URL: ${E2E_SUPABASE_JWKS_URI:-http://e2e-jwks:8090/auth/v1/.well-known/jwks.json}
       LLM_PROVIDER: ${E2E_LLM_PROVIDER:-ollama}
+      LLM_MODEL: ${E2E_LLM_MODEL:-qwen3.5:9b}
       LLM_BASE_URL: ${E2E_LLM_BASE_URL:-http://host.docker.internal:11434/v1}
-      LLM_ALLOW_REMOTE: "false"
+      LLM_ALLOW_REMOTE: "true"
     ports:
-      - "${E2E_AI_PORT:-18000}:8000"
+      - "127.0.0.1:${E2E_AI_PORT:-18000}:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       postgres:
         condition: service_healthy
@@ -339,18 +377,20 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      e2e-jwks:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=3)"]
       interval: 10s
       timeout: 5s
-      retries: 10
+      retries: 12
     networks:
       - e2e
 
   ai-worker:
     profiles: ["ai", "full"]
     build:
-      context: ${HOMECARE_AI_AGENT_DIR:-../../homecare-ai-agent}
+      context: ${E2E_AI_BUILD_CONTEXT:-../../homecare-ai-agent}
       dockerfile: Dockerfile
     command: ["python", "-m", "homecare_ai.worker"]
     environment:
@@ -363,8 +403,11 @@ services:
       AI_GATEWAY_SECRET: ${E2E_INTERNAL_GATEWAY_SECRET:-e2e-internal-gateway-secret}
       AI_ALLOW_REMOTE_HTTP: "true"
       LLM_PROVIDER: ${E2E_LLM_PROVIDER:-ollama}
+      LLM_MODEL: ${E2E_LLM_MODEL:-qwen3.5:9b}
       LLM_BASE_URL: ${E2E_LLM_BASE_URL:-http://host.docker.internal:11434/v1}
-      LLM_ALLOW_REMOTE: "false"
+      LLM_ALLOW_REMOTE: "true"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       ai-api:
         condition: service_healthy

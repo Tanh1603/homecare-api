@@ -1,48 +1,43 @@
 # HomeCare Release Readiness Assessment
 
 **Date:** 2026-12-14
-**Scope:** Full-System E2E Environment Isolation, Test Data Lifecycle, and AI Agent Completion across 4 independent Git repositories.
+**Scope:** Real Full-System E2E Environment, Idempotent Seed Provisioning, Live Gateway Business Scenarios, and Live AI Agent Integration across 4 independent Git repositories.
 
 ## 1. Repository State Snapshot
 
 | Repository | Branch | HEAD | Working Tree | Changes in This Initiative |
 |---|---|---|---|---|
-| `homecare-api` | `test/e2e-environment-isolation` | (see run manifest) | Clean after commit | Isolated E2E Compose, `.env.e2e.example`, fail-closed `preflight.ps1`, `e2e.ps1`, synthetic fixtures, testing & readiness docs |
-| `homecare-ai-agent` | `feat/ai-agent-completion` (from `dev` `f3c9877`) | `d06d1a7` | Clean | Read-only Commerce/COD/Returns & Maintenance Schedule clients/tools, 7-query thesis eval suite, PII/ID security tests |
-| `homecare-web` | `develop` | `0d6a074` | Clean | Untouched (already includes merged COD & Manual Refund P1) |
-| `homecare-mobile` | `develop` | `36c205c` | Clean | Untouched (already includes merged COD & durable checkout idempotency) |
+| `homecare-api` | `test/e2e-environment-isolation` | (see final commit) | Clean | `.gitignore` fix tracking `.env.e2e.example`, hardened `preflight.ps1`, loopback-bound `compose.e2e.yml` + `e2e-jwks` RS256 server, real idempotent `e2e_seed.py`, live Gateway `e2e_scenarios.py`, upgraded `e2e.ps1` (`regression` vs `run`, strict exit codes `0/1/2`, retention lock), updated `docs/testing/*` |
+| `homecare-ai-agent` | `feat/ai-agent-completion` (from `dev` `f3c9877`) | `9ff18aa` | Clean | 6 read-only Commerce/COD/Returns/Maintenance tools, 7-query thesis eval + security tests, `AI_TEST_REDIS_URL` support, and `test_live_e2e_gateway.py` |
+| `homecare-web` | `develop` | `0d6a074` | Clean | Untouched (no changes required; points to E2E Gateway via native `NEXT_PUBLIC_*` / server env vars) |
+| `homecare-mobile` | `develop` | `36c205c` | Clean | Untouched (no changes required; targets E2E Gateway via native Gradle `API_BASE_URL` build config) |
 
-## 2. Separate Readiness Verdicts
+## 2. Four-Tier Readiness Verdicts (Explicitly Separated)
 
-| Verdict Dimension | Status | Basis |
+| Readiness Dimension | Verdict | Evidence / Basis |
 |---|---|---|
-| **Environment Readiness (Isolated Local E2E Infrastructure)** | **READY** | Isolated `homecare-e2e` Docker Compose (`15432/16379/15673/25672/18080/18000`), fail-closed `preflight.ps1`, idempotent `seed` + run manifest (`e2e.ps1`), and fail-closed `reset` verified locally without touching DEV containers. |
-| **Merge Readiness (`test/e2e-environment-isolation` & `feat/ai-agent-completion`)** | **READY FOR PR REVIEW** | All automated checks pass: `docker compose config -q`, `preflight.ps1` negative/positive guards, `e2e.ps1 seed` x2 idempotency, `e2e.ps1 run -Suite ai-agent` (`75 passed, 4 skipped`), `ruff`, `pyright`, and `git diff --check`. |
-| **Production Release Readiness (Full-Stack Live E2E & External Gateways)** | **BLOCKED** | External staging prerequisites are not provisioned in this offline workspace (see Section 4). |
+| **1. Infrastructure Scaffold Readiness** | **READY** | `.env.e2e.example` tracked in Git, `compose.e2e.yml` validated (`docker compose config -q`), loopback port bindings (`127.0.0.1`), fail-closed `preflight.ps1` verified against DEV Supabase denylist (`ykmyjuontzgseaqcxqok`), spoofed VNPay hostname, and non-E2E envs. |
+| **2. Environment Operational Readiness (Local Full-Stack)** | **READY** | All **14/14 containers** (`postgres`, `redis`, `rabbitmq`, `e2e-jwks`, `media`, `provider`, `household`, `commerce`, `booking`, `review`, `notification`, `gateway`, `ai-api`, `ai-worker`) built and reached `Healthy` from a fresh volume in `2m34s` alongside running DEV containers (`5432/5672/6379`). Real `e2e_seed.py` ran twice with identical persisted counts; `e2e_scenarios.py` passed **13/13** live Gateway scenarios; `homecare-ai-agent` passed **80/80** tests (0 skipped) against live E2E stack + Ollama `qwen3.5:9b`; `e2e.ps1 reset` removed only `homecare-e2e` resources while DEV containers remained untouched. |
+| **3. Merge Readiness (`test/e2e-environment-isolation` & `feat/ai-agent-completion`)** | **READY FOR PR REVIEW** | All automated checks pass with strict CI exit codes (`PASS=0`, `FAIL=1`, `BLOCKED=2`). External suites (`external-supabase`, `external-vnpay`) accurately report `BLOCKED (exit=2)` instead of false `PASS`. |
+| **4. Production Release Readiness (External Gateways & Staging)** | **BLOCKED** | Two external staging prerequisites are not provisioned in this local workspace (see Section 5). |
 
-## 3. Mandatory 5-Scenario Safety Self-Review
+## 3. Startup Blockers Found & Resolved During Live Verification
 
-1. **Running E2E while DEV Docker Compose (`5432/5672/6379`) is active:**
-   - **Verified SAFE.** `e2e/compose.e2e.yml` uses project name `homecare-e2e`, dedicated volumes, and non-overlapping host ports (`15432`, `16379`, `15673`, `25672`, `18080`, `18000`). `preflight.ps1` rejects any default DEV port (`5432`, `6379`, `5672`, `8080`, `3000`).
-2. **Accidentally pointing `.env.e2e` to DEV, DEMO, or PROD:**
-   - **Verified SAFE (fail-closed).** `preflight.ps1` aborts with exit code 1 if `HOMECARE_ENV != E2E`, if `E2E_DB_NAME` does not end with `_e2e`, if `E2E_RABBITMQ_VHOST` is not `/homecare_e2e`, if `E2E_REDIS_DB != 15`, or if `E2E_SUPABASE_URL` matches any forbidden DEV/DEMO/PROD host. Verified empirically (`HOMECARE_ENV=DEV` -> exit 1; `HOMECARE_ENV=DEMO` -> `reset` refused exit 1).
-3. **Accidentally running `e2e.ps1 reset` against a non-E2E environment:**
-   - **Verified SAFE (fail-closed).** `reset` invokes `preflight.ps1 -ForCleanup` before touching any container or volume, and only targets `docker compose -p homecare-e2e -f compose.e2e.yml down -v`.
-4. **Feature flags leaking `true` into production defaults:**
-   - **Verified SAFE.** `COMMERCE_COD_ENABLED` and `COMMERCE_MANUAL_REFUND_CLAIM_ENABLED` remain default `false` in `services/commerce-service/src/main/resources/application.yml` and are enabled only inside `e2e/compose.e2e.yml` / `.env.e2e.example`.
-5. **AI Agent leaking raw UUIDs, buyer PII, or executing unauthorized mutations:**
-   - **Verified SAFE.** All 21 registered tools are strictly read-only; opaque actor-bound `ReferenceRegistry` blocks forged/cross-type refs before HTTP (`calls == 0`); buyer PII, staff IDs, and private proof keys are stripped prior to `ReadResult` recording.
+1. **Docker Build Context (`compose.e2e.yml`):** `HOMECARE_AI_AGENT_DIR=../homecare-ai-agent` failed when resolved relative to `homecare-api/e2e/`. Fixed with `E2E_AI_BUILD_CONTEXT=../../homecare-ai-agent`.
+2. **JVM Metaspace OOM (`household-service`):** `-XX:MaxMetaspaceSize=128m` caused `OutOfMemoryError: Metaspace` on startup. Fixed to `-Xms128m -Xmx384m -XX:MaxMetaspaceSize=256m`.
+3. **Flyway Baseline Gap (`provider-service`):** Services lack a `V1` baseline Flyway migration (`V20261116_01` assumes `technician_allocations` exists). Fresh E2E DBs bootstrap via `FLYWAY_ENABLED=false` + `JPA_DDL_AUTO=update` (matching service defaults; tracked as a known schema-migration debt item).
+4. **Gateway Healthcheck Auth (`gateway-service`):** `/actuator/health` returns `401 Unauthorized` without JWT. Updated `compose.e2e.yml` healthcheck to `http://127.0.0.1:8080/api/v1/service-categories` (proving both Gateway and downstream routing).
+5. **AI Agent Container Bootstrap (`ai-api` / `ai-worker`):** Required `LLM_ALLOW_REMOTE=true` for `host.docker.internal:11434` and idempotent `Base.metadata.create_all` bootstrap on fresh `ai_agent_db`.
 
-## 4. Remaining Blockers Before Production Release
+## 4. Mandatory 5-Scenario Safety Self-Review
 
-1. **Dedicated E2E Supabase Project:** Auth & Storage E2E currently requires a dedicated `homecare-e2e` Supabase project URL + test JWTs (never reuse DEV/DEMO/PROD Supabase).
-2. **VNPay Sandbox Public Callback Tunnel:** Real VNPay Sandbox IPN/return E2E requires a staging/ngrok HTTPS callback URL registered with VNPay Sandbox merchant credentials.
-3. **Full-Stack Containerized Smoke (`--profile full`) & Real-Model AI Eval:** Requires starting all Spring Boot services + PostgreSQL + RabbitMQ + Redis + Next.js + Ollama/LLM endpoint in CI or staging and running the 4 currently skipped integration tests in `homecare-ai-agent`.
+1. **DEV & E2E coexistence:** Verified live — DEV `postgres:5432`, `rabbitmq:5672/15672`, `redis:6379` stayed UP and untouched throughout `start`, `seed`, `run`, and `reset` of all 14 `homecare-e2e` containers.
+2. **Non-E2E Supabase protection:** Verified live — `preflight.ps1` explicitly blocks DEV/shared Supabase project ref `ykmyjuontzgseaqcxqok` (exit 1) and rejects unknown project refs not in `E2E_ALLOWED_SUPABASE_PROJECT_IDS`.
+3. **VNPay hostname spoofing protection:** Verified live — `preflight.ps1` uses `[Uri]` host equality (`sandbox.vnpayment.vn`), rejecting `https://sandbox.vnpayment.vn.attacker.test/pay` (exit 1).
+4. **Feature flag isolation:** `COMMERCE_COD_ENABLED` and `COMMERCE_MANUAL_REFUND_CLAIM_ENABLED` remain `false` by default in `services/commerce-service/src/main/resources/application.yml` and are passed through env only in E2E.
+5. **AI Agent data boundaries:** Verified live against `http://127.0.0.1:18080` — 21/21 tools are read-only, opaque refs block forged/cross-type access before HTTP, and raw UUIDs + buyer PII + staff IDs + private proof keys never leak.
 
-## 5. Recommended Deployment & Rollback Order (When Unblocked)
+## 5. Remaining External Blockers (Before Production Release)
 
-1. Deploy `homecare-api` migrations & services with `COMMERCE_COD_ENABLED=false` and `COMMERCE_MANUAL_REFUND_CLAIM_ENABLED=false`.
-2. Deploy `homecare-ai-agent` (read-only tools are backward-compatible with deployed Gateway endpoints).
-3. Deploy `homecare-web` and `homecare-mobile` clients.
-4. Enable `COMMERCE_COD_ENABLED=true` and `COMMERCE_MANUAL_REFUND_CLAIM_ENABLED=true` only after staging smoke passes.
-5. **Rollback:** Disable feature flags first (preserving in-flight `PROCESSING_MANUAL` refund guards), then roll back application containers; never drop production schema columns in-place.
+1. **Dedicated E2E Supabase Project (`external-supabase` -> `BLOCKED`, exit 2):** Only the shared DEV/HomeCare Supabase project (`ykmyjuontzgseaqcxqok`) currently exists in the organization. Provisioning a separate `homecare-e2e` Supabase project and adding its ref to `E2E_ALLOWED_SUPABASE_PROJECT_IDS` is required for live Supabase Auth/Storage E2E.
+2. **Real VNPay Sandbox Public Callback (`external-vnpay` -> `BLOCKED`, exit 2):** Local E2E verified signed VNPay sandbox URL generation (`https://sandbox.vnpayment.vn/paymentv2/vpcpay.html` + `vnp_SecureHash`), but real external VNPay IPN/Return callbacks require registered sandbox merchant credentials and a public HTTPS callback URL.

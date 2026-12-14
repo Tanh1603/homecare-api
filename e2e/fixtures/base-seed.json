@@ -7,12 +7,12 @@
     { "key": "customerA", "role": "CUSTOMER", "email": "e2e-customer-a@homecare.test" },
     { "key": "customerB", "role": "CUSTOMER", "email": "e2e-customer-b@homecare.test" },
     { "key": "ownerA", "role": "ORGANIZATION", "orgKey": "orgA", "orgRole": "ORG_OWNER", "email": "e2e-owner-a@homecare.test" },
-    { "key": "ownerA2", "role": "ORGANIZATION", "orgKey": "orgA", "orgRole": "ORG_OWNER", "email": "e2e-owner-a2@homecare.test" },
+    { "key": "ownerA2", "role": "ORGANIZATION", "orgKey": "orgA", "orgRole": "ORG_ADMIN", "email": "e2e-owner-a2@homecare.test" },
     { "key": "staffA", "role": "ORGANIZATION", "orgKey": "orgA", "orgRole": "ORG_STAFF", "email": "e2e-staff-a@homecare.test" },
-    { "key": "techA1", "role": "TECHNICIAN", "orgKey": "orgA", "skills": ["AC_REPAIR_INSTALL", "ELECTRICAL"], "email": "e2e-tech-a1@homecare.test" },
-    { "key": "techA2", "role": "TECHNICIAN", "orgKey": "orgA", "skills": ["ELECTRICAL"], "email": "e2e-tech-a2@homecare.test" },
+    { "key": "techA1", "role": "TECHNICIAN", "orgKey": "orgA", "skills": ["AC_CLEANING_MAINTENANCE", "AC_REPAIR_INSTALL", "ELECTRICAL_REPAIR"], "email": "e2e-tech-a1@homecare.test" },
+    { "key": "techA2", "role": "TECHNICIAN", "orgKey": "orgA", "skills": ["ELECTRICAL_REPAIR"], "email": "e2e-tech-a2@homecare.test" },
     { "key": "ownerB", "role": "ORGANIZATION", "orgKey": "orgB", "orgRole": "ORG_OWNER", "email": "e2e-owner-b@homecare.test" },
-    { "key": "techB1", "role": "TECHNICIAN", "orgKey": "orgB", "skills": ["WASHER_REPAIR"], "email": "e2e-tech-b1@homecare.test" },
+    { "key": "techB1", "role": "TECHNICIAN", "orgKey": "orgB", "skills": ["APPLIANCE_REPAIR"], "email": "e2e-tech-b1@homecare.test" },
     { "key": "suspendedUser", "role": "CUSTOMER", "status": "SUSPENDED", "email": "e2e-suspended@homecare.test" }
   ],
   "organizations": [
