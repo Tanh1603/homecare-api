@@ -290,17 +290,36 @@ class CodReturnAndManualRefundTest {
         // 4. Takeover without statementChecked=true -> rejected
         assertThatThrownBy(() -> service.takeoverManualRefund(
                 ownerB, order.id(), req.id(),
-                new TakeoverManualRefundRequest(false, "Did not check"),
+                new TakeoverManualRefundRequest(false, "Did not check", 1L),
                 EtagSupport.format(claimed.version())))
                 .isInstanceOf(DomainException.class);
 
-        // 5. Owner B takes over with statementChecked=true -> claimVersion = 2
+        // 4b. Takeover with stale expectedClaimVersion (even without If-Match) -> rejected with CONFLICT
+        assertThatThrownBy(() -> service.takeoverManualRefund(
+                ownerB, order.id(), req.id(),
+                new TakeoverManualRefundRequest(true, "Stale version", 0L),
+                null))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("CONFLICT");
+
+        // 5. Owner B takes over with statementChecked=true & expectedClaimVersion=1 -> claimVersion = 2
         OrderReturnResponse takenOver = service.takeoverManualRefund(
                 ownerB, order.id(), req.id(),
-                new TakeoverManualRefundRequest(true, "Checked bank statement: no transfer sent"),
+                new TakeoverManualRefundRequest(true, "Checked bank statement: no transfer sent", 1L),
                 EtagSupport.format(claimed.version()));
         assertThat(takenOver.claimedByProfileId()).isEqualTo("owner-B");
         assertThat(takenOver.claimVersion()).isEqualTo(2L);
+        assertThat(takenOver.refundAmount()).isEqualTo(order.totalAmount());
+
+        // 5b. Owner A delayed takeover with stale expectedClaimVersion=1 (no If-Match) -> rejected!
+        assertThatThrownBy(() -> service.takeoverManualRefund(
+                ownerA, order.id(), req.id(),
+                new TakeoverManualRefundRequest(true, "Delayed stale takeover", 1L),
+                null))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("CONFLICT");
 
         // 6. P1.4: Even if manualRefundClaimEnabled is turned OFF now, PROCESSING_MANUAL STILL enforces ownership, claimVersion & proof!
         appProperties.getCommerce().setManualRefundClaimEnabled(false);

@@ -2182,9 +2182,10 @@ public class CommerceDomainService {
             TakeoverManualRefundRequest request,
             String ifMatch) {
         if (request == null || !Boolean.TRUE.equals(request.statementChecked())
-                || request.note() == null || request.note().isBlank()) {
+                || request.note() == null || request.note().isBlank()
+                || request.expectedClaimVersion() == null) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
-                    "Takeover requires statementChecked=true and a non-blank verification note.");
+                    "Takeover requires statementChecked=true, a non-blank verification note, and expectedClaimVersion.");
         }
         OrderEntity order = orderRepository.lockById(orderId)
                 .orElseThrow(() -> new DomainException(CommerceErrorCode.ORDER_NOT_FOUND));
@@ -2207,6 +2208,10 @@ public class CommerceDomainService {
         if (!"PROCESSING_MANUAL".equals(refundOp.getStatus())) {
             throw new DomainException(CommonErrorCode.CONFLICT,
                     "Takeover is only allowed when refund is in PROCESSING_MANUAL status.");
+        }
+        if (request.expectedClaimVersion().longValue() != refundOp.getClaimVersion()) {
+            throw new DomainException(CommonErrorCode.CONFLICT,
+                    "Stale expectedClaimVersion; another operator already claimed or took over this refund.");
         }
         Instant now = Instant.now();
         String previousClaimant = refundOp.getClaimedByProfileId();
@@ -2742,6 +2747,13 @@ public class CommerceDomainService {
 
     private OrderReturnResponse toOrderReturnResponse(OrderReturnRequestEntity r) {
         RefundOperationEntity op = refundOperationRepository.findByReturnRequestId(r.getId()).orElse(null);
+        Long refundAmount = op != null ? op.getAmount() : null;
+        if (refundAmount == null) {
+            OrderLineEntity line = orderLineRepository.findById(r.getOrderLineId()).orElse(null);
+            if (line != null) {
+                refundAmount = Math.multiplyExact(line.getUnitPrice(), (long) r.getQuantity());
+            }
+        }
         return OrderReturnResponse.builder()
                 .id(r.getId())
                 .orderId(r.getOrderId())
@@ -2763,6 +2775,7 @@ public class CommerceDomainService {
                 .receivedAt(r.getReceivedAt())
                 .receivedCondition(r.getReceivedCondition())
                 .inspectionNote(r.getInspectionNote())
+                .refundAmount(refundAmount)
                 .refundReference(op != null ? op.getRefundReference() : null)
                 .refundStatus(op != null ? op.getStatus() : null)
                 .refundMethod(op != null ? op.getRefundMethod() : null)
