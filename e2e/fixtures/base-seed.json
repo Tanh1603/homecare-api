@@ -1,0 +1,66 @@
+{
+  "schemaVersion": "1.0.0",
+  "dataset": "E2E_BASE_SEED",
+  "syntheticOnly": true,
+  "identities": [
+    { "key": "admin", "role": "ADMIN", "email": "e2e-admin@homecare.test" },
+    { "key": "customerA", "role": "CUSTOMER", "email": "e2e-customer-a@homecare.test" },
+    { "key": "customerB", "role": "CUSTOMER", "email": "e2e-customer-b@homecare.test" },
+    { "key": "ownerA", "role": "ORGANIZATION", "orgKey": "orgA", "orgRole": "ORG_OWNER", "email": "e2e-owner-a@homecare.test" },
+    { "key": "ownerA2", "role": "ORGANIZATION", "orgKey": "orgA", "orgRole": "ORG_OWNER", "email": "e2e-owner-a2@homecare.test" },
+    { "key": "staffA", "role": "ORGANIZATION", "orgKey": "orgA", "orgRole": "ORG_STAFF", "email": "e2e-staff-a@homecare.test" },
+    { "key": "techA1", "role": "TECHNICIAN", "orgKey": "orgA", "skills": ["AC_REPAIR_INSTALL", "ELECTRICAL"], "email": "e2e-tech-a1@homecare.test" },
+    { "key": "techA2", "role": "TECHNICIAN", "orgKey": "orgA", "skills": ["ELECTRICAL"], "email": "e2e-tech-a2@homecare.test" },
+    { "key": "ownerB", "role": "ORGANIZATION", "orgKey": "orgB", "orgRole": "ORG_OWNER", "email": "e2e-owner-b@homecare.test" },
+    { "key": "techB1", "role": "TECHNICIAN", "orgKey": "orgB", "skills": ["WASHER_REPAIR"], "email": "e2e-tech-b1@homecare.test" },
+    { "key": "suspendedUser", "role": "CUSTOMER", "status": "SUSPENDED", "email": "e2e-suspended@homecare.test" }
+  ],
+  "organizations": [
+    { "key": "orgA", "name": "E2E Dien Lanh A", "type": "BOTH", "provinceCode": "79", "wardCode": "26734" },
+    { "key": "orgB", "name": "E2E Vat Tu B", "type": "COMMERCE", "provinceCode": "79", "wardCode": "26737" }
+  ],
+  "schedules": {
+    "relativeToRunTime": true,
+    "horizonDays": 14,
+    "defaultShift": { "startTime": "08:00", "endTime": "18:00", "breakStart": "12:00", "breakEnd": "13:00" },
+    "bufferMinutes": 30,
+    "emergencyLeaveDayOffset": 2
+  },
+  "catalog": {
+    "serviceOfferings": [
+      { "key": "acCleaningFixed", "orgKey": "orgA", "category": "AC_REPAIR_INSTALL", "priceType": "FIXED", "basePrice": 250000, "durationMinutes": 90 },
+      { "key": "acRepairSurvey", "orgKey": "orgA", "category": "AC_REPAIR_INSTALL", "priceType": "SURVEY_QUOTE", "inspectionFee": 100000, "durationMinutes": 60 },
+      { "key": "acInstallOffering", "orgKey": "orgA", "category": "AC_REPAIR_INSTALL", "priceType": "FIXED", "basePrice": 350000, "durationMinutes": 120 }
+    ],
+    "products": [
+      { "key": "acFilterWarranty", "orgKey": "orgA", "sku": "E2E-AC-FILTER-01", "productType": "MAJOR_PART", "unitPrice": 450000, "warrantyMonths": 12, "returnWindowDays": 7, "deviceEligibility": "REQUIRED", "installable": false, "initialStock": 20 },
+      { "key": "screwKitNoWarranty", "orgKey": "orgA", "sku": "E2E-SCREW-KIT-01", "productType": "SMALL_PART", "unitPrice": 50000, "warrantyMonths": 0, "returnWindowDays": 7, "deviceEligibility": "NONE", "installable": false, "initialStock": 50 },
+      { "key": "acUnitInstallable", "orgKey": "orgA", "sku": "E2E-AC-UNIT-01", "productType": "LARGE_APPLIANCE", "unitPrice": 8500000, "warrantyMonths": 24, "returnWindowDays": 7, "deviceEligibility": "REQUIRED", "installable": true, "initialStock": 5 },
+      { "key": "outOfStockPart", "orgKey": "orgA", "sku": "E2E-OOS-01", "productType": "SMALL_PART", "unitPrice": 120000, "warrantyMonths": 3, "returnWindowDays": 7, "deviceEligibility": "NONE", "installable": false, "initialStock": 0 },
+      { "key": "orgBPart", "orgKey": "orgB", "sku": "E2E-ORGB-PART-01", "productType": "SMALL_PART", "unitPrice": 180000, "warrantyMonths": 6, "returnWindowDays": 7, "deviceEligibility": "NONE", "installable": false, "initialStock": 15 }
+    ]
+  },
+  "households": [
+    {
+      "key": "householdA",
+      "ownerKey": "customerA",
+      "address": { "line": "123 Le Loi, Q1", "provinceCode": "79", "wardCode": "26734" },
+      "devices": [
+        { "key": "deviceAcA1", "name": "May lanh phong khach", "deviceType": "AC", "brand": "Daikin", "model": "FTKF25", "serial": "E2E-SN-AC-001" }
+      ]
+    },
+    {
+      "key": "householdB",
+      "ownerKey": "customerB",
+      "address": { "line": "456 Hai Ba Trung, Q3", "provinceCode": "79", "wardCode": "26737" },
+      "devices": [
+        { "key": "deviceWasherB1", "name": "May giat san thuong", "deviceType": "WASHER", "brand": "LG", "model": "FV1409", "serial": "E2E-SN-WS-001" }
+      ]
+    }
+  ],
+  "mediaFixtures": [
+    { "key": "productImage", "purpose": "PUBLIC_IMAGE", "label": "TEST_PRODUCT_IMAGE", "contentType": "image/png" },
+    { "key": "refundProofDemo", "purpose": "PRIVATE_EVIDENCE", "label": "TEST_MANUAL_REFUND_PROOF_DEMO", "contentType": "image/png" },
+    { "key": "credentialDoc", "purpose": "PRIVATE_DOCUMENT", "label": "TEST_ORG_CREDENTIAL", "contentType": "application/pdf" }
+  ]
+}
