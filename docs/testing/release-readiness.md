@@ -1,22 +1,21 @@
-# HomeCare — Release Readiness Assessment
+# HomeCare — Release Readiness Assessment (PR #34)
 
-Last updated: **2026-12-14** (`homecare-api:feat/realistic-demo-dataset`, `homecare-ai-agent:dev`).
+Last updated: **2026-12-14** (`homecare-api:feat/realistic-demo-dataset`, `homecare-ai-agent:feat/ai-test-gemini-eval` @ `72ae7e4`).
 
-## 1. Ready & Verified (PR / Merge Scope)
+## 1. Verified in PR #34 Scope
 
-- **Simplified 3-Environment Architecture:** `DEV` (dev/QA/thesis demo), `TEST` (`homecare-e2e` + Testcontainers + deterministic AI eval), `PROD` (separate). No duplicate `homecare-demo` Compose stack.
-- **Frozen Realistic Demo Dataset (`v1.0.0`):** `113` models (`35` Firecrawl-verified public catalog + `78` synthetic demo), `10` categories, `25` brands, `16` service categories, `9` orgs, `28` techs, `48` offerings, `160` products with `11` self-generated PNGs (`validate_demo_catalog.py`: 0 errors).
-- **Idempotent DEV Provisioning (`demo_seed.py`, `demo_journeys.py`):** Explicit loopback + `HOMECARE_DEV_SEED_APPROVED=true` guard, non-destructive, verified `0` duplicates and `18/18` journey reuse on rerun.
-- **Expanded Live TEST/E2E Suite (`homecare-e2e`):** **14/14 core live scenarios PASS**, including `cod_failed_delivery_resellable_and_damaged` and `manual_refund_org_admin_403_and_admin_takeover`, plus **4/4** `test_e2e_guards.ps1` and verified `e2e.ps1 reset` cleanup.
-- **Postgres `unaccent` Fix:** Added `CREATE EXTENSION IF NOT EXISTS unaccent;` to `docker/postgres/init-multiple-dbs.sh`, resolving `500 INTERNAL_ERROR` on Vietnamese `/api/v1/services?q=...` queries when Flyway is off.
-- **AI Agent Verification (`homecare-ai-agent`):** Full CI green (`ruff`, `pyright` 0 errors, `pytest` 75 passed / 5 skipped), **20/20** deterministic TEST read-tool/security cases PASS, **5/6** live **Gemini `gemini-3.5-flash-lite`** turns PASS (0 UUID leaks, 0 writes).
+- **Clean 3-Environment Separation:** `DEV`, `TEST`, `PROD`. DEV/demo dataset moved to `seed/`; `e2e/` preserved purely as isolated TEST infrastructure.
+- **Strict Provenance (`seed/catalog/catalog-snapshot.json`):** `35` `VERIFIED_PUBLIC_CATALOG` models with non-homepage `https://` URLs + `78` `SYNTHETIC_DEMO` models with `sourceUrl: null` (`validate_catalog.py`: 0 errors).
+- **Real DEV Auth Separation & Target/Manifest Guards (`seed/scripts/seed_dev.py`, `demo_journeys.py`):** DEV requires `HOMECARE_DEV_SEED_APPROVED=true` + loopback `:8080` + real DEV Supabase Auth credentials (exits `BLOCKED` if missing; never trusts fake TEST `/e2e/token`). Manifests bound to `{environment, gatewayUrl, authMode, authIssuer, runtimeIdentity}`.
+- **Crash-Recoverable Seed & Zero Broad Error Swallowing:** `seed/tests/test_seed_scripts.py` (`8/8` PASS) + new `seed-validate` job in `.github/workflows/ci.yml`.
+- **Isolated TEST / E2E (`homecare-e2e`):** `14/14` core live Gateway scenarios PASS, `4/4` `test_e2e_guards.ps1` PASS, verified `e2e.ps1 reset` cleanup, plus `unaccent` fix in `docker/postgres/init-multiple-dbs.sh`.
+- **AI Agent Evaluation (`homecare-ai-agent:feat/ai-test-gemini-eval`):** CI green (`ruff`, `pyright` 0 errors, `pytest` 75 passed / 5 skipped), `20/20` deterministic TEST tool checks PASS, `5/6` live `gemini-3.5-flash-lite` PASS (`GEMINI-06` timeout recorded as `FAIL`).
 
-## 2. Remaining Production Release Gates (Explicitly BLOCKED / Unverified)
+## 2. Explicit Blockers & Remaining Coverage (NOT Satisfied by PR #34)
 
-The following gates are **NOT** satisfied by local TEST/DEMO runs and remain required before any production release:
-
-1. **Dedicated Supabase E2E / Staging Auth & Storage (`BLOCKED`):** Local JWKS (`homecare-e2e`) verifies JWT/RBAC mechanics, not interactive Supabase Auth login, refresh tokens, or real Supabase Storage bucket policies.
-2. **Real VNPay Sandbox IPN & Return URL (`BLOCKED`):** Automated suites verify signed checkout URL generation (`sandbox.vnpayment.vn`, `ipnSimulated=false`) only; live webhook IPN callback & order `PAID` settlement require a publicly reachable callback endpoint.
-3. **Production-Compatible Flyway Migration Rehearsal (`BLOCKED`):** `compose.e2e.yml` boots with `FLYWAY_ENABLED=false` / `JPA_DDL_AUTO=update` for fast local functional E2E; full Flyway migration parity from baseline to head must be rehearsed against a clean Postgres instance before production deployment.
-4. **Interactive Mobile/Web UI Walkthrough on DEV (`UNVERIFIED`):** Automated API/AI checks do not replace manual visual & interactive verification on `homecare-web` and `homecare-mobile` APK against DEV.
-5. **Production Data Hygiene:** Never import synthetic `.test` accounts, demo orders, bookings, or reviews into PROD. Only curated reference/catalog data may be considered for a future authorized production import.
+1. **Dedicated Supabase TEST Auth & Storage (`BLOCKED`):** Local JWKS (`homecare-e2e`) does not verify real Supabase Auth login, refresh tokens, or Storage RLS policies.
+2. **Real VNPay Sandbox IPN & Return URL (`BLOCKED`):** Only signed checkout URL generation (`sandbox.vnpayment.vn`, `ipnSimulated=false`) is verified; real IPN webhook settlement requires a publicly reachable callback endpoint.
+3. **Production-Compatible Flyway Migration Parity (`BLOCKED`):** `e2e/compose.e2e.yml` uses `FLYWAY_ENABLED=false` / `JPA_DDL_AUTO=update`; full Flyway migration rehearsal from baseline to head is required before production deployment.
+4. **Interactive DEV Seeding & Mobile/Web Verification (`BLOCKED / UNVERIFIED`):** Actual DEV seeding with real DEV Supabase credentials and interactive Customer Mobile, Technician Mobile, Organization Web, and Admin Web journeys have not yet been executed.
+5. **Remaining Full-System Live Business Coverage (Next Phase `test/full-system-user-journeys`):** Booking lifecycle B1–B4, warranty revocation downstream assertions, notifications, and reviews are NOT yet covered by live E2E scenarios.
+6. **Production Data Hygiene:** Never import synthetic `.test` accounts, demo orders, bookings, or reviews into PROD.

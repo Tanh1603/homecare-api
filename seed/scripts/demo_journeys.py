@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Idempotent real business journey generator for persistent homecare-demo.
+"""Idempotent real business journey generator for HomeCare DEV/demo dataset.
 
 Generates linked real business history via authorized Gateway APIs:
 - COD checkout (CONFIRMED + UNPAID), cancel-before-dispatch, dispatch, atomic COD deliver + collect
@@ -7,12 +7,12 @@ Generates linked real business history via authorized Gateway APIs:
 - Partial return with explicit unitKey -> Approve (no premature restock) -> Receive
 - Manual refund RBAC verification: ORG_ADMIN rejected 403; ORG_OWNER claim -> Global Admin (PERSONAL) takeover -> PRIVATE_EVIDENCE -> confirm-manual-refund
 - VNPay Sandbox URL verification (explicitly labeled SANDBOX_URL_ONLY, never faking IPN!)
-- Booking requests (fixed-price & quotation) with clientRequestId idempotency
+- Booking requests (fixed-price) with clientRequestId idempotency
 
-Idempotency contract:
-- Uses stable scenario keys stored in demo-journeys-manifest.json.
-- Before creating/continuing any journey, verifies live persisted state via GET.
-- Re-running NEVER creates duplicate orders, bookings, refunds, or reviews.
+Idempotency & safety contract:
+- Enforces strict TargetConfig & manifest targetBinding validation (DEV Supabase Auth vs TEST local JWKS).
+- Before creating/continuing any journey, verifies live persisted state via GET (only 404 means missing; unexpected errors raise).
+- Re-running NEVER creates duplicate orders, bookings, or refunds.
 """
 
 from __future__ import annotations
@@ -21,12 +21,25 @@ import json
 import os
 import sys
 import urllib.request
-from datetime import datetime, timedelta, timezone
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from demo_seed import DemoClient, validate_approved_demo_target
-from e2e_seed import GatewayHttpError, _items
+API_ROOT = Path(__file__).resolve().parents[2]
+E2E_SCRIPTS_DIR = API_ROOT / "e2e" / "scripts"
+if str(E2E_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(E2E_SCRIPTS_DIR))
+
+from e2e_seed import GatewayHttpError, _items  # noqa: E402
+from seed_dev import (  # noqa: E402
+    DevAuthBlockedError,
+    SeedClient,
+    TargetConfig,
+    build_target_config_from_env,
+    validate_manifest_binding,
+    validate_target_config,
+)
 
 
 def _assert(cond: bool, msg: str) -> None:
@@ -34,7 +47,9 @@ def _assert(cond: bool, msg: str) -> None:
         raise AssertionError(msg)
 
 
-def _upload_private_evidence(client: DemoClient, token: str, org_id: str | None, file_name: str) -> str:
+def _upload_private_evidence(
+    client: SeedClient, token: str, org_id: str | None, file_name: str
+) -> str:
     png_bytes = bytes.fromhex(
         "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489"
         "0000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082"
@@ -47,7 +62,9 @@ def _upload_private_evidence(client: DemoClient, token: str, org_id: str | None,
     }
     if org_id:
         body["organizationId"] = org_id
-    init_up = client.request("POST", "/api/v1/media/uploads/init", token, org_id=org_id, body=body)["data"]
+    init_up = client.request(
+        "POST", "/api/v1/media/uploads/init", token, org_id=org_id, body=body
+    )["data"]
     media_id = init_up["mediaId"]
     upload_url = init_up["uploadUrl"]
     if upload_url.startswith("/"):
@@ -60,44 +77,91 @@ def _upload_private_evidence(client: DemoClient, token: str, org_id: str | None,
     )
     with urllib.request.urlopen(put_req, timeout=15) as resp:
         _assert(200 <= resp.status < 300, f"media PUT failed: {resp.status}")
-    client.request("POST", f"/api/v1/media/uploads/{media_id}/confirm", token, org_id=org_id, body={})
+    client.request(
+        "POST",
+        f"/api/v1/media/uploads/{media_id}/confirm",
+        token,
+        org_id=org_id,
+        body={},
+    )
     return str(media_id)
 
 
 def run_journeys(
     seed: dict[str, Any],
-    gateway_url: str,
-    jwks_url: str,
+    cfg: TargetConfig,
     prev_manifest: dict[str, Any] | None = None,
+    *,
+    client: SeedClient | None = None,
+    checkpoint_cb: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
-    client = DemoClient(gateway_url, jwks_url)
+    validate_manifest_binding(seed, cfg)
+    validate_manifest_binding(prev_manifest, cfg)
+    client = client or SeedClient(cfg)
     tokens: dict[str, str] = {}
     for key, ident in seed["identities"].items():
         _, tok = client.mint_token(ident)
         tokens[key] = tok
 
-    prev_journeys: dict[str, dict[str, Any]] = dict((prev_manifest or {}).get("journeys", {}))
+    prev_journeys: dict[str, dict[str, Any]] = dict(
+        (prev_manifest or {}).get("journeys", {})
+    )
     journeys: dict[str, dict[str, Any]] = dict(prev_journeys)
     reused_count = 0
     created_count = 0
 
-    def is_order_persisted(scenario_key: str, expected_statuses: str | set[str], cust_key: str) -> dict[str, Any] | None:
+    def _build_manifest() -> dict[str, Any]:
+        return {
+            "datasetVersion": seed.get("datasetVersion", "1.0.0"),
+            "executedAtUtc": datetime.now(UTC).isoformat(),
+            "targetBinding": cfg.binding(),
+            "gatewayUrl": cfg.gateway_url,
+            "summary": {
+                "totalJourneys": len(journeys),
+                "createdThisRun": created_count,
+                "reusedThisRun": reused_count,
+            },
+            "journeys": journeys,
+        }
+
+    def _checkpoint() -> None:
+        if checkpoint_cb is not None:
+            checkpoint_cb(_build_manifest())
+
+    def is_order_persisted(
+        scenario_key: str, expected_statuses: str | set[str], cust_key: str
+    ) -> dict[str, Any] | None:
         nonlocal reused_count
-        allowed = {expected_statuses} if isinstance(expected_statuses, str) else expected_statuses
+        allowed = (
+            {expected_statuses}
+            if isinstance(expected_statuses, str)
+            else expected_statuses
+        )
         prev = journeys.get(scenario_key)
         if not prev or not prev.get("orderId"):
             return None
         try:
-            live = client.request("GET", f"/api/v1/orders/{prev['orderId']}", tokens[cust_key])["data"]
+            live = client.request(
+                "GET", f"/api/v1/orders/{prev['orderId']}", tokens[cust_key]
+            )["data"]
             if live.get("status") in allowed:
                 reused_count += 1
-                return {**prev, "lastRunAction": "REUSED_EXISTING", "verifiedStatus": live.get("status")}
-        except GatewayHttpError:
-            pass
+                return {
+                    **prev,
+                    "lastRunAction": "REUSED_EXISTING",
+                    "verifiedStatus": live.get("status"),
+                }
+        except GatewayHttpError as exc:
+            if exc.status != 404:
+                raise
         return None
 
     # Pick non-installable products for COD journeys
-    non_install_parts = [p for p in seed["products"].values() if not p["installable"] and p["sku"].startswith("DEMO-PRT-")]
+    non_install_parts = [
+        p
+        for p in seed["products"].values()
+        if not p["installable"] and p["sku"].startswith("DEMO-PRT-")
+    ]
     org_sg_ac_id = seed["organizations"]["orgSgAc"]["id"]
     org_sg_ac_parts = [p for p in non_install_parts if p["orgKey"] == "orgSgAc"]
     if not org_sg_ac_parts:
@@ -105,8 +169,8 @@ def run_journeys(
 
     # 1. COD Cancel-before-Dispatch (2 journeys)
     for i in range(2):
-        skey = f"cod_cancel_{i+1:02d}"
-        cust_key = f"cust_{i+1:02d}"
+        skey = f"cod_cancel_{i + 1:02d}"
+        cust_key = f"cust_{i + 1:02d}"
         existing = is_order_persisted(skey, "CANCELLED", cust_key)
         if existing:
             journeys[skey] = existing
@@ -140,8 +204,8 @@ def run_journeys(
 
     # 2. COD Delivered & Collected (6 journeys across multiple customers)
     for i in range(6):
-        skey = f"cod_delivered_{i+1:02d}"
-        cust_key = f"cust_{i+3:02d}"
+        skey = f"cod_delivered_{i + 1:02d}"
+        cust_key = f"cust_{i + 3:02d}"
         existing = is_order_persisted(skey, "DELIVERED", cust_key)
         if existing:
             journeys[skey] = existing
@@ -161,16 +225,26 @@ def run_journeys(
             },
         )["data"]
         client.request(
-            "POST", f"/api/v1/orders/{order['id']}/dispatch", tokens[f"owner_{ok}"], org_id=org_id, body={"note": "Demo xuất kho"}
+            "POST",
+            f"/api/v1/orders/{order['id']}/dispatch",
+            tokens[f"owner_{ok}"],
+            org_id=org_id,
+            body={"note": "Demo xuất kho"},
         )
         delivered = client.request(
             "POST",
             f"/api/v1/orders/{order['id']}/cod-deliver",
             tokens[f"owner_{ok}"],
             org_id=org_id,
-            body={"collectedAmount": order["totalAmount"], "note": "Demo giao đủ & thu đủ COD"},
+            body={
+                "collectedAmount": order["totalAmount"],
+                "note": "Demo giao đủ & thu đủ COD",
+            },
         )["data"]
-        _assert(delivered["status"] == "DELIVERED" and delivered["paymentStatus"] == "PAID", "COD deliver failed")
+        _assert(
+            delivered["status"] == "DELIVERED" and delivered["paymentStatus"] == "PAID",
+            "COD deliver failed",
+        )
         journeys[skey] = {
             "type": "COD_DELIVERED_PAID",
             "orderId": order["id"],
@@ -189,7 +263,9 @@ def run_journeys(
             journeys[skey] = existing
             continue
         prod = org_sg_ac_parts[(cond_idx + 1) % len(org_sg_ac_parts)]
-        before_qty = client.request("GET", f"/api/v1/products/{prod['id']}")["data"]["availableQty"]
+        before_qty = client.request("GET", f"/api/v1/products/{prod['id']}")["data"][
+            "availableQty"
+        ]
         order = client.request(
             "POST",
             "/api/v1/orders",
@@ -202,20 +278,35 @@ def run_journeys(
             },
         )["data"]
         client.request(
-            "POST", f"/api/v1/orders/{order['id']}/dispatch", tokens["owner_orgSgAc"], org_id=org_sg_ac_id, body={"note": "Xuất giao COD"}
+            "POST",
+            f"/api/v1/orders/{order['id']}/dispatch",
+            tokens["owner_orgSgAc"],
+            org_id=org_sg_ac_id,
+            body={"note": "Xuất giao COD"},
         )
         failed_ret = client.request(
             "POST",
             f"/api/v1/orders/{order['id']}/delivery-failed-return",
             tokens["owner_orgSgAc"],
             org_id=org_sg_ac_id,
-            body={"condition": condition, "reason": f"Khách không nghe máy ({condition})"},
+            body={
+                "condition": condition,
+                "reason": f"Khách không nghe máy ({condition})",
+            },
         )["data"]
-        after_qty = client.request("GET", f"/api/v1/products/{prod['id']}")["data"]["availableQty"]
+        after_qty = client.request("GET", f"/api/v1/products/{prod['id']}")["data"][
+            "availableQty"
+        ]
         if condition == "RESELLABLE":
-            _assert(after_qty == before_qty, f"RESELLABLE failed delivery must restore stock ({after_qty} != {before_qty})")
+            _assert(
+                after_qty == before_qty,
+                f"RESELLABLE failed delivery must restore stock ({after_qty} != {before_qty})",
+            )
         else:
-            _assert(after_qty == before_qty - 1, f"DAMAGED failed delivery must NOT restore stock ({after_qty} != {before_qty - 1})")
+            _assert(
+                after_qty == before_qty - 1,
+                f"DAMAGED failed delivery must NOT restore stock ({after_qty} != {before_qty - 1})",
+            )
         journeys[skey] = {
             "type": f"COD_FAILED_DELIVERY_{condition}",
             "orderId": order["id"],
@@ -232,14 +323,26 @@ def run_journeys(
     tk_reused = False
     if prev_tk and prev_tk.get("orderId") and prev_tk.get("returnId"):
         try:
-            rets = _items(client.request("GET", f"/api/v1/orders/{prev_tk['orderId']}/returns", tokens["cust_12"]))
-            matched_ret = next((r for r in rets if r["id"] == prev_tk["returnId"]), None)
+            rets = _items(
+                client.request(
+                    "GET",
+                    f"/api/v1/orders/{prev_tk['orderId']}/returns",
+                    tokens["cust_12"],
+                )
+            )
+            matched_ret = next(
+                (r for r in rets if r["id"] == prev_tk["returnId"]), None
+            )
             if matched_ret and matched_ret.get("refundStatus") == "REFUNDED":
-                journeys[skey_takeover] = {**prev_tk, "lastRunAction": "REUSED_EXISTING"}
+                journeys[skey_takeover] = {
+                    **prev_tk,
+                    "lastRunAction": "REUSED_EXISTING",
+                }
                 reused_count += 1
                 tk_reused = True
-        except GatewayHttpError:
-            pass
+        except GatewayHttpError as exc:
+            if exc.status != 404:
+                raise
     if not tk_reused:
         prod = org_sg_ac_parts[0]
         order = client.request(
@@ -255,13 +358,22 @@ def run_journeys(
         )["data"]
         order_id = order["id"]
         line_id = order["lines"][0]["id"]
-        client.request("POST", f"/api/v1/orders/{order_id}/dispatch", tokens["owner_orgSgAc"], org_id=org_sg_ac_id, body={"note": "Xuất kho"})
+        client.request(
+            "POST",
+            f"/api/v1/orders/{order_id}/dispatch",
+            tokens["owner_orgSgAc"],
+            org_id=org_sg_ac_id,
+            body={"note": "Xuất kho"},
+        )
         client.request(
             "POST",
             f"/api/v1/orders/{order_id}/cod-deliver",
             tokens["owner_orgSgAc"],
             org_id=org_sg_ac_id,
-            body={"collectedAmount": order["totalAmount"], "note": "Đã giao 2 sản phẩm & thu tiền"},
+            body={
+                "collectedAmount": order["totalAmount"],
+                "note": "Đã giao 2 sản phẩm & thu tiền",
+            },
         )
         # Partial return (qty=1 of 2, explicit unitKey)
         unit_key = f"{line_id}:1"
@@ -269,7 +381,12 @@ def run_journeys(
             "POST",
             f"/api/v1/orders/{order_id}/lines/{line_id}/returns",
             tokens["cust_12"],
-            body={"returnType": "REFUND", "quantity": 1, "reason": "Trả 1 sản phẩm bị lỗi", "unitKeys": [unit_key]},
+            body={
+                "returnType": "REFUND",
+                "quantity": 1,
+                "reason": "Trả 1 sản phẩm bị lỗi",
+                "unitKeys": [unit_key],
+            },
         )["data"]
         ret_id = ret["id"]
         client.request(
@@ -298,7 +415,10 @@ def run_journeys(
         except GatewayHttpError as exc:
             if exc.status == 403:
                 org_admin_rejected_403 = True
-        _assert(org_admin_rejected_403, "ORG_ADMIN MUST be rejected with 403 on manual refund claim!")
+        _assert(
+            org_admin_rejected_403,
+            "ORG_ADMIN MUST be rejected with 403 on manual refund claim!",
+        )
 
         # ORG_OWNER claims manual refund
         claimed = client.request(
@@ -321,9 +441,15 @@ def run_journeys(
             },
         )["data"]
         new_claim_ver = taken.get("claimVersion", claim_ver + 1)
-        committed_rets = _items(client.request("GET", f"/api/v1/orders/{order_id}/returns", tokens["demoAdmin"]))
+        committed_rets = _items(
+            client.request(
+                "GET", f"/api/v1/orders/{order_id}/returns", tokens["demoAdmin"]
+            )
+        )
         entity_ver = next(r for r in committed_rets if r["id"] == ret_id)["version"]
-        proof_id = _upload_private_evidence(client, tokens["demoAdmin"], None, "demo-admin-refund-proof.png")
+        proof_id = _upload_private_evidence(
+            client, tokens["demoAdmin"], None, "demo-admin-refund-proof.png"
+        )
         confirmed = client.request(
             "POST",
             f"/api/v1/orders/{order_id}/returns/{ret_id}/confirm-manual-refund",
@@ -337,7 +463,10 @@ def run_journeys(
                 "claimVersion": new_claim_ver,
             },
         )["data"]
-        _assert(confirmed["refundStatus"] == "REFUNDED", "expected REFUNDED after Admin takeover")
+        _assert(
+            confirmed["refundStatus"] == "REFUNDED",
+            "expected REFUNDED after Admin takeover",
+        )
         journeys[skey_takeover] = {
             "type": "PARTIAL_RETURN_ADMIN_TAKEOVER_REFUND",
             "orderId": order_id,
@@ -352,7 +481,11 @@ def run_journeys(
 
     # 5. VNPay Sandbox Checkout URL Verification (explicitly labeled SANDBOX_URL_ONLY, no fake IPN)
     skey_vnp = "vnpay_sandbox_url_01"
-    existing_vnp = is_order_persisted(skey_vnp, {"AWAITING_PAYMENT", "PENDING_PAYMENT", "EXPIRED", "CANCELLED"}, "cust_13")
+    existing_vnp = is_order_persisted(
+        skey_vnp,
+        {"AWAITING_PAYMENT", "PENDING_PAYMENT", "EXPIRED", "CANCELLED"},
+        "cust_13",
+    )
     if existing_vnp:
         journeys[skey_vnp] = existing_vnp
     else:
@@ -376,7 +509,11 @@ def run_journeys(
             body={},
         )["data"]
         pay_url = attempt.get("paymentUrl", "")
-        _assert(pay_url.startswith("https://sandbox.vnpayment.vn/paymentv2/vpcpay.html") and "vnp_SecureHash=" in pay_url, "invalid VNPay sandbox URL")
+        _assert(
+            pay_url.startswith("https://sandbox.vnpayment.vn/paymentv2/vpcpay.html")
+            and "vnp_SecureHash=" in pay_url,
+            "invalid VNPay sandbox URL",
+        )
         journeys[skey_vnp] = {
             "type": "VNPAY_SANDBOX_URL_ONLY",
             "orderId": order["id"],
@@ -395,23 +532,36 @@ def run_journeys(
         and o["orgKey"] == "orgSgAc"
         and o["category"] == "AC_CLEANING_MAINTENANCE"
     ]
-    base_start = (datetime.now(timezone.utc) + timedelta(days=3)).replace(hour=2, minute=0, second=0, microsecond=0)  # 09:00 ICT
+    base_start = (datetime.now(UTC) + timedelta(days=3)).replace(
+        hour=2, minute=0, second=0, microsecond=0
+    )  # 09:00 ICT
     for i in range(6):
-        skey = f"booking_fixed_{i+1:02d}"
-        cust_key = f"cust_{i+1:02d}"
-        note_marker = f"Đặt lịch bảo dưỡng định kỳ mẫu #{i+1}"
+        skey = f"booking_fixed_{i + 1:02d}"
+        cust_key = f"cust_{i + 1:02d}"
+        note_marker = f"Đặt lịch bảo dưỡng định kỳ mẫu #{i + 1}"
         prev_bk = journeys.get(skey)
         if prev_bk and prev_bk.get("bookingId"):
             try:
-                live_bk = client.request("GET", f"/api/v1/bookings/{prev_bk['bookingId']}", tokens[cust_key])["data"]
-                journeys[skey] = {**prev_bk, "verifiedStatus": live_bk.get("status"), "lastRunAction": "REUSED_EXISTING"}
+                live_bk = client.request(
+                    "GET", f"/api/v1/bookings/{prev_bk['bookingId']}", tokens[cust_key]
+                )["data"]
+                journeys[skey] = {
+                    **prev_bk,
+                    "verifiedStatus": live_bk.get("status"),
+                    "lastRunAction": "REUSED_EXISTING",
+                }
                 reused_count += 1
                 continue
-            except GatewayHttpError:
-                pass
+            except GatewayHttpError as exc:
+                if exc.status != 404:
+                    raise
         # Also check existing bookings by notes in case prior run succeeded before manifest save
-        existing_bks = _items(client.request("GET", "/api/v1/bookings?page=1&size=50", tokens[cust_key]))
-        found_bk = next((b for b in existing_bks if b.get("notes") == note_marker), None)
+        existing_bks = _items(
+            client.request("GET", "/api/v1/bookings?page=1&size=50", tokens[cust_key])
+        )
+        found_bk = next(
+            (b for b in existing_bks if b.get("notes") == note_marker), None
+        )
         if found_bk is not None:
             journeys[skey] = {
                 "type": "BOOKING_FIXED",
@@ -426,10 +576,20 @@ def run_journeys(
         org_meta = seed["organizations"][off["orgKey"]]
         prov_code = org_meta["provinceCode"].lstrip("0") or org_meta["provinceCode"]
         active_wards = _items(
-            client.request("GET", f"/api/v1/locations/{prov_code}/wards", tokens[cust_key])
+            client.request(
+                "GET", f"/api/v1/locations/{prov_code}/wards", tokens[cust_key]
+            )
         )
-        valid_ward_codes = [w.get("officialCode") or w.get("code") for w in active_wards if (w.get("officialCode") or w.get("code"))]
-        ward_code = org_meta["wardCode"] if org_meta["wardCode"] in valid_ward_codes else valid_ward_codes[0]
+        valid_ward_codes = [
+            w.get("officialCode") or w.get("code")
+            for w in active_wards
+            if (w.get("officialCode") or w.get("code"))
+        ]
+        ward_code = (
+            org_meta["wardCode"]
+            if org_meta["wardCode"] in valid_ward_codes
+            else valid_ward_codes[0]
+        )
         addrs = _items(client.request("GET", "/api/v1/addresses", tokens[cust_key]))
         addr = next((a for a in addrs if a.get("locationCode") == ward_code), None)
         if addr is None:
@@ -439,14 +599,16 @@ def run_journeys(
                 tokens[cust_key],
                 body={
                     "label": f"Nhà riêng ({ward_code})",
-                    "recipientName": seed["identities"][cust_key].get("fullName", cust_key),
+                    "recipientName": seed["identities"][cust_key].get(
+                        "fullName", cust_key
+                    ),
                     "phoneNumber": "0909123456",
                     "addressLine": "123 Lê Lợi, Phường Bến Nghé",
                     "locationCode": ward_code,
                     "defaultShipping": True,
                 },
             )["data"]
-        dev = seed["devices"][f"dev_{i+1:02d}_1"]
+        dev = seed["devices"][f"dev_{i + 1:02d}_1"]
         start_dt = base_start + timedelta(days=i)
         end_dt = start_dt + timedelta(minutes=90)
         bk = client.request(
@@ -476,41 +638,52 @@ def run_journeys(
         }
         created_count += 1
 
-    return {
-        "datasetVersion": seed.get("datasetVersion", "1.0.0"),
-        "executedAtUtc": datetime.now(timezone.utc).isoformat(),
-        "gatewayUrl": gateway_url,
-        "summary": {
-            "totalJourneys": len(journeys),
-            "createdThisRun": created_count,
-            "reusedThisRun": reused_count,
-        },
-        "journeys": journeys,
-    }
+    manifest = _build_manifest()
+    _checkpoint()
+    return manifest
 
 
 def main() -> int:
-    e2e_dir = Path(__file__).resolve().parent.parent
+    seed_dir = Path(__file__).resolve().parent.parent
     seed_path = Path(
-        os.environ.get("DEMO_RESOLVED_SEED_PATH", str(e2e_dir / "reports" / "demo" / "resolved-demo-seed.json"))
+        os.environ.get(
+            "SEED_RESOLVED_MANIFEST_PATH",
+            str(seed_dir / "reports" / "resolved-dev-seed.json"),
+        )
     )
     out_path = Path(
-        os.environ.get("DEMO_JOURNEYS_MANIFEST_PATH", str(e2e_dir / "reports" / "demo" / "demo-journeys-manifest.json"))
+        os.environ.get(
+            "SEED_JOURNEYS_MANIFEST_PATH",
+            str(seed_dir / "reports" / "demo-journeys-manifest.json"),
+        )
     )
     if not seed_path.exists():
-        print(f"ERROR: Demo seed manifest not found at {seed_path}. Run demo_seed.py first.", file=sys.stderr)
+        print(
+            f"ERROR: Seed manifest not found at {seed_path}. Run seed/scripts/seed_dev.py first.",
+            file=sys.stderr,
+        )
         return 1
+    cfg = build_target_config_from_env()
+    try:
+        validate_target_config(cfg)
+    except DevAuthBlockedError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
     seed = json.loads(seed_path.read_text(encoding="utf-8"))
-    prev = json.loads(out_path.read_text(encoding="utf-8")) if out_path.exists() else None
-    target_env = os.environ.get("DEMO_TARGET_ENV", "DEV")
-    gateway_url = os.environ.get("DEMO_GATEWAY_URL", "http://127.0.0.1:8080")
-    jwks_url = os.environ.get("DEMO_JWKS_URL", "http://127.0.0.1:18090")
-    validate_approved_demo_target(gateway_url, jwks_url, target_env)
-
-    result = run_journeys(seed, gateway_url, jwks_url, prev)
+    prev = (
+        json.loads(out_path.read_text(encoding="utf-8")) if out_path.exists() else None
+    )
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
-    print(f"DEMO JOURNEYS OK ({target_env}): {json.dumps(result['summary'])}")
+
+    def _save(data: dict[str, Any]) -> None:
+        out_path.write_text(
+            json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+
+    result = run_journeys(seed, cfg, prev, checkpoint_cb=_save)
+    print(
+        f"DEMO JOURNEYS OK ({cfg.target_env}/{cfg.auth_mode}): {json.dumps(result['summary'])}"
+    )
     return 0
 
 

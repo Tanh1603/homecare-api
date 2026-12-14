@@ -8,6 +8,7 @@ import json
 import sys
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 ALLOWED_DEVICE_TYPES = {
     "AC",
@@ -119,12 +120,23 @@ def validate_catalog_snapshot(snapshot: dict[str, Any]) -> list[str]:
         if warr is not None and (not isinstance(warr, int) or warr < 0 or warr > 120):
             errors.append(f"{prefix}: invalid manufacturerWarrantyMonths '{warr}'")
         prov = m.get("provenance") or {}
-        if not prov.get("sourceUrl") or not str(prov.get("sourceUrl")).startswith("https://"):
-            errors.append(f"{prefix}: missing valid https provenance.sourceUrl")
+        fact_origin = prov.get("factOrigin")
+        if fact_origin not in ("VERIFIED_PUBLIC_CATALOG", "SYNTHETIC_DEMO"):
+            errors.append(f"{prefix}: invalid provenance.factOrigin '{fact_origin}'")
+        elif fact_origin == "VERIFIED_PUBLIC_CATALOG":
+            src_url = str(prov.get("sourceUrl") or "").strip()
+            parsed = urlparse(src_url)
+            if not src_url.startswith("https://") or parsed.path in ("", "/"):
+                errors.append(
+                    f"{prefix}: VERIFIED_PUBLIC_CATALOG must have a non-homepage https provenance.sourceUrl (got '{src_url}')"
+                )
+        else:
+            if prov.get("sourceUrl") is not None:
+                errors.append(
+                    f"{prefix}: SYNTHETIC_DEMO must not set provenance.sourceUrl to a retailer/homepage URL (expected null)"
+                )
         if not prov.get("collectedAtUtc"):
             errors.append(f"{prefix}: missing provenance.collectedAtUtc")
-        if prov.get("factOrigin") not in ("VERIFIED_PUBLIC_CATALOG", "SYNTHETIC_DEMO"):
-            errors.append(f"{prefix}: invalid provenance.factOrigin '{prov.get('factOrigin')}'")
     return errors
 
 
@@ -278,10 +290,10 @@ def validate_business_seed(
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    e2e_dir = Path(__file__).resolve().parent.parent
-    api_root = e2e_dir.parent
-    parser.add_argument("--snapshot", default=str(e2e_dir / "fixtures" / "demo" / "catalog-snapshot.json"))
-    parser.add_argument("--business", default=str(e2e_dir / "fixtures" / "demo" / "demo-business-seed.json"))
+    seed_dir = Path(__file__).resolve().parent.parent
+    api_root = seed_dir.parent
+    parser.add_argument("--snapshot", default=str(seed_dir / "catalog" / "catalog-snapshot.json"))
+    parser.add_argument("--business", default=str(seed_dir / "fixtures" / "demo-business-seed.json"))
     parser.add_argument("--snapshot-only", action="store_true")
     args = parser.parse_args()
 
