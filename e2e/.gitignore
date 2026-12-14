@@ -8,3 +8,5 @@ reports/*
 *.sql
 *.tmp
 *token*
+__pycache__/
+*.pyc
