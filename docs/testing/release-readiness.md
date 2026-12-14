@@ -25,7 +25,24 @@
 
 1. **Docker Build Context (`compose.e2e.yml`):** `HOMECARE_AI_AGENT_DIR=../homecare-ai-agent` failed when resolved relative to `homecare-api/e2e/`. Fixed with `E2E_AI_BUILD_CONTEXT=../../homecare-ai-agent`.
 2. **JVM Metaspace OOM (`household-service`):** `-XX:MaxMetaspaceSize=128m` caused `OutOfMemoryError: Metaspace` on startup. Fixed to `-Xms128m -Xmx384m -XX:MaxMetaspaceSize=256m`.
-3. **Flyway Baseline Gap (`provider-service`):** Services lack a `V1` baseline Flyway migration (`V20261116_01` assumes `technician_allocations` exists). Fresh E2E DBs bootstrap via `FLYWAY_ENABLED=false` + `JPA_DDL_AUTO=update` (matching service defaults; tracked as a known schema-migration debt item).
+3. **Flyway Baseline Gap (`provider-service`):** Services lack a `V1` baseline Flyway migration (`V20261116_01` assumes `technician_allocations` exists). **Important distinction:**
+   - **Local Functional E2E (`compose.e2e.yml`):** Bootstraps empty DBs via `FLYWAY_ENABLED=false` + `JPA_DDL_AUTO=update` (matching service defaults). This validates runtime API & business workflows, **not** Flyway DDL parity.
+   - **Release Migration Verification:** Must still be verified separately against a Flyway-managed production-compatible schema (constraints, partial indexes, and data migrations). These two mechanisms are **not** equivalent.
+
+### Current Live E2E Scenario Coverage (`e2e_scenarios.py`)
+
+| Domain / Flow | Live E2E Coverage | Notes |
+|---|---|---|
+| Security / RBAC / Cross-Tenant | **Covered (5 scenarios)** | `401` unauth, suspended JWT, cross-customer device, cross-tenant org, non-admin |
+| Household & Appliance | **Covered (2 scenarios)** | Seeded reads (warranty/schedule/care) + create/archive lifecycle |
+| Commerce COD & Inventory | **Covered (3 scenarios)** | Idempotency + cancel stock restore, installable COD block, dispatch → COD deliver/collect |
+| Return & Manual Refund | **Covered (in COD full flow)** | Approve (no premature restock) → Receive (`RESELLABLE` restock) → Claim → Confirm (`If-Match`) |
+| Private Media Evidence | **Covered (in refund flow)** | Real `PRIVATE_EVIDENCE` upload/confirm + cross-customer `403/404` |
+| VNPay Sandbox Checkout URL | **Covered (URL/signature)** | Real IPN/Return callback remains **BLOCKED** pending external credentials/tunnel |
+| Booking B1–B4 & Reassignment | **Partial** | Eligible services covered; full B1–B4 / technician assignment / parts recovery deferred to Demo/Business API expansion |
+| Notification & Review | **Not yet wired in live runner** | Covered by unit/regression suites; `e2e.ps1 run -Suite media|notification` reports `BLOCKED (exit=2)` |
+| AI Agent Live Gateway & Ollama | **Covered (`80/80` pytest)** | Verified independently via `homecare-ai-agent` integration suite (`test_live_e2e_gateway.py` + Ollama `qwen3.5:9b`); `e2e_scenarios.py` checks `/ready` |
+| Mobile / Web UI E2E | **Not verified in this run** | Requires interactive/Playwright/Espresso execution against E2E Gateway |
 4. **Gateway Healthcheck Auth (`gateway-service`):** `/actuator/health` returns `401 Unauthorized` without JWT. Updated `compose.e2e.yml` healthcheck to `http://127.0.0.1:8080/api/v1/service-categories` (proving both Gateway and downstream routing).
 5. **AI Agent Container Bootstrap (`ai-api` / `ai-worker`):** Required `LLM_ALLOW_REMOTE=true` for `host.docker.internal:11434` and idempotent `Base.metadata.create_all` bootstrap on fresh `ai_agent_db`.
 

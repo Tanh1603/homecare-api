@@ -10,6 +10,8 @@ x-java-env: &java-common-env
   HOMECARE_ENV: ${HOMECARE_ENV:-E2E}
   DB_USER: ${E2E_POSTGRES_USER:-postgres}
   DB_PASSWORD: ${E2E_POSTGRES_PASSWORD:-e2e_disposable_pg_password}
+  # Local functional E2E schema bootstrap only (services lack a V1 Flyway baseline on empty DBs).
+  # This is NOT equivalent to production Flyway release migration verification.
   FLYWAY_ENABLED: "false"
   JPA_DDL_AUTO: update
   REDIS_HOST: redis
