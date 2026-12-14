@@ -1377,6 +1377,12 @@ public class CommerceDomainService {
         }
         String target = lifecycleStatus.trim().toUpperCase();
         String current = snap.getEntitlementStatus();
+        // Release clears the owner and returns the entitlement to ACTIVE. A delayed
+        // completion cannot claim it again. Legacy BOOKED/SERVICE_STARTED rows may lack an ID.
+        if ("SERVICE_COMPLETED".equals(target) && "ACTIVE".equalsIgnoreCase(current)
+                && snap.getInstallationBookingId() == null) {
+            return new InstallationLifecycleResult(false, "No active installation booking.", current);
+        }
         if (target.equalsIgnoreCase(current)) {
             return new InstallationLifecycleResult(true, "ALREADY_" + target, current);
         }
