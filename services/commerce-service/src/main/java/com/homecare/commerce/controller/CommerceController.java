@@ -31,6 +31,7 @@ import com.homecare.commerce.dto.CommerceDtos.OrderResponse;
 import com.homecare.commerce.dto.CommerceDtos.OrderReturnResponse;
 import com.homecare.commerce.dto.CommerceDtos.PaymentAttemptResponse;
 import com.homecare.commerce.dto.CommerceDtos.ProductResponse;
+import com.homecare.commerce.dto.CommerceDtos.ReceiveOrderReturnRequest;
 import com.homecare.commerce.dto.CommerceDtos.ResolveOrderReturnRequest;
 import com.homecare.commerce.dto.CommerceDtos.UpdateInstallationConsentRequest;
 import com.homecare.commerce.security.CommerceAccessPolicy;
@@ -324,6 +325,23 @@ public class CommerceController {
         return ResponseEntity.ok()
                 .header(HttpHeaders.ETAG, EtagSupport.format(resolved.version()))
                 .body(responseFactory.ok(ApiMessages.PROCESSED, resolved, httpRequest));
+    }
+
+    @PostMapping("/orders/{orderId}/returns/{returnId}/receive")
+    public ResponseEntity<ApiResponse<OrderReturnResponse>> receiveOrderReturn(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID orderId,
+            @PathVariable UUID returnId,
+            @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
+            @RequestHeader(value = HttpHeaders.IF_MATCH, required = false) String ifMatch,
+            @Valid @RequestBody ReceiveOrderReturnRequest request,
+            HttpServletRequest httpRequest) {
+        ActorContext actor = ActorContextResolver.resolve(jwt, ActorContextResolver.parseOrganizationId(rawOrgId),
+                providerOrgClient);
+        OrderReturnResponse received = service.receiveOrderReturn(actor, orderId, returnId, request, ifMatch);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.ETAG, EtagSupport.format(received.version()))
+                .body(responseFactory.ok(ApiMessages.PROCESSED, received, httpRequest));
     }
 
     @PostMapping("/orders/{orderId}/returns/{returnId}/confirm-manual-refund")

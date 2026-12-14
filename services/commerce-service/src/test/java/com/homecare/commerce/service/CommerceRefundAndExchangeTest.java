@@ -10,6 +10,7 @@ import com.homecare.commerce.dto.CommerceDtos.CreateOrderReturnRequest;
 import com.homecare.commerce.dto.CommerceDtos.OrderLineRequest;
 import com.homecare.commerce.dto.CommerceDtos.OrderResponse;
 import com.homecare.commerce.dto.CommerceDtos.OrderReturnResponse;
+import com.homecare.commerce.dto.CommerceDtos.ReceiveOrderReturnRequest;
 import com.homecare.commerce.dto.CommerceDtos.ResolveOrderReturnRequest;
 import com.homecare.commerce.repository.CommerceOutboxEventRepository;
 import com.homecare.commerce.repository.MerchantRepository;
@@ -109,12 +110,18 @@ class CommerceRefundAndExchangeTest {
                 Set.of(RbacConstants.ORG_ROLE_OWNER),
                 OrgRolePermissionMapper.permissionsFor(RbacConstants.ORG_ROLE_OWNER));
 
-        // 3. Approving return transitions to APPROVED_PENDING_MANUAL_REFUND (never REFUNDED)
+        // 3. Approving return transitions to APPROVED (no restock/refund op yet); receiving transitions to APPROVED_PENDING_MANUAL_REFUND
         OrderReturnResponse approved = service.resolveOrderReturnRequest(
                 orgOwner, order.id(), ret.id(),
                 new ResolveOrderReturnRequest("APPROVE", "Chấp nhận hoàn"),
                 EtagSupport.format(ret.version()));
-        assertThat(approved.status()).isEqualTo("APPROVED_PENDING_MANUAL_REFUND");
+        assertThat(approved.status()).isEqualTo("APPROVED");
+
+        OrderReturnResponse received = service.receiveOrderReturn(
+                orgOwner, order.id(), ret.id(),
+                new ReceiveOrderReturnRequest("RESELLABLE", "Đã nhận lại hàng"),
+                EtagSupport.format(approved.version()));
+        assertThat(received.status()).isEqualTo("APPROVED_PENDING_MANUAL_REFUND");
         assertThat(refundOperationRepository.findByReturnRequestId(ret.id()))
                 .isPresent()
                 .get()
@@ -124,7 +131,7 @@ class CommerceRefundAndExchangeTest {
         assertThatThrownBy(() -> service.confirmManualRefund(
                 orgStaff, order.id(), ret.id(),
                 new ConfirmManualRefundRequest("BANK-REF-1", "Chuyển khoản"),
-                EtagSupport.format(approved.version())))
+                EtagSupport.format(received.version())))
                 .isInstanceOf(DomainException.class)
                 .satisfies(ex -> assertThat(((DomainException) ex).status()).isEqualTo(HttpStatus.FORBIDDEN));
 
@@ -132,7 +139,7 @@ class CommerceRefundAndExchangeTest {
         OrderReturnResponse refunded = service.confirmManualRefund(
                 orgOwner, order.id(), ret.id(),
                 new ConfirmManualRefundRequest("BANK-REF-1", "Đã chuyển khoản hoàn tiền"),
-                EtagSupport.format(approved.version()));
+                EtagSupport.format(received.version()));
         assertThat(refunded.status()).isEqualTo("REFUNDED");
         assertThat(outboxEventRepository.findAll())
                 .anySatisfy(ev -> {
