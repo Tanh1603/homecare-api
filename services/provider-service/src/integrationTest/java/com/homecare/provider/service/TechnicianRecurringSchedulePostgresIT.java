@@ -23,6 +23,8 @@ import com.homecare.provider.repository.ScheduleWindowRepository;
 import com.homecare.provider.repository.TechnicianRepository;
 import com.homecare.provider.repository.TechnicianScheduleAuditRepository;
 import com.homecare.provider.repository.WeeklyScheduleRuleRepository;
+import java.nio.charset.StandardCharsets;
+import java.sql.SQLException;
 import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -215,7 +217,7 @@ class TechnicianRecurringSchedulePostgresIT {
                 opId, "intent-" + bookingId, bookingId,
                 ProviderDataInitializer.SERVICE_AC_CLEAN_ID, "AC",
                 bookStart, bookEnd, ProviderDataInitializer.PROVIDER_1_ID, true, tech.getId(),
-                null, java.util.Set.of(), null, false, 0L);
+                null, Set.of(), null, false, 0L);
         assertThat(alloc.allocated()).isTrue();
 
         // Attempt to shorten shift to 08:00-12:00 -> MUST fail 409 CONFLICT with affected booking (AC-SCH-013)
@@ -327,7 +329,7 @@ class TechnicianRecurringSchedulePostgresIT {
                         op, "conc-" + bId, bId,
                         ProviderDataInitializer.SERVICE_AC_CLEAN_ID, "AC",
                         s, e, ProviderDataInitializer.PROVIDER_1_ID, true, tech.getId(),
-                null, java.util.Set.of(), null, false, 0L).allocated();
+                null, Set.of(), null, false, 0L).allocated();
             };
             Future<Boolean> f1 = pool.submit(attempt);
             Future<Boolean> f2 = pool.submit(attempt);
@@ -382,7 +384,7 @@ class TechnicianRecurringSchedulePostgresIT {
                 UUID.randomUUID(), "reass-" + bookingId, bookingId,
                 ProviderDataInitializer.SERVICE_AC_CLEAN_ID, "AC",
                 bStart, bEnd, ProviderDataInitializer.PROVIDER_1_ID, true, techA.getId(),
-                null, java.util.Set.of(), null, false, 0L).allocated()).isTrue();
+                null, Set.of(), null, false, 0L).allocated()).isTrue();
 
         assertThatThrownBy(() -> recurringService.upsertExceptions(
                 techA.getId().toString(), actor,
@@ -453,7 +455,7 @@ class TechnicianRecurringSchedulePostgresIT {
                 targetDay.atTime(10, 0).atZone(VN).toInstant(),
                 targetDay.atTime(12, 0).atZone(VN).toInstant(),
                 ProviderDataInitializer.PROVIDER_1_ID, true, manualTech.getId(),
-                null, java.util.Set.of(), null, false, 0L).allocated()).isTrue();
+                null, Set.of(), null, false, 0L).allocated()).isTrue();
 
         // Cancel/release booking -> MUST restore full merged 08:00-17:00 MANUAL window!
         providerService.releaseBooking(manualBookingId);
@@ -515,7 +517,7 @@ class TechnicianRecurringSchedulePostgresIT {
                 getClass().getClassLoader()
                         .getResourceAsStream("db/migration/V20261127_01__technician_recurring_schedule.sql")
                         .readAllBytes(),
-                java.nio.charset.StandardCharsets.UTF_8);
+                StandardCharsets.UTF_8);
 
         // Case A: Clean upgrade from pre-005 schema with adjacent manual slots + BOOKED slot
         try (var conn = dataSource.getConnection(); var st = conn.createStatement()) {
@@ -583,7 +585,7 @@ class TechnicianRecurringSchedulePostgresIT {
                         + UUID.randomUUID() + "', '" + tId + "', '2026-12-01T03:00:00Z', '2026-12-01T05:00:00Z', 'AVAILABLE')");
 
                 assertThatThrownBy(() -> st.execute(migrationSql))
-                        .isInstanceOf(java.sql.SQLException.class)
+                        .isInstanceOf(SQLException.class)
                         .hasMessageContaining("ex_schedule_windows_non_overlapping");
             } finally {
                 st.execute("SET search_path TO public");

@@ -15,6 +15,7 @@ import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -360,7 +361,7 @@ public class ServiceCategoryFieldService {
                 throw new DomainException(CommonErrorCode.CONFLICT,
                         "Không thể xóa tùy chọn đang được sử dụng bởi dịch vụ đang mở bán (" + s + ").");
             }
-            if (raw instanceof java.util.Collection<?> col && col.stream()
+            if (raw instanceof Collection<?> col && col.stream()
                     .anyMatch(v -> v != null && removed.contains(v.toString().trim().toUpperCase(Locale.ROOT)))) {
                 throw new DomainException(CommonErrorCode.CONFLICT,
                         "Không thể xóa tùy chọn đang được sử dụng bởi dịch vụ đang mở bán.");

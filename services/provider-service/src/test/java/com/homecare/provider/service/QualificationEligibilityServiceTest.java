@@ -32,6 +32,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -339,7 +340,7 @@ class QualificationEligibilityServiceTest {
                 .credentialType(secondTechType).status(CredentialStatus.VERIFIED)
                 .expiresAt(FIXED_NOW.plusSeconds(86400)).build();
         when(credentialRepository.findByOwnerTypeAndOwnerIdInOrderByUpdatedAtDescCreatedAtDesc(
-                CredentialTargetScope.TECHNICIAN, java.util.Set.of(tech1Id, tech2Id)))
+                CredentialTargetScope.TECHNICIAN, Set.of(tech1Id, tech2Id)))
                 .thenReturn(List.of(cred1, cred2));
         when(documentRepository.findByCredentialIdInOrderByCreatedAtAsc(any()))
                 .thenReturn(List.of(
@@ -358,7 +359,7 @@ class QualificationEligibilityServiceTest {
                 .credentialType(secondTechType).status(CredentialStatus.VERIFIED)
                 .expiresAt(FIXED_NOW.plusSeconds(86400)).build();
         when(credentialRepository.findByOwnerTypeAndOwnerIdInOrderByUpdatedAtDescCreatedAtDesc(
-                CredentialTargetScope.TECHNICIAN, java.util.Set.of(tech1Id, tech2Id)))
+                CredentialTargetScope.TECHNICIAN, Set.of(tech1Id, tech2Id)))
                 .thenReturn(List.of(cred1, cred1Second, cred2));
         when(documentRepository.findByCredentialIdInOrderByCreatedAtAsc(any()))
                 .thenReturn(List.of(

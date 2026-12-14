@@ -13,12 +13,14 @@ import static org.mockito.Mockito.when;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentMatchers;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,6 +38,7 @@ import com.homecare.booking.client.ProviderGrpcClientAdapter;
 import com.homecare.booking.dto.BookingDtos.CreateWorkUpdateRequest;
 import com.homecare.booking.dto.PartsDtos.RecordPartsUsageRequest;
 import com.homecare.booking.entity.BookingEntity;
+import com.homecare.booking.entity.BookingOutboxEventEntity;
 import com.homecare.booking.entity.BookingStatus;
 import com.homecare.booking.repository.BookingOutboxEventRepository;
 import com.homecare.booking.repository.BookingPartsUsageRepository;
@@ -207,14 +210,14 @@ class BookingPartsRecoveryRegressionTest {
         var events = mock(BookingOutboxEventRepository.class);
         var usage = mock(BookingPartsUsageRepository.class);
         var broker = mock(RabbitTemplate.class);
-        var event = com.homecare.booking.entity.BookingOutboxEventEntity.builder()
+        var event = BookingOutboxEventEntity.builder()
                 .id(UUID.randomUUID()).status("PENDING").retryCount(0)
                 .eventType(DomainEventContracts.BOOKING_PARTS_CLAIM_RELEASE_RETRY)
                 .routingKey(DomainEventContracts.BOOKING_PARTS_CLAIM_RELEASE_RETRY)
                 .payloadJson("""
                         {"data":{"claimOperationId":"used"}}
                         """).build();
-        when(events.findPendingDueEvents(any())).thenReturn(java.util.List.of(event));
+        when(events.findPendingDueEvents(any())).thenReturn(List.of(event));
         when(usage.existsByClaimOperationId("used")).thenThrow(new IllegalStateException("read timeout")).thenReturn(true);
         var worker = new BookingOutboxRelayWorker(events, broker, providerGrpcClient, objectMapper, usage, workUpdateRepository);
         worker.relayPendingEvents();
@@ -223,7 +226,7 @@ class BookingPartsRecoveryRegressionTest {
         assertThat(event.getNextAttemptAt()).isNotNull();
         worker.relayPendingEvents();
         assertThat(event.getStatus()).isEqualTo("PUBLISHED");
-        verify(broker, never()).convertAndSend(anyString(), anyString(), anyString(), org.mockito.ArgumentMatchers.any(CorrelationData.class));
+        verify(broker, never()).convertAndSend(anyString(), anyString(), anyString(), ArgumentMatchers.any(CorrelationData.class));
     }
 
     @Test
@@ -270,7 +273,7 @@ class BookingPartsRecoveryRegressionTest {
                 partsUsageRepository, workUpdateRepository);
         worker.relayPendingEvents();
 
-        verify(rabbitMock, never()).convertAndSend(anyString(), eq(DomainEventContracts.BOOKING_PARTS_CLAIM_RELEASE_RETRY), anyString(), org.mockito.ArgumentMatchers.any(CorrelationData.class));
+        verify(rabbitMock, never()).convertAndSend(anyString(), eq(DomainEventContracts.BOOKING_PARTS_CLAIM_RELEASE_RETRY), anyString(), ArgumentMatchers.any(CorrelationData.class));
         assertThat(outboxEventRepository.findByStatusOrderByCreatedAtAsc(EntityStatus.PENDING.name())).isEmpty();
     }
 

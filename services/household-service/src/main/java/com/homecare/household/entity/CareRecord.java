@@ -75,7 +75,7 @@ public class CareRecord {
     private UUID maintenanceScheduleId;
 
     @Column(name = "schedule_occurrence_due_on")
-    private java.time.LocalDate scheduleOccurrenceDueOn;
+    private LocalDate scheduleOccurrenceDueOn;
 
     @CreatedDate
     @Column(name = "created_at", nullable = false)

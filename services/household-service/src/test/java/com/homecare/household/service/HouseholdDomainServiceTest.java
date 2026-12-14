@@ -40,6 +40,7 @@ import com.homecare.household.entity.Warranty;
 import com.homecare.household.repository.DeviceRepository;
 import com.homecare.household.repository.MaintenanceScheduleRepository;
 import com.homecare.household.repository.WarrantyRepository;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -47,6 +48,7 @@ import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors;
@@ -56,6 +58,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.interceptor.TransactionAttributeSource;
 import org.springframework.web.context.WebApplicationContext;
 import com.homecare.household.dto.HouseholdDtos;
 
@@ -69,10 +72,10 @@ class HouseholdDomainServiceTest {
 
     @Test
     void ownerNameEntryHasWriteTransactionOnServiceProxy() throws Exception {
-        var source = webContext.getBean(org.springframework.transaction.interceptor.TransactionAttributeSource.class);
+        var source = webContext.getBean(TransactionAttributeSource.class);
         var method = HouseholdDomainService.class.getMethod("createWarranty", String.class, String.class,
                 UUID.class, CreateWarrantyRequest.class);
-        assertThat(org.springframework.aop.support.AopUtils.isAopProxy(service)).isTrue();
+        assertThat(AopUtils.isAopProxy(service)).isTrue();
         var tx = source.getTransactionAttribute(method, HouseholdDomainService.class);
         assertThat(tx).isNotNull();
         assertThat(tx.isReadOnly()).isFalse();
@@ -213,7 +216,7 @@ class HouseholdDomainServiceTest {
         assertThat(count).isGreaterThanOrEqualTo(1);
 
         UUID expectedDetId = UUID.nameUUIDFromBytes(
-                ("maint-due-" + schedule.id() + "-" + schedule.dueOn()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                ("maint-due-" + schedule.id() + "-" + schedule.dueOn()).getBytes(StandardCharsets.UTF_8));
         HouseholdOutboxEvent dueEvent = outboxEventRepository.findById(expectedDetId).orElseThrow();
         assertThat(dueEvent.getEventType()).isEqualTo("maintenance.reminder.due.v1");
 
@@ -594,8 +597,8 @@ class HouseholdDomainServiceTest {
                 .warrantyIssuer("PROVIDER")
                 .source("BOOKING_ACCEPTANCE")
                 .providerName("Thợ A")
-                .startsOn(java.time.LocalDate.now())
-                .endsOn(java.time.LocalDate.now().plusDays(30))
+                .startsOn(LocalDate.now())
+                .endsOn(LocalDate.now().plusDays(30))
                 .status(EntityStatus.ACTIVE.name())
                 .validityStatus("ACTIVE")
                 .build());
@@ -706,8 +709,8 @@ class HouseholdDomainServiceTest {
                 .warrantyIssuer("PROVIDER")
                 .source("BOOKING_WORKMANSHIP")
                 .providerName("Thợ Minh")
-                .startsOn(java.time.LocalDate.now())
-                .endsOn(java.time.LocalDate.now().plusDays(30))
+                .startsOn(LocalDate.now())
+                .endsOn(LocalDate.now().plusDays(30))
                 .unitKey("work-" + lineId)
                 .status(EntityStatus.ACTIVE.name())
                 .build());
@@ -728,7 +731,7 @@ class HouseholdDomainServiceTest {
         UUID partLineId = UUID.randomUUID();
         service.recordLinkedPartOrderFromDelivery(
                 unit2Device.getId(), partOrderId, partLineId, UUID.randomUUID(),
-                "Cảm biến nhiệt", buyer, "Khách", orgId, "Cửa hàng A", 6, java.time.Instant.now());
+                "Cảm biến nhiệt", buyer, "Khách", orgId, "Cửa hàng A", 6, Instant.now());
         String partRefundJson = """
                 {"eventId":"%s","eventType":"order.refund.succeeded.v1","data":{"orderId":"%s","orderLineId":"%s","quantity":1,"unitKeys":["%s:1"]}}
                 """.formatted(UUID.randomUUID(), partOrderId, partLineId, partLineId).strip();

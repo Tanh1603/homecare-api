@@ -21,6 +21,7 @@ import com.homecare.provider.repository.ServiceCategoryRepository;
 import com.homecare.provider.repository.TechnicianRepository;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -152,7 +153,7 @@ public class QualificationEligibilityService {
 
         Map<UUID, Map<UUID, CredentialEntity>> credsByOwnerAndType = loadCredentialsByOwner(
                 CredentialTargetScope.ORGANIZATION, ownerIds);
-        List<CredentialEntity> allCreds = new java.util.ArrayList<>();
+        List<CredentialEntity> allCreds = new ArrayList<>();
         credsByOwnerAndType.values().forEach(m -> allCreds.addAll(m.values()));
 
         boolean anyTechReqs = reqsByCat.values().stream()
@@ -235,7 +236,7 @@ public class QualificationEligibilityService {
                     List.of());
         }
         Map<UUID, CredentialEntity> credsByType = loadCredentialsByType(CredentialTargetScope.ORGANIZATION, ownerId);
-        List<CredentialEntity> allCreds = new java.util.ArrayList<>(credsByType.values());
+        List<CredentialEntity> allCreds = new ArrayList<>(credsByType.values());
         boolean hasTechReqs = reqs.stream().anyMatch(r -> r.getTargetScope() == CredentialTargetScope.TECHNICIAN);
         List<Technician> activeTechs = List.of();
         Map<UUID, Map<UUID, CredentialEntity>> techCredsByTechId = Map.of();
@@ -270,7 +271,7 @@ public class QualificationEligibilityService {
                 .stream()
                 .collect(Collectors.groupingBy(CategoryRequirementEntity::getCategoryId));
         Map<UUID, CredentialEntity> credsByType = loadCredentialsByType(CredentialTargetScope.ORGANIZATION, ownerId);
-        List<CredentialEntity> allCreds = new java.util.ArrayList<>(credsByType.values());
+        List<CredentialEntity> allCreds = new ArrayList<>(credsByType.values());
 
         boolean hasTechReqs = reqsByCat.values().stream()
                 .flatMap(List::stream)
@@ -747,7 +748,7 @@ public class QualificationEligibilityService {
     }
 
     private Map<UUID, List<CredentialDocumentSummary>> loadDocsByCredential(Iterable<CredentialEntity> creds) {
-        List<UUID> credIds = new java.util.ArrayList<>();
+        List<UUID> credIds = new ArrayList<>();
         for (CredentialEntity c : creds) {
             credIds.add(c.getId());
         }

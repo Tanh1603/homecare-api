@@ -10,6 +10,8 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.test.web.client.match.MockRestRequestMatchers;
+import org.springframework.test.web.client.response.MockRestResponseCreators;
 import org.springframework.web.client.RestClient;
 
 class SupabaseStorageClientTest {
@@ -55,10 +57,10 @@ class SupabaseStorageClientTest {
                 "service-role-secret",
                 builder.build());
 
-        server.expect(org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo(
+        server.expect(MockRestRequestMatchers.requestTo(
                         "https://example.supabase.co/storage/v1/object/media-staging/item.png"))
-                .andExpect(org.springframework.test.web.client.match.MockRestRequestMatchers.method(HttpMethod.GET))
-                .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess(
+                .andExpect(MockRestRequestMatchers.method(HttpMethod.GET))
+                .andRespond(MockRestResponseCreators.withSuccess(
                         new byte[]{1, 2, 3}, MediaType.IMAGE_PNG));
 
         var downloaded = client.downloadObject("media-staging", "item.png");
@@ -67,11 +69,11 @@ class SupabaseStorageClientTest {
         server.verify();
         server.reset();
 
-        server.expect(org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo(
+        server.expect(MockRestRequestMatchers.requestTo(
                         "https://example.supabase.co/storage/v1/object/public-catalog/pub.png"))
-                .andExpect(org.springframework.test.web.client.match.MockRestRequestMatchers.method(HttpMethod.POST))
-                .andExpect(org.springframework.test.web.client.match.MockRestRequestMatchers.header("x-upsert", "false"))
-                .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess());
+                .andExpect(MockRestRequestMatchers.method(HttpMethod.POST))
+                .andExpect(MockRestRequestMatchers.header("x-upsert", "false"))
+                .andRespond(MockRestResponseCreators.withSuccess());
 
         client.uploadBytes("public-catalog", "pub.png", new byte[]{1, 2, 3}, "image/png", true);
         assertThat(client.buildPublicUrl("public-catalog", "pub.png"))
@@ -79,19 +81,19 @@ class SupabaseStorageClientTest {
         server.verify();
         server.reset();
 
-        server.expect(org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo(
+        server.expect(MockRestRequestMatchers.requestTo(
                         "https://example.supabase.co/storage/v1/object/media-staging/missing.png"))
-                .andExpect(org.springframework.test.web.client.match.MockRestRequestMatchers.method(HttpMethod.DELETE))
-                .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators.withStatus(HttpStatus.NOT_FOUND));
+                .andExpect(MockRestRequestMatchers.method(HttpMethod.DELETE))
+                .andRespond(MockRestResponseCreators.withStatus(HttpStatus.NOT_FOUND));
 
         client.deleteObjectOrThrow("media-staging", "missing.png");
         server.verify();
         server.reset();
 
-        server.expect(org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo(
+        server.expect(MockRestRequestMatchers.requestTo(
                         "https://example.supabase.co/storage/v1/object/media-staging/fail.png"))
-                .andExpect(org.springframework.test.web.client.match.MockRestRequestMatchers.method(HttpMethod.DELETE))
-                .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators.withServerError());
+                .andExpect(MockRestRequestMatchers.method(HttpMethod.DELETE))
+                .andRespond(MockRestResponseCreators.withServerError());
 
         assertThatThrownBy(() -> client.deleteObjectOrThrow("media-staging", "fail.png"))
                 .isInstanceOf(IllegalStateException.class);

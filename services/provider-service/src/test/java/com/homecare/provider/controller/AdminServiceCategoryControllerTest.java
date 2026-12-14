@@ -12,6 +12,7 @@ import com.homecare.common.security.RbacConstants;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.hamcrest.Matchers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,6 +23,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
+import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -41,7 +43,7 @@ class AdminServiceCategoryControllerTest {
     void publicActiveCategoriesAreReadableWithoutAuthAndAdminMutationsRequireAdminAuthority() throws Exception {
         mvc.perform(get("/api/v1/service-categories"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.length()").value(org.hamcrest.Matchers.greaterThanOrEqualTo(6)));
+                .andExpect(jsonPath("$.data.length()").value(Matchers.greaterThanOrEqualTo(6)));
 
         mvc.perform(get("/api/v1/service-categories/PLUMBING"))
                 .andExpect(status().isOk())
@@ -95,7 +97,7 @@ class AdminServiceCategoryControllerTest {
                 .andExpect(jsonPath("$.data.active").value(true))
                 .andReturn().getResponse().getContentAsString();
 
-        String createdId = tools.jackson.databind.json.JsonMapper.builder().build()
+        String createdId = JsonMapper.builder().build()
                 .readTree(responseBody).path("data").path("id").asString();
 
         mvc.perform(patch("/api/v1/admin/service-categories/{id}/status", createdId)
@@ -123,7 +125,7 @@ class AdminServiceCategoryControllerTest {
                 .andExpect(jsonPath("$.data.active").value(true))
                 .andReturn().getResponse().getContentAsString();
 
-        var mapper = tools.jackson.databind.json.JsonMapper.builder().build();
+        var mapper = JsonMapper.builder().build();
         long currentVersion = mapper.readTree(reactivateBody).path("data").path("version").asLong();
 
         // Sequential update using matching technical version succeeds and advances version

@@ -170,7 +170,7 @@ class ReviewLifecycleAndSyncPostgresIT {
         // 5. Post-7-day edit window & permanent delete
         jdbcTemplate.update(
                 "UPDATE reviews SET created_at = ? WHERE id = ?",
-                java.sql.Timestamp.from(now.minus(9, ChronoUnit.DAYS)),
+                Timestamp.from(now.minus(9, ChronoUnit.DAYS)),
                 committedDespiteBrokerFailure.id());
         assertThatThrownBy(() -> service.updateServiceReview(
                 "cust-c",

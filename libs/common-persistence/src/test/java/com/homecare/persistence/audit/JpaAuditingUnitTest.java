@@ -13,6 +13,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatchers;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
@@ -90,7 +91,7 @@ class JpaAuditingUnitTest {
         Instant fixed = Instant.parse("2026-12-04T10:15:30Z");
         AtomicReference<Clock> clockRef = new AtomicReference<>(Clock.fixed(fixed, ZoneOffset.UTC));
         ObjectProvider<Clock> provider = Mockito.mock(ObjectProvider.class);
-        org.mockito.Mockito.when(provider.getIfAvailable(org.mockito.ArgumentMatchers.any()))
+        Mockito.when(provider.getIfAvailable(ArgumentMatchers.any()))
                 .thenAnswer(inv -> clockRef.get());
 
         var dtp = new HomecareJpaAuditingAutoConfiguration().homecareAuditDateTimeProvider(provider);

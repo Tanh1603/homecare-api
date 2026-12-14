@@ -14,6 +14,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -1282,8 +1283,8 @@ public class BookingLifecycleService {
                 workEvidenceRepository.findByIdInAndBookingId(requestedIds, bookingId));
         List<WorkEvidenceEntity> newlyLinked = new ArrayList<>();
         if (existingResolved.size() < requestedIds.size()) {
-            java.util.Set<UUID> foundIds = existingResolved.stream().map(WorkEvidenceEntity::getId)
-                    .collect(java.util.stream.Collectors.toSet());
+            Set<UUID> foundIds = existingResolved.stream().map(WorkEvidenceEntity::getId)
+                    .collect(Collectors.toSet());
             for (UUID candidateId : requestedIds) {
                 if (foundIds.contains(candidateId)) {
                     continue;
@@ -1337,7 +1338,7 @@ public class BookingLifecycleService {
         List<UUID> mediaIds = evidenceList.stream()
                 .filter(ev -> !"ATTACHED".equalsIgnoreCase(ev.getStatus()))
                 .map(WorkEvidenceEntity::getMediaId)
-                .filter(java.util.Objects::nonNull)
+                .filter(Objects::nonNull)
                 .distinct()
                 .toList();
         if (!mediaIds.isEmpty()) {

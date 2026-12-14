@@ -36,6 +36,7 @@ import io.grpc.StatusRuntimeException;
 import io.grpc.stub.MetadataUtils;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.UUID;
 import net.devh.boot.grpc.client.inject.GrpcClient;
@@ -221,7 +222,7 @@ public class ProviderGrpcClientAdapter implements OrganizationMembershipVerifier
         return allocateTechnician(operationId, intentId, bookingId, serviceId, deviceType,
                 preferredStart, preferredEnd, providerId, strictProviderMatch,
                 hints != null ? hints.serviceAreaCode() : null,
-                java.util.Set.of(),
+                Set.of(),
                 hints != null ? hints.offerExpiresAt() : null,
                 false,
                 hints != null ? hints.minAssignmentGeneration() : 0L);
@@ -238,7 +239,7 @@ public class ProviderGrpcClientAdapter implements OrganizationMembershipVerifier
             UUID providerId,
             boolean strictProviderMatch,
             String serviceAreaCode,
-            java.util.Set<UUID> excludedTechnicianIds,
+            Set<UUID> excludedTechnicianIds,
             Instant offerExpiresAt,
             boolean forceCommit,
             long minAssignmentGeneration) {
@@ -310,7 +311,7 @@ public class ProviderGrpcClientAdapter implements OrganizationMembershipVerifier
             Instant preferredEnd,
             UUID providerId,
             String serviceAreaCode,
-            java.util.Set<UUID> excludedTechnicianIds,
+            Set<UUID> excludedTechnicianIds,
             String reason,
             Instant offerExpiresAt,
             long targetGeneration) {

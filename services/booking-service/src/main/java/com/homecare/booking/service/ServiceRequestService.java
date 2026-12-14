@@ -4,13 +4,16 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.domain.Page;
@@ -529,7 +532,7 @@ public class ServiceRequestService {
             req.setRequestType("PAID_REPAIR");
         }
         Instant now = Instant.now();
-        boolean serviceSelectionChanged = !java.util.Objects.equals(input.providerId(), req.getAssignedProviderId())
+        boolean serviceSelectionChanged = !Objects.equals(input.providerId(), req.getAssignedProviderId())
                 || (input.serviceOfferingId() != null
                         && !input.serviceOfferingId().equals(req.getServiceOfferingId()));
         if (input.serviceOfferingId() != null || !input.providerId().equals(req.getAssignedProviderId())) {
@@ -899,7 +902,7 @@ public class ServiceRequestService {
             result = requestRepository.findByRequesterProfileIdOrderByCreatedAtDesc(actor.userId(), pageable);
         }
         var acceptedIds = result.stream().map(ServiceRequestEntity::getAcceptedQuotationId)
-                .filter(java.util.Objects::nonNull).distinct().toList();
+                .filter(Objects::nonNull).distinct().toList();
         Map<UUID, QuotationEntity> acceptedQuotes = quotationRepository.findAllById(acceptedIds).stream()
                 .collect(Collectors.toMap(QuotationEntity::getId, quote -> quote));
         var summaries = summarizePayments(result.getContent());
@@ -1047,15 +1050,15 @@ public class ServiceRequestService {
 
     private Map<UUID, JourneyPayments> summarizePayments(List<ServiceRequestEntity> requests) {
         var ids = requests.stream()
-                .flatMap(r -> java.util.stream.Stream.of(r.getDiagnosticBookingId(), r.getRepairBookingId()))
-                .filter(java.util.Objects::nonNull).distinct().toList();
+                .flatMap(r -> Stream.of(r.getDiagnosticBookingId(), r.getRepairBookingId()))
+                .filter(Objects::nonNull).distinct().toList();
         if (ids.isEmpty())
             return Map.of();
         var bookings = bookingRepository.findAllById(ids).stream()
                 .collect(Collectors.toMap(BookingEntity::getId, booking -> booking));
         var payments = bookingPaymentRepository.findByBookingIdIn(ids).stream()
                 .collect(Collectors.groupingBy(BookingPaymentEntity::getBookingId));
-        Map<UUID, JourneyPayments> result = new java.util.HashMap<>();
+        Map<UUID, JourneyPayments> result = new HashMap<>();
         for (var request : requests) {
             long expected = 0, collected = 0, refunded = 0, outstanding = 0;
             boolean hasBooking = false;

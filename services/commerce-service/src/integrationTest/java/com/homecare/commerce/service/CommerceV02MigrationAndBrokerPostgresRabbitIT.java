@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -367,9 +368,9 @@ class CommerceV02MigrationAndBrokerPostgresRabbitIT {
                 .shippingAddress("20 Tran Phu").shippingAddressId(addrId).build();
         String key = UUID.randomUUID().toString();
         try (var executor = Executors.newFixedThreadPool(2)) {
-            var barrier = new java.util.concurrent.CyclicBarrier(2);
-            java.util.concurrent.Callable<UUID> checkout = () -> {
-                barrier.await(10, java.util.concurrent.TimeUnit.SECONDS);
+            var barrier = new CyclicBarrier(2);
+            Callable<UUID> checkout = () -> {
+                barrier.await(10, TimeUnit.SECONDS);
                 return service.createOrder("checkout-buyer", null, request, key).id();
             };
             var orders = executor.invokeAll(List.of(checkout, checkout));
@@ -377,8 +378,8 @@ class CommerceV02MigrationAndBrokerPostgresRabbitIT {
             assertThat(orders.getLast().get()).isEqualTo(id);
             assertThat(jdbcTemplate.queryForObject("select reserved_qty from inventories where product_id = ?",
                     Integer.class, partId)).isEqualTo(2);
-            java.util.concurrent.Callable<String> pay = () -> {
-                barrier.await(10, java.util.concurrent.TimeUnit.SECONDS);
+            Callable<String> pay = () -> {
+                barrier.await(10, TimeUnit.SECONDS);
                 return service.createPaymentAttempt("checkout-buyer", id, null, key).txnRef();
             };
             var attempts = executor.invokeAll(List.of(pay, pay));

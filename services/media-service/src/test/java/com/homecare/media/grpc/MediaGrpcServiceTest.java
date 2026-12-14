@@ -2,6 +2,7 @@ package com.homecare.media.grpc;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.google.protobuf.ByteString;
 import com.homecare.media.dto.MediaDtos.InitUploadRequest;
 import com.homecare.media.dto.MediaDtos.InitUploadResponse;
 import com.homecare.media.entity.MediaAssetEntity.MediaStatus;
@@ -30,6 +31,7 @@ import java.io.ByteArrayOutputStream;
 import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -154,14 +156,14 @@ class MediaGrpcServiceTest {
                         .setPurpose("PRIVATE_IMAGE")
                         .setFileName("direct.png")
                         .setContentType("image/png")
-                        .setContent(com.google.protobuf.ByteString.copyFrom(png))
+                        .setContent(ByteString.copyFrom(png))
                         .build(),
                 obs));
         assertThat(direct.getItem().getStatus()).isEqualTo("VERIFIED");
         assertThat(direct.getItem().getMediaId()).isNotBlank();
     }
 
-    private static <T> T invoke(java.util.function.Consumer<StreamObserver<T>> call) {
+    private static <T> T invoke(Consumer<StreamObserver<T>> call) {
         AtomicReference<T> result = new AtomicReference<>();
         AtomicReference<Throwable> error = new AtomicReference<>();
         call.accept(new StreamObserver<>() {

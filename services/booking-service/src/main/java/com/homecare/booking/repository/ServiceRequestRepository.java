@@ -1,5 +1,6 @@
 package com.homecare.booking.repository;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -39,7 +40,7 @@ public interface ServiceRequestRepository extends JpaRepository<ServiceRequestEn
             LIMIT :limit
             FOR UPDATE SKIP LOCKED
             """, nativeQuery = true)
-    List<ServiceRequestEntity> lockTimedOutAwaitingProvider(@Param("cutoff") java.time.Instant cutoff, @Param("limit") int limit);
+    List<ServiceRequestEntity> lockTimedOutAwaitingProvider(@Param("cutoff") Instant cutoff, @Param("limit") int limit);
 
     @Query(value = """
             SELECT * FROM service_requests
@@ -50,7 +51,7 @@ public interface ServiceRequestRepository extends JpaRepository<ServiceRequestEn
             LIMIT :limit
             FOR UPDATE SKIP LOCKED
             """, nativeQuery = true)
-    List<ServiceRequestEntity> lockDueForExpiryWarning(@Param("cutoff") java.time.Instant cutoff, @Param("limit") int limit);
+    List<ServiceRequestEntity> lockDueForExpiryWarning(@Param("cutoff") Instant cutoff, @Param("limit") int limit);
 
     @Query(value = """
             SELECT * FROM service_requests
@@ -60,5 +61,5 @@ public interface ServiceRequestRepository extends JpaRepository<ServiceRequestEn
             LIMIT :limit
             FOR UPDATE SKIP LOCKED
             """, nativeQuery = true)
-    List<ServiceRequestEntity> lockIdleExpired(@Param("cutoff") java.time.Instant cutoff, @Param("limit") int limit);
+    List<ServiceRequestEntity> lockIdleExpired(@Param("cutoff") Instant cutoff, @Param("limit") int limit);
 }

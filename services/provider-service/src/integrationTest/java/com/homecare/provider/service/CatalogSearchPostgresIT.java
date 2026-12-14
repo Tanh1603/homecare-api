@@ -31,9 +31,11 @@ import com.homecare.provider.repository.ProviderRepository;
 import com.homecare.provider.repository.ServiceOfferingRepository;
 import com.homecare.provider.repository.TechnicianRepository;
 import com.homecare.provider.service.ServiceCatalogSearchService.CatalogSearchCriteria;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeAll;
@@ -208,11 +210,11 @@ class CatalogSearchPostgresIT {
 
     @Test
     void postgresSearchPreservesTwoTierOrganizationAndTechnicianQualificationEligibility() {
-        String catCode = "QUAL_SEARCH_" + java.util.UUID.randomUUID().toString().substring(0, 5).toUpperCase();
-        java.util.UUID catId = java.util.UUID.randomUUID();
-        java.util.UUID credTypeId = java.util.UUID.randomUUID();
-        java.util.UUID qualOfferingId = java.util.UUID.randomUUID();
-        java.util.UUID unqualOfferingId = java.util.UUID.randomUUID();
+        String catCode = "QUAL_SEARCH_" + UUID.randomUUID().toString().substring(0, 5).toUpperCase();
+        UUID catId = UUID.randomUUID();
+        UUID credTypeId = UUID.randomUUID();
+        UUID qualOfferingId = UUID.randomUUID();
+        UUID unqualOfferingId = UUID.randomUUID();
 
         jdbcTemplate.update("""
                 INSERT INTO service_categories (id, code, name, display_order, active, requires_qualification, min_workmanship_days, max_workmanship_days, default_workmanship_days, policy_version)
@@ -225,13 +227,13 @@ class CatalogSearchPostgresIT {
         jdbcTemplate.update("""
                 INSERT INTO category_requirements (id, category_id, credential_type_id, required, target_scope, requires_expiry, display_order, created_at, updated_at)
                 VALUES (?, ?, ?, TRUE, 'TECHNICIAN', FALSE, 1, NOW(), NOW())
-                """, java.util.UUID.randomUUID(), catId, credTypeId);
+                """, UUID.randomUUID(), catId, credTypeId);
 
         jdbcTemplate.update(
                 "UPDATE technicians SET specialties = COALESCE(specialties, '') || ',' || ? WHERE id = ?",
                 catCode, ProviderDataInitializer.DEMO_TECH_ID);
 
-        java.util.UUID credId = java.util.UUID.randomUUID();
+        UUID credId = UUID.randomUUID();
         jdbcTemplate.update("""
                 INSERT INTO credentials (id, owner_type, owner_id, credential_type_id, status, created_at, updated_at)
                 VALUES (?, 'TECHNICIAN', ?, ?, 'VERIFIED', NOW(), NOW())
@@ -239,7 +241,7 @@ class CatalogSearchPostgresIT {
         jdbcTemplate.update("""
                 INSERT INTO credential_documents (id, credential_id, object_key, file_name, created_at)
                 VALUES (?, ?, 'credentials/cert.pdf', 'cert.pdf', NOW())
-                """, java.util.UUID.randomUUID(), credId);
+                """, UUID.randomUUID(), credId);
 
         offeringRepository.saveAndFlush(ServiceOffering.builder()
                 .id(qualOfferingId)
@@ -256,7 +258,7 @@ class CatalogSearchPostgresIT {
                 .publicationStatus(PublicationStatus.PUBLISHED)
                 .shortDescription("Đạt chuẩn")
                 .compatibilityMode(CompatibilityMode.NOT_APPLICABLE)
-                .createdAt(java.time.Instant.now())
+                .createdAt(Instant.now())
                 .build());
         offeringRepository.saveAndFlush(ServiceOffering.builder()
                 .id(unqualOfferingId)
@@ -273,7 +275,7 @@ class CatalogSearchPostgresIT {
                 .publicationStatus(PublicationStatus.PUBLISHED)
                 .shortDescription("Thiếu chứng chỉ")
                 .compatibilityMode(CompatibilityMode.NOT_APPLICABLE)
-                .createdAt(java.time.Instant.now())
+                .createdAt(Instant.now())
                 .build());
 
         var page = searchService.searchPublicCatalog(new CatalogSearchCriteria(
@@ -284,12 +286,12 @@ class CatalogSearchPostgresIT {
                 .doesNotContain(unqualOfferingId);
 
         // Regression: providerId != organizationId uses canonical ownerId=o.provider_id and Vietnamese specialty matching
-        java.util.UUID distinctOrgId = java.util.UUID.randomUUID();
-        java.util.UUID distinctProviderId = java.util.UUID.randomUUID();
-        java.util.UUID distinctTechId = java.util.UUID.randomUUID();
-        java.util.UUID distinctOfferingId = java.util.UUID.randomUUID();
+        UUID distinctOrgId = UUID.randomUUID();
+        UUID distinctProviderId = UUID.randomUUID();
+        UUID distinctTechId = UUID.randomUUID();
+        UUID distinctOfferingId = UUID.randomUUID();
 
-        java.time.Instant now = java.time.Instant.now();
+        Instant now = Instant.now();
         organizationRepository.saveAndFlush(OrganizationEntity.builder()
                 .id(distinctOrgId)
                 .name("Org Tách Biệt ID")
@@ -324,12 +326,12 @@ class CatalogSearchPostgresIT {
                 .createdAt(now)
                 .build());
 
-        java.util.UUID orgCredTypeId = jdbcTemplate.queryForObject(
+        UUID orgCredTypeId = jdbcTemplate.queryForObject(
                 "SELECT r.credential_type_id FROM category_requirements r JOIN service_categories c ON c.id = r.category_id "
                         + "WHERE c.code = 'AC_REPAIR_INSTALL' AND r.target_scope = 'ORGANIZATION' AND r.required = TRUE LIMIT 1",
-                java.util.UUID.class);
+                UUID.class);
         if (orgCredTypeId != null) {
-            java.util.UUID orgCredId = java.util.UUID.randomUUID();
+            UUID orgCredId = UUID.randomUUID();
             jdbcTemplate.update("""
                     INSERT INTO credentials (id, owner_type, owner_id, credential_type_id, status, expires_at, created_at, updated_at)
                     VALUES (?, 'ORGANIZATION', ?, ?, 'VERIFIED', NOW() + INTERVAL '365 days', NOW(), NOW())
@@ -337,7 +339,7 @@ class CatalogSearchPostgresIT {
             jdbcTemplate.update("""
                     INSERT INTO credential_documents (id, credential_id, object_key, file_name, created_at)
                     VALUES (?, ?, 'credentials/org-cert.pdf', 'org-cert.pdf', NOW())
-                    """, java.util.UUID.randomUUID(), orgCredId);
+                    """, UUID.randomUUID(), orgCredId);
         }
 
         offeringRepository.saveAndFlush(ServiceOffering.builder()
@@ -355,7 +357,7 @@ class CatalogSearchPostgresIT {
                 .publicationStatus(PublicationStatus.PUBLISHED)
                 .shortDescription("Hợp lệ với providerId != organizationId")
                 .compatibilityMode(CompatibilityMode.NOT_APPLICABLE)
-                .createdAt(java.time.Instant.now())
+                .createdAt(Instant.now())
                 .build());
 
         var distinctPage = searchService.searchPublicCatalog(new CatalogSearchCriteria(

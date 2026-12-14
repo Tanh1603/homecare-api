@@ -11,8 +11,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import org.hamcrest.Matchers;
+import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,6 +24,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
 
 import com.homecare.provider.entity.ProviderEntity;
@@ -38,6 +41,7 @@ import com.homecare.provider.v1.VerifyOfferingRequest;
 import com.homecare.provider.v1.VerifyOfferingResponse;
 
 import io.grpc.stub.StreamObserver;
+import jakarta.persistence.EntityManagerFactory;
 import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest
@@ -45,15 +49,15 @@ import tools.jackson.databind.ObjectMapper;
 class ProviderPortalTest {
 
     @Test
-    @org.springframework.transaction.annotation.Transactional
-    void allocationQueryCount(@Autowired jakarta.persistence.EntityManagerFactory emf,
+    @Transactional
+    void allocationQueryCount(@Autowired EntityManagerFactory emf,
             @Autowired ScheduleReconciliationService reconciliation) {
-        var stats = emf.unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        var stats = emf.unwrap(SessionFactory.class).getStatistics();
         boolean enabled = stats.isStatisticsEnabled();
         stats.setStatisticsEnabled(true);
         try {
             long before = stats.getPrepareStatementCount();
-            var ids = java.util.stream.Stream.generate(UUID::randomUUID).limit(20).toList();
+            var ids = Stream.generate(UUID::randomUUID).limit(20).toList();
             assertThat(reconciliation.activeAllocations(ids)).isEmpty();
             assertThat(stats.getPrepareStatementCount() - before).isEqualTo(1L);
         } finally {

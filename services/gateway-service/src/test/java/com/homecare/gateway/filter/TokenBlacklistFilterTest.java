@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 
 import java.time.Instant;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -202,7 +203,7 @@ class TokenBlacklistFilterTest {
                 Map.of(
                         "sub", "customer-1",
                         "session_id", "ai-session-1",
-                        "app_metadata", Map.of("roles", java.util.List.of("CUSTOMER"))));
+                        "app_metadata", Map.of("roles", List.of("CUSTOMER"))));
         JwtAuthenticationToken auth = new JwtAuthenticationToken(jwt, Collections.emptyList());
         SecurityContext securityContext = new SecurityContextImpl(auth);
 
@@ -234,7 +235,7 @@ class TokenBlacklistFilterTest {
                 Map.of("alg", "none"),
                 Map.of(
                         "sub", "customer-1",
-                        "app_metadata", Map.of("roles", java.util.List.of("CUSTOMER"))));
+                        "app_metadata", Map.of("roles", List.of("CUSTOMER"))));
         JwtAuthenticationToken auth = new JwtAuthenticationToken(jwt, Collections.emptyList());
         SecurityContext securityContext = new SecurityContextImpl(auth);
 

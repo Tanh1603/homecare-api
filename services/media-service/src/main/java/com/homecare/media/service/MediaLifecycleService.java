@@ -21,6 +21,7 @@ import com.homecare.media.repository.MediaAssetRepository;
 import com.homecare.media.repository.MediaProcessedEventRepository;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
@@ -577,7 +578,7 @@ public class MediaLifecycleService {
                 if (existing == null) {
                     grouped.put(row.getReservationId(), new StaleReservationGroup(
                             row.getReservationId(),
-                            new java.util.ArrayList<>(List.of(row.getId())),
+                            new ArrayList<>(List.of(row.getId())),
                             row.getOwnerEntityType(),
                             row.getOwnerEntityId()));
                 } else {

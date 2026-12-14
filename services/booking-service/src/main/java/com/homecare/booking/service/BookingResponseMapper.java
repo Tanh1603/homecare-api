@@ -2,6 +2,7 @@ package com.homecare.booking.service;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -107,7 +108,7 @@ public class BookingResponseMapper {
                 .assignmentCommittedAt(b.getAssignmentCommittedAt())
                 .technicianCommitted(AssignmentStatus.COMMITTED.name().equalsIgnoreCase(b.getAssignmentStatus()))
                 .freeRescheduleAvailable(AssignmentStatus.UNFULFILLABLE.name().equalsIgnoreCase(b.getAssignmentStatus())
-                        && java.util.Set.of("REQUESTED", "ASSIGNED").contains(b.getStatus()))
+                        && Set.of("REQUESTED", "ASSIGNED").contains(b.getStatus()))
                 .reassignmentReason(b.getReassignmentReason())
                 .quotedPrice(b.getQuotedPrice())
                 .version(b.getVersion())

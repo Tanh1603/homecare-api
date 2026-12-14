@@ -1016,7 +1016,7 @@ public class HouseholdDomainService {
         }
         if (scheduleRepository.existsByDeviceIdAndPolicyVersion(deviceId, p.getPolicyVersion())) {
             return scheduleRepository.findByDeviceIdOrderByDueOnAsc(deviceId).stream()
-                    .filter(s -> java.util.Objects.equals(s.getPolicyVersion(), p.getPolicyVersion()))
+                    .filter(s -> Objects.equals(s.getPolicyVersion(), p.getPolicyVersion()))
                     .findFirst().map(this::toScheduleResponse).orElse(null);
         }
         MaintenanceSchedule saved = scheduleRepository.saveAndFlush(MaintenanceSchedule.builder()
@@ -1473,7 +1473,7 @@ public class HouseholdDomainService {
         Instant now = clock.instant();
         Map<UUID, String> deviceNames = deviceRepository.findAllById(
                 due.stream().map(MaintenanceSchedule::getDeviceId).distinct().toList())
-                .stream().collect(java.util.stream.Collectors.toMap(Device::getId, Device::getName));
+                .stream().collect(Collectors.toMap(Device::getId, Device::getName));
         for (MaintenanceSchedule schedule : due) {
             schedule.setNotifiedAt(now);
             scheduleRepository.save(schedule);

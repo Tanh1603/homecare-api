@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.*;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -214,7 +215,7 @@ class ProviderAllocationGrpcServiceTest {
         String staffUser = "staff-" + UUID.randomUUID();
         String techUser = "tech-" + UUID.randomUUID();
         String inactiveUser = "inactive-" + UUID.randomUUID();
-        organizationMemberRepository.saveAll(java.util.List.of(
+        organizationMemberRepository.saveAll(List.of(
                 OrganizationMemberEntity.builder()
                         .id(UUID.randomUUID())
                         .organizationId(ProviderDataInitializer.PROVIDER_2_ID)

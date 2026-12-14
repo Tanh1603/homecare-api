@@ -6,10 +6,12 @@ import static org.mockito.Mockito.*;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatchers;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -74,7 +76,7 @@ class BookingAuthorizationAndOutboxPostgresIT {
                         .setActive(true).setCategory("AC").setEstimatedDurationMinutes(60)
                         .setCoverageChecked(true).setCoverageMatched(true).build());
         when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(),
-                anyBoolean(), org.mockito.ArgumentMatchers.any()))
+                anyBoolean(), ArgumentMatchers.any()))
                 .thenReturn(
                         AllocateTechnicianResponse.newBuilder()
                                 .setAllocated(true)
@@ -133,7 +135,7 @@ class BookingAuthorizationAndOutboxPostgresIT {
                         .setName("AC Clean").setBasePrice(300_000L).setActive(true).setCategory("AC")
                         .setEstimatedDurationMinutes(60).setCoverageChecked(true).setCoverageMatched(true).build());
         when(providerGrpcClient.allocateTechnician(any(), anyString(), any(), any(), anyString(), any(), any(), any(),
-                anyBoolean(), org.mockito.ArgumentMatchers.any()))
+                anyBoolean(), ArgumentMatchers.any()))
                 .thenReturn(AllocateTechnicianResponse.newBuilder()
                         .setAllocated(true)
                         .setProviderId(providerId.toString())
@@ -150,7 +152,7 @@ class BookingAuthorizationAndOutboxPostgresIT {
         Instant start = Instant.now().plus(2, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MICROS);
         var booking = service.createBooking("pg-media-owner", new CreateBookingRequest(
                 serviceId, null, "AC", start, null, "Address snapshot", "Issue details",
-                "STANDARD", null, null, addressId, null, null, "REPAIR", java.util.List.of(mediaId)));
+                "STANDARD", null, null, addressId, null, null, "REPAIR", List.of(mediaId)));
         ActorContext owner = new ActorContext("pg-media-owner", AccessMode.PERSONAL, null,
                 Set.of(RbacConstants.ROLE_CUSTOMER), Set.of(), Set.of(), Set.of());
         ActorContext otherOrganization = new ActorContext("pg-other-org", AccessMode.ORGANIZATION,

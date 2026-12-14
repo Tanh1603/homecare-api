@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 
 import com.homecare.commerce.client.ProviderOrgClient;
+import com.homecare.commerce.controller.CommerceController;
 import com.homecare.commerce.client.ProviderOfferingClient;
 import com.homecare.commerce.client.HouseholdAddressClient;
 import com.homecare.commerce.service.CommerceDomainService.ClaimPartsCommand;
@@ -24,6 +25,7 @@ import com.homecare.commerce.dto.CommerceDtos.ResolveOrderReturnRequest;
 import com.homecare.commerce.dto.CommerceDtos.UpdateInstallationConsentRequest;
 import com.homecare.commerce.entity.InventoryEntity;
 import com.homecare.commerce.entity.InventoryReservationEntity;
+import com.homecare.commerce.entity.OrderEntity;
 import com.homecare.commerce.entity.PartCompatibilityEntity;
 import com.homecare.commerce.entity.PartCompatibilityEntity.CompatibilityStatus;
 import com.homecare.commerce.entity.ProductEntity;
@@ -34,55 +36,64 @@ import com.homecare.commerce.repository.InventoryRepository;
 import com.homecare.commerce.repository.InventoryReservationRepository;
 import com.homecare.commerce.repository.MerchantRepository;
 import com.homecare.commerce.repository.OrderLineRepository;
+import com.homecare.commerce.repository.OrderRepository;
 import com.homecare.commerce.repository.OrderReturnRequestRepository;
 import com.homecare.commerce.repository.PartCompatibilityRepository;
 import com.homecare.commerce.repository.PartsClaimOperationRepository;
 import com.homecare.commerce.repository.ProductRepository;
 import com.homecare.common.domain.EntityStatus;
 import com.homecare.common.event.DomainEventContracts;
+import com.homecare.common.idempotency.IdempotencyService;
 import com.homecare.common.security.AccessMode;
 import com.homecare.common.security.ActorContext;
 import com.homecare.common.security.OrgRolePermissionMapper;
 import com.homecare.common.security.RbacConstants;
+import com.homecare.common.web.CorrelationIdSupport;
 import com.homecare.common.web.EtagSupport;
+import com.homecare.common.web.servlet.ServletApiResponseFactory;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.amqp.AmqpRejectAndDontRequeueException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 import com.homecare.commerce.exception.CommerceErrorCode;
 import com.homecare.commerce.repository.InstallationRefundRepository;
 import com.homecare.commerce.repository.OrderComponentSnapshotRepository;
 import com.homecare.provider.v1.VerifyOfferingResponse;
+import jakarta.persistence.EntityManagerFactory;
 
 @SpringBootTest
 @ActiveProfiles("test")
 class CommerceAndVnpayTest {
 
     @Test
-    @org.springframework.transaction.annotation.Transactional
-    void orderQueryCount(@Autowired jakarta.persistence.EntityManagerFactory emf,
-            @Autowired com.homecare.commerce.repository.OrderRepository orders) {
+    @Transactional
+    void orderQueryCount(@Autowired EntityManagerFactory emf,
+            @Autowired OrderRepository orders) {
         String buyer = UUID.randomUUID().toString();
         Instant now = Instant.now();
         for (int i = 0; i < 20; i++) {
-            orders.save(com.homecare.commerce.entity.OrderEntity.builder()
+            orders.save(OrderEntity.builder()
                     .id(UUID.randomUUID()).buyerProfileId(buyer).merchantId(CommerceDataInitializer.MERCHANT_1_ID)
                     .shippingAddress("test").installOfferingId(UUID.randomUUID()).status("AWAITING_PAYMENT")
                     .paymentStatus("PENDING").quoteExpiresAt(now.plusSeconds(300)).createdAt(now).updatedAt(now).build());
         }
         orders.flush();
-        var stats = emf.unwrap(org.hibernate.SessionFactory.class).getStatistics();
+        var stats = emf.unwrap(SessionFactory.class).getStatistics();
         boolean enabled = stats.isStatisticsEnabled();
         stats.setStatisticsEnabled(true);
         try {
@@ -219,19 +230,19 @@ class CommerceAndVnpayTest {
                 .isEqualTo("HOUSEHOLD_SERVICE_UNAVAILABLE");
     }
 
-    @Autowired com.homecare.common.web.servlet.ServletApiResponseFactory responses;
+    @Autowired ServletApiResponseFactory responses;
 
-    private com.homecare.commerce.controller.CommerceController coldController() {
-        return new com.homecare.commerce.controller.CommerceController(service, null, providerOrgClient, null,
-                new com.homecare.common.idempotency.IdempotencyService(), responses);
+    private CommerceController coldController() {
+        return new CommerceController(service, null, providerOrgClient, null,
+                new IdempotencyService(), responses);
     }
 
     @Test
     void orderKeySurvivesColdControllerAndRejectsPayloadChange() {
-        var jwt = org.springframework.security.oauth2.jwt.Jwt.withTokenValue("buyer")
+        var jwt = Jwt.withTokenValue("buyer")
                 .header("alg", "none").subject("replay-buyer").build();
-        var http = new org.springframework.mock.web.MockHttpServletRequest();
-        http.setAttribute(com.homecare.common.web.CorrelationIdSupport.REQUEST_ATTRIBUTE, "test-id");
+        var http = new MockHttpServletRequest();
+        http.setAttribute(CorrelationIdSupport.REQUEST_ATTRIBUTE, "test-id");
         String key = UUID.randomUUID().toString();
         var lines = List.of(new OrderLineRequest(CommerceDataInitializer.PRODUCT_AC_FILTER_ID, 1));
         var body = new CreateOrderRequest(lines, "100 Test Street");
@@ -240,15 +251,15 @@ class CommerceAndVnpayTest {
         assertThat(reservationRepository.findByOrderId(id)).hasSize(1);
         assertThatThrownBy(() -> coldController().createOrder(jwt, null, key,
                 new CreateOrderRequest(lines, "200 Test Street"), http))
-                .isInstanceOf(com.homecare.common.idempotency.IdempotencyService.IdempotencyException.class);
+                .isInstanceOf(IdempotencyService.IdempotencyException.class);
     }
 
     @Test
     void paymentKeySurvivesColdControllerAndAllowsNewOperation() {
-        var jwt = org.springframework.security.oauth2.jwt.Jwt.withTokenValue("buyer")
+        var jwt = Jwt.withTokenValue("buyer")
                 .header("alg", "none").subject("payment-replay").build();
-        var http = new org.springframework.mock.web.MockHttpServletRequest();
-        http.setAttribute(com.homecare.common.web.CorrelationIdSupport.REQUEST_ATTRIBUTE, "test-id");
+        var http = new MockHttpServletRequest();
+        http.setAttribute(CorrelationIdSupport.REQUEST_ATTRIBUTE, "test-id");
         String key = UUID.randomUUID().toString();
         var lines = List.of(new OrderLineRequest(CommerceDataInitializer.PRODUCT_AC_FILTER_ID, 1));
         var id = service.createOrder(jwt.getSubject(), new CreateOrderRequest(lines, "100 Test Street")).id();
@@ -627,14 +638,14 @@ class CommerceAndVnpayTest {
                 .returnWindowDays(7)
                 .installable(true)
                 .status(EntityStatus.ACTIVE.name())
-                .createdAt(java.time.Instant.now())
+                .createdAt(Instant.now())
                 .build());
         inventoryRepository.saveAndFlush(InventoryEntity.builder()
                 .id(UUID.randomUUID())
                 .productId(installableProductId)
                 .availableQty(10)
                 .reservedQty(0)
-                .updatedAt(java.time.Instant.now())
+                .updatedAt(Instant.now())
                 .build());
 
         when(householdAddressClient.resolveUserAddress(addrId, "buyer-install-1"))

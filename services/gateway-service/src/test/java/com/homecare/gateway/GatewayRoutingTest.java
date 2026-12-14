@@ -16,6 +16,7 @@ import java.security.Signature;
 import java.security.interfaces.RSAPublicKey;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -188,7 +189,7 @@ class GatewayRoutingTest {
     }
 
     @Test void forwardsServiceDocsWithoutServicePrefix() throws Exception {
-        for (String serviceName : java.util.List.of(
+        for (String serviceName : List.of(
                 "household-service",
                 "provider-service",
                 "booking-service",

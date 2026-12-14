@@ -46,6 +46,7 @@ import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatchers;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -133,7 +134,7 @@ class BookingReassignmentAndEvidenceTest {
                         .setActive(true)
                         .build());
 
-        when(providerGrpcClient.allocateTechnician(any(), any(), any(), eq(serviceId), any(), any(), any(), any(), eq(true), org.mockito.ArgumentMatchers.any()))
+        when(providerGrpcClient.allocateTechnician(any(), any(), any(), eq(serviceId), any(), any(), any(), any(), eq(true), ArgumentMatchers.any()))
                 .thenReturn(AllocateTechnicianResponse.newBuilder()
                         .setAllocated(true)
                         .setTechnicianId(tech1.toString())
@@ -217,7 +218,7 @@ class BookingReassignmentAndEvidenceTest {
                         .setActive(true)
                         .build());
 
-        when(providerGrpcClient.allocateTechnician(any(), any(), any(), eq(serviceId), any(), any(), any(), any(), eq(true), org.mockito.ArgumentMatchers.any()))
+        when(providerGrpcClient.allocateTechnician(any(), any(), any(), eq(serviceId), any(), any(), any(), any(), eq(true), ArgumentMatchers.any()))
                 .thenReturn(AllocateTechnicianResponse.newBuilder()
                         .setAllocated(true)
                         .setTechnicianId(tech1.toString())

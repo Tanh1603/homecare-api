@@ -3,6 +3,7 @@ package com.homecare.provider;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -102,12 +103,12 @@ class ProviderRatingSyncIT {
     }
 
     private void sendRatingEvent(UUID providerId, double avg, int count, Instant calculatedAt) throws Exception {
-        var envelope = java.util.Map.of(
+        var envelope = Map.of(
                 DomainEventContracts.FIELD_EVENT_ID, UUID.randomUUID().toString(),
                 DomainEventContracts.FIELD_EVENT_TYPE, DomainEventContracts.REVIEW_RATING_UPDATED,
                 DomainEventContracts.FIELD_OCCURRED_AT, calculatedAt.toString(),
                 DomainEventContracts.FIELD_PRODUCER, "review-service",
-                DomainEventContracts.FIELD_DATA, java.util.Map.of(
+                DomainEventContracts.FIELD_DATA, Map.of(
                         "providerId", providerId.toString(),
                         "ratingAvg", avg,
                         "reviewCount", count,

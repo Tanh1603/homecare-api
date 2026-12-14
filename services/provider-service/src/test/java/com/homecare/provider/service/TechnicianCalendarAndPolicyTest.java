@@ -303,7 +303,7 @@ class TechnicianCalendarAndPolicyTest {
         var immOutcome = providerDomainService.allocateTechnicianForBooking(null,
                 "intent-imm-" + UUID.randomUUID(), UUID.randomUUID(), offering.getId(), "AC",
                 immStart, immEnd, tech.getProviderId(), true, null,
-                null, java.util.Set.of(), null, false, 0L);
+                null, Set.of(), null, false, 0L);
         assertThat(immOutcome.allocated()).isFalse();
 
         // Scheduled future booking (>120 min ahead) MUST still allocate offline technician
@@ -311,7 +311,7 @@ class TechnicianCalendarAndPolicyTest {
         var futOutcome = providerDomainService.allocateTechnicianForBooking(null,
                 "intent-fut-" + futureBookingId, futureBookingId, offering.getId(), "AC",
                 futStart, futEnd, tech.getProviderId(), true, null,
-                null, java.util.Set.of(), null, false, 0L);
+                null, Set.of(), null, false, 0L);
         assertThat(futOutcome.allocated()).isTrue();
         assertThat(futOutcome.technicianId()).isEqualTo(tech.getId());
 
@@ -321,7 +321,7 @@ class TechnicianCalendarAndPolicyTest {
         var immOutcomeOnline = providerDomainService.allocateTechnicianForBooking(null,
                 "intent-imm-ok-" + UUID.randomUUID(), UUID.randomUUID(), offering.getId(), "AC",
                 immStart, immEnd, tech.getProviderId(), true, null,
-                null, java.util.Set.of(), null, false, 0L);
+                null, Set.of(), null, false, 0L);
         assertThat(immOutcomeOnline.allocated()).isTrue();
 
         providerDomainService.updateMyOnlineStatus(tech.getProfileId(), false);
@@ -334,7 +334,7 @@ class TechnicianCalendarAndPolicyTest {
         var noShiftOutcome = providerDomainService.allocateTechnicianForBooking(null,
                 "intent-noshift-" + UUID.randomUUID(), UUID.randomUUID(), offering.getId(), "AC",
                 unscheduledStart, unscheduledStart.plus(60, ChronoUnit.MINUTES), tech.getProviderId(), true, null,
-                null, java.util.Set.of(), null, false, 0L);
+                null, Set.of(), null, false, 0L);
         assertThat(noShiftOutcome.allocated()).isFalse();
     }
 
@@ -369,14 +369,14 @@ class TechnicianCalendarAndPolicyTest {
         var wrongSpecialty = providerDomainService.allocateTechnicianForBooking(null,
                 "intent-" + wrongBookingId, wrongBookingId, offering.getId(), "WASHER",
                 start, end, tech.getProviderId(), true, tech.getId(),
-                null, java.util.Set.of(), null, false, 0L);
+                null, Set.of(), null, false, 0L);
         assertThat(wrongSpecialty.allocated()).isFalse();
 
         UUID bookingId = UUID.randomUUID();
         var result = providerDomainService.allocateTechnicianForBooking(null,
                 "intent-" + bookingId, bookingId, offering.getId(), "AIR_CONDITIONER",
                 start, end, tech.getProviderId(), true, tech.getId(),
-                null, java.util.Set.of(), null, false, 0L);
+                null, Set.of(), null, false, 0L);
         assertThat(result.allocated()).isTrue();
         assertThat(result.technicianId()).isEqualTo(tech.getId());
     }
@@ -609,7 +609,7 @@ class TechnicianCalendarAndPolicyTest {
         var outcome = providerDomainService.allocateTechnicianForBooking(
                 UUID.randomUUID(), "alloc-" + bookingId, bookingId, offering.getId(), "AC",
                 start, end, orgId, true, assignedTech.getId(),
-                null, java.util.Set.of(), null, false, 0L);
+                null, Set.of(), null, false, 0L);
         assertThat(outcome.allocated()).isTrue();
 
         var candidates = providerDomainService.listBookingTechnicianAvailability(
@@ -656,7 +656,7 @@ class TechnicianCalendarAndPolicyTest {
         var alloc = providerDomainService.allocateTechnicianForBooking(
                 UUID.randomUUID(), "op-emg-" + bookingId, bookingId,
                 offering.getId(), "AC", start, end, tech.getProviderId(), true, tech.getId(),
-                null, java.util.Set.of(), null, false, 0L);
+                null, Set.of(), null, false, 0L);
         assertThat(alloc.allocated()).isTrue();
 
         if ("PLANNED".equals(alloc.assignmentStatus())) {

@@ -227,7 +227,7 @@ class CommercePortalTest {
         String ownerId = "svc-owner-" + UUID.randomUUID();
         Mockito.when(membership.verify(serviceOrgId, ownerId))
                 .thenReturn(VerifiedMembership.of(serviceOrgId, ownerId, "ORG_OWNER",
-                        java.util.Set.of("order:read", "order:return:resolve"), true));
+                        Set.of("order:read", "order:return:resolve"), true));
 
         mvc.perform(get("/api/v1/merchant/returns")
                         .header("X-Organization-Id", serviceOrgId)
@@ -249,7 +249,7 @@ class CommercePortalTest {
         // Fulfill-only permission without order:read cannot read orders
         Mockito.when(membership.verify(merchantOrgId, "fulfill-only"))
                 .thenReturn(VerifiedMembership.of(merchantOrgId, "fulfill-only", "ORG_STAFF",
-                        java.util.Set.of("order:fulfill"), true));
+                        Set.of("order:fulfill"), true));
         mvc.perform(get("/api/v1/orders").header("X-Organization-Id", merchantOrgId)
                         .with(jwt().jwt(j -> j.subject("fulfill-only").claim("user_roles", List.of("ORGANIZATION")))))
                 .andExpect(status().isForbidden());

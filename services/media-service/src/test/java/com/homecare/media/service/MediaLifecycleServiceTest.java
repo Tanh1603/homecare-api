@@ -19,6 +19,7 @@ import javax.imageio.ImageIO;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
@@ -331,11 +332,11 @@ class MediaLifecycleServiceTest {
         // Second retry succeeds and cleans BOTH public-catalog and staging keys
         retrying.setDeleteAfter(Instant.now().minusSeconds(5));
         assetRepository.saveAndFlush(retrying);
-        org.mockito.Mockito.doNothing().when(remoteStorage).deleteObjectOrThrow(anyString(), anyString());
+        Mockito.doNothing().when(remoteStorage).deleteObjectOrThrow(anyString(), anyString());
 
         var secondTry = service.reconcileOrphans(false);
         assertThat(secondTry.deletedSucceeded()).isEqualTo(1);
-        verify(remoteStorage, org.mockito.Mockito.times(2))
+        verify(remoteStorage, Mockito.times(2))
                 .deleteObjectOrThrow(eq("public-catalog"), eq(interrupted.getObjectKey()));
         verify(remoteStorage).deleteObjectOrThrow(eq("media-staging"), eq(upload.objectKey()));
         assertThat(assetRepository.findById(upload.mediaId()).orElseThrow().getStatus())

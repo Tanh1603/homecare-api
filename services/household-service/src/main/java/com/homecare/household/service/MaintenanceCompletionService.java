@@ -1,6 +1,7 @@
 package com.homecare.household.service;
 
 import java.time.Clock;
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 
@@ -30,7 +31,7 @@ public class MaintenanceCompletionService {
             String ownerProfileId,
             UUID scheduleId,
             CompleteMaintenanceScheduleRequest request) {
-        String mode = request.mode().trim().toUpperCase(java.util.Locale.ROOT);
+        String mode = request.mode().trim().toUpperCase(Locale.ROOT);
         if (!COMPLETION_MODES.contains(mode)) {
             throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "Unsupported completion mode.");
         }

@@ -1,6 +1,7 @@
 package com.homecare.household.repository;
 
 import com.homecare.household.entity.CareRecord;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -26,7 +27,7 @@ public interface CareRecordRepository extends JpaRepository<CareRecord, UUID> {
 
     @Lock(PESSIMISTIC_WRITE)
     Optional<CareRecord> findByMaintenanceScheduleIdAndScheduleOccurrenceDueOn(
-            UUID maintenanceScheduleId, java.time.LocalDate scheduleOccurrenceDueOn);
+            UUID maintenanceScheduleId, LocalDate scheduleOccurrenceDueOn);
     @Lock(PESSIMISTIC_WRITE)
     Optional<CareRecord> findFirstByDeviceIdAndKindOrderByCreatedAtAsc(UUID deviceId, String kind);
     boolean existsByDeviceIdAndKind(UUID deviceId, String kind);

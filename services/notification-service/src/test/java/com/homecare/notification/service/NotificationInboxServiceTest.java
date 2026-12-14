@@ -4,10 +4,16 @@ import static org.assertj.core.api.Assertions.*;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.amqp.core.Queue;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors;
 import org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers;
 import org.springframework.test.context.ActiveProfiles;
@@ -153,23 +159,23 @@ class NotificationInboxServiceTest {
         // DataIntegrityViolationException must not throw UnexpectedRollbackException
         String raceEventId = "evt-race-" + UUID.randomUUID();
         String raceRecipient = "cust-race-" + UUID.randomUUID();
-        var barrier = new java.util.concurrent.CyclicBarrier(4);
-        var futures = java.util.stream.IntStream.range(0, 4)
-                .mapToObj(i -> java.util.concurrent.CompletableFuture.runAsync(() -> {
+        var barrier = new CyclicBarrier(4);
+        var futures = IntStream.range(0, 4)
+                .mapToObj(i -> CompletableFuture.runAsync(() -> {
                     try {
-                        barrier.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                        barrier.await(5, TimeUnit.SECONDS);
                     } catch (Exception ignored) {
                     }
                     inboxService.recordIfAbsent(raceEventId, raceRecipient, "booking.requested.v1", "Title", "Body");
                 }))
                 .toList();
-        futures.forEach(java.util.concurrent.CompletableFuture::join);
+        futures.forEach(CompletableFuture::join);
         assertThat(inboxService.inboxPage(raceRecipient, 1, 20).items()).hasSize(1);
 
         // Non-duplicate DataIntegrityViolationException (e.g. null title) must rethrow and roll back processed_events
         String rollbackEventId = "evt-rb-" + UUID.randomUUID();
         assertThatThrownBy(() -> inboxService.recordIfAbsent(rollbackEventId, raceRecipient, "booking.requested.v1", null, "Body"))
-                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+                .isInstanceOf(DataIntegrityViolationException.class);
         assertThat(processedEventRepository.findByConsumerNameAndEventId(
                 NotificationInboxService.CONSUMER_NAME + ":" + raceRecipient, rollbackEventId)).isEmpty();
 
@@ -192,8 +198,8 @@ class NotificationInboxServiceTest {
 
     @Test
     void rabbitQueuesDeclareDlxAndDlqWithoutLoops(
-            @Autowired org.springframework.amqp.core.Queue notificationInboxQueue,
-            @Autowired org.springframework.amqp.core.Queue notificationInboxDlq) {
+            @Autowired Queue notificationInboxQueue,
+            @Autowired Queue notificationInboxDlq) {
         assertThat(notificationInboxQueue.getArguments())
                 .containsEntry("x-dead-letter-exchange", DomainEventContracts.DLX)
                 .containsEntry("x-dead-letter-routing-key", DomainEventConsumer.QUEUE + ".dlq");

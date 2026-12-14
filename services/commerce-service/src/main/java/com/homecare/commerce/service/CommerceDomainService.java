@@ -542,7 +542,7 @@ public class CommerceDomainService {
             String partSource = request.items().stream()
                     .filter(item -> item.productId().equals(product.getId()))
                     .map(OrderLineRequest::partSource)
-                    .filter(java.util.Objects::nonNull)
+                    .filter(Objects::nonNull)
                     .findFirst()
                     .orElse(null);
             if (InventoryFulfillmentPolicy.shouldDecrement(partSource)) {

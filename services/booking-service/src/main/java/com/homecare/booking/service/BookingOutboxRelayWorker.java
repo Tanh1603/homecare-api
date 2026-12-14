@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -78,7 +79,7 @@ public class BookingOutboxRelayWorker {
                 String payload = enrichProviderRecipientsIfNeeded(event);
                 CorrelationData confirmation = new CorrelationData();
                 rabbitTemplate.convertAndSend(BookingLifecycleService.EXCHANGE, event.getRoutingKey(), payload, confirmation);
-                var ack = confirmation.getFuture().get(5, java.util.concurrent.TimeUnit.SECONDS);
+                var ack = confirmation.getFuture().get(5, TimeUnit.SECONDS);
                 if (!ack.ack() || confirmation.getReturned() != null) {
                     throw new IllegalStateException("Broker rejected or returned outbox event");
                 }

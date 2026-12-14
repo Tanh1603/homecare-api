@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -75,7 +76,7 @@ class ProviderDomainServiceTest {
 
     private static void authenticateAs(String subject, String role) {
         Jwt jwt = new Jwt("test-token", Instant.now(), Instant.now().plusSeconds(3600),
-                java.util.Map.of("alg", "HS256"), java.util.Map.of("sub", subject));
+                Map.of("alg", "HS256"), Map.of("sub", subject));
         SecurityContextHolder.getContext().setAuthentication(
                 new JwtAuthenticationToken(jwt, List.of(new SimpleGrantedAuthority("ROLE_" + role))));
     }
@@ -97,7 +98,7 @@ class ProviderDomainServiceTest {
                 "AC",
                 start,
                 end, null, false, null,
-                null, java.util.Set.of(), null, false, 0L);
+                null, Set.of(), null, false, 0L);
         assertThat(outcome1.allocated()).isTrue();
         assertThat(outcome1.technicianId()).isEqualTo(ProviderDataInitializer.DEMO_TECH_ID);
 
@@ -108,7 +109,7 @@ class ProviderDomainServiceTest {
                 "AC",
                 start,
                 end, null, false, null,
-                null, java.util.Set.of(), null, false, 0L);
+                null, Set.of(), null, false, 0L);
         assertThat(outcome2.allocationId()).isEqualTo(outcome1.allocationId());
 
         assertThatThrownBy(() -> service.createScheduleWindow(
@@ -136,7 +137,7 @@ class ProviderDomainServiceTest {
                 end,
                 ProviderDataInitializer.PROVIDER_2_ID,
                 true, null,
-                null, java.util.Set.of(), null, false, 0L);
+                null, Set.of(), null, false, 0L);
         assertThat(strictOrg2.allocated()).isTrue();
         assertThat(strictOrg2.providerId()).isEqualTo(ProviderDataInitializer.PROVIDER_2_ID);
 
@@ -151,7 +152,7 @@ class ProviderDomainServiceTest {
                 end,
                 ProviderDataInitializer.PROVIDER_2_ID,
                 true, null,
-                null, java.util.Set.of(), null, false, 0L);
+                null, Set.of(), null, false, 0L);
         assertThat(strictBusy.allocated()).isFalse();
         assertThat(strictBusy.providerId()).isEqualTo(ProviderDataInitializer.PROVIDER_2_ID);
         assertThat(strictBusy.failureReason()).isEqualTo("NO_AVAILABLE_TECHNICIAN_IN_WARRANTY_ORGANIZATION");
@@ -167,7 +168,7 @@ class ProviderDomainServiceTest {
                 end,
                 ProviderDataInitializer.PROVIDER_2_ID,
                 false, null,
-                null, java.util.Set.of(), null, false, 0L);
+                null, Set.of(), null, false, 0L);
         assertThat(fallbackPaid.allocated()).isTrue();
         assertThat(fallbackPaid.providerId()).isEqualTo(ProviderDataInitializer.PROVIDER_1_ID);
     }

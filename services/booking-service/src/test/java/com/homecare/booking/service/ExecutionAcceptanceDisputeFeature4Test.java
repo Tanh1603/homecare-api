@@ -15,8 +15,15 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentMatchers;
+import org.mockito.Mockito;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -43,9 +50,11 @@ import com.homecare.booking.entity.BookingEntity;
 import com.homecare.booking.entity.BookingStatus;
 import com.homecare.booking.entity.DisputeStatus;
 import com.homecare.booking.repository.BookingOutboxEventRepository;
+import com.homecare.booking.repository.BookingPartsUsageRepository;
 import com.homecare.booking.repository.BookingRepository;
 import com.homecare.booking.repository.DisputeRepository;
 import com.homecare.booking.repository.WorkEvidenceRepository;
+import com.homecare.booking.repository.WorkUpdateRepository;
 import com.homecare.common.domain.EntityStatus;
 import com.homecare.common.error.DomainException;
 import com.homecare.common.event.DomainEventContracts;
@@ -334,7 +343,7 @@ class ExecutionAcceptanceDisputeFeature4Test {
 
     @Test
     void bookingMediaLifecycleFixesPreventDoubleReserveAndPurposeMismatch() {
-        org.mockito.Mockito.reset(storagePort);
+        Mockito.reset(storagePort);
         String customer = "cust-m-" + UUID.randomUUID();
         String tech = "tech-m-" + UUID.randomUUID();
         UUID providerId = UUID.randomUUID();
@@ -357,7 +366,7 @@ class ExecutionAcceptanceDisputeFeature4Test {
                 new SubmitCompletionRequest("Hoàn tất sửa chữa", List.of()));
         assertThat(completed.status()).isEqualTo(BookingStatus.COMPLETED_PENDING_ACCEPTANCE.name());
         // Only once (at appendWorkUpdate), NOT twice on submitCompletionForAcceptance
-        org.mockito.Mockito.verify(storagePort, org.mockito.Mockito.times(1))
+        Mockito.verify(storagePort, Mockito.times(1))
                 .reserveAndEnqueueAttached(eq(tech), eq(providerId), eq(MediaPurpose.PRIVATE_IMAGE.name()),
                         anyString(), any(), eq(List.of(workMediaId)), any());
 
@@ -379,7 +388,7 @@ class ExecutionAcceptanceDisputeFeature4Test {
         executionService.reportCustomerNoShow(
                 techActor(tech), nsWorkBooking.getId(), EtagSupport.format(nsWorkBooking.getVersion()),
                 new CustomerNoShowRequest(nsUploaded.id(), "Khách vắng mặt"));
-        org.mockito.Mockito.verify(storagePort).reserveAndEnqueueAttached(
+        Mockito.verify(storagePort).reserveAndEnqueueAttached(
                 eq(tech), eq(providerId), eq(MediaPurpose.PRIVATE_IMAGE.name()),
                 eq("BOOKING_NO_SHOW"), eq(nsWorkBooking.getId()), eq(List.of(nsWorkMediaId)), any());
 
@@ -389,7 +398,7 @@ class ExecutionAcceptanceDisputeFeature4Test {
         executionService.reportCustomerNoShow(
                 techActor(tech), nsDirectBooking.getId(), EtagSupport.format(nsDirectBooking.getVersion()),
                 new CustomerNoShowRequest(nsDirectMediaId, "Khách không nghe máy"));
-        org.mockito.Mockito.verify(storagePort).reserveAndEnqueueAttached(
+        Mockito.verify(storagePort).reserveAndEnqueueAttached(
                 eq(tech), eq(providerId), eq(MediaPurpose.PRIVATE_IMAGE.name()),
                 eq("BOOKING_NO_SHOW"), eq(nsDirectBooking.getId()), eq(List.of(nsDirectMediaId)), any());
 
@@ -424,16 +433,16 @@ class ExecutionAcceptanceDisputeFeature4Test {
                         List.of(attachedWork.id(), unattachedWork.id(), dispDirectMediaId)));
 
         // Already-attached attachedWork.id() reserved only once (at submitCompletionForAcceptance)
-        org.mockito.Mockito.verify(storagePort, org.mockito.Mockito.times(1))
+        Mockito.verify(storagePort, Mockito.times(1))
                 .reserveAndEnqueueAttached(anyString(), eq(providerId), anyString(), anyString(), any(), eq(List.of(dispAttachedWorkMediaId)), any());
         // Unattached WorkEvidence reserved under uploader (tech) + BOOKING_WORK_EVIDENCE
-        org.mockito.Mockito.verify(storagePort).reserveAndEnqueueAttached(
+        Mockito.verify(storagePort).reserveAndEnqueueAttached(
                 eq(tech), eq(providerId), eq(MediaPurpose.PRIVATE_IMAGE.name()),
                 eq("DISPUTE"), eq(disputeResp.id()), eq(List.of(dispUnattachedWorkMediaId)), any());
         assertThat(workEvidenceRepository.findById(unattachedWork.id()).orElseThrow().getStatus())
                 .isEqualTo("ATTACHED");
         // Direct dispute upload reserved under caller (customer) + PRIVATE_EVIDENCE
-        org.mockito.Mockito.verify(storagePort).reserveAndEnqueueAttached(
+        Mockito.verify(storagePort).reserveAndEnqueueAttached(
                 eq(customer), eq(providerId), eq(MediaPurpose.PRIVATE_EVIDENCE.name()),
                 eq("DISPUTE"), eq(disputeResp.id()), eq(List.of(dispDirectMediaId)), any());
     }
@@ -545,9 +554,9 @@ class ExecutionAcceptanceDisputeFeature4Test {
         // Concurrent requestReschedule on a fresh booking: at most 1 succeeds, never double-writes
         BookingEntity raceBooking = seedBooking(customer, providerId, tech, BookingStatus.ASSIGNED.name());
         String initialEtag = EtagSupport.format(raceBooking.getVersion());
-        java.util.concurrent.CountDownLatch ready = new java.util.concurrent.CountDownLatch(2);
-        java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
-        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
             var rA = pool.submit(() -> {
                 ready.countDown();
@@ -564,14 +573,14 @@ class ExecutionAcceptanceDisputeFeature4Test {
                         new BookingDtos.RescheduleBookingRequest(
                                 futureStart.plus(3, ChronoUnit.HOURS), futureEnd.plus(3, ChronoUnit.HOURS), "Thread B"));
             });
-            ready.await(5, java.util.concurrent.TimeUnit.SECONDS);
+            ready.await(5, TimeUnit.SECONDS);
             start.countDown();
             int wins = 0;
             for (var f : List.of(rA, rB)) {
                 try {
-                    f.get(10, java.util.concurrent.TimeUnit.SECONDS);
+                    f.get(10, TimeUnit.SECONDS);
                     wins++;
-                } catch (java.util.concurrent.ExecutionException ignored) {
+                } catch (ExecutionException ignored) {
                 }
             }
             assertThat(wins).isEqualTo(1);
@@ -681,15 +690,15 @@ class ExecutionAcceptanceDisputeFeature4Test {
 
         // Outbox relay enriches customer reschedule events asynchronously and publishes them
         RabbitTemplate rabbitMock = mock(RabbitTemplate.class);
-        org.mockito.Mockito.doAnswer(invocation -> {
+        Mockito.doAnswer(invocation -> {
             CorrelationData confirmation = invocation.getArgument(3);
             confirmation.getFuture().complete(new CorrelationData.Confirm(true, null));
             return null;
         }).when(rabbitMock).convertAndSend(anyString(), anyString(), anyString(), any(CorrelationData.class));
         BookingOutboxRelayWorker worker = new BookingOutboxRelayWorker(
                 outboxRepository, rabbitMock, providerGrpcClient, objectMapper,
-                mock(com.homecare.booking.repository.BookingPartsUsageRepository.class),
-                mock(com.homecare.booking.repository.WorkUpdateRepository.class));
+                mock(BookingPartsUsageRepository.class),
+                mock(WorkUpdateRepository.class));
         worker.relayPendingEvents();
         worker.relayPendingEvents();
 
@@ -742,7 +751,7 @@ class ExecutionAcceptanceDisputeFeature4Test {
         verify(rabbitMock, never()).convertAndSend(
                 eq(BookingLifecycleService.EXCHANGE),
                 eq(DomainEventContracts.BOOKING_RESCHEDULE_REQUESTED),
-                org.mockito.ArgumentMatchers.contains(bRetry.getId().toString()), org.mockito.ArgumentMatchers.any(CorrelationData.class));
+                ArgumentMatchers.contains(bRetry.getId().toString()), ArgumentMatchers.any(CorrelationData.class));
 
         afterFirstTry.setNextAttemptAt(Instant.now().minusSeconds(1));
         outboxRepository.saveAndFlush(afterFirstTry);
