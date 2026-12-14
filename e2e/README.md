@@ -1,27 +1,34 @@
-# HomeCare Full-System E2E Infrastructure (`homecare-api/e2e`)
+# HomeCare Isolated E2E Environment
+
+Disposable, loopback-bound (`127.0.0.1`) full-system E2E stack (`homecare-e2e`) designed to run safely alongside local DEV containers (`5432`, `5672`, `6379`, `8080`).
 
 ## Quick Start
-1. Copy `e2e/.env.e2e.example` to `e2e/.env.e2e` (gitignored).
-2. Run safety preflight:
-   ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File e2e\scripts\e2e.ps1 preflight
-   ```
-3. Start isolated E2E stack (ports `15432`, `16379`, `15673`, `18080`, `18000` — never collides with DEV):
-   ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File e2e\scripts\e2e.ps1 start -Profile core
-   ```
-4. Validate deterministic seed & run suites:
-   ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File e2e\scripts\e2e.ps1 seed
-   powershell -NoProfile -ExecutionPolicy Bypass -File e2e\scripts\e2e.ps1 run -Suite smoke
-   ```
-5. Inspect report & tear down safely:
-   ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File e2e\scripts\e2e.ps1 report
-   powershell -NoProfile -ExecutionPolicy Bypass -File e2e\scripts\e2e.ps1 reset
-   ```
 
-## Safety Guarantees
-- Preflight **fails closed** if `HOMECARE_ENV != E2E`, `E2E_COMPOSE_PROJECT != homecare-e2e`, or any port targets DEV (`5432/6379/5672/8080`).
-- `reset` removes **only** `homecare-e2e` project containers/volumes; it never executes global Docker prune or touches DEV, DEMO, or PRODUCTION databases.
-- Sibling repositories (`../homecare-mobile`, `../homecare-web`, `../homecare-ai-agent`) are never mutated or reset by the runner; their exact SHAs and dirty-tree status are recorded in `e2e/reports/<runId>/manifest.json`.
+```powershell
+# 1. Verify safety preflight (fail-closed)
+powershell -NoProfile -ExecutionPolicy Bypass -File homecare-api\e2e\scripts\e2e.ps1 preflight
+
+# 2. Start all 14 isolated containers (core + review + notification + ai-api + ai-worker + e2e-jwks)
+powershell -NoProfile -ExecutionPolicy Bypass -File homecare-api\e2e\scripts\e2e.ps1 start -Profile full
+
+# 3. Provision real idempotent seed fixtures through the live Gateway (safe to run repeatedly)
+powershell -NoProfile -ExecutionPolicy Bypass -File homecare-api\e2e\scripts\e2e.ps1 seed
+
+# 4. Run real live Gateway business E2E scenarios
+powershell -NoProfile -ExecutionPolicy Bypass -File homecare-api\e2e\scripts\e2e.ps1 run -Suite all
+
+# 5. Run separated unit/integration regression suites
+powershell -NoProfile -ExecutionPolicy Bypass -File homecare-api\e2e\scripts\e2e.ps1 regression -Suite ai-agent
+
+# 6. Inspect latest manifest
+powershell -NoProfile -ExecutionPolicy Bypass -File homecare-api\e2e\scripts\e2e.ps1 report
+
+# 7. Guarded cleanup (removes ONLY homecare-e2e containers/networks/volumes)
+powershell -NoProfile -ExecutionPolicy Bypass -File homecare-api\e2e\scripts\e2e.ps1 reset
+```
+
+## Exit Code Semantics (CI)
+
+- `0` (`PASS`): All required selected suites passed.
+- `1` (`FAIL`): One or more executed suites failed (with `-RetainOnFail`, writes `.retained-failed-run.json` lock blocking subsequent runs until `reset`).
+- `2` (`BLOCKED`): One or more required suites could not execute due to missing prerequisites (e.g. `external-supabase`, `external-vnpay`) and no failure took precedence.
