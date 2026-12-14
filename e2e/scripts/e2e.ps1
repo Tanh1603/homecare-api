@@ -158,6 +158,9 @@ switch ($Command) {
                 Add-RunResult "live-gateway-$Suite" "FAIL" $code "Live Gateway business E2E scenarios failed (evidence: $scenarioOut)" $cmdStr
             }
         }
+        if ($Suite -in @("media", "notification")) {
+            Add-RunResult "live-gateway-$Suite" "BLOCKED" 2 "Live $Suite scenario is not yet implemented in e2e_scenarios.py (use 'e2e.ps1 regression' for unit tests; PRIVATE_EVIDENCE upload is covered inside 'commerce')." "e2e_scenarios.py"
+        }
         if ($Suite -eq "external-supabase") {
             $prevEap = $ErrorActionPreference
             $ErrorActionPreference = "Continue"
@@ -167,7 +170,7 @@ switch ($Command) {
             if ($pfCode -ne 0) {
                 Add-RunResult "external-supabase" "BLOCKED" 2 "Dedicated E2E Supabase project not configured (E2E_AUTH_MODE=supabase-e2e + allowlist required)" "preflight -RequireExternalSupabase"
             } else {
-                Add-RunResult "external-supabase" "PASS" 0 "External Supabase preflight verified" "preflight -RequireExternalSupabase"
+                Add-RunResult "external-supabase" "BLOCKED" 2 "CONFIG_VERIFIED_ONLY: External Supabase login/refresh/storage live scenario not yet executed; refusing to report PASS on config check alone." "preflight -RequireExternalSupabase"
             }
         }
         if ($Suite -eq "external-vnpay") {
@@ -179,7 +182,7 @@ switch ($Command) {
             if ($pfCode -ne 0) {
                 Add-RunResult "external-vnpay" "BLOCKED" 2 "Real VNPay Sandbox credentials + public HTTPS callback not configured" "preflight -RequireExternalVnpay"
             } else {
-                Add-RunResult "external-vnpay" "PASS" 0 "External VNPay Sandbox preflight verified" "preflight -RequireExternalVnpay"
+                Add-RunResult "external-vnpay" "BLOCKED" 2 "CONFIG_VERIFIED_ONLY: Real VNPay Sandbox IPN/Return live scenario not yet executed; refusing to report PASS on config check alone." "preflight -RequireExternalVnpay"
             }
         }
 

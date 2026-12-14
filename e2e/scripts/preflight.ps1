@@ -145,6 +145,32 @@ foreach ($kv in $ports.GetEnumerator()) {
     }
 }
 
+# 3b. Validate explicit Python runner URL overrides (E2E_GATEWAY_URL, E2E_JWKS_URL, E2E_AI_URL)
+$urlOverrides = @(
+    @{ Name = "E2E_GATEWAY_URL"; ExpectedPort = $ports.E2E_GATEWAY_PORT },
+    @{ Name = "E2E_JWKS_URL";    ExpectedPort = $ports.E2E_JWKS_PORT },
+    @{ Name = "E2E_AI_URL";      ExpectedPort = $ports.E2E_AI_PORT }
+)
+foreach ($ov in $urlOverrides) {
+    $rawOverride = Get-EffectiveValue $fileValues $ov.Name ""
+    if ([string]::IsNullOrWhiteSpace($rawOverride)) { continue }
+    $parsedOv = $null
+    if (-not [Uri]::TryCreate($rawOverride, [UriKind]::Absolute, [ref]$parsedOv) -or $parsedOv.Scheme -ne "http") {
+        $errors.Add("Refused: $($ov.Name) must be an absolute http:// loopback URL (resolved: '$rawOverride').")
+        continue
+    }
+    if ($parsedOv.Host.ToLowerInvariant() -notin @("127.0.0.1", "localhost")) {
+        $errors.Add("Refused: $($ov.Name) must target loopback 127.0.0.1 or localhost (resolved host: '$($parsedOv.Host)').")
+    }
+    $ovPortStr = $parsedOv.Port.ToString()
+    if ($forbiddenDevPorts -contains $ovPortStr) {
+        $errors.Add("Refused: $($ov.Name) targets forbidden DEV port $ovPortStr (resolved: '$rawOverride').")
+    }
+    if (-not [string]::IsNullOrWhiteSpace($ov.ExpectedPort) -and $ovPortStr -ne $ov.ExpectedPort) {
+        $errors.Add("Refused: $($ov.Name) port $ovPortStr does not match configured E2E port $($ov.ExpectedPort).")
+    }
+}
+
 # 4. Auth identity & issuer/JWKS/URL consistency
 $urlOrigin = Get-UriOrigin $supabaseUrl
 $jwksOrigin = Get-UriOrigin $jwksUri
