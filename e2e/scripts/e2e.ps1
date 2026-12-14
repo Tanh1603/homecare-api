@@ -50,7 +50,7 @@ function Invoke-Preflight([switch]$ForCleanup, [switch]$RequireExternalSupabase,
     if ($RequireExternalSupabase) { $argsList += "-RequireExternalSupabase" }
     if ($RequireExternalVnpay) { $argsList += "-RequireExternalVnpay" }
     try {
-        & powershell @argsList
+        & powershell @argsList | Out-Host
         if ($LASTEXITCODE -ne 0) {
             throw "E2E safety preflight failed (exit=$LASTEXITCODE). Aborting fail-closed."
         }

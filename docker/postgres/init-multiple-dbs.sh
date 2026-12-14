@@ -8,6 +8,9 @@ create_database_if_missing() {
         SELECT 'CREATE DATABASE ' || quote_ident('$db_name')
         WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = '$db_name')\gexec
 EOSQL
+    psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$db_name" <<-EOSQL
+        CREATE EXTENSION IF NOT EXISTS unaccent;
+EOSQL
 }
 
 DEFAULT_DATABASES="household_db provider_db booking_db commerce_db review_db notification_db media_db"
