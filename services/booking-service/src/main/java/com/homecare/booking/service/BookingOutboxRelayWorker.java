@@ -1,5 +1,8 @@
 package com.homecare.booking.service;
 
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
@@ -45,6 +48,7 @@ public class BookingOutboxRelayWorker {
     private final ObjectMapper objectMapper;
     private final BookingPartsUsageRepository partsUsageRepository;
     private final WorkUpdateRepository workUpdateRepository;
+    private final TransactionTemplate claimLookup;
 
     public BookingOutboxRelayWorker(
             BookingOutboxEventRepository repository,
@@ -52,13 +56,18 @@ public class BookingOutboxRelayWorker {
             ProviderGrpcClientAdapter providerGrpcClient,
             ObjectMapper objectMapper,
             BookingPartsUsageRepository partsUsageRepository,
-            WorkUpdateRepository workUpdateRepository) {
+            WorkUpdateRepository workUpdateRepository,
+            PlatformTransactionManager transactions) {
         this.repository = repository;
         this.rabbitTemplate = rabbitTemplate;
         this.providerGrpcClient = providerGrpcClient;
         this.objectMapper = objectMapper;
         this.partsUsageRepository = partsUsageRepository;
         this.workUpdateRepository = workUpdateRepository;
+        // An aborted PostgreSQL lookup must not abort the transaction holding the outbox row.
+        claimLookup = new TransactionTemplate(transactions);
+        claimLookup.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        claimLookup.setReadOnly(true);
     }
 
     @Scheduled(fixedDelayString = "${homecare.outbox.relay-interval-ms}")
@@ -111,8 +120,8 @@ public class BookingOutboxRelayWorker {
         if (opId.isBlank()) {
             throw new IllegalStateException("Missing claim operation id");
         }
-        return partsUsageRepository.existsByClaimOperationId(opId)
-                || workUpdateRepository.existsByClaimOperationId(opId);
+        return claimLookup.execute(status -> partsUsageRepository.existsByClaimOperationId(opId)
+                || workUpdateRepository.existsByClaimOperationId(opId));
     }
 
     private String enrichProviderRecipientsIfNeeded(BookingOutboxEventEntity event) {

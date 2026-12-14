@@ -10,6 +10,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import org.springframework.transaction.PlatformTransactionManager;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -69,6 +70,7 @@ import com.homecare.provider.v1.AllocateTechnicianResponse;
 @SpringBootTest
 @ActiveProfiles("test")
 class ExecutionAcceptanceDisputeFeature4Test {
+    @Autowired PlatformTransactionManager transactionManager;
 
     @Autowired BookingLifecycleService lifecycleService;
     @Autowired BookingExecutionService executionService;
@@ -698,7 +700,7 @@ class ExecutionAcceptanceDisputeFeature4Test {
         BookingOutboxRelayWorker worker = new BookingOutboxRelayWorker(
                 outboxRepository, rabbitMock, providerGrpcClient, objectMapper,
                 mock(BookingPartsUsageRepository.class),
-                mock(WorkUpdateRepository.class));
+                mock(WorkUpdateRepository.class), transactionManager);
         worker.relayPendingEvents();
         worker.relayPendingEvents();
 
