@@ -45,6 +45,7 @@ import com.homecare.commerce.dto.CommerceDtos.ProductResponse;
 import com.homecare.commerce.dto.CommerceDtos.ReceiveOrderReturnRequest;
 import com.homecare.commerce.dto.CommerceDtos.ResolveOrderReturnRequest;
 import com.homecare.commerce.dto.CommerceDtos.ShippingAddressSnapshotResponse;
+import com.homecare.commerce.dto.CommerceDtos.TakeoverManualRefundRequest;
 import com.homecare.commerce.dto.CommerceDtos.UpdateInstallationConsentRequest;
 import com.homecare.commerce.dto.CommerceDtos.VerifyOrderLineReviewEligibilityResponse;
 import com.homecare.commerce.entity.CommerceOutboxEventEntity;
@@ -2107,6 +2108,128 @@ public class CommerceDomainService {
                 + "-" + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase();
     }
 
+    private static final long MANUAL_REFUND_CLAIM_WARNING_MINUTES = 15L;
+
+    @Transactional
+    public OrderReturnResponse claimManualRefund(
+            ActorContext actor,
+            UUID orderId,
+            UUID returnId,
+            String ifMatch) {
+        OrderEntity order = orderRepository.lockById(orderId)
+                .orElseThrow(() -> new DomainException(CommerceErrorCode.ORDER_NOT_FOUND));
+        MerchantEntity merchant = merchantRepository.findById(order.getMerchantId()).orElse(null);
+        accessPolicy.assertCanConfirmManualRefund(actor, merchant);
+        OrderReturnRequestEntity ret = returnRequestRepository.findById(returnId)
+                .orElseThrow(() -> new DomainException(CommerceErrorCode.RETURN_REQUEST_NOT_FOUND));
+        if (!ret.getOrderId().equals(orderId)) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
+        }
+        if (ifMatch != null && !ifMatch.isBlank()) {
+            EtagSupport.verifyIfMatch(ifMatch, ret.getVersion());
+        }
+        if ("REFUNDED".equals(ret.getStatus())) {
+            throw new DomainException(CommerceErrorCode.RETURN_ALREADY_RESOLVED);
+        }
+        if (!"APPROVED_PENDING_MANUAL_REFUND".equals(ret.getStatus()) && !"REFUND_FAILED".equals(ret.getStatus())) {
+            throw new DomainException(CommerceErrorCode.RETURN_ALREADY_RESOLVED,
+                    "Return must be awaiting manual refund before claiming.");
+        }
+        Instant now = Instant.now();
+        OrderLineEntity line = orderLineRepository.findById(ret.getOrderLineId()).orElse(null);
+        long fallbackAmount = line != null ? Math.multiplyExact(line.getUnitPrice(), (long) ret.getQuantity()) : 0L;
+        RefundOperationEntity refundOp = refundOperationRepository.findByReturnRequestId(ret.getId())
+                .orElseGet(() -> RefundOperationEntity.builder()
+                        .id(UUID.randomUUID())
+                        .returnRequestId(ret.getId())
+                        .orderId(orderId)
+                        .amount(fallbackAmount)
+                        .status("PENDING_MANUAL_REFUND")
+                        .refundReference(generateRefundReference(ret.getId()))
+                        .createdAt(now)
+                        .updatedAt(now)
+                        .build());
+        if ("PROCESSING_MANUAL".equals(refundOp.getStatus())) {
+            throw new DomainException(CommonErrorCode.CONFLICT,
+                    "Manual refund is already claimed by " + refundOp.getClaimedByProfileId()
+                            + ". Use takeover after verifying bank statement.");
+        }
+        if (refundOp.getRefundReference() == null || refundOp.getRefundReference().isBlank()) {
+            refundOp.setRefundReference(generateRefundReference(ret.getId()));
+        }
+        long nextVersion = refundOp.getClaimVersion() + 1L;
+        refundOp.setStatus("PROCESSING_MANUAL");
+        refundOp.setClaimVersion(nextVersion);
+        refundOp.setClaimedByProfileId(actor.userId());
+        refundOp.setClaimedAt(now);
+        refundOp.setClaimExpiresAt(now.plus(MANUAL_REFUND_CLAIM_WARNING_MINUTES, ChronoUnit.MINUTES));
+        refundOp.setUpdatedAt(now);
+        appendClaimAudit(refundOp, Map.of(
+                "action", "CLAIM",
+                "actorProfileId", actor.userId(),
+                "claimVersion", nextVersion,
+                "occurredAt", now.toString()));
+        refundOperationRepository.save(refundOp);
+        ret.setResolvedAt(now);
+        return toOrderReturnResponse(returnRequestRepository.saveAndFlush(ret));
+    }
+
+    @Transactional
+    public OrderReturnResponse takeoverManualRefund(
+            ActorContext actor,
+            UUID orderId,
+            UUID returnId,
+            TakeoverManualRefundRequest request,
+            String ifMatch) {
+        if (request == null || !Boolean.TRUE.equals(request.statementChecked())
+                || request.note() == null || request.note().isBlank()) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "Takeover requires statementChecked=true and a non-blank verification note.");
+        }
+        OrderEntity order = orderRepository.lockById(orderId)
+                .orElseThrow(() -> new DomainException(CommerceErrorCode.ORDER_NOT_FOUND));
+        MerchantEntity merchant = merchantRepository.findById(order.getMerchantId()).orElse(null);
+        accessPolicy.assertCanConfirmManualRefund(actor, merchant);
+        OrderReturnRequestEntity ret = returnRequestRepository.findById(returnId)
+                .orElseThrow(() -> new DomainException(CommerceErrorCode.RETURN_REQUEST_NOT_FOUND));
+        if (!ret.getOrderId().equals(orderId)) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED);
+        }
+        if (ifMatch != null && !ifMatch.isBlank()) {
+            EtagSupport.verifyIfMatch(ifMatch, ret.getVersion());
+        }
+        if ("REFUNDED".equals(ret.getStatus())) {
+            throw new DomainException(CommerceErrorCode.RETURN_ALREADY_RESOLVED);
+        }
+        RefundOperationEntity refundOp = refundOperationRepository.findByReturnRequestId(ret.getId())
+                .orElseThrow(() -> new DomainException(CommonErrorCode.CONFLICT,
+                        "Manual refund has not been claimed yet."));
+        if (!"PROCESSING_MANUAL".equals(refundOp.getStatus())) {
+            throw new DomainException(CommonErrorCode.CONFLICT,
+                    "Takeover is only allowed when refund is in PROCESSING_MANUAL status.");
+        }
+        Instant now = Instant.now();
+        String previousClaimant = refundOp.getClaimedByProfileId();
+        long nextVersion = refundOp.getClaimVersion() + 1L;
+        refundOp.setClaimVersion(nextVersion);
+        refundOp.setClaimedByProfileId(actor.userId());
+        refundOp.setClaimedAt(now);
+        refundOp.setClaimExpiresAt(now.plus(MANUAL_REFUND_CLAIM_WARNING_MINUTES, ChronoUnit.MINUTES));
+        refundOp.setUpdatedAt(now);
+        Map<String, Object> auditEntry = new LinkedHashMap<>();
+        auditEntry.put("action", "TAKEOVER");
+        auditEntry.put("previousActorProfileId", previousClaimant);
+        auditEntry.put("actorProfileId", actor.userId());
+        auditEntry.put("claimVersion", nextVersion);
+        auditEntry.put("statementChecked", true);
+        auditEntry.put("note", request.note().trim());
+        auditEntry.put("occurredAt", now.toString());
+        appendClaimAudit(refundOp, auditEntry);
+        refundOperationRepository.save(refundOp);
+        ret.setResolvedAt(now);
+        return toOrderReturnResponse(returnRequestRepository.saveAndFlush(ret));
+    }
+
     @Transactional
     public OrderReturnResponse confirmManualRefund(
             ActorContext actor,
@@ -2129,6 +2252,66 @@ public class CommerceDomainService {
             throw new DomainException(CommerceErrorCode.RETURN_ALREADY_RESOLVED);
         }
         Instant now = Instant.now();
+        RefundOperationEntity refundOp = refundOperationRepository.findByReturnRequestId(ret.getId())
+                .orElseGet(() -> RefundOperationEntity.builder()
+                        .id(UUID.randomUUID())
+                        .returnRequestId(ret.getId())
+                        .orderId(orderId)
+                        .amount(0L)
+                        .status("PENDING_MANUAL_REFUND")
+                        .refundReference(generateRefundReference(ret.getId()))
+                        .createdAt(now)
+                        .updatedAt(now)
+                        .build());
+
+        // P1.4: Turning OFF manualRefundClaimEnabled MUST NOT bypass ownership, claimVersion, or proof
+        // for any refund already in PROCESSING_MANUAL.
+        boolean enforceClaimProtocol = appProperties.getCommerce().isManualRefundClaimEnabled()
+                || "PROCESSING_MANUAL".equals(refundOp.getStatus());
+
+        if (enforceClaimProtocol) {
+            if (!"PROCESSING_MANUAL".equals(refundOp.getStatus())) {
+                throw new DomainException(CommonErrorCode.CONFLICT,
+                        "Manual refund must be claimed (PROCESSING_MANUAL) before confirmation.");
+            }
+            if (!actor.userId().equals(refundOp.getClaimedByProfileId())) {
+                throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN,
+                        "Only the current claim owner can confirm this manual refund.");
+            }
+            if (request.claimVersion() == null || request.claimVersion().longValue() != refundOp.getClaimVersion()) {
+                throw new DomainException(CommonErrorCode.CONFLICT,
+                        "Stale claimVersion; another operator took over this refund.");
+            }
+            String method = (request.refundMethod() == null || request.refundMethod().isBlank())
+                    ? "BANK_TRANSFER"
+                    : request.refundMethod().trim().toUpperCase();
+            if (!"BANK_TRANSFER".equals(method) && !"CASH".equals(method)) {
+                throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                        "refundMethod must be BANK_TRANSFER or CASH.");
+            }
+            if ("BANK_TRANSFER".equals(method) && (request.reference() == null || request.reference().isBlank())) {
+                throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                        "External bank transfer reference is required for BANK_TRANSFER refunds.");
+            }
+            if (request.proofMediaId() == null) {
+                throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                        "PRIVATE_EVIDENCE proofMediaId is required to confirm manual refund.");
+            }
+            commerceMediaAdapter.attachRefundProofEvidence(actor, merchant, refundOp, request.proofMediaId(), now);
+            refundOp.setRefundMethod(method);
+        } else {
+            if (request.reference() == null || request.reference().isBlank()) {
+                throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                        "Refund reference is required.");
+            }
+            if (request.refundMethod() != null && !request.refundMethod().isBlank()) {
+                refundOp.setRefundMethod(request.refundMethod().trim().toUpperCase());
+            }
+            if (request.proofMediaId() != null) {
+                commerceMediaAdapter.attachRefundProofEvidence(actor, merchant, refundOp, request.proofMediaId(), now);
+            }
+        }
+
         ret.setStatus("REFUNDED");
         if (request.note() != null && !request.note().isBlank()) {
             ret.setResolutionNote(request.note());
@@ -2136,23 +2319,45 @@ public class CommerceDomainService {
         ret.setResolvedAt(now);
         OrderReturnRequestEntity saved = returnRequestRepository.saveAndFlush(ret);
 
-        RefundOperationEntity refundOp = refundOperationRepository.findByReturnRequestId(ret.getId())
-                .orElseGet(() -> RefundOperationEntity.builder()
-                        .id(UUID.randomUUID())
-                        .returnRequestId(ret.getId())
-                        .orderId(orderId)
-                        .amount(0L)
-                        .createdAt(now)
-                        .build());
+        if (refundOp.getRefundReference() == null || refundOp.getRefundReference().isBlank()) {
+            refundOp.setRefundReference(generateRefundReference(ret.getId()));
+        }
         refundOp.setStatus("REFUNDED");
-        refundOp.setProviderReference(request.reference());
+        refundOp.setProviderReference(request.reference() != null ? request.reference().trim() : null);
         refundOp.setActorProfileId(actor.userId());
         refundOp.setNote(request.note());
+        refundOp.setCompletedAt(now);
         refundOp.setUpdatedAt(now);
+        Map<String, Object> confirmAudit = new LinkedHashMap<>();
+        confirmAudit.put("action", "CONFIRM");
+        confirmAudit.put("actorProfileId", actor.userId());
+        confirmAudit.put("claimVersion", refundOp.getClaimVersion());
+        confirmAudit.put("refundMethod", refundOp.getRefundMethod());
+        confirmAudit.put("providerReference", refundOp.getProviderReference());
+        confirmAudit.put("proofMediaId", refundOp.getProofMediaId() != null ? refundOp.getProofMediaId().toString() : null);
+        confirmAudit.put("occurredAt", now.toString());
+        appendClaimAudit(refundOp, confirmAudit);
         refundOperationRepository.save(refundOp);
 
         publishRefundSucceededEvent(order, saved, now);
         return toOrderReturnResponse(saved);
+    }
+
+    private void appendClaimAudit(RefundOperationEntity refundOp, Map<String, Object> entry) {
+        try {
+            List<Map<String, Object>> history = new ArrayList<>();
+            if (refundOp.getClaimAuditJson() != null && !refundOp.getClaimAuditJson().isBlank()) {
+                @SuppressWarnings("unchecked")
+                List<Map<String, Object>> existing = objectMapper.readValue(refundOp.getClaimAuditJson(), List.class);
+                if (existing != null) {
+                    history.addAll(existing);
+                }
+            }
+            history.add(entry);
+            refundOp.setClaimAuditJson(objectMapper.writeValueAsString(history));
+        } catch (Exception ex) {
+            throw new IllegalStateException("Failed to append manual refund claim audit entry", ex);
+        }
     }
 
     @Transactional

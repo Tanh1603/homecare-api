@@ -3,6 +3,7 @@ package com.homecare.commerce.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.homecare.commerce.client.CommerceMediaAdapter;
 import com.homecare.commerce.client.HouseholdAddressClient;
 import com.homecare.commerce.client.ProviderOfferingClient;
 import com.homecare.commerce.client.ProviderOrgClient;
@@ -16,6 +17,11 @@ import com.homecare.commerce.dto.CommerceDtos.OrderResponse;
 import com.homecare.commerce.dto.CommerceDtos.OrderReturnResponse;
 import com.homecare.commerce.dto.CommerceDtos.ReceiveOrderReturnRequest;
 import com.homecare.commerce.dto.CommerceDtos.ResolveOrderReturnRequest;
+import com.homecare.commerce.dto.CommerceDtos.TakeoverManualRefundRequest;
+import com.homecare.grpc.client.MediaInternalClient;
+import com.homecare.media.v1.ReserveMediaResponse;
+import com.homecare.media.v1.MediaItemSummary;
+import org.mockito.Mockito;
 import com.homecare.commerce.entity.InventoryEntity;
 import com.homecare.commerce.entity.OrderReturnRequestEntity;
 import com.homecare.commerce.entity.RefundOperationEntity;
@@ -73,6 +79,9 @@ class CodReturnAndManualRefundTest {
     @Autowired
     private CommerceOutboxEventRepository outboxEventRepository;
 
+    @Autowired
+    private CommerceMediaAdapter commerceMediaAdapter;
+
     private boolean originalCodEnabled;
     private boolean originalManualRefundClaimEnabled;
 
@@ -88,6 +97,7 @@ class CodReturnAndManualRefundTest {
     void restoreFlags() {
         appProperties.getCommerce().setCodEnabled(originalCodEnabled);
         appProperties.getCommerce().setManualRefundClaimEnabled(originalManualRefundClaimEnabled);
+        commerceMediaAdapter.overrideClientForTest(null);
     }
 
     private static ActorContext orgOwner(String userId, UUID orgId) {
@@ -220,5 +230,115 @@ class CodReturnAndManualRefundTest {
                 new ConfirmManualRefundRequest("LEGACY-BANK-01", "Legacy manual refund"),
                 EtagSupport.format(savedLegacy.getVersion()));
         assertThat(confirmed.status()).isEqualTo("REFUNDED");
+    }
+
+    @Test
+    void manualRefundClaimTakeoverFencingProofValidationAndFlagOffProtection() {
+        appProperties.getCommerce().setManualRefundClaimEnabled(true);
+        UUID proofMediaId = UUID.randomUUID();
+        MediaInternalClient mediaClient = Mockito.mock(MediaInternalClient.class);
+        Mockito.when(mediaClient.reserveMedia(
+                        Mockito.any(), Mockito.eq(List.of(proofMediaId)),
+                        Mockito.anyString(), Mockito.any(), Mockito.eq("PRIVATE_EVIDENCE"),
+                        Mockito.eq("commerce-service"), Mockito.eq("REFUND_OPERATION"), Mockito.anyString()))
+                .thenReturn(ReserveMediaResponse.newBuilder()
+                        .addItems(MediaItemSummary.newBuilder()
+                                .setMediaId(proofMediaId.toString())
+                                .setObjectKey("private-evidence/" + proofMediaId + ".png")
+                                .build())
+                        .build());
+        commerceMediaAdapter.overrideClientForTest(mediaClient);
+
+        String buyer = "buyer-" + UUID.randomUUID();
+        OrderResponse order = createAndDeliverCodOrder(buyer, 1);
+        UUID lineId = order.lines().getFirst().id();
+        ActorContext ownerA = orgOwner("owner-A", order.merchantId());
+        ActorContext ownerB = orgOwner("owner-B", order.merchantId());
+
+        OrderReturnResponse req = service.createOrderReturnRequest(
+                buyer, "Buyer", order.id(), lineId,
+                new CreateOrderReturnRequest("REFUND", 1, "Refund claim test"));
+        OrderReturnResponse approved = service.resolveOrderReturnRequest(
+                ownerA, order.id(), req.id(),
+                new ResolveOrderReturnRequest("APPROVE", "OK"),
+                EtagSupport.format(req.version()));
+        OrderReturnResponse received = service.receiveOrderReturn(
+                ownerA, order.id(), req.id(),
+                new ReceiveOrderReturnRequest("RESELLABLE", "OK"),
+                EtagSupport.format(approved.version()));
+
+        // 1. Confirm without claim when flag is ON -> rejected
+        assertThatThrownBy(() -> service.confirmManualRefund(
+                ownerA, order.id(), req.id(),
+                new ConfirmManualRefundRequest("BANK-1", "No claim", "BANK_TRANSFER", proofMediaId, 0L),
+                EtagSupport.format(received.version())))
+                .isInstanceOf(DomainException.class);
+
+        // 2. Owner A claims -> PROCESSING_MANUAL, claimVersion = 1
+        OrderReturnResponse claimed = service.claimManualRefund(
+                ownerA, order.id(), req.id(), EtagSupport.format(received.version()));
+        assertThat(claimed.refundStatus()).isEqualTo("PROCESSING_MANUAL");
+        assertThat(claimed.claimedByProfileId()).isEqualTo("owner-A");
+        assertThat(claimed.claimVersion()).isEqualTo(1L);
+        assertThat(claimed.claimExpiresAt()).isNotNull();
+
+        // 3. Owner B cannot claim again while already claimed
+        assertThatThrownBy(() -> service.claimManualRefund(
+                ownerB, order.id(), req.id(), EtagSupport.format(claimed.version())))
+                .isInstanceOf(DomainException.class);
+
+        // 4. Takeover without statementChecked=true -> rejected
+        assertThatThrownBy(() -> service.takeoverManualRefund(
+                ownerB, order.id(), req.id(),
+                new TakeoverManualRefundRequest(false, "Did not check"),
+                EtagSupport.format(claimed.version())))
+                .isInstanceOf(DomainException.class);
+
+        // 5. Owner B takes over with statementChecked=true -> claimVersion = 2
+        OrderReturnResponse takenOver = service.takeoverManualRefund(
+                ownerB, order.id(), req.id(),
+                new TakeoverManualRefundRequest(true, "Checked bank statement: no transfer sent"),
+                EtagSupport.format(claimed.version()));
+        assertThat(takenOver.claimedByProfileId()).isEqualTo("owner-B");
+        assertThat(takenOver.claimVersion()).isEqualTo(2L);
+
+        // 6. P1.4: Even if manualRefundClaimEnabled is turned OFF now, PROCESSING_MANUAL STILL enforces ownership, claimVersion & proof!
+        appProperties.getCommerce().setManualRefundClaimEnabled(false);
+
+        // Owner A with stale claimVersion=1 -> rejected
+        assertThatThrownBy(() -> service.confirmManualRefund(
+                ownerA, order.id(), req.id(),
+                new ConfirmManualRefundRequest("BANK-A", "Stale", "BANK_TRANSFER", proofMediaId, 1L),
+                EtagSupport.format(takenOver.version())))
+                .isInstanceOf(DomainException.class);
+
+        // Owner B without proofMediaId -> rejected
+        assertThatThrownBy(() -> service.confirmManualRefund(
+                ownerB, order.id(), req.id(),
+                new ConfirmManualRefundRequest("BANK-B", "Missing proof", "BANK_TRANSFER", null, 2L),
+                EtagSupport.format(takenOver.version())))
+                .isInstanceOf(DomainException.class);
+
+        // Owner B with valid claimVersion=2 and PRIVATE_EVIDENCE proof -> REFUNDED + immutable
+        OrderReturnResponse confirmed = service.confirmManualRefund(
+                ownerB, order.id(), req.id(),
+                new ConfirmManualRefundRequest("BANK-B-999", "Verified transfer", "BANK_TRANSFER", proofMediaId, 2L),
+                EtagSupport.format(takenOver.version()));
+        assertThat(confirmed.status()).isEqualTo("REFUNDED");
+        assertThat(confirmed.refundStatus()).isEqualTo("REFUNDED");
+        assertThat(confirmed.refundMethod()).isEqualTo("BANK_TRANSFER");
+        assertThat(confirmed.proofMediaId()).isEqualTo(proofMediaId);
+        assertThat(confirmed.proofObjectKey()).isEqualTo("private-evidence/" + proofMediaId + ".png");
+        assertThat(confirmed.completedAt()).isNotNull();
+
+        RefundOperationEntity op = refundOperationRepository.findByReturnRequestId(req.id()).orElseThrow();
+        assertThat(op.getClaimAuditJson()).contains("CLAIM").contains("TAKEOVER").contains("CONFIRM");
+
+        // Immutable once REFUNDED
+        assertThatThrownBy(() -> service.confirmManualRefund(
+                ownerB, order.id(), req.id(),
+                new ConfirmManualRefundRequest("BANK-B-999", "Again", "BANK_TRANSFER", proofMediaId, 2L),
+                EtagSupport.format(confirmed.version())))
+                .isInstanceOf(DomainException.class);
     }
 }

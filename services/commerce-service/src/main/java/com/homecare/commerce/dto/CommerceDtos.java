@@ -242,9 +242,20 @@ public final class CommerceDtos {
             String inspectionNote) {
     }
 
+    public record TakeoverManualRefundRequest(
+            @NotNull Boolean statementChecked,
+            @NotBlank String note) {
+    }
+
     public record ConfirmManualRefundRequest(
-            @NotBlank String reference,
-            String note) {
+            String reference,
+            String note,
+            String refundMethod,
+            UUID proofMediaId,
+            Long claimVersion) {
+        public ConfirmManualRefundRequest(String reference, String note) {
+            this(reference, note, null, null, null);
+        }
     }
 
     @Builder

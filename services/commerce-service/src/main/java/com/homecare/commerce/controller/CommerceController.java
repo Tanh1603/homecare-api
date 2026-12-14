@@ -33,6 +33,7 @@ import com.homecare.commerce.dto.CommerceDtos.PaymentAttemptResponse;
 import com.homecare.commerce.dto.CommerceDtos.ProductResponse;
 import com.homecare.commerce.dto.CommerceDtos.ReceiveOrderReturnRequest;
 import com.homecare.commerce.dto.CommerceDtos.ResolveOrderReturnRequest;
+import com.homecare.commerce.dto.CommerceDtos.TakeoverManualRefundRequest;
 import com.homecare.commerce.dto.CommerceDtos.UpdateInstallationConsentRequest;
 import com.homecare.commerce.security.CommerceAccessPolicy;
 import com.homecare.commerce.service.CommerceDomainService;
@@ -342,6 +343,39 @@ public class CommerceController {
         return ResponseEntity.ok()
                 .header(HttpHeaders.ETAG, EtagSupport.format(received.version()))
                 .body(responseFactory.ok(ApiMessages.PROCESSED, received, httpRequest));
+    }
+
+    @PostMapping("/orders/{orderId}/returns/{returnId}/claim-manual-refund")
+    public ResponseEntity<ApiResponse<OrderReturnResponse>> claimManualRefund(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID orderId,
+            @PathVariable UUID returnId,
+            @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
+            @RequestHeader(value = HttpHeaders.IF_MATCH, required = false) String ifMatch,
+            HttpServletRequest httpRequest) {
+        ActorContext actor = ActorContextResolver.resolve(jwt, ActorContextResolver.parseOrganizationId(rawOrgId),
+                providerOrgClient);
+        OrderReturnResponse updated = service.claimManualRefund(actor, orderId, returnId, ifMatch);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.ETAG, EtagSupport.format(updated.version()))
+                .body(responseFactory.ok(ApiMessages.PROCESSED, updated, httpRequest));
+    }
+
+    @PostMapping("/orders/{orderId}/returns/{returnId}/takeover-manual-refund")
+    public ResponseEntity<ApiResponse<OrderReturnResponse>> takeoverManualRefund(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID orderId,
+            @PathVariable UUID returnId,
+            @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
+            @RequestHeader(value = HttpHeaders.IF_MATCH, required = false) String ifMatch,
+            @Valid @RequestBody TakeoverManualRefundRequest request,
+            HttpServletRequest httpRequest) {
+        ActorContext actor = ActorContextResolver.resolve(jwt, ActorContextResolver.parseOrganizationId(rawOrgId),
+                providerOrgClient);
+        OrderReturnResponse updated = service.takeoverManualRefund(actor, orderId, returnId, request, ifMatch);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.ETAG, EtagSupport.format(updated.version()))
+                .body(responseFactory.ok(ApiMessages.PROCESSED, updated, httpRequest));
     }
 
     @PostMapping("/orders/{orderId}/returns/{returnId}/confirm-manual-refund")
