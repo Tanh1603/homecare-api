@@ -241,4 +241,46 @@ class DeviceLifecycleIntegrationTest {
                 UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), null, null, List.of()))
                 .isInstanceOf(DomainException.class);
     }
+
+    @Test
+    void duplicateDeliveryAndRefundEventsReplayed100TimesRemainIdempotent() {
+        String owner = "replay100-" + UUID.randomUUID();
+        UUID order = UUID.randomUUID();
+        UUID line = UUID.randomUUID();
+        UUID product = UUID.randomUUID();
+        List<String> units = List.of(line + ":1", line + ":2");
+
+        for (int i = 0; i < 100; i++) {
+            service.autoActivateFromOrderLineDelivered(
+                    owner, "Owner", null, "Shop", order, line, product,
+                    "AC", "AC", "Brand", "LARGE_APPLIANCE", "M1", "REQUIRED", "DELIVERY_DATE",
+                    12, 2, units, null);
+        }
+        assertThat(warrantyRepository.findAllByOrderLineId(line)).hasSize(2);
+
+        for (int i = 0; i < 100; i++) {
+            service.voidProductWarrantyOnReturn(order, line, 1, List.of(line + ":1"), null);
+        }
+        assertThat(warrantyRepository.findByUnitKey(line + ":1").orElseThrow().getValidityStatus()).isEqualTo("REVOKED");
+        assertThat(warrantyRepository.findByUnitKey(line + ":2").orElseThrow().getValidityStatus()).isEqualTo("ACTIVE");
+    }
+
+    @Test
+    void outOfOrderRefundBeforeDeliveryKeepsUnitRevoked() {
+        String owner = "ooo-" + UUID.randomUUID();
+        UUID order = UUID.randomUUID();
+        UUID line = UUID.randomUUID();
+        UUID product = UUID.randomUUID();
+
+        // Refund arrives BEFORE Delivery
+        service.voidProductWarrantyOnReturn(order, line, 1, List.of(line + ":1"), null);
+
+        service.autoActivateFromOrderLineDelivered(
+                owner, "Owner", null, "Shop", order, line, product,
+                "AC", "AC", "Brand", "LARGE_APPLIANCE", "M1", "REQUIRED", "DELIVERY_DATE",
+                12, 2, List.of(line + ":1", line + ":2"), null);
+
+        assertThat(warrantyRepository.findByUnitKey(line + ":1").orElseThrow().getValidityStatus()).isEqualTo("REVOKED");
+        assertThat(warrantyRepository.findByUnitKey(line + ":2").orElseThrow().getValidityStatus()).isEqualTo("ACTIVE");
+    }
 }
