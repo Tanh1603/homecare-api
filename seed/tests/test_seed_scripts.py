@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 API_ROOT = Path(__file__).resolve().parents[2]
 SEED_SCRIPTS = API_ROOT / "seed" / "scripts"
@@ -164,6 +166,8 @@ class FakeGatewayClient:
         if method == "GET" and path.startswith("/api/v1/products?"):
             return {"data": {"items": self.products.get(org_id or "", [])}}
         if method == "POST" and path == "/api/v1/products":
+            if (body or {}).get("imageMediaId") == "media-stale":
+                raise GatewayHttpError(409, path, "MEDIA_ALREADY_ATTACHED_OR_STALE")
             p = {
                 **(body or {}),
                 "id": self._next_id("prod"),
@@ -457,6 +461,25 @@ class SeedCatalogAndGuardsTest(unittest.TestCase):
                     jwks_url="http://127.0.0.1:18090",
                 )
             )
+        # DEV with unapproved Supabase project ref (valid .supabase.co suffix but wrong project!)
+        with self.assertRaises(RuntimeError) as ctx_ref:
+            validate_target_config(
+                TargetConfig(
+                    "DEV",
+                    "http://127.0.0.1:8080",
+                    "supabase-dev",
+                    "https://rogueproj1234567890.supabase.co/auth/v1",
+                    "homecare-dev",
+                    supabase_url="https://rogueproj1234567890.supabase.co",
+                    approved_supabase_project_ref="approveddev123456789",
+                    supabase_anon_key="anon",
+                    supabase_service_role_key="srv",
+                    dev_user_password="pw",
+                ),
+                env_map={"HOMECARE_DEV_SEED_APPROVED": "true"},
+            )
+        self.assertIn("approved DEV Supabase project", str(ctx_ref.exception))
+
         # TEST + Supabase issuer rejected
         with self.assertRaises(RuntimeError):
             validate_target_config(
@@ -598,17 +621,63 @@ class SeedIdempotencyAndRecoveryTest(unittest.TestCase):
                 }
             ]
 
-            recovered = provision_demo(biz_path, media_dir, cfg, None, client=fake)
-            self.assertEqual(
-                recovered["persistedCounts"]["publishedActiveOfferings"], 1
+            # 1) Sold-out product with missing manifest MUST NOT be replenished!
+            recovered_no_manifest = provision_demo(
+                biz_path, media_dir, cfg, None, client=fake
             )
             self.assertEqual(
-                recovered["persistedCounts"]["recoveredInventoryProductsThisRun"], 1
+                recovered_no_manifest["persistedCounts"]["publishedActiveOfferings"], 1
             )
-            self.assertEqual(recovered["products"]["prod_1"]["availableQty"], 50)
+            self.assertEqual(
+                recovered_no_manifest["persistedCounts"][
+                    "recoveredInventoryProductsThisRun"
+                ],
+                0,
+            )
+            self.assertEqual(
+                recovered_no_manifest["products"]["prod_1"]["availableQty"], 0
+            )
             self.assertEqual(len(fake.warranties["dev-pre"]), 1)
             self.assertEqual(len(fake.maint_schedules["dev-pre"]), 1)
             self.assertEqual(len(fake.care_history["dev-pre"]), 1)
+
+            # 2) Authoritative PENDING_INIT checkpoint + explicit recovery opt-in DOES initialize stock once
+            pending_manifest = copy.deepcopy(recovered_no_manifest)
+            pending_manifest["products"]["prod_1"]["inventoryState"] = "PENDING_INIT"
+            with patch.dict(
+                os.environ, {"SEED_ALLOW_EXPLICIT_INVENTORY_RECOVERY": "true"}
+            ):
+                recovered_explicit = provision_demo(
+                    biz_path, media_dir, cfg, pending_manifest, client=fake
+                )
+            self.assertEqual(
+                recovered_explicit["persistedCounts"][
+                    "recoveredInventoryProductsThisRun"
+                ],
+                1,
+            )
+            self.assertEqual(
+                recovered_explicit["products"]["prod_1"]["availableQty"], 50
+            )
+
+    def test_stale_media_id_triggers_fresh_upload_recovery(self) -> None:
+        cfg = self._test_cfg()
+        fake = FakeGatewayClient()
+        with tempfile.TemporaryDirectory() as td:
+            biz_path = Path(td) / "biz.json"
+            biz_path.write_text(
+                json.dumps(_minimal_business_fixture()), encoding="utf-8"
+            )
+            stale_manifest = {
+                "targetBinding": cfg.binding(),
+                "uploadedMedia": {"prod:DEMO-PRT-001": "media-stale"},
+                "products": {},
+            }
+            res = provision_demo(
+                biz_path, API_ROOT / "seed" / "media", cfg, stale_manifest, client=fake
+            )
+            self.assertNotEqual(res["uploadedMedia"]["prod:DEMO-PRT-001"], "media-stale")
+            self.assertEqual(res["persistedCounts"]["products"], 1)
 
     def test_unexpected_500_error_is_not_swallowed(self) -> None:
         cfg = self._test_cfg()
@@ -660,6 +729,146 @@ class SeedIdempotencyAndRecoveryTest(unittest.TestCase):
         with self.assertRaises(GatewayHttpError) as ctx:
             run_journeys(seed_manifest, cfg, prev_manifest, client=fake)
         self.assertEqual(ctx.exception.status, 500)
+
+    def test_recovery_after_completed_refund_does_not_repeat_refund(self) -> None:
+        cfg = self._test_cfg()
+        fake = FakeGatewayClient()
+        # Simulate ALL earlier journeys persisted + cod_partial_return_admin_takeover completed REFUNDED
+        # BEFORE manifest was saved (manifest lost for cod_partial_return_admin_takeover!)
+        fake.orders["ord-c1"] = {"id": "ord-c1", "status": "CANCELLED"}
+        fake.orders["ord-c2"] = {"id": "ord-c2", "status": "CANCELLED"}
+        for i in range(1, 7):
+            fake.orders[f"ord-d{i}"] = {"id": f"ord-d{i}", "status": "DELIVERED"}
+        fake.orders["ord-fr"] = {"id": "ord-fr", "status": "CANCELLED"}
+        fake.orders["ord-fd"] = {"id": "ord-fd", "status": "CANCELLED"}
+        fake.orders["ord-vnp"] = {"id": "ord-vnp", "status": "CANCELLED"}
+        for i in range(1, 7):
+            fake.bookings[f"bk-{i}"] = {"id": f"bk-{i}", "status": "ASSIGNED"}
+        # Order for cod_partial_return_admin_takeover already DELIVERED + return already REFUNDED
+        fake.orders["ord-tk"] = {
+            "id": "ord-tk",
+            "status": "DELIVERED",
+            "totalAmount": 300000,
+            "lines": [{"id": "line-tk"}],
+        }
+        fake.returns["ord-tk"] = [
+            {"id": "ret-tk", "status": "COMPLETED", "refundStatus": "REFUNDED", "version": 4}
+        ]
+        orig_request = fake.request
+
+        def _request_with_idempotent_order(method: str, path: str, token: str | None = None, **kw: Any) -> dict[str, Any]:
+            if method == "POST" and path == "/api/v1/orders":
+                return {"data": fake.orders["ord-tk"]}
+            return orig_request(method, path, token, **kw)
+
+        fake.request = _request_with_idempotent_order  # type: ignore[method-assign]
+
+        seed_manifest = {
+            "datasetVersion": "1.0.0",
+            "targetBinding": cfg.binding(),
+            "identities": {
+                "demoAdmin": {"key": "demoAdmin", "role": "ADMIN", "email": "admin@homecare.test"},
+                "owner_orgSgAc": {"key": "owner_orgSgAc", "role": "ORGANIZATION", "email": "owner@homecare.test"},
+                "orgAdmin_orgSgAc": {"key": "orgAdmin_orgSgAc", "role": "ORGANIZATION", "email": "oadmin@homecare.test"},
+                **{f"cust_{i:02d}": {"key": f"cust_{i:02d}", "role": "CUSTOMER", "email": f"c{i}@homecare.test"} for i in range(1, 14)},
+            },
+            "organizations": {"orgSgAc": {"id": "org-1", "provinceCode": "79", "wardCode": "26734"}},
+            "products": {"p1": {"id": "prod-1", "sku": "DEMO-PRT-1", "orgKey": "orgSgAc", "installable": False}},
+            "serviceOfferings": {},
+            "devices": {},
+        }
+        prev_manifest = {
+            "targetBinding": cfg.binding(),
+            "journeys": {
+                "cod_cancel_01": {"orderId": "ord-c1", "status": "CANCELLED"},
+                "cod_cancel_02": {"orderId": "ord-c2", "status": "CANCELLED"},
+                **{f"cod_delivered_{i:02d}": {"orderId": f"ord-d{i}", "status": "DELIVERED"} for i in range(1, 7)},
+                "cod_failed_resellable": {"orderId": "ord-fr", "status": "CANCELLED"},
+                "cod_failed_damaged": {"orderId": "ord-fd", "status": "CANCELLED"},
+                "vnpay_sandbox_url_01": {"orderId": "ord-vnp", "status": "CANCELLED"},
+                **{f"booking_fixed_{i:02d}": {"bookingId": f"bk-{i}", "status": "ASSIGNED"} for i in range(1, 7)},
+            },
+        }
+        res = run_journeys(seed_manifest, cfg, prev_manifest, client=fake)
+        self.assertEqual(res["journeys"]["cod_partial_return_admin_takeover"]["lastRunAction"], "REUSED_EXISTING")
+        self.assertEqual(res["journeys"]["cod_partial_return_admin_takeover"]["refundStatus"], "REFUNDED")
+        self.assertEqual(res["summary"]["createdThisRun"], 0)
+        # Ensure neither POST /returns nor confirm-manual-refund was called!
+        self.assertFalse(any(m == "POST" and "/returns" in p for m, p in fake.calls))
+
+    def test_interrupted_after_return_creation_resumes_without_duplicate_return(self) -> None:
+        cfg = self._test_cfg()
+        fake = FakeGatewayClient()
+        fake.orders["ord-c1"] = {"id": "ord-c1", "status": "CANCELLED"}
+        fake.orders["ord-c2"] = {"id": "ord-c2", "status": "CANCELLED"}
+        for i in range(1, 7):
+            fake.orders[f"ord-d{i}"] = {"id": f"ord-d{i}", "status": "DELIVERED"}
+        fake.orders["ord-fr"] = {"id": "ord-fr", "status": "CANCELLED"}
+        fake.orders["ord-fd"] = {"id": "ord-fd", "status": "CANCELLED"}
+        fake.orders["ord-vnp"] = {"id": "ord-vnp", "status": "CANCELLED"}
+        for i in range(1, 7):
+            fake.bookings[f"bk-{i}"] = {"id": f"bk-{i}", "status": "ASSIGNED"}
+        fake.orders["ord-tk"] = {
+            "id": "ord-tk",
+            "status": "DELIVERED",
+            "totalAmount": 300000,
+            "lines": [{"id": "line-tk"}],
+        }
+        # Prior run created the return (already RECEIVED) then crashed before claim/takeover/confirm!
+        fake.returns["ord-tk"] = [
+            {"id": "ret-existing", "status": "RECEIVED", "refundStatus": "PENDING", "receivedAt": "2026-12-14T10:00:00Z", "version": 2}
+        ]
+        orig_request = fake.request
+
+        def _resume_request(method: str, path: str, token: str | None = None, **kw: Any) -> dict[str, Any]:
+            if method == "POST" and path == "/api/v1/orders":
+                return {"data": fake.orders["ord-tk"]}
+            if method == "POST" and path.endswith("/claim-manual-refund"):
+                if token == "tok-orgAdmin_orgSgAc":
+                    raise GatewayHttpError(403, path, "ORG_ADMIN_FORBIDDEN")
+                return {"data": {"claimVersion": 1}}
+            if method == "POST" and path.endswith("/takeover-manual-refund"):
+                return {"data": {"claimVersion": 2}}
+            if method == "POST" and path.endswith("/confirm-manual-refund"):
+                return {"data": {"refundStatus": "REFUNDED"}}
+            return orig_request(method, path, token, **kw)
+
+        fake.request = _resume_request  # type: ignore[method-assign]
+
+        seed_manifest = {
+            "datasetVersion": "1.0.0",
+            "targetBinding": cfg.binding(),
+            "identities": {
+                "demoAdmin": {"key": "demoAdmin", "role": "ADMIN", "email": "admin@homecare.test"},
+                "owner_orgSgAc": {"key": "owner_orgSgAc", "role": "ORGANIZATION", "email": "owner@homecare.test"},
+                "orgAdmin_orgSgAc": {"key": "orgAdmin_orgSgAc", "role": "ORGANIZATION", "email": "oadmin@homecare.test"},
+                **{f"cust_{i:02d}": {"key": f"cust_{i:02d}", "role": "CUSTOMER", "email": f"c{i}@homecare.test"} for i in range(1, 14)},
+            },
+            "organizations": {"orgSgAc": {"id": "org-1", "provinceCode": "79", "wardCode": "26734"}},
+            "products": {"p1": {"id": "prod-1", "sku": "DEMO-PRT-1", "orgKey": "orgSgAc", "installable": False}},
+            "serviceOfferings": {},
+            "devices": {},
+        }
+        prev_manifest = {
+            "targetBinding": cfg.binding(),
+            "journeys": {
+                "cod_cancel_01": {"orderId": "ord-c1", "status": "CANCELLED"},
+                "cod_cancel_02": {"orderId": "ord-c2", "status": "CANCELLED"},
+                **{f"cod_delivered_{i:02d}": {"orderId": f"ord-d{i}", "status": "DELIVERED"} for i in range(1, 7)},
+                "cod_failed_resellable": {"orderId": "ord-fr", "status": "CANCELLED"},
+                "cod_failed_damaged": {"orderId": "ord-fd", "status": "CANCELLED"},
+                "vnpay_sandbox_url_01": {"orderId": "ord-vnp", "status": "CANCELLED"},
+                **{f"booking_fixed_{i:02d}": {"bookingId": f"bk-{i}", "status": "ASSIGNED"} for i in range(1, 7)},
+            },
+        }
+        with patch("demo_journeys._upload_private_evidence", return_value="proof-1"):
+            res = run_journeys(seed_manifest, cfg, prev_manifest, client=fake)
+        self.assertEqual(res["journeys"]["cod_partial_return_admin_takeover"]["returnId"], "ret-existing")
+        self.assertEqual(res["journeys"]["cod_partial_return_admin_takeover"]["refundStatus"], "REFUNDED")
+        # Must NOT have created a duplicate return or re-approved/re-received!
+        self.assertFalse(any(m == "POST" and "/lines/" in p and p.endswith("/returns") for m, p in fake.calls))
+        self.assertFalse(any(m == "POST" and p.endswith("/resolve") for m, p in fake.calls))
+        self.assertFalse(any(m == "POST" and p.endswith("/receive") for m, p in fake.calls))
 
 
 if __name__ == "__main__":

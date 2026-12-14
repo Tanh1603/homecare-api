@@ -36,6 +36,7 @@ from seed_dev import (  # noqa: E402
     DevAuthBlockedError,
     SeedClient,
     TargetConfig,
+    atomic_write_json,
     build_target_config_from_env,
     validate_manifest_binding,
     validate_target_config,
@@ -358,126 +359,162 @@ def run_journeys(
         )["data"]
         order_id = order["id"]
         line_id = order["lines"][0]["id"]
-        client.request(
-            "POST",
-            f"/api/v1/orders/{order_id}/dispatch",
-            tokens["owner_orgSgAc"],
-            org_id=org_sg_ac_id,
-            body={"note": "Xuất kho"},
-        )
-        client.request(
-            "POST",
-            f"/api/v1/orders/{order_id}/cod-deliver",
-            tokens["owner_orgSgAc"],
-            org_id=org_sg_ac_id,
-            body={
-                "collectedAmount": order["totalAmount"],
-                "note": "Đã giao 2 sản phẩm & thu tiền",
-            },
-        )
-        # Partial return (qty=1 of 2, explicit unitKey)
-        unit_key = f"{line_id}:1"
-        ret = client.request(
-            "POST",
-            f"/api/v1/orders/{order_id}/lines/{line_id}/returns",
-            tokens["cust_12"],
-            body={
-                "returnType": "REFUND",
-                "quantity": 1,
-                "reason": "Trả 1 sản phẩm bị lỗi",
-                "unitKeys": [unit_key],
-            },
-        )["data"]
-        ret_id = ret["id"]
-        client.request(
-            "POST",
-            f"/api/v1/orders/{order_id}/returns/{ret_id}/resolve",
-            tokens["owner_orgSgAc"],
-            org_id=org_sg_ac_id,
-            body={"action": "APPROVE", "resolutionNote": "Chấp thuận trả hàng"},
-        )
-        client.request(
-            "POST",
-            f"/api/v1/orders/{order_id}/returns/{ret_id}/receive",
-            tokens["owner_orgSgAc"],
-            org_id=org_sg_ac_id,
-            body={"condition": "RESELLABLE", "inspectionNote": "Hàng còn nguyên hộp"},
-        )
-        # Verify ORG_ADMIN is REJECTED (403) per CommerceAccessPolicy.assertCanConfirmManualRefund!
-        org_admin_rejected_403 = False
-        try:
+        if order.get("status") == "CONFIRMED":
             client.request(
                 "POST",
-                f"/api/v1/orders/{order_id}/returns/{ret_id}/claim-manual-refund",
-                tokens["orgAdmin_orgSgAc"],
+                f"/api/v1/orders/{order_id}/dispatch",
+                tokens["owner_orgSgAc"],
                 org_id=org_sg_ac_id,
+                body={"note": "Xuất kho"},
             )
-        except GatewayHttpError as exc:
-            if exc.status == 403:
-                org_admin_rejected_403 = True
-        _assert(
-            org_admin_rejected_403,
-            "ORG_ADMIN MUST be rejected with 403 on manual refund claim!",
-        )
-
-        # ORG_OWNER claims manual refund
-        claimed = client.request(
-            "POST",
-            f"/api/v1/orders/{order_id}/returns/{ret_id}/claim-manual-refund",
-            tokens["owner_orgSgAc"],
-            org_id=org_sg_ac_id,
-        )["data"]
-        claim_ver = claimed.get("claimVersion", 1)
-
-        # Global Admin (PERSONAL mode, no X-Organization-Id) takes over manual refund!
-        taken = client.request(
-            "POST",
-            f"/api/v1/orders/{order_id}/returns/{ret_id}/takeover-manual-refund",
-            tokens["demoAdmin"],
-            body={
-                "statementChecked": True,
-                "note": "Quản trị viên tiếp quản xử lý hoàn tiền thay chủ cửa hàng",
-                "expectedClaimVersion": claim_ver,
-            },
-        )["data"]
-        new_claim_ver = taken.get("claimVersion", claim_ver + 1)
-        committed_rets = _items(
+            order = client.request("GET", f"/api/v1/orders/{order_id}", tokens["cust_12"])["data"]
+        if order.get("status") != "DELIVERED":
             client.request(
-                "GET", f"/api/v1/orders/{order_id}/returns", tokens["demoAdmin"]
+                "POST",
+                f"/api/v1/orders/{order_id}/cod-deliver",
+                tokens["owner_orgSgAc"],
+                org_id=org_sg_ac_id,
+                body={
+                    "collectedAmount": order["totalAmount"],
+                    "note": "Đã giao 2 sản phẩm & thu tiền",
+                },
             )
+        # Reconcile persisted returns BEFORE creating another return (prevents duplicate returns & repeated refunds!)
+        unit_key = f"{line_id}:1"
+        existing_rets = _items(
+            client.request("GET", f"/api/v1/orders/{order_id}/returns", tokens["cust_12"])
         )
-        entity_ver = next(r for r in committed_rets if r["id"] == ret_id)["version"]
-        proof_id = _upload_private_evidence(
-            client, tokens["demoAdmin"], None, "demo-admin-refund-proof.png"
-        )
-        confirmed = client.request(
-            "POST",
-            f"/api/v1/orders/{order_id}/returns/{ret_id}/confirm-manual-refund",
-            tokens["demoAdmin"],
-            extra_headers={"If-Match": f'"v{entity_ver}"'},
-            body={
-                "reference": "DEMO-BANK-TAKEOVER-001",
-                "note": "Hoàn tiền thành công sau khi Admin tiếp quản",
-                "refundMethod": "BANK_TRANSFER",
+        ret = existing_rets[0] if existing_rets else None
+        if ret is not None and ret.get("refundStatus") == "REFUNDED":
+            journeys[skey_takeover] = {
+                "type": "PARTIAL_RETURN_ADMIN_TAKEOVER_REFUND",
+                "orderId": order_id,
+                "returnId": ret["id"],
+                "unitKey": unit_key,
+                "refundStatus": "REFUNDED",
+                "lastRunAction": "REUSED_EXISTING",
+            }
+            reused_count += 1
+            _checkpoint()
+        else:
+            if ret is None:
+                ret = client.request(
+                    "POST",
+                    f"/api/v1/orders/{order_id}/lines/{line_id}/returns",
+                    tokens["cust_12"],
+                    body={
+                        "returnType": "REFUND",
+                        "quantity": 1,
+                        "reason": "Trả 1 sản phẩm bị lỗi",
+                        "unitKeys": [unit_key],
+                    },
+                )["data"]
+            ret_id = ret["id"]
+            journeys[skey_takeover] = {
+                "type": "PARTIAL_RETURN_ADMIN_TAKEOVER_REFUND",
+                "orderId": order_id,
+                "returnId": ret_id,
+                "unitKey": unit_key,
+                "refundStatus": ret.get("refundStatus", "PENDING"),
+                "lastRunAction": "IN_PROGRESS",
+            }
+            _checkpoint()
+            ret_status = (ret.get("status") or "").upper()
+            if ret_status in ("", "REQUESTED", "PENDING"):
+                ret = client.request(
+                    "POST",
+                    f"/api/v1/orders/{order_id}/returns/{ret_id}/resolve",
+                    tokens["owner_orgSgAc"],
+                    org_id=org_sg_ac_id,
+                    body={"action": "APPROVE", "resolutionNote": "Chấp thuận trả hàng"},
+                )["data"]
+                ret_status = (ret.get("status") or "APPROVED").upper()
+            if ret_status not in ("RECEIVED", "COMPLETED") and not ret.get("receivedAt"):
+                client.request(
+                    "POST",
+                    f"/api/v1/orders/{order_id}/returns/{ret_id}/receive",
+                    tokens["owner_orgSgAc"],
+                    org_id=org_sg_ac_id,
+                    body={"condition": "RESELLABLE", "inspectionNote": "Hàng còn nguyên hộp"},
+                )
+            # Verify ORG_ADMIN is REJECTED (403) per CommerceAccessPolicy.assertCanConfirmManualRefund!
+            org_admin_rejected_403 = False
+            try:
+                client.request(
+                    "POST",
+                    f"/api/v1/orders/{order_id}/returns/{ret_id}/claim-manual-refund",
+                    tokens["orgAdmin_orgSgAc"],
+                    org_id=org_sg_ac_id,
+                )
+            except GatewayHttpError as exc:
+                if exc.status == 403:
+                    org_admin_rejected_403 = True
+                else:
+                    raise
+            _assert(
+                org_admin_rejected_403,
+                "ORG_ADMIN MUST be rejected with 403 on manual refund claim!",
+            )
+
+            # ORG_OWNER claims manual refund
+            claimed = client.request(
+                "POST",
+                f"/api/v1/orders/{order_id}/returns/{ret_id}/claim-manual-refund",
+                tokens["owner_orgSgAc"],
+                org_id=org_sg_ac_id,
+            )["data"]
+            claim_ver = claimed.get("claimVersion", 1)
+
+            # Global Admin (PERSONAL mode, no X-Organization-Id) takes over manual refund!
+            taken = client.request(
+                "POST",
+                f"/api/v1/orders/{order_id}/returns/{ret_id}/takeover-manual-refund",
+                tokens["demoAdmin"],
+                body={
+                    "statementChecked": True,
+                    "note": "Quản trị viên tiếp quản xử lý hoàn tiền thay chủ cửa hàng",
+                    "expectedClaimVersion": claim_ver,
+                },
+            )["data"]
+            new_claim_ver = taken.get("claimVersion", claim_ver + 1)
+            committed_rets = _items(
+                client.request(
+                    "GET", f"/api/v1/orders/{order_id}/returns", tokens["demoAdmin"]
+                )
+            )
+            entity_ver = next(r for r in committed_rets if r["id"] == ret_id)["version"]
+            proof_id = _upload_private_evidence(
+                client, tokens["demoAdmin"], None, "demo-admin-refund-proof.png"
+            )
+            confirmed = client.request(
+                "POST",
+                f"/api/v1/orders/{order_id}/returns/{ret_id}/confirm-manual-refund",
+                tokens["demoAdmin"],
+                extra_headers={"If-Match": f'"v{entity_ver}"'},
+                body={
+                    "reference": "DEMO-BANK-TAKEOVER-001",
+                    "note": "Hoàn tiền thành công sau khi Admin tiếp quản",
+                    "refundMethod": "BANK_TRANSFER",
+                    "proofMediaId": proof_id,
+                    "claimVersion": new_claim_ver,
+                },
+            )["data"]
+            _assert(
+                confirmed["refundStatus"] == "REFUNDED",
+                "expected REFUNDED after Admin takeover",
+            )
+            journeys[skey_takeover] = {
+                "type": "PARTIAL_RETURN_ADMIN_TAKEOVER_REFUND",
+                "orderId": order_id,
+                "returnId": ret_id,
+                "unitKey": unit_key,
+                "orgAdminRejected403": org_admin_rejected_403,
                 "proofMediaId": proof_id,
-                "claimVersion": new_claim_ver,
-            },
-        )["data"]
-        _assert(
-            confirmed["refundStatus"] == "REFUNDED",
-            "expected REFUNDED after Admin takeover",
-        )
-        journeys[skey_takeover] = {
-            "type": "PARTIAL_RETURN_ADMIN_TAKEOVER_REFUND",
-            "orderId": order_id,
-            "returnId": ret_id,
-            "unitKey": unit_key,
-            "orgAdminRejected403": org_admin_rejected_403,
-            "proofMediaId": proof_id,
-            "refundStatus": confirmed["refundStatus"],
-            "lastRunAction": "CREATED",
-        }
-        created_count += 1
+                "refundStatus": confirmed["refundStatus"],
+                "lastRunAction": "CREATED",
+            }
+            created_count += 1
+            _checkpoint()
 
     # 5. VNPay Sandbox Checkout URL Verification (explicitly labeled SANDBOX_URL_ONLY, no fake IPN)
     skey_vnp = "vnpay_sandbox_url_01"
@@ -676,9 +713,7 @@ def main() -> int:
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
     def _save(data: dict[str, Any]) -> None:
-        out_path.write_text(
-            json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8"
-        )
+        atomic_write_json(out_path, data)
 
     result = run_journeys(seed, cfg, prev, checkpoint_cb=_save)
     print(

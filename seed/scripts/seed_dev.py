@@ -57,18 +57,32 @@ class TargetConfig:
     runtime_identity: str
     jwks_url: str | None = None
     supabase_url: str | None = None
+    approved_supabase_project_ref: str | None = None
     supabase_anon_key: str | None = None
     supabase_service_role_key: str | None = None
     dev_user_password: str | None = None
 
     def binding(self) -> dict[str, str]:
-        return {
+        data = {
             "environment": self.target_env,
             "gatewayUrl": self.gateway_url.rstrip("/"),
             "authMode": self.auth_mode,
             "authIssuer": self.auth_issuer.rstrip("/"),
             "runtimeIdentity": self.runtime_identity,
         }
+        if self.approved_supabase_project_ref:
+            data["supabaseProjectRef"] = self.approved_supabase_project_ref
+        return data
+
+
+def atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
+    """Atomically write JSON manifest via temp file + os.replace to prevent partial writes."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_name(f".{path.name}.tmp.{os.getpid()}")
+    tmp_path.write_text(
+        json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+    os.replace(tmp_path, path)
 
 
 def _check_not_prod(label: str, url_or_host: str) -> None:
@@ -123,6 +137,7 @@ def validate_target_config(
         missing = [
             name
             for name, val in (
+                ("DEV_APPROVED_SUPABASE_PROJECT_REF", cfg.approved_supabase_project_ref),
                 ("DEV_SUPABASE_URL", cfg.supabase_url),
                 ("DEV_SUPABASE_ANON_KEY", cfg.supabase_anon_key),
                 ("DEV_SUPABASE_SERVICE_ROLE_KEY", cfg.supabase_service_role_key),
@@ -135,17 +150,20 @@ def validate_target_config(
                 f"DEV SEED BLOCKED: Missing real DEV Supabase Auth credentials ({', '.join(missing)}). "
                 "Will not fall back to fake TEST tokens."
             )
+        approved_ref = (cfg.approved_supabase_project_ref or "").strip().lower()
+        _check_not_prod("DEV_APPROVED_SUPABASE_PROJECT_REF", approved_ref)
         sb = urlparse(cfg.supabase_url or "")
         sb_host = (sb.hostname or "").lower()
         _check_not_prod("DEV_SUPABASE_URL", sb_host)
-        if sb.scheme != "https" or not sb_host.endswith(".supabase.co"):
+        expected_sb_host = f"{approved_ref}.supabase.co"
+        if sb.scheme != "https" or sb_host != expected_sb_host:
             raise RuntimeError(
-                f"Refused: DEV_SUPABASE_URL must be an approved https://*.supabase.co URL (got '{cfg.supabase_url}')."
+                f"Refused: DEV_SUPABASE_URL host '{sb_host}' does not match approved DEV Supabase project '{expected_sb_host}'."
             )
-        expected_issuer = f"{(cfg.supabase_url or '').rstrip('/')}/auth/v1"
+        expected_issuer = f"https://{expected_sb_host}/auth/v1"
         if cfg.auth_issuer.rstrip("/") != expected_issuer:
             raise RuntimeError(
-                f"Refused: DEV authIssuer '{cfg.auth_issuer}' does not match DEV_SUPABASE_URL '{expected_issuer}'."
+                f"Refused: DEV authIssuer '{cfg.auth_issuer}' does not match approved DEV issuer '{expected_issuer}'."
             )
     else:  # TEST
         if gw_port not in TEST_GATEWAY_PORTS:
@@ -188,6 +206,7 @@ def validate_manifest_binding(
             "authMode",
             "authIssuer",
             "runtimeIdentity",
+            *(("supabaseProjectRef",) if "supabaseProjectRef" in expected else ()),
         )
         if prev_binding.get(k) != expected[k]
     ]
@@ -231,6 +250,7 @@ def build_target_config_from_env(env_map: dict[str, str] | None = None) -> Targe
         or "http://127.0.0.1:8080"
     )
     sb_url = (env.get("DEV_SUPABASE_URL") or "").strip().rstrip("/")
+    approved_ref = (env.get("DEV_APPROVED_SUPABASE_PROJECT_REF") or "").strip() or None
     issuer = (
         env.get("SEED_AUTH_ISSUER") or (f"{sb_url}/auth/v1" if sb_url else "")
     ).rstrip("/")
@@ -243,6 +263,7 @@ def build_target_config_from_env(env_map: dict[str, str] | None = None) -> Targe
         runtime_identity=runtime_id,
         jwks_url=(env.get("SEED_JWKS_URL") or env.get("DEMO_JWKS_URL") or None),
         supabase_url=sb_url or None,
+        approved_supabase_project_ref=approved_ref,
         supabase_anon_key=env.get("DEV_SUPABASE_ANON_KEY"),
         supabase_service_role_key=env.get("DEV_SUPABASE_SERVICE_ROLE_KEY"),
         dev_user_password=env.get("DEV_DEMO_USER_PASSWORD"),
@@ -659,9 +680,9 @@ def provision_demo(
     uploaded_media: dict[str, str] = dict(prev_media)
 
     def upload_media_for_entity(
-        entity_key: str, org_key: str, category: str
+        entity_key: str, org_key: str, category: str, *, force_fresh: bool = False
     ) -> str | None:
-        if entity_key in uploaded_media:
+        if not force_fresh and entity_key in uploaded_media:
             return uploaded_media[entity_key]
         png = media_dir / f"demo-{category.lower()}.png"
         if not png.exists():
@@ -673,6 +694,25 @@ def provision_demo(
         )
         uploaded_media[entity_key] = mid
         return mid
+
+    def _create_with_stale_media_recovery(
+        entity_key: str,
+        org_key: str,
+        category: str,
+        create_fn: Callable[[str | None], dict[str, Any]],
+    ) -> dict[str, Any]:
+        had_cached = entity_key in uploaded_media
+        media_id = upload_media_for_entity(entity_key, org_key, category)
+        try:
+            return create_fn(media_id)
+        except GatewayHttpError as exc:
+            if had_cached and exc.status in (404, 409):
+                # Stale media ID from an earlier interrupted run -> re-upload fresh asset once
+                fresh_id = upload_media_for_entity(
+                    entity_key, org_key, category, force_fresh=True
+                )
+                return create_fn(fresh_id)
+            raise
 
     # 7. Provision 48 Service Offerings + Coverage + Publish
     offerings: dict[str, dict[str, Any]] = {}
@@ -796,41 +836,81 @@ def provision_demo(
 
     newly_created_products = 0
     recovered_inventory_products = 0
+    allow_explicit_inv_recovery = (
+        os.environ.get("SEED_ALLOW_EXPLICIT_INVENTORY_RECOVERY", "").lower() == "true"
+    )
+
+    def _emit_checkpoint() -> None:
+        if checkpoint_cb is None:
+            return
+        checkpoint_cb(
+            {
+                "datasetVersion": biz["datasetVersion"],
+                "dataset": biz["dataset"],
+                "provisionedAtUtc": datetime.now(timezone.utc).isoformat(),
+                "targetBinding": cfg.binding(),
+                "gatewayUrl": cfg.gateway_url,
+                "identities": identities,
+                "serviceCategories": service_categories,
+                "organizations": orgs,
+                "technicians": technicians,
+                "serviceOfferings": offerings,
+                "products": products,
+                "households": {},
+                "devices": {},
+                "uploadedMedia": uploaded_media,
+            }
+        )
+
     for prod_cfg in biz["products"]:
         ok = prod_cfg["orgKey"]
         org = orgs[ok]
         owner_tok = tokens[f"owner_{ok}"]
         existing = prod_cache[ok].get(prod_cfg["sku"])
         prev_prod_meta = prev_products.get(prod_cfg["key"], {})
-        was_inv_initialized = bool(prev_prod_meta.get("inventoryInitialized"))
+        prev_inv_state = prev_prod_meta.get("inventoryState")
         if existing is None:
-            img_id = upload_media_for_entity(
-                f"prod:{prod_cfg['sku']}", ok, prod_cfg["category"]
+            created = _create_with_stale_media_recovery(
+                f"prod:{prod_cfg['sku']}",
+                ok,
+                prod_cfg["category"],
+                lambda img_id: client.request(
+                    "POST",
+                    "/api/v1/products",
+                    owner_tok,
+                    org_id=org["id"],
+                    body={
+                        "merchantId": org["id"],
+                        "sku": prod_cfg["sku"],
+                        "name": prod_cfg["name"],
+                        "category": prod_cfg["category"],
+                        "brand": prod_cfg["brand"],
+                        "model": prod_cfg["model"],
+                        "productType": prod_cfg["productType"],
+                        "warrantyMonths": prod_cfg["warrantyMonths"],
+                        "returnWindowDays": prod_cfg["returnWindowDays"],
+                        "description": f"{prod_cfg['name']} — mã {prod_cfg['model']}, cung cấp bởi {org['name']}.",
+                        "unitPrice": prod_cfg["unitPrice"],
+                        "status": "ACTIVE",
+                        "deviceEligibility": prod_cfg["deviceEligibility"],
+                        "warrantyStartTrigger": prod_cfg["warrantyStartTrigger"],
+                        "installable": prod_cfg["installable"],
+                        "imageMediaId": img_id,
+                    },
+                )["data"],
             )
-            created = client.request(
-                "POST",
-                "/api/v1/products",
-                owner_tok,
-                org_id=org["id"],
-                body={
-                    "merchantId": org["id"],
-                    "sku": prod_cfg["sku"],
-                    "name": prod_cfg["name"],
-                    "category": prod_cfg["category"],
-                    "brand": prod_cfg["brand"],
-                    "model": prod_cfg["model"],
-                    "productType": prod_cfg["productType"],
-                    "warrantyMonths": prod_cfg["warrantyMonths"],
-                    "returnWindowDays": prod_cfg["returnWindowDays"],
-                    "description": f"{prod_cfg['name']} — mã {prod_cfg['model']}, cung cấp bởi {org['name']}.",
-                    "unitPrice": prod_cfg["unitPrice"],
-                    "status": "ACTIVE",
-                    "deviceEligibility": prod_cfg["deviceEligibility"],
-                    "warrantyStartTrigger": prod_cfg["warrantyStartTrigger"],
-                    "installable": prod_cfg["installable"],
-                    "imageMediaId": img_id,
-                },
-            )["data"]
+            # Checkpoint PENDING_INIT immediately after POST /products before PATCH /inventory
+            products[prod_cfg["key"]] = {
+                "id": created["id"],
+                "sku": created["sku"],
+                "orgKey": ok,
+                "merchantId": org["id"],
+                "unitPrice": created["unitPrice"],
+                "availableQty": created.get("availableQty", 0),
+                "installable": created["installable"],
+                "inventoryState": "PENDING_INIT",
+            }
+            _emit_checkpoint()
             created = client.request(
                 "PATCH",
                 f"/api/v1/products/{created['id']}/inventory",
@@ -841,14 +921,15 @@ def provision_demo(
             existing = created
             prod_cache[ok][existing["sku"]] = existing
             newly_created_products += 1
-            was_inv_initialized = True
+            inv_state = "INITIALIZED"
         elif (
-            not was_inv_initialized
+            prev_inv_state == "PENDING_INIT"
+            and allow_explicit_inv_recovery
             and existing.get("availableQty", 0) == 0
             and existing.get("reservedQty", 0) == 0
             and prod_cfg["initialStock"] > 0
         ):
-            # Crash recovery: product created before interruption, inventory never initialized
+            # Authoritative recovery ONLY when manifest proves PENDING_INIT + explicit operator opt-in
             existing = client.request(
                 "PATCH",
                 f"/api/v1/products/{existing['id']}/inventory",
@@ -858,10 +939,11 @@ def provision_demo(
             )["data"]
             prod_cache[ok][existing["sku"]] = existing
             recovered_inventory_products += 1
-            was_inv_initialized = True
+            inv_state = "INITIALIZED"
         else:
-            # Already initialized or has live stock/reservations -> NEVER replenish consumed inventory
-            was_inv_initialized = True
+            # Never replenish an existing product without authoritative PENDING_INIT + explicit opt-in
+            # (protects sold-out products with 0 available/reserved even if manifest is missing)
+            inv_state = prev_inv_state or "EXISTING_UNTOUCHED"
         products[prod_cfg["key"]] = {
             "id": existing["id"],
             "sku": existing["sku"],
@@ -870,7 +952,8 @@ def provision_demo(
             "unitPrice": existing["unitPrice"],
             "availableQty": existing["availableQty"],
             "installable": existing["installable"],
-            "inventoryInitialized": was_inv_initialized,
+            "inventoryState": inv_state,
+            "inventoryInitialized": inv_state == "INITIALIZED",
         }
 
     # 9. Provision 24 Households + 72 Appliances + Warranties + Maintenance Schedules + Care History
@@ -1059,9 +1142,7 @@ def main() -> int:
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
     def _save(data: dict[str, Any]) -> None:
-        out_path.write_text(
-            json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8"
-        )
+        atomic_write_json(out_path, data)
 
     resolved = provision_demo(
         biz_seed_path, media_dir, cfg, existing, checkpoint_cb=_save
