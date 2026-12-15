@@ -31,6 +31,8 @@ import com.homecare.provider.v1.ReassignBookingAutoRequest;
 import com.homecare.provider.v1.ReassignTechnicianRequest;
 import com.homecare.provider.v1.ReleaseBookingRequest;
 import com.homecare.provider.v1.ReleaseBookingResponse;
+import com.homecare.provider.v1.ResolveOrganizationProviderRequest;
+import com.homecare.provider.v1.ResolveOrganizationProviderResponse;
 import com.homecare.provider.v1.SwappedAllocation;
 import com.homecare.provider.v1.VerifyOfferingRequest;
 import com.homecare.provider.v1.VerifyOfferingResponse;
@@ -44,6 +46,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -488,6 +491,21 @@ public class ProviderAllocationGrpcService extends ProviderAllocationServiceGrpc
                 : List.of();
         responseObserver.onNext(ListProviderNotificationRecipientsResponse.newBuilder()
                 .addAllProfileIds(profileIds)
+                .build());
+        responseObserver.onCompleted();
+    }
+
+    @Override
+    public void resolveOrganizationProvider(
+            ResolveOrganizationProviderRequest request,
+            StreamObserver<ResolveOrganizationProviderResponse> responseObserver) {
+        UUID orgId = parseUuidOrNull(request.getOrganizationId());
+        var providerId = orgId != null
+                ? domainService.findProviderIdByOrganizationId(orgId)
+                : Optional.<UUID>empty();
+        responseObserver.onNext(ResolveOrganizationProviderResponse.newBuilder()
+                .setFound(providerId.isPresent())
+                .setProviderId(providerId.map(UUID::toString).orElse(""))
                 .build());
         responseObserver.onCompleted();
     }

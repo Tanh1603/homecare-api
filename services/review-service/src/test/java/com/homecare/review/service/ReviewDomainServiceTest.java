@@ -23,6 +23,7 @@ import com.homecare.review.dto.ReviewDtos.CreateServiceReviewRequest;
 import com.homecare.review.dto.ReviewDtos.ReviewResponse;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -41,21 +42,42 @@ class ReviewDomainServiceTest {
     @MockitoBean
     private RabbitTemplate broker;
 
+    @org.junit.jupiter.api.BeforeEach
+    void stubBrokerConfirm() {
+        org.mockito.Mockito.doAnswer(invocation -> {
+            CorrelationData cd = invocation.getArgument(3);
+            cd.getFuture().complete(new CorrelationData.Confirm(true, null));
+            return null;
+        }).when(broker).convertAndSend(anyString(), anyString(), anyString(),
+                org.mockito.ArgumentMatchers.any(CorrelationData.class));
+    }
+
     @Test
-    void adminResyncRepublishesAfterBrokerFailure(@Autowired ReviewRatingEventPublisher publisher) {
+    void adminResyncRepublishesAfterBrokerFailure(
+            @Autowired ReviewRatingEventPublisher publisher,
+            @Autowired ReviewOutboxRelayWorker relayWorker) {
         UUID providerId = UUID.randomUUID();
-        doThrow(new IllegalStateException("broker unavailable")).doNothing()
+        doThrow(new IllegalStateException("broker unavailable"))
+                .doAnswer(invocation -> {
+                    CorrelationData cd = invocation.getArgument(3);
+                    cd.getFuture().complete(new CorrelationData.Confirm(true, null));
+                    return null;
+                })
                 .when(broker).convertAndSend(anyString(),
                         eq(DomainEventContracts.REVIEW_RATING_UPDATED),
-                        anyString());
-        var first = publisher.recomputeAndPublishBestEffort(providerId);
+                        anyString(),
+                        org.mockito.ArgumentMatchers.any(CorrelationData.class));
+        var first = publisher.resyncProviderRatings(providerId).getFirst();
         var replay = publisher.resyncProviderRatings(providerId).getFirst();
+        relayWorker.relayPendingEvents();
         assertThat(replay.reviewCount()).isEqualTo(first.reviewCount());
+        assertThat(replay.ratingRevision()).isGreaterThan(first.ratingRevision());
         assertThat(replay.calculatedAt()).isAfter(first.calculatedAt());
-        verify(broker, times(2))
+        verify(broker, org.mockito.Mockito.atLeast(2))
                 .convertAndSend(anyString(),
                         eq(DomainEventContracts.REVIEW_RATING_UPDATED),
-                        contains(providerId.toString()));
+                        contains(providerId.toString()),
+                        org.mockito.ArgumentMatchers.any(CorrelationData.class));
     }
 
     @Autowired WebApplicationContext webContext;

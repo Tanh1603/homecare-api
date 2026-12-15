@@ -23,6 +23,7 @@ service ProviderAllocationService {
   rpc IsUserMemberOfProvider (IsUserMemberOfProviderRequest) returns (IsUserMemberOfProviderResponse);
   rpc VerifyInstallProviderAffiliation (VerifyInstallProviderAffiliationRequest) returns (VerifyInstallProviderAffiliationResponse);
   rpc ListProviderNotificationRecipients (ListProviderNotificationRecipientsRequest) returns (ListProviderNotificationRecipientsResponse);
+  rpc ResolveOrganizationProvider (ResolveOrganizationProviderRequest) returns (ResolveOrganizationProviderResponse);
 }
 
 message VerifyOfferingRequest {
@@ -292,4 +293,13 @@ message VerifyInstallProviderAffiliationRequest {
 message VerifyInstallProviderAffiliationResponse {
   bool affiliated = 1;
   string service_org_id = 2;
+}
+
+message ResolveOrganizationProviderRequest {
+  string organization_id = 1;
+}
+
+message ResolveOrganizationProviderResponse {
+  bool found = 1;
+  string provider_id = 2;
 }

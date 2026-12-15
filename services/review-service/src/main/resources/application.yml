@@ -12,6 +12,9 @@ grpc:
         commerceService:
             address: ${COMMERCE_GRPC_ADDRESS:static://localhost:9085}
             negotiationType: PLAINTEXT
+        providerService:
+            address: ${PROVIDER_GRPC_ADDRESS:static://localhost:9083}
+            negotiationType: PLAINTEXT
 
 spring:
     application:
@@ -37,6 +40,10 @@ spring:
         port: ${RABBITMQ_PORT:5672}
         username: ${RABBITMQ_DEFAULT_USER:homecare}
         password: ${RABBITMQ_DEFAULT_PASS:123456}
+        publisher-confirm-type: correlated
+        publisher-returns: true
+        template:
+            mandatory: true
     security:
         oauth2:
             resourceserver:
@@ -47,6 +54,10 @@ spring:
                         - RS256
 
 homecare:
+    outbox:
+        relay:
+            enabled: ${HOMECARE_OUTBOX_RELAY_ENABLED:true}
+        relay-interval-ms: ${HOMECARE_OUTBOX_RELAY_INTERVAL_MS:1000}
     internal:
         workload-token: ${INTERNAL_WORKLOAD_TOKEN:change_me_internal_workload_token}
     security:

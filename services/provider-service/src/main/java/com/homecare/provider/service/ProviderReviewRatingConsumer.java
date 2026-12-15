@@ -48,10 +48,11 @@ public class ProviderReviewRatingConsumer {
             Instant calculatedAt = Instant.parse(calculatedAtRaw);
             double ratingAvg = Math.max(0.0, Math.min(5.0, data.path("ratingAvg").asDouble(0.0)));
             int reviewCount = Math.max(0, data.path("reviewCount").asInt(0));
+            long ratingRevision = Math.max(0L, data.path("ratingRevision").asLong(0L));
             int updatedRows = providerRepository.updateRatingIfNewer(
-                    providerId, ratingAvg, reviewCount, calculatedAt);
-            log.debug("Processed {} for provider {} (avg={}, count={}, updatedRows={})",
-                    eventType, providerId, ratingAvg, reviewCount, updatedRows);
+                    providerId, ratingAvg, reviewCount, ratingRevision, calculatedAt);
+            log.debug("Processed {} for provider {} (avg={}, count={}, rev={}, updatedRows={})",
+                    eventType, providerId, ratingAvg, reviewCount, ratingRevision, updatedRows);
         } catch (IllegalArgumentException ex) {
             log.warn("Ignoring malformed review rating payload: {}", ex.getMessage());
         } catch (Exception ex) {

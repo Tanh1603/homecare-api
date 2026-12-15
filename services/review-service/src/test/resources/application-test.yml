@@ -22,8 +22,13 @@ grpc:
     commerceService:
       address: in-process:review-test-grpc
       negotiationType: PLAINTEXT
+    providerService:
+      address: in-process:review-test-grpc
+      negotiationType: PLAINTEXT
 
 homecare:
+  outbox:
+    relay-interval-ms: 600000
   internal:
     workload-token: test-internal-token
   booking:

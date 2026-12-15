@@ -2638,6 +2638,8 @@ public class CommerceDomainService {
                 .installable(p.isInstallable())
                 .defaultInstallCategory(p.getDefaultInstallCategory())
                 .imageMediaId(p.getImageMediaId())
+                .ratingAvg(p.getRatingAvg())
+                .reviewCount(p.getReviewCount())
                 .build();
     }
 
@@ -2793,6 +2795,37 @@ public class CommerceDomainService {
         return "APPROVED_PENDING_MANUAL_REFUND".equalsIgnoreCase(status)
                 || "REFUND_FAILED".equalsIgnoreCase(status)
                 || "REFUNDED".equalsIgnoreCase(status);
+    }
+
+    public record OrganizationProductIdsResult(List<UUID> productIds, boolean truncated) {
+    }
+
+    @Transactional(readOnly = true)
+    public boolean isProductOwnedByOrganization(UUID organizationId, UUID productId) {
+        if (organizationId == null || productId == null) {
+            return false;
+        }
+        return merchantRepository.findByOrganizationId(organizationId)
+                .map(merchant -> productRepository.existsByIdAndMerchantId(productId, merchant.getId()))
+                .orElse(false);
+    }
+
+    @Transactional(readOnly = true)
+    public OrganizationProductIdsResult listProductIdsForOrganization(UUID organizationId, int requestedLimit) {
+        if (organizationId == null) {
+            return new OrganizationProductIdsResult(List.of(), false);
+        }
+        int effectiveLimit = Math.max(1, Math.min(requestedLimit > 0 ? requestedLimit : 200, 200));
+        var merchantOpt = merchantRepository.findByOrganizationId(organizationId);
+        if (merchantOpt.isEmpty()) {
+            return new OrganizationProductIdsResult(List.of(), false);
+        }
+        List<UUID> fetched = productRepository.findIdsByMerchantId(
+                merchantOpt.get().getId(),
+                PageRequest.of(0, effectiveLimit + 1));
+        boolean truncated = fetched.size() > effectiveLimit;
+        List<UUID> bounded = truncated ? fetched.subList(0, effectiveLimit) : fetched;
+        return new OrganizationProductIdsResult(bounded, truncated);
     }
 
     private static boolean isCountedReturnStatus(String status) {

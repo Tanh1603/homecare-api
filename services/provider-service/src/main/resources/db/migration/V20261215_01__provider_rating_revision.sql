@@ -1,0 +1,2 @@
+ALTER TABLE providers
+    ADD COLUMN IF NOT EXISTS rating_revision BIGINT NOT NULL DEFAULT 0;

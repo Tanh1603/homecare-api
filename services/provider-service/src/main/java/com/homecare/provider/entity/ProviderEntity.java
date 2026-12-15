@@ -79,6 +79,10 @@ public class ProviderEntity {
     @Column(name = "rating_calculated_at")
     private Instant ratingCalculatedAt;
 
+    @Column(name = "rating_revision", nullable = false)
+    @Builder.Default
+    private long ratingRevision = 0L;
+
     @Column(name = "buffer_prep_minutes")
     private Integer bufferPrepMinutes;
 

@@ -1,9 +1,13 @@
 package com.homecare.review.service;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import org.springframework.dao.DataIntegrityViolationException;
@@ -22,11 +26,16 @@ import com.homecare.common.web.PageResponse;
 import com.homecare.review.client.EvidenceVerificationClient;
 import com.homecare.review.client.EvidenceVerificationClient.BookingEligibility;
 import com.homecare.review.client.EvidenceVerificationClient.OrderLineEligibility;
+import com.homecare.review.client.OrgOwnershipResolverClient;
+import com.homecare.review.dto.ReviewDtos.AdminResyncProductRatingResponse;
 import com.homecare.review.dto.ReviewDtos.AdminResyncRatingResponse;
 import com.homecare.review.dto.ReviewDtos.AdminReviewResponse;
 import com.homecare.review.dto.ReviewDtos.CreateProductReviewRequest;
 import com.homecare.review.dto.ReviewDtos.CreateServiceReviewRequest;
+import com.homecare.review.dto.ReviewDtos.ProductRatingSnapshot;
 import com.homecare.review.dto.ReviewDtos.ProviderRatingSnapshot;
+import com.homecare.review.dto.ReviewDtos.PublicReviewResponse;
+import com.homecare.review.dto.ReviewDtos.RatingSummaryResponse;
 import com.homecare.review.dto.ReviewDtos.ReviewResponse;
 import com.homecare.review.dto.ReviewDtos.ServiceReviewEligibilityResponse;
 import com.homecare.review.dto.ReviewDtos.UpdateReviewRequest;
@@ -47,6 +56,7 @@ public class ReviewDomainService {
 
     private final ReviewRepository reviewRepository;
     private final EvidenceVerificationClient verificationClient;
+    private final OrgOwnershipResolverClient ownershipClient;
     private final PlatformTransactionManager transactionManager;
     private final ReviewRatingEventPublisher ratingEventPublisher;
 
@@ -215,7 +225,9 @@ public class ReviewDomainService {
                 review.setRating(rating);
                 review.setComment(comment.trim());
                 review.setStatus(EntityStatus.PUBLISHED.name());
-                return toResponse(reviewRepository.saveAndFlush(review));
+                ReviewEntity saved = reviewRepository.saveAndFlush(review);
+                ratingEventPublisher.enqueueProductRatingUpdate(saved.getTargetId());
+                return toResponse(saved);
             });
         } catch (DataIntegrityViolationException ex) {
             throw new DomainException(ReviewErrorCode.REVIEW_ALREADY_EXISTS);
@@ -295,21 +307,173 @@ public class ReviewDomainService {
     }
 
     @Transactional(readOnly = true)
-    public PageResponse<ReviewResponse> providerReviewsPage(UUID providerId, int page, int size) {
-        return reviewsPage("SERVICE_BOOKING", providerId, page, size);
+    public PageResponse<PublicReviewResponse> providerReviewsPage(UUID providerId, int page, int size) {
+        return providerReviewsPage(providerId, null, null, page, size);
     }
 
     @Transactional(readOnly = true)
-    public PageResponse<ReviewResponse> productReviewsPage(UUID productId, int page, int size) {
-        return reviewsPage("PRODUCT_ORDER_LINE", productId, page, size);
+    public PageResponse<PublicReviewResponse> providerReviewsPage(
+            UUID providerId, Integer rating, String q, int page, int size) {
+        return publicReviewsPage("SERVICE_BOOKING", providerId, rating, q, page, size);
     }
 
-    private PageResponse<ReviewResponse> reviewsPage(String targetType, UUID targetId, int page, int size) {
+    @Transactional(readOnly = true)
+    public PageResponse<PublicReviewResponse> productReviewsPage(UUID productId, int page, int size) {
+        return productReviewsPage(productId, null, null, page, size);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<PublicReviewResponse> productReviewsPage(
+            UUID productId, Integer rating, String q, int page, int size) {
+        return publicReviewsPage("PRODUCT_ORDER_LINE", productId, rating, q, page, size);
+    }
+
+    public PageResponse<PublicReviewResponse> orgServiceReviewsForOrganization(
+            UUID organizationId, UUID requestedProviderId, Integer rating, String q, int page, int size) {
+        validateRatingFilter(rating);
         PageResponse.validate(page, size);
-        var pageable = PageRequest.of(page - 1, size, Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by("id")));
-        var result = reviewRepository.findByTargetTypeAndTargetIdAndStatusOrderByCreatedAtDesc(
-                targetType, targetId, EntityStatus.PUBLISHED.name(), pageable);
-        return PageResponse.of(result.map(this::toResponse).getContent(), page, size, result.getTotalElements());
+        UUID ownedProviderId = resolveAuthorizedProviderId(organizationId, requestedProviderId);
+        if (ownedProviderId == null) {
+            return PageResponse.of(List.of(), page, size, 0L);
+        }
+        return providerReviewsPage(ownedProviderId, rating, q, page, size);
+    }
+
+    public RatingSummaryResponse orgServiceRatingSummaryForOrganization(
+            UUID organizationId, UUID requestedProviderId) {
+        UUID ownedProviderId = resolveAuthorizedProviderId(organizationId, requestedProviderId);
+        if (ownedProviderId == null) {
+            return emptyRatingSummary(ReviewRatingEventPublisher.TARGET_SERVICE, null);
+        }
+        return providerRatingSummary(ownedProviderId);
+    }
+
+    public PageResponse<PublicReviewResponse> orgProductReviewsForOrganization(
+            UUID organizationId, UUID requestedProductId, Integer rating, String q, int page, int size) {
+        validateRatingFilter(rating);
+        PageResponse.validate(page, size);
+        if (requestedProductId != null) {
+            assertProductOwned(organizationId, requestedProductId);
+            return productReviewsPage(requestedProductId, rating, q, page, size);
+        }
+        List<UUID> productIds = ownershipClient.listOwnProductIds(
+                organizationId, OrgOwnershipResolverClient.DEFAULT_PRODUCT_IDS_LIMIT);
+        return orgProductReviewsPage(productIds, rating, q, page, size);
+    }
+
+    public RatingSummaryResponse orgProductRatingSummaryForOrganization(
+            UUID organizationId, UUID requestedProductId) {
+        if (requestedProductId != null) {
+            assertProductOwned(organizationId, requestedProductId);
+            return productRatingSummary(requestedProductId);
+        }
+        List<UUID> productIds = ownershipClient.listOwnProductIds(
+                organizationId, OrgOwnershipResolverClient.DEFAULT_PRODUCT_IDS_LIMIT);
+        return orgProductRatingSummary(productIds, null);
+    }
+
+    public RatingSummaryResponse emptyRatingSummary(String targetType, UUID targetId) {
+        return buildSummaryResponse(targetType, targetId, List.of());
+    }
+
+    private UUID resolveAuthorizedProviderId(UUID organizationId, UUID requestedProviderId) {
+        UUID ownedProviderId = ownershipClient.resolveOwnProviderId(organizationId).orElse(null);
+        if (requestedProviderId != null && (ownedProviderId == null || !requestedProviderId.equals(ownedProviderId))) {
+            throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN,
+                    "Cannot access reviews of another organization's provider.");
+        }
+        return ownedProviderId;
+    }
+
+    private void assertProductOwned(UUID organizationId, UUID productId) {
+        if (!ownershipClient.isProductOwnedByOrganization(organizationId, productId)) {
+            throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN,
+                    "Cannot access reviews of a product outside your organization.");
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<PublicReviewResponse> orgProductReviewsPage(
+            List<UUID> productIds, Integer rating, String q, int page, int size) {
+        validateRatingFilter(rating);
+        PageResponse.validate(page, size);
+        if (productIds == null || productIds.isEmpty()) {
+            return PageResponse.of(List.of(), page, size, 0L);
+        }
+        String normalizedQ = (q == null || q.isBlank()) ? null : q.trim();
+        var pageable = PageRequest.of(page - 1, size);
+        var result = reviewRepository.findPublishedProductReviewsForTargets(productIds, rating, normalizedQ, pageable);
+        return PageResponse.of(result.map(this::toPublicResponse).getContent(), page, size, result.getTotalElements());
+    }
+
+    @Transactional(readOnly = true)
+    public RatingSummaryResponse providerRatingSummary(UUID providerId) {
+        return ratingSummary("SERVICE_BOOKING", providerId);
+    }
+
+    @Transactional(readOnly = true)
+    public RatingSummaryResponse productRatingSummary(UUID productId) {
+        return ratingSummary("PRODUCT_ORDER_LINE", productId);
+    }
+
+    @Transactional(readOnly = true)
+    public RatingSummaryResponse orgProductRatingSummary(List<UUID> productIds, UUID selectedProductId) {
+        if (productIds == null || productIds.isEmpty()) {
+            return buildSummaryResponse("PRODUCT_ORDER_LINE", selectedProductId, List.of());
+        }
+        List<Object[]> grouped = selectedProductId != null
+                ? reviewRepository.countPublishedReviewsByRating("PRODUCT_ORDER_LINE", selectedProductId)
+                : reviewRepository.countPublishedProductReviewsByRatingForTargets(productIds);
+        return buildSummaryResponse("PRODUCT_ORDER_LINE", selectedProductId, grouped);
+    }
+
+    private RatingSummaryResponse ratingSummary(String targetType, UUID targetId) {
+        List<Object[]> grouped = reviewRepository.countPublishedReviewsByRating(targetType, targetId);
+        return buildSummaryResponse(targetType, targetId, grouped);
+    }
+
+    private RatingSummaryResponse buildSummaryResponse(String targetType, UUID targetId, List<Object[]> grouped) {
+        Map<String, Long> distribution = new LinkedHashMap<>();
+        for (int star = 1; star <= 5; star++) {
+            distribution.put(String.valueOf(star), 0L);
+        }
+        long totalCount = 0L;
+        long weightedSum = 0L;
+        if (grouped != null) {
+            for (Object[] row : grouped) {
+                int star = row[0] instanceof Number n ? n.intValue() : 0;
+                long count = row[1] instanceof Number n ? n.longValue() : 0L;
+                if (star >= 1 && star <= 5 && count > 0) {
+                    distribution.put(String.valueOf(star), count);
+                    totalCount += count;
+                    weightedSum += star * count;
+                }
+            }
+        }
+        double avg = totalCount > 0
+                ? BigDecimal.valueOf((double) weightedSum / totalCount)
+                        .setScale(2, RoundingMode.HALF_UP)
+                        .doubleValue()
+                : 0.0;
+        return new RatingSummaryResponse(targetType, targetId, avg, (int) totalCount, distribution);
+    }
+
+    private PageResponse<PublicReviewResponse> publicReviewsPage(
+            String targetType, UUID targetId, Integer rating, String q, int page, int size) {
+        validateRatingFilter(rating);
+        PageResponse.validate(page, size);
+        String normalizedQ = (q == null || q.isBlank()) ? null : q.trim();
+        var pageable = PageRequest.of(page - 1, size);
+        var result = reviewRepository.findPublishedReviewsFiltered(
+                targetType, targetId, rating, normalizedQ, pageable);
+        return PageResponse.of(result.map(this::toPublicResponse).getContent(), page, size, result.getTotalElements());
+    }
+
+    private static void validateRatingFilter(Integer rating) {
+        if (rating != null && (rating < 1 || rating > 5)) {
+            throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                    "rating filter must be between 1 and 5.");
+        }
     }
 
     @Transactional(readOnly = true)
@@ -375,8 +539,37 @@ public class ReviewDomainService {
     }
 
     public AdminResyncRatingResponse adminResyncRatings(UUID providerId) {
-        List<ProviderRatingSnapshot> snapshots = ratingEventPublisher.resyncProviderRatings(providerId);
-        return new AdminResyncRatingResponse(snapshots.size(), snapshots);
+        return adminResyncRatings(providerId, null);
+    }
+
+    public AdminResyncRatingResponse adminResyncRatings(UUID providerId, List<UUID> providerIds) {
+        List<ProviderRatingSnapshot> snapshots = ratingEventPublisher.resyncProviderRatings(providerId, providerIds);
+        return new AdminResyncRatingResponse(
+                snapshots.size(), snapshots, snapshots.size(), "ENQUEUED_FOR_ASYNC_SYNC");
+    }
+
+    public AdminResyncProductRatingResponse adminResyncProductRatings(UUID productId, List<UUID> productIds) {
+        List<ProductRatingSnapshot> snapshots = ratingEventPublisher.resyncProductRatings(productId, productIds);
+        return new AdminResyncProductRatingResponse(
+                snapshots.size(), snapshots, snapshots.size(), "ENQUEUED_FOR_ASYNC_SYNC");
+    }
+
+    private PublicReviewResponse toPublicResponse(ReviewEntity r) {
+        String safeAuthorName = (r.getAuthorName() != null && !r.getAuthorName().isBlank())
+                ? r.getAuthorName().trim()
+                : "Khách hàng";
+        return new PublicReviewResponse(
+                r.getId(),
+                safeAuthorName,
+                r.getTargetType(),
+                r.getTargetId(),
+                r.getRating(),
+                r.getComment(),
+                r.getSourceId() != null,
+                r.getEditCount(),
+                r.getEditedAt(),
+                r.getCreatedAt(),
+                r.getUpdatedAt());
     }
 
     private ReviewResponse toResponse(ReviewEntity r) {
@@ -447,13 +640,16 @@ public class ReviewDomainService {
         if (input.comment() != null && !input.comment().isBlank()) {
             review.setComment(input.comment().trim());
         }
-        return toResponse(reviewRepository.saveAndFlush(review));
+        ReviewEntity saved = reviewRepository.saveAndFlush(review);
+        ratingEventPublisher.enqueueProductRatingUpdate(saved.getTargetId());
+        return toResponse(saved);
     }
 
     @Transactional
     public void deleteProductReview(String user, UUID productId, UUID reviewId) {
         var review = requireProductReview(user, productId, reviewId);
         review.setStatus("DELETED");
-        reviewRepository.save(review);
+        ReviewEntity saved = reviewRepository.saveAndFlush(review);
+        ratingEventPublisher.enqueueProductRatingUpdate(saved.getTargetId());
     }
 }

@@ -2,11 +2,15 @@ package com.homecare.commerce.repository;
 
 import com.homecare.commerce.entity.ProductEntity;
 
+import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 public interface ProductRepository extends JpaRepository<ProductEntity, UUID> {
     @Query("""
@@ -31,4 +35,29 @@ public interface ProductRepository extends JpaRepository<ProductEntity, UUID> {
         """)
     Page<ProductEntity> searchIncludingInactive(String category, String q, UUID merchantId,
             Long minPrice, Long maxPrice, Boolean inStock, Pageable pageable);
+
+    boolean existsByIdAndMerchantId(UUID id, UUID merchantId);
+
+    @Query("select p.id from ProductEntity p where p.merchantId = :merchantId order by p.createdAt desc, p.id asc")
+    List<UUID> findIdsByMerchantId(@Param("merchantId") UUID merchantId, Pageable pageable);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = """
+        UPDATE products
+        SET rating_avg = :ratingAvg,
+            review_count = :reviewCount,
+            rating_calculated_at = :calculatedAt,
+            rating_revision = GREATEST(rating_revision, :ratingRevision)
+        WHERE id = :productId
+          AND (
+            (:ratingRevision > 0 AND rating_revision < :ratingRevision)
+            OR (:ratingRevision = 0 AND rating_revision = 0 AND (rating_calculated_at IS NULL OR rating_calculated_at < :calculatedAt))
+          )
+        """, nativeQuery = true)
+    int updateRatingIfNewer(
+            @Param("productId") UUID productId,
+            @Param("ratingAvg") double ratingAvg,
+            @Param("reviewCount") int reviewCount,
+            @Param("ratingRevision") long ratingRevision,
+            @Param("calculatedAt") Instant calculatedAt);
 }

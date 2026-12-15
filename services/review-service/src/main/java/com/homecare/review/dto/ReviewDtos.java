@@ -2,6 +2,7 @@ package com.homecare.review.dto;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import jakarta.validation.constraints.Max;
@@ -50,6 +51,29 @@ public final class ReviewDtos {
             Instant createdAt,
             Instant updatedAt) {}
 
+    /**
+     * Public/Organization review view omitting sensitive authorProfileId and admin moderation metadata.
+     */
+    public record PublicReviewResponse(
+            UUID id,
+            String authorName,
+            String targetType,
+            UUID targetId,
+            int rating,
+            String comment,
+            boolean verified,
+            int editCount,
+            Instant editedAt,
+            Instant createdAt,
+            Instant updatedAt) {}
+
+    public record RatingSummaryResponse(
+            String targetType,
+            UUID targetId,
+            double ratingAvg,
+            int reviewCount,
+            Map<String, Long> distribution) {}
+
     public record ServiceReviewEligibilityResponse(
             boolean eligible,
             String reasonCode,
@@ -89,18 +113,51 @@ public final class ReviewDtos {
     }
 
     public record AdminResyncRatingRequest(
-            UUID providerId) {
+            UUID providerId,
+            List<UUID> providerIds) {
+        public AdminResyncRatingRequest(UUID providerId) {
+            this(providerId, null);
+        }
+    }
+
+    public record AdminResyncProductRatingRequest(
+            UUID productId,
+            List<UUID> productIds) {
     }
 
     public record ProviderRatingSnapshot(
             UUID providerId,
             double ratingAvg,
             int reviewCount,
+            long ratingRevision,
+            Instant calculatedAt) {
+        public ProviderRatingSnapshot(UUID providerId, double ratingAvg, int reviewCount, Instant calculatedAt) {
+            this(providerId, ratingAvg, reviewCount, 0L, calculatedAt);
+        }
+    }
+
+    public record ProductRatingSnapshot(
+            UUID productId,
+            double ratingAvg,
+            int reviewCount,
+            long ratingRevision,
             Instant calculatedAt) {
     }
 
     public record AdminResyncRatingResponse(
             int resyncedProviders,
-            List<ProviderRatingSnapshot> snapshots) {
+            List<ProviderRatingSnapshot> snapshots,
+            int outboxEnqueued,
+            String deliveryStatus) {
+        public AdminResyncRatingResponse(int resyncedProviders, List<ProviderRatingSnapshot> snapshots) {
+            this(resyncedProviders, snapshots, snapshots != null ? snapshots.size() : 0, "ENQUEUED_FOR_ASYNC_SYNC");
+        }
+    }
+
+    public record AdminResyncProductRatingResponse(
+            int resyncedProducts,
+            List<ProductRatingSnapshot> snapshots,
+            int outboxEnqueued,
+            String deliveryStatus) {
     }
 }
