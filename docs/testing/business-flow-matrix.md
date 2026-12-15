@@ -11,10 +11,10 @@ Last updated: **2026-12-14** on `homecare-api:feat/realistic-demo-dataset`.
 | Actual TEST persisted entities (`homecare-e2e`, `base-seed.json`) | VERIFIED (live) | `orgs=2, techs=2, offerings=3, products=5, households=2, devices=2` (disposed cleanly by `e2e.ps1 reset`) |
 | Actual DEV persisted entities (`seed_dev.py` -> DEV `:8080`) | **BLOCKED** | Requires real DEV Supabase Auth credentials (`DEV_SUPABASE_SERVICE_ROLE_KEY`, etc.) and running DEV stack; never faked with TEST JWTs |
 | Interactive DEV authentication | **BLOCKED** | Local JWKS (`/e2e/token`) is TEST-only and not equivalent to interactive Supabase DEV login |
-| Live Gateway TEST scenarios (`homecare-e2e`) | VERIFIED (`14/14` core) | See table below (`ai-live` requires `-Profile ai`) |
-| AI deterministic evaluation (`homecare-e2e`) | VERIFIED (`20/20`) | `homecare-ai-agent:feat/ai-test-gemini-eval` @ `72ae7e4` (`0` raw UUID leaks) |
-| AI real-model evaluation (`gemini-3.5-flash-lite`) | PARTIAL (`5/6`) | `5` PASS, `1` FAIL (`GEMINI-06` `ModelTimeoutError` preserved as `FAIL`) |
-| Full-system user journeys (Mobile/Web UI, Booking B1–B4, warranty revocation, notifications, reviews) | **NOT YET EXECUTED** | Deferred to next phase `test/full-system-user-journeys` |
+| Live Gateway TEST scenarios (`homecare-e2e -Profile full`) | VERIFIED (`19/19` full) | See [full-system-user-journeys-report.md](full-system-user-journeys-report.md): Security (5), Household (2), Commerce (6), Booking B1/B2/B4 + CareRecord + Review + Notification (4), Media (1), AI Ready (1) |
+| AI deterministic evaluation (`homecare-e2e`) | VERIFIED (`20/20`) | `homecare-ai-agent:dev` @ `7c91ba4` (`0` raw UUID leaks; opt-in live `SKIPPED` by default) |
+| Web QA (`homecare-web` @ `0d6a074`) | VERIFIED (`UNIT` + `UI_MOCKED`) | Node 9/9, Vitest 169/169, ESLint 0, Build 27/27, Playwright 7 `MOCKED_PASS` / 2 `SKIP` / 4 `BLOCKED` (live DEV Gateway 502) |
+| Mobile QA (`homecare-mobile` @ `36c205c`) | PARTIAL (`UNIT` + `emulator-5554`) | Unit tests PASS, both debug APKs PASS, Compose `connectedCustomerDebugAndroidTest` 24/30 PASS / 6 FAIL |
 
 ## 2. Live Gateway TEST Scenarios (`e2e/scripts/e2e_scenarios.py` on `homecare-e2e`)
 
