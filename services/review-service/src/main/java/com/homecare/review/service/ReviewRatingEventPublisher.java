@@ -220,18 +220,8 @@ public class ReviewRatingEventPublisher {
             return existing.get();
         }
         try {
-            requiresNewTx.executeWithoutResult(status -> {
-                var key = new AggregateKey(targetType, targetId);
-                if (!aggregateRepository.existsById(key)) {
-                    aggregateRepository.saveAndFlush(ReviewRatingAggregateEntity.builder()
-                            .id(key)
-                            .revision(0L)
-                            .ratingAvg(0.0)
-                            .reviewCount(0)
-                            .calculatedAt(now)
-                            .build());
-                }
-            });
+            requiresNewTx.executeWithoutResult(status ->
+                    aggregateRepository.insertIfAbsent(targetType, targetId, now));
         } catch (DataIntegrityViolationException ignored) {
             // Concurrent transaction inserted the aggregate row first; lock it below.
         }

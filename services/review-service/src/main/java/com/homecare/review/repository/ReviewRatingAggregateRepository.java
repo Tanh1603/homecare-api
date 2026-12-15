@@ -27,6 +27,19 @@ public interface ReviewRatingAggregateRepository extends JpaRepository<ReviewRat
             @Param("targetType") String targetType,
             @Param("targetId") UUID targetId);
 
+    @Modifying
+    @Query(value = """
+            INSERT INTO review_rating_aggregates (
+                target_type, target_id, revision, rating_avg, review_count, calculated_at
+            ) VALUES (
+                :targetType, :targetId, 0, 0.0, 0, :calculatedAt
+            )
+            """, nativeQuery = true)
+    int insertIfAbsent(
+            @Param("targetType") String targetType,
+            @Param("targetId") UUID targetId,
+            @Param("calculatedAt") Instant calculatedAt);
+
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(value = """
             UPDATE review_rating_aggregates
