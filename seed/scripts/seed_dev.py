@@ -1,0 +1,1157 @@
+#!/usr/bin/env python3
+"""Idempotent DEV/demo dataset provisioner for HomeCare.
+
+Architecture (3 logical environments only: DEV, TEST, PROD):
+- DEV: uses REAL approved DEV Supabase Auth accounts (Admin API + password sign-in).
+  Never configures or trusts fake TEST `/e2e/token` JWTs on DEV.
+- TEST: uses local JWKS (`/e2e/token`) ONLY against isolated `homecare-e2e` (`:18080`/`:18090`).
+- PROD: strictly forbidden.
+
+Guarantees:
+- Explicit target validation (environment, host, port, issuer, runtime identity).
+- Manifest binding: refuses to reuse a manifest from a different environment/gateway/issuer.
+- Non-destructive & crash-recoverable: resumes missing inventory init, offering coverage/publish/active,
+  and device warranty/schedule/care-history without duplicating or replenishing consumed inventory.
+- Zero broad exception swallowing: unexpected Gateway errors fail loudly.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+
+API_ROOT = Path(__file__).resolve().parents[2]
+E2E_SCRIPTS_DIR = API_ROOT / "e2e" / "scripts"
+if str(E2E_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(E2E_SCRIPTS_DIR))
+
+from e2e_seed import E2EClient, GatewayHttpError, _items  # noqa: E402
+
+DEMO_NAMESPACE = uuid.UUID("c19a7e40-8b2d-4f6a-9d1e-5a3c7b9f2e40")
+APPROVED_LOOPBACK_HOSTS = {"127.0.0.1", "localhost"}
+TEST_GATEWAY_PORTS = {18080}
+TEST_JWKS_PORTS = {18090}
+DEV_GATEWAY_PORTS = {8080}
+
+
+class DevAuthBlockedError(RuntimeError):
+    """Raised when DEV Supabase Auth credentials are missing (explicitly BLOCKED, never faked)."""
+
+
+@dataclass(frozen=True)
+class TargetConfig:
+    target_env: str
+    gateway_url: str
+    auth_mode: str  # "supabase-dev" | "local-jwks"
+    auth_issuer: str
+    runtime_identity: str
+    jwks_url: str | None = None
+    supabase_url: str | None = None
+    approved_supabase_project_ref: str | None = None
+    supabase_anon_key: str | None = None
+    supabase_service_role_key: str | None = None
+    dev_user_password: str | None = None
+
+    def binding(self) -> dict[str, str]:
+        data = {
+            "environment": self.target_env,
+            "gatewayUrl": self.gateway_url.rstrip("/"),
+            "authMode": self.auth_mode,
+            "authIssuer": self.auth_issuer.rstrip("/"),
+            "runtimeIdentity": self.runtime_identity,
+        }
+        if self.approved_supabase_project_ref:
+            data["supabaseProjectRef"] = self.approved_supabase_project_ref
+        return data
+
+
+def atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
+    """Atomically write JSON manifest via temp file + os.replace to prevent partial writes."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_name(f".{path.name}.tmp.{os.getpid()}")
+    tmp_path.write_text(
+        json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+    os.replace(tmp_path, path)
+
+
+def _check_not_prod(label: str, url_or_host: str) -> None:
+    lower = (url_or_host or "").lower()
+    if "prod" in lower or "production" in lower:
+        raise RuntimeError(f"Refused: {label} '{url_or_host}' looks like PROD.")
+
+
+def validate_target_config(
+    cfg: TargetConfig, *, env_map: dict[str, str] | None = None
+) -> None:
+    """Strictly validate environment, Gateway host/port, Auth issuer/mode, and DEV approval."""
+    env_lookup = env_map if env_map is not None else dict(os.environ)
+    env_upper = (cfg.target_env or "").strip().upper()
+    if env_upper not in {"DEV", "TEST"}:
+        raise RuntimeError(
+            f"Refused: SEED_TARGET_ENV must be DEV or TEST (got '{cfg.target_env}'). PROD is forbidden."
+        )
+
+    _check_not_prod("Gateway", cfg.gateway_url)
+    _check_not_prod("Auth issuer", cfg.auth_issuer)
+    _check_not_prod("Runtime identity", cfg.runtime_identity)
+
+    gw = urlparse(cfg.gateway_url)
+    gw_host = (gw.hostname or "").lower()
+    gw_port = gw.port
+    if gw_host not in APPROVED_LOOPBACK_HOSTS:
+        raise RuntimeError(
+            f"Refused: Gateway host '{gw_host}' is not an approved loopback host ({sorted(APPROVED_LOOPBACK_HOSTS)})."
+        )
+
+    if env_upper == "DEV":
+        if env_lookup.get("HOMECARE_DEV_SEED_APPROVED", "").lower() != "true":
+            raise RuntimeError(
+                "Refused: Targeting DEV requires explicit HOMECARE_DEV_SEED_APPROVED=true. "
+                "DEV seed is non-destructive and never auto-deletes existing DEV data."
+            )
+        if gw_port not in DEV_GATEWAY_PORTS:
+            raise RuntimeError(
+                f"Refused: DEV Gateway port must be in {sorted(DEV_GATEWAY_PORTS)} (got {gw_port}). "
+                "Mismatched DEV/TEST target rejected."
+            )
+        if cfg.auth_mode != "supabase-dev":
+            raise RuntimeError(
+                f"Refused: DEV requires auth_mode='supabase-dev' (got '{cfg.auth_mode}'). "
+                "DEV must never trust fake TEST `/e2e/token` JWTs."
+            )
+        if cfg.jwks_url:
+            raise RuntimeError(
+                "Refused: DEV target must not configure local TEST jwks_url."
+            )
+        missing = [
+            name
+            for name, val in (
+                ("DEV_APPROVED_SUPABASE_PROJECT_REF", cfg.approved_supabase_project_ref),
+                ("DEV_SUPABASE_URL", cfg.supabase_url),
+                ("DEV_SUPABASE_ANON_KEY", cfg.supabase_anon_key),
+                ("DEV_SUPABASE_SERVICE_ROLE_KEY", cfg.supabase_service_role_key),
+                ("DEV_DEMO_USER_PASSWORD", cfg.dev_user_password),
+            )
+            if not (val or "").strip()
+        ]
+        if missing:
+            raise DevAuthBlockedError(
+                f"DEV SEED BLOCKED: Missing real DEV Supabase Auth credentials ({', '.join(missing)}). "
+                "Will not fall back to fake TEST tokens."
+            )
+        approved_ref = (cfg.approved_supabase_project_ref or "").strip().lower()
+        _check_not_prod("DEV_APPROVED_SUPABASE_PROJECT_REF", approved_ref)
+        sb = urlparse(cfg.supabase_url or "")
+        sb_host = (sb.hostname or "").lower()
+        _check_not_prod("DEV_SUPABASE_URL", sb_host)
+        expected_sb_host = f"{approved_ref}.supabase.co"
+        if sb.scheme != "https" or sb_host != expected_sb_host:
+            raise RuntimeError(
+                f"Refused: DEV_SUPABASE_URL host '{sb_host}' does not match approved DEV Supabase project '{expected_sb_host}'."
+            )
+        expected_issuer = f"https://{expected_sb_host}/auth/v1"
+        if cfg.auth_issuer.rstrip("/") != expected_issuer:
+            raise RuntimeError(
+                f"Refused: DEV authIssuer '{cfg.auth_issuer}' does not match approved DEV issuer '{expected_issuer}'."
+            )
+    else:  # TEST
+        if gw_port not in TEST_GATEWAY_PORTS:
+            raise RuntimeError(
+                f"Refused: TEST Gateway port must be in {sorted(TEST_GATEWAY_PORTS)} (got {gw_port}). "
+                "Mismatched DEV/TEST target rejected."
+            )
+        if cfg.auth_mode != "local-jwks":
+            raise RuntimeError(
+                f"Refused: TEST seed requires auth_mode='local-jwks' (got '{cfg.auth_mode}')."
+            )
+        jwks = urlparse(cfg.jwks_url or "")
+        jwks_host = (jwks.hostname or "").lower()
+        if jwks_host not in APPROVED_LOOPBACK_HOSTS or jwks.port not in TEST_JWKS_PORTS:
+            raise RuntimeError(
+                f"Refused: TEST jwks_url must be loopback on port {sorted(TEST_JWKS_PORTS)} (got '{cfg.jwks_url}')."
+            )
+        if "supabase.co" in (cfg.auth_issuer or "").lower():
+            raise RuntimeError("Refused: TEST target must not use a Supabase issuer.")
+
+
+def validate_manifest_binding(
+    manifest: dict[str, Any] | None, cfg: TargetConfig
+) -> None:
+    """Reject reusing a manifest created for a different environment, Gateway, or Auth issuer."""
+    if not manifest:
+        return
+    prev_binding = manifest.get("targetBinding")
+    if not isinstance(prev_binding, dict):
+        raise RuntimeError(
+            "Refused: Existing manifest is missing 'targetBinding' metadata. "
+            "Cannot verify it belongs to the current environment/runtime."
+        )
+    expected = cfg.binding()
+    mismatches = [
+        f"{k}: manifest={prev_binding.get(k)!r} != current={expected[k]!r}"
+        for k in (
+            "environment",
+            "gatewayUrl",
+            "authMode",
+            "authIssuer",
+            "runtimeIdentity",
+            *(("supabaseProjectRef",) if "supabaseProjectRef" in expected else ()),
+        )
+        if prev_binding.get(k) != expected[k]
+    ]
+    if mismatches:
+        raise RuntimeError(
+            f"Refused: Manifest target mismatch ({'; '.join(mismatches)})."
+        )
+
+
+def build_target_config_from_env(env_map: dict[str, str] | None = None) -> TargetConfig:
+    env = env_map if env_map is not None else dict(os.environ)
+    target_env = (
+        (env.get("SEED_TARGET_ENV") or env.get("DEMO_TARGET_ENV") or "DEV")
+        .strip()
+        .upper()
+    )
+    if target_env == "TEST":
+        gw = (
+            env.get("SEED_GATEWAY_URL")
+            or env.get("E2E_GATEWAY_URL")
+            or "http://127.0.0.1:18080"
+        )
+        jwks = (
+            env.get("SEED_JWKS_URL")
+            or env.get("E2E_JWKS_URL")
+            or "http://127.0.0.1:18090"
+        )
+        issuer = env.get("SEED_AUTH_ISSUER") or f"{jwks.rstrip('/')}/auth/v1"
+        runtime_id = env.get("SEED_RUNTIME_IDENTITY") or "homecare-e2e"
+        return TargetConfig(
+            target_env="TEST",
+            gateway_url=gw.rstrip("/"),
+            auth_mode="local-jwks",
+            auth_issuer=issuer.rstrip("/"),
+            runtime_identity=runtime_id,
+            jwks_url=jwks.rstrip("/"),
+        )
+    gw = (
+        env.get("SEED_GATEWAY_URL")
+        or env.get("DEMO_GATEWAY_URL")
+        or "http://127.0.0.1:8080"
+    )
+    sb_url = (env.get("DEV_SUPABASE_URL") or "").strip().rstrip("/")
+    approved_ref = (env.get("DEV_APPROVED_SUPABASE_PROJECT_REF") or "").strip() or None
+    issuer = (
+        env.get("SEED_AUTH_ISSUER") or (f"{sb_url}/auth/v1" if sb_url else "")
+    ).rstrip("/")
+    runtime_id = env.get("SEED_RUNTIME_IDENTITY") or "homecare-dev"
+    return TargetConfig(
+        target_env=target_env,
+        gateway_url=gw.rstrip("/"),
+        auth_mode="supabase-dev",
+        auth_issuer=issuer,
+        runtime_identity=runtime_id,
+        jwks_url=(env.get("SEED_JWKS_URL") or env.get("DEMO_JWKS_URL") or None),
+        supabase_url=sb_url or None,
+        approved_supabase_project_ref=approved_ref,
+        supabase_anon_key=env.get("DEV_SUPABASE_ANON_KEY"),
+        supabase_service_role_key=env.get("DEV_SUPABASE_SERVICE_ROLE_KEY"),
+        dev_user_password=env.get("DEV_DEMO_USER_PASSWORD"),
+    )
+
+
+class SeedClient(E2EClient):
+    """Gateway client supporting BOTH real DEV Supabase Auth and isolated TEST local JWKS."""
+
+    def __init__(self, cfg: TargetConfig) -> None:
+        super().__init__(cfg.gateway_url, cfg.jwks_url or "")
+        self.cfg = cfg
+        self._sb_users_by_email: dict[str, dict[str, Any]] | None = None
+        self._subs: dict[str, str] = {}
+
+    def _sb_request(
+        self,
+        method: str,
+        path: str,
+        *,
+        api_key: str,
+        bearer: str | None = None,
+        body: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        assert self.cfg.supabase_url
+        url = f"{self.cfg.supabase_url.rstrip('/')}{path}"
+        headers = {"apikey": api_key, "Content-Type": "application/json"}
+        if bearer:
+            headers["Authorization"] = f"Bearer {bearer}"
+        data = json.dumps(body).encode("utf-8") if body is not None else None
+        req = urllib.request.Request(url, data=data, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                raw = resp.read().decode("utf-8")
+                return json.loads(raw) if raw else {}
+        except urllib.error.HTTPError as exc:
+            err_body = exc.read().decode("utf-8", errors="replace")
+            raise GatewayHttpError(exc.code, path, err_body) from exc
+
+    def _load_supabase_users(self) -> dict[str, dict[str, Any]]:
+        if self._sb_users_by_email is not None:
+            return self._sb_users_by_email
+        assert self.cfg.supabase_service_role_key
+        users: dict[str, dict[str, Any]] = {}
+        page = 1
+        while True:
+            resp = self._sb_request(
+                "GET",
+                f"/auth/v1/admin/users?page={page}&per_page=1000",
+                api_key=self.cfg.supabase_service_role_key,
+                bearer=self.cfg.supabase_service_role_key,
+            )
+            batch = resp.get("users", [])
+            for u in batch:
+                email = (u.get("email") or "").lower()
+                if email:
+                    users[email] = u
+            if len(batch) < 1000:
+                break
+            page += 1
+        self._sb_users_by_email = users
+        return users
+
+    def _provision_and_login_supabase_dev(
+        self, identity: dict[str, Any]
+    ) -> tuple[str, str]:
+        key = identity["key"]
+        if key in self._tokens and key in self._subs:
+            return self._subs[key], self._tokens[key]
+        assert (
+            self.cfg.supabase_service_role_key
+            and self.cfg.supabase_anon_key
+            and self.cfg.dev_user_password
+        )
+        email = identity["email"].lower()
+        role = identity["role"]
+        roles = [role] + (["PROVIDER"] if role == "ORGANIZATION" else [])
+        existing_users = self._load_supabase_users()
+        user = existing_users.get(email)
+        if user is None:
+            user = self._sb_request(
+                "POST",
+                "/auth/v1/admin/users",
+                api_key=self.cfg.supabase_service_role_key,
+                bearer=self.cfg.supabase_service_role_key,
+                body={
+                    "email": email,
+                    "password": self.cfg.dev_user_password,
+                    "email_confirm": True,
+                    "app_metadata": {"roles": roles},
+                    "user_metadata": {
+                        "full_name": identity.get("fullName", f"Demo {key}")
+                    },
+                },
+            )
+            existing_users[email] = user
+        sub = str(user["id"])
+        token_resp = self._sb_request(
+            "POST",
+            "/auth/v1/token?grant_type=password",
+            api_key=self.cfg.supabase_anon_key,
+            body={"email": email, "password": self.cfg.dev_user_password},
+        )
+        token = str(token_resp["access_token"])
+        self._subs[key] = sub
+        self._tokens[key] = token
+        return sub, token
+
+    def mint_token(self, identity: dict[str, Any]) -> tuple[str, str]:
+        if self.cfg.auth_mode == "supabase-dev":
+            return self._provision_and_login_supabase_dev(identity)
+        key = identity["key"]
+        sub = str(uuid.uuid5(DEMO_NAMESPACE, f"homecare-demo:{key}"))
+        if key in self._tokens:
+            return sub, self._tokens[key]
+        role = identity["role"]
+        roles = [role]
+        if role == "ORGANIZATION":
+            roles.append("PROVIDER")
+        payload = {
+            "sub": sub,
+            "email": identity["email"],
+            "roles": roles,
+            "user_status": identity.get("status", "ACTIVE"),
+            "full_name": identity.get("fullName", f"Demo {key}"),
+        }
+        req = urllib.request.Request(
+            f"{self.jwks_url}/e2e/token",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        token = data["access_token"]
+        self._subs[key] = sub
+        self._tokens[key] = token
+        return sub, token
+
+    def upload_public_image(self, token: str, org_id: str, png_path: Path) -> str:
+        png_bytes = png_path.read_bytes()
+        init_up = self.request(
+            "POST",
+            "/api/v1/media/uploads/init",
+            token,
+            org_id=org_id,
+            body={
+                "purpose": "PUBLIC_IMAGE",
+                "fileName": png_path.name,
+                "contentType": "image/png",
+                "expectedSizeBytes": len(png_bytes),
+                "organizationId": org_id,
+            },
+        )["data"]
+        media_id = init_up["mediaId"]
+        upload_url = init_up["uploadUrl"]
+        if upload_url.startswith("/"):
+            upload_url = f"{self.gateway_url}{upload_url}"
+        put_req = urllib.request.Request(
+            upload_url,
+            data=png_bytes,
+            headers={"Content-Type": "image/png", "Authorization": f"Bearer {token}"},
+            method="PUT",
+        )
+        with urllib.request.urlopen(put_req, timeout=15) as resp:
+            if not (200 <= resp.status < 300):
+                raise RuntimeError(f"Media PUT failed: HTTP {resp.status}")
+        self.request(
+            "POST",
+            f"/api/v1/media/uploads/{media_id}/confirm",
+            token,
+            org_id=org_id,
+            body={},
+        )
+        return str(media_id)
+
+
+def provision_demo(
+    biz_seed_path: Path,
+    media_dir: Path,
+    cfg: TargetConfig,
+    existing_manifest: dict[str, Any] | None = None,
+    *,
+    client: SeedClient | None = None,
+    checkpoint_cb: Callable[[dict[str, Any]], None] | None = None,
+) -> dict[str, Any]:
+    validate_manifest_binding(existing_manifest, cfg)
+    biz = json.loads(biz_seed_path.read_text(encoding="utf-8"))
+    client = client or SeedClient(cfg)
+    prev_media = dict((existing_manifest or {}).get("uploadedMedia", {}))
+    prev_products = dict((existing_manifest or {}).get("products", {}))
+
+    # 1. Mint deterministic identities
+    identities: dict[str, dict[str, Any]] = {}
+    tokens: dict[str, str] = {}
+    for ident in biz["identities"]:
+        sub, tok = client.mint_token(ident)
+        identities[ident["key"]] = {**ident, "sub": sub}
+        tokens[ident["key"]] = tok
+    admin_tok = tokens["demoAdmin"]
+
+    # 2. Provision expanded Service Categories (idempotent by code)
+    existing_cats = {
+        c["code"]: c
+        for c in _items(client.request("GET", "/api/v1/service-categories", admin_tok))
+    }
+    service_categories: dict[str, str] = {}
+    for idx, cat in enumerate(biz["serviceCategories"]):
+        code = cat["code"]
+        if code in existing_cats:
+            service_categories[code] = existing_cats[code]["id"]
+            continue
+        created = client.request(
+            "POST",
+            "/api/v1/admin/service-categories",
+            admin_tok,
+            body={
+                "code": code,
+                "name": cat["name"],
+                "description": f"Danh mục dịch vụ {cat['name']} (HomeCare Demo)",
+                "iconName": "wrench",
+                "displayOrder": 10 + idx,
+                "active": True,
+                "requiresQualification": bool(cat.get("requiresQualification", False)),
+                "riskLevel": cat.get("riskLevel", "LOW"),
+                "minWorkmanshipDays": 0,
+                "maxWorkmanshipDays": 90,
+                "defaultWorkmanshipDays": cat.get("defaultWorkmanshipDays", 14),
+            },
+        )["data"]
+        service_categories[code] = created["id"]
+
+    # 3. Provision 9 Organizations + Admin approval
+    orgs: dict[str, dict[str, Any]] = {}
+    for org_cfg in biz["organizations"]:
+        ok = org_cfg["key"]
+        owner_tok = tokens[f"owner_{ok}"]
+        existing_orgs = _items(
+            client.request("GET", "/api/v1/organizations/my", owner_tok)
+        )
+        matched = next(
+            (
+                o
+                for o in existing_orgs
+                if (o.get("organizationName") or o.get("name")) == org_cfg["name"]
+            ),
+            None,
+        )
+        if matched is None:
+            matched = client.request(
+                "POST",
+                "/api/v1/organizations",
+                owner_tok,
+                body={
+                    "name": org_cfg["name"],
+                    "type": org_cfg["type"],
+                    "legalEntityType": org_cfg["legalEntityType"],
+                    "taxCode": org_cfg["taxCode"],
+                    "phone": org_cfg["phone"],
+                    "city": org_cfg["city"],
+                    "address": f"Văn phòng {org_cfg['name']}, {org_cfg['city']}",
+                    "description": f"Đơn vị dịch vụ & vật tư giả lập HomeCare ({org_cfg['specialty']}).",
+                    "identityEvidenceRefs": f"demo/evidence/{ok}-license.pdf",
+                },
+            )["data"]
+        org_id = matched.get("organizationId") or matched["id"]
+        org_status = matched.get("organizationStatus") or matched.get("status")
+        if org_status not in ("APPROVED", "ACTIVE"):
+            matched = client.request(
+                "POST",
+                f"/api/v1/admin/organizations/{org_id}/approve",
+                admin_tok,
+                body={"note": "DEMO dataset approval"},
+            )["data"]
+            org_status = matched.get("organizationStatus") or matched.get("status")
+        orgs[ok] = {
+            "id": org_id,
+            "name": matched.get("organizationName") or matched.get("name"),
+            "status": org_status,
+            "type": matched["type"],
+            "provinceCode": org_cfg["provinceCode"],
+            "wardCode": org_cfg["wardCode"],
+        }
+
+    # 4. Provision Memberships (ORG_ADMIN, ORG_STAFF, ORG_TECHNICIAN)
+    members_cache: dict[str, set[str]] = {}
+    for ok, org in orgs.items():
+        cur = _items(
+            client.request(
+                "GET",
+                "/api/v1/organizations/current/members?page=1&size=100",
+                tokens[f"owner_{ok}"],
+                org_id=org["id"],
+            )
+        )
+        members_cache[ok] = {m["userId"] for m in cur if m.get("userId")}
+
+    for ident in biz["identities"]:
+        ok = ident.get("orgKey")
+        role = ident.get("orgRole")
+        if not ok or role == "ORG_OWNER":
+            continue
+        sub = identities[ident["key"]]["sub"]
+        if sub in members_cache[ok]:
+            continue
+        try:
+            client.request(
+                "POST",
+                "/api/v1/organizations/current/members",
+                tokens[f"owner_{ok}"],
+                org_id=orgs[ok]["id"],
+                body={"userId": sub, "role": role},
+            )
+            members_cache[ok].add(sub)
+        except GatewayHttpError as exc:
+            if not (exc.status == 409 and "MEMBER_ALREADY_EXISTS" in exc.body):
+                raise
+
+    # 5. Provision Technicians + Real Weekly Schedules (08:00-12:00 & 13:00-18:00 Mon-Sun)
+    technicians: dict[str, dict[str, Any]] = {}
+    days_of_week = [
+        "MONDAY",
+        "TUESDAY",
+        "WEDNESDAY",
+        "THURSDAY",
+        "FRIDAY",
+        "SATURDAY",
+        "SUNDAY",
+    ]
+    weekly_intervals = []
+    for dow in days_of_week:
+        weekly_intervals.append(
+            {"dayOfWeek": dow, "startTime": "08:00:00", "endTime": "12:00:00"}
+        )
+        weekly_intervals.append(
+            {"dayOfWeek": dow, "startTime": "13:00:00", "endTime": "18:00:00"}
+        )
+    schedule_payload = {
+        "timezone": "Asia/Ho_Chi_Minh",
+        "effectiveFrom": date.today().isoformat(),
+        "intervals": weekly_intervals,
+    }
+    tech_by_org: dict[str, list[dict[str, Any]]] = {}
+    for ok, org in orgs.items():
+        if org["type"] == "COMMERCE":
+            continue
+        tech_by_org[ok] = _items(
+            client.request(
+                "GET",
+                f"/api/v1/technicians?providerId={org['id']}&includeInactive=true&page=1&size=100",
+                tokens[f"owner_{ok}"],
+                org_id=org["id"],
+            )
+        )
+
+    for ident in biz["identities"]:
+        if ident["role"] != "TECHNICIAN":
+            continue
+        ok = ident["orgKey"]
+        org = orgs[ok]
+        if org["type"] == "COMMERCE":
+            continue
+        sub = identities[ident["key"]]["sub"]
+        matched = next(
+            (
+                t
+                for t in tech_by_org[ok]
+                if t.get("profileId") == sub or t.get("fullName") == ident["fullName"]
+            ),
+            None,
+        )
+        if matched is None:
+            matched = client.request(
+                "POST",
+                "/api/v1/technicians",
+                tokens[f"owner_{ok}"],
+                org_id=org["id"],
+                body={
+                    "providerId": org["id"],
+                    "profileId": sub,
+                    "fullName": ident["fullName"],
+                    "specialties": ident.get("skills", ["AC_CLEANING_MAINTENANCE"]),
+                    "experienceYears": 4,
+                    "status": "ACTIVE",
+                    "serviceAreaCodes": [org["provinceCode"], org["wardCode"]],
+                },
+            )["data"]
+            tech_by_org[ok].append(matched)
+        # Ensure technician has a real active weekly schedule (idempotent check)
+        sched_overview = (
+            client.request(
+                "GET",
+                f"/api/v1/technicians/{matched['id']}/weekly-schedules",
+                tokens[f"owner_{ok}"],
+                org_id=org["id"],
+            ).get("data")
+            or {}
+        )
+        if not sched_overview.get("currentRule"):
+            client.request(
+                "PUT",
+                f"/api/v1/technicians/{matched['id']}/weekly-schedules",
+                tokens[f"owner_{ok}"],
+                org_id=org["id"],
+                body=schedule_payload,
+            )
+        technicians[ident["key"]] = {
+            "id": matched["id"],
+            "profileId": sub,
+            "organizationId": org["id"],
+        }
+
+    # 6. Upload & finalize clean local category PNGs via Media Service (1:1 per newly created offering/product)
+    uploaded_media: dict[str, str] = dict(prev_media)
+
+    def upload_media_for_entity(
+        entity_key: str, org_key: str, category: str, *, force_fresh: bool = False
+    ) -> str | None:
+        if not force_fresh and entity_key in uploaded_media:
+            return uploaded_media[entity_key]
+        png = media_dir / f"demo-{category.lower()}.png"
+        if not png.exists():
+            png = media_dir / "demo-other.png"
+        if not png.exists():
+            return None
+        mid = client.upload_public_image(
+            tokens[f"owner_{org_key}"], orgs[org_key]["id"], png
+        )
+        uploaded_media[entity_key] = mid
+        return mid
+
+    def _create_with_stale_media_recovery(
+        entity_key: str,
+        org_key: str,
+        category: str,
+        create_fn: Callable[[str | None], dict[str, Any]],
+    ) -> dict[str, Any]:
+        had_cached = entity_key in uploaded_media
+        media_id = upload_media_for_entity(entity_key, org_key, category)
+        try:
+            return create_fn(media_id)
+        except GatewayHttpError as exc:
+            if had_cached and exc.status in (404, 409):
+                # Stale media ID from an earlier interrupted run -> re-upload fresh asset once
+                fresh_id = upload_media_for_entity(
+                    entity_key, org_key, category, force_fresh=True
+                )
+                return create_fn(fresh_id)
+            raise
+
+    # 7. Provision 48 Service Offerings + Coverage + Publish
+    offerings: dict[str, dict[str, Any]] = {}
+    off_cache: dict[str, dict[str, dict[str, Any]]] = {}
+    for ok, org in orgs.items():
+        if org["type"] == "COMMERCE":
+            continue
+        cur = _items(
+            client.request(
+                "GET",
+                f"/api/v1/services?providerId={org['id']}&includeInactive=true&page=1&size=100",
+                tokens[f"owner_{ok}"],
+                org_id=org["id"],
+            )
+        )
+        off_cache[ok] = {o["name"]: o for o in cur}
+
+    for off_cfg in biz["serviceOfferings"]:
+        ok = off_cfg["orgKey"]
+        org = orgs[ok]
+        owner_tok = tokens[f"owner_{ok}"]
+        existing = off_cache[ok].get(off_cfg["name"])
+        if existing is None:
+            thumb_id = upload_media_for_entity(
+                f"off:{off_cfg['key']}",
+                ok,
+                "AC" if "AC" in off_cfg["category"] else "OTHER",
+            )
+            created = client.request(
+                "POST",
+                "/api/v1/services",
+                owner_tok,
+                org_id=org["id"],
+                body={
+                    "providerId": org["id"],
+                    "name": off_cfg["name"],
+                    "category": off_cfg["category"],
+                    "description": f"Dịch vụ {off_cfg['name']} do {org['name']} thực hiện theo quy chuẩn HomeCare.",
+                    "shortDescription": off_cfg["name"],
+                    "basePrice": off_cfg["basePrice"],
+                    "estimatedDurationMinutes": off_cfg["durationMinutes"],
+                    "active": False,
+                    "priceType": off_cfg["priceType"],
+                    "inspectionFee": off_cfg["inspectionFee"],
+                    "workmanshipDurationDays": 14,
+                    "thumbnailMediaId": thumb_id,
+                },
+            )["data"]
+            existing = created
+            off_cache[ok][existing["name"]] = existing
+        # Crash-safe recovery: always ensure coverage, publish, and active on unpublished/inactive offerings
+        if existing.get("publicationStatus") != "PUBLISHED":
+            client.request(
+                "PUT",
+                f"/api/v1/services/{existing['id']}/coverage",
+                owner_tok,
+                org_id=org["id"],
+                body={
+                    "areas": [
+                        {
+                            "locationCode": org["provinceCode"],
+                            "level": "PROVINCE",
+                            "active": True,
+                        },
+                        {
+                            "locationCode": org["wardCode"],
+                            "level": "WARD",
+                            "active": True,
+                        },
+                    ]
+                },
+            )
+            existing = client.request(
+                "POST",
+                f"/api/v1/services/{existing['id']}/publish",
+                owner_tok,
+                org_id=org["id"],
+            )["data"]
+            off_cache[ok][existing["name"]] = existing
+        if not existing.get("active"):
+            existing = client.request(
+                "PATCH",
+                f"/api/v1/services/{existing['id']}",
+                owner_tok,
+                org_id=org["id"],
+                body={"active": True},
+            )["data"]
+            off_cache[ok][existing["name"]] = existing
+        offerings[off_cfg["key"]] = {
+            "id": existing["id"],
+            "orgKey": ok,
+            "providerId": org["id"],
+            "category": existing["category"],
+            "priceType": existing.get("priceType"),
+            "publicationStatus": existing.get("publicationStatus"),
+            "active": bool(existing.get("active")),
+        }
+
+    # 8. Provision 160 Products (CRITICAL: ONLY set initialStock when newly created!)
+    products: dict[str, dict[str, Any]] = {}
+    prod_cache: dict[str, dict[str, dict[str, Any]]] = {}
+    for ok, org in orgs.items():
+        if org["type"] == "SERVICE":
+            continue
+        prod_cache[ok] = {}
+        page = 1
+        while True:
+            cur = _items(
+                client.request(
+                    "GET",
+                    f"/api/v1/products?merchantId={org['id']}&includeInactive=true&page={page}&size=100",
+                    tokens[f"owner_{ok}"],
+                    org_id=org["id"],
+                )
+            )
+            for p in cur:
+                prod_cache[ok][p["sku"]] = p
+            if len(cur) < 100:
+                break
+            page += 1
+
+    newly_created_products = 0
+    recovered_inventory_products = 0
+    allow_explicit_inv_recovery = (
+        os.environ.get("SEED_ALLOW_EXPLICIT_INVENTORY_RECOVERY", "").lower() == "true"
+    )
+
+    def _emit_checkpoint() -> None:
+        if checkpoint_cb is None:
+            return
+        checkpoint_cb(
+            {
+                "datasetVersion": biz["datasetVersion"],
+                "dataset": biz["dataset"],
+                "provisionedAtUtc": datetime.now(timezone.utc).isoformat(),
+                "targetBinding": cfg.binding(),
+                "gatewayUrl": cfg.gateway_url,
+                "identities": identities,
+                "serviceCategories": service_categories,
+                "organizations": orgs,
+                "technicians": technicians,
+                "serviceOfferings": offerings,
+                "products": products,
+                "households": {},
+                "devices": {},
+                "uploadedMedia": uploaded_media,
+            }
+        )
+
+    for prod_cfg in biz["products"]:
+        ok = prod_cfg["orgKey"]
+        org = orgs[ok]
+        owner_tok = tokens[f"owner_{ok}"]
+        existing = prod_cache[ok].get(prod_cfg["sku"])
+        prev_prod_meta = prev_products.get(prod_cfg["key"], {})
+        prev_inv_state = prev_prod_meta.get("inventoryState")
+        if existing is None:
+            created = _create_with_stale_media_recovery(
+                f"prod:{prod_cfg['sku']}",
+                ok,
+                prod_cfg["category"],
+                lambda img_id: client.request(
+                    "POST",
+                    "/api/v1/products",
+                    owner_tok,
+                    org_id=org["id"],
+                    body={
+                        "merchantId": org["id"],
+                        "sku": prod_cfg["sku"],
+                        "name": prod_cfg["name"],
+                        "category": prod_cfg["category"],
+                        "brand": prod_cfg["brand"],
+                        "model": prod_cfg["model"],
+                        "productType": prod_cfg["productType"],
+                        "warrantyMonths": prod_cfg["warrantyMonths"],
+                        "returnWindowDays": prod_cfg["returnWindowDays"],
+                        "description": f"{prod_cfg['name']} — mã {prod_cfg['model']}, cung cấp bởi {org['name']}.",
+                        "unitPrice": prod_cfg["unitPrice"],
+                        "status": "ACTIVE",
+                        "deviceEligibility": prod_cfg["deviceEligibility"],
+                        "warrantyStartTrigger": prod_cfg["warrantyStartTrigger"],
+                        "installable": prod_cfg["installable"],
+                        "imageMediaId": img_id,
+                    },
+                )["data"],
+            )
+            # Checkpoint PENDING_INIT immediately after POST /products before PATCH /inventory
+            products[prod_cfg["key"]] = {
+                "id": created["id"],
+                "sku": created["sku"],
+                "orgKey": ok,
+                "merchantId": org["id"],
+                "unitPrice": created["unitPrice"],
+                "availableQty": created.get("availableQty", 0),
+                "installable": created["installable"],
+                "inventoryState": "PENDING_INIT",
+            }
+            _emit_checkpoint()
+            created = client.request(
+                "PATCH",
+                f"/api/v1/products/{created['id']}/inventory",
+                owner_tok,
+                org_id=org["id"],
+                body={"availableQty": prod_cfg["initialStock"]},
+            )["data"]
+            existing = created
+            prod_cache[ok][existing["sku"]] = existing
+            newly_created_products += 1
+            inv_state = "INITIALIZED"
+        elif (
+            prev_inv_state == "PENDING_INIT"
+            and allow_explicit_inv_recovery
+            and existing.get("availableQty", 0) == 0
+            and existing.get("reservedQty", 0) == 0
+            and prod_cfg["initialStock"] > 0
+        ):
+            # Authoritative recovery ONLY when manifest proves PENDING_INIT + explicit operator opt-in
+            existing = client.request(
+                "PATCH",
+                f"/api/v1/products/{existing['id']}/inventory",
+                owner_tok,
+                org_id=org["id"],
+                body={"availableQty": prod_cfg["initialStock"]},
+            )["data"]
+            prod_cache[ok][existing["sku"]] = existing
+            recovered_inventory_products += 1
+            inv_state = "INITIALIZED"
+        else:
+            # Never replenish an existing product without authoritative PENDING_INIT + explicit opt-in
+            # (protects sold-out products with 0 available/reserved even if manifest is missing)
+            inv_state = prev_inv_state or "EXISTING_UNTOUCHED"
+        products[prod_cfg["key"]] = {
+            "id": existing["id"],
+            "sku": existing["sku"],
+            "orgKey": ok,
+            "merchantId": org["id"],
+            "unitPrice": existing["unitPrice"],
+            "availableQty": existing["availableQty"],
+            "installable": existing["installable"],
+            "inventoryState": inv_state,
+            "inventoryInitialized": inv_state == "INITIALIZED",
+        }
+
+    # 9. Provision 24 Households + 72 Appliances + Warranties + Maintenance Schedules + Care History
+    households: dict[str, dict[str, Any]] = {}
+    devices: dict[str, dict[str, Any]] = {}
+    today = date.today()
+    for hh_cfg in biz["households"]:
+        cust_key = hh_cfg["ownerKey"]
+        cust_tok = tokens[cust_key]
+        existing_hhs = _items(
+            client.request("GET", "/api/v1/households?page=1&size=50", cust_tok)
+        )
+        hh = next((h for h in existing_hhs if h.get("name") == hh_cfg["name"]), None)
+        if hh is None:
+            hh = client.request(
+                "POST",
+                "/api/v1/households",
+                cust_tok,
+                body={
+                    "name": hh_cfg["name"],
+                    "address": hh_cfg["address"]["line"],
+                    "timezone": "Asia/Ho_Chi_Minh",
+                },
+            )["data"]
+        households[hh_cfg["key"]] = {
+            "id": hh["id"],
+            "ownerKey": cust_key,
+            "name": hh["name"],
+        }
+
+        existing_devs = {
+            d.get("serialNumber"): d
+            for d in _items(
+                client.request("GET", "/api/v1/devices?page=1&size=50", cust_tok)
+            )
+        }
+        for dev_cfg in hh_cfg["devices"]:
+            dev = existing_devs.get(dev_cfg["serial"])
+            if dev is None:
+                dev = client.request(
+                    "POST",
+                    "/api/v1/devices",
+                    cust_tok,
+                    body={
+                        "householdId": hh["id"],
+                        "name": dev_cfg["name"],
+                        "deviceType": dev_cfg["deviceType"],
+                        "brand": dev_cfg["brand"],
+                        "model": dev_cfg["model"],
+                        "serialNumber": dev_cfg["serial"],
+                        "purchaseDate": (today - timedelta(days=120)).isoformat(),
+                    },
+                )["data"]
+            dev_id = dev["id"]
+            # Crash-safe child recovery: query persisted child records and create only missing ones
+            existing_warranties = _items(
+                client.request(
+                    "GET",
+                    f"/api/v1/devices/{dev_id}/warranties?page=1&size=20",
+                    cust_tok,
+                )
+            )
+            if not existing_warranties:
+                client.request(
+                    "POST",
+                    f"/api/v1/devices/{dev_id}/warranties",
+                    cust_tok,
+                    body={
+                        "providerName": f"Bảo hành {dev_cfg['brand']} Việt Nam",
+                        "startsOn": (today - timedelta(days=120)).isoformat(),
+                        "endsOn": (today + timedelta(days=245)).isoformat(),
+                        "notes": "Hồ sơ bảo hành thiết bị mẫu HomeCare Demo",
+                    },
+                )
+            existing_schedules = _items(
+                client.request(
+                    "GET",
+                    f"/api/v1/devices/{dev_id}/maintenance-schedules?page=1&size=20",
+                    cust_tok,
+                )
+            )
+            if not existing_schedules:
+                client.request(
+                    "POST",
+                    f"/api/v1/devices/{dev_id}/maintenance-schedules",
+                    cust_tok,
+                    body={
+                        "title": "Bảo dưỡng định kỳ 6 tháng",
+                        "cadenceMonths": 6,
+                        "dueOn": (today + timedelta(days=15)).isoformat(),
+                        "reminderEnabled": True,
+                    },
+                )
+            existing_care = _items(
+                client.request(
+                    "GET",
+                    f"/api/v1/devices/{dev_id}/care-history?page=1&size=20",
+                    cust_tok,
+                )
+            )
+            if not existing_care:
+                client.request(
+                    "POST",
+                    f"/api/v1/devices/{dev_id}/care-history",
+                    cust_tok,
+                    body={
+                        "careType": "MAINTENANCE",
+                        "title": "Kiểm tra & vệ sinh định kỳ ban đầu",
+                    },
+                )
+            devices[dev_cfg["key"]] = {
+                "id": dev["id"],
+                "householdId": hh["id"],
+                "ownerKey": cust_key,
+                "deviceType": dev["deviceType"],
+                "brand": dev["brand"],
+                "model": dev["model"],
+                "serialNumber": dev["serialNumber"],
+            }
+
+    published_offerings = sum(
+        1
+        for o in offerings.values()
+        if o.get("publicationStatus") == "PUBLISHED" and o.get("active")
+    )
+    if published_offerings != len(offerings):
+        raise RuntimeError(
+            f"Seed verification failed: only {published_offerings}/{len(offerings)} service offerings are PUBLISHED+active."
+        )
+
+    persisted_counts = {
+        "serviceCategories": len(service_categories),
+        "organizations": len(orgs),
+        "technicians": len(technicians),
+        "serviceOfferings": len(offerings),
+        "publishedActiveOfferings": published_offerings,
+        "products": len(products),
+        "newlyCreatedProductsThisRun": newly_created_products,
+        "recoveredInventoryProductsThisRun": recovered_inventory_products,
+        "households": len(households),
+        "devices": len(devices),
+        "uploadedMediaAssets": len(uploaded_media),
+    }
+
+    manifest = {
+        "datasetVersion": biz["datasetVersion"],
+        "dataset": biz["dataset"],
+        "provisionedAtUtc": datetime.now(timezone.utc).isoformat(),
+        "targetBinding": cfg.binding(),
+        "gatewayUrl": cfg.gateway_url,
+        "identities": identities,
+        "serviceCategories": service_categories,
+        "organizations": orgs,
+        "technicians": technicians,
+        "serviceOfferings": offerings,
+        "products": products,
+        "households": households,
+        "devices": devices,
+        "uploadedMedia": uploaded_media,
+        "persistedCounts": persisted_counts,
+    }
+    if checkpoint_cb is not None:
+        checkpoint_cb(manifest)
+    return manifest
+
+
+def main() -> int:
+    seed_dir = Path(__file__).resolve().parent.parent
+    biz_seed_path = seed_dir / "fixtures" / "demo-business-seed.json"
+    media_dir = seed_dir / "media"
+    cfg = build_target_config_from_env()
+    try:
+        validate_target_config(cfg)
+    except DevAuthBlockedError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    out_path = Path(
+        os.environ.get(
+            "SEED_RESOLVED_MANIFEST_PATH",
+            str(seed_dir / "reports" / "resolved-dev-seed.json"),
+        )
+    )
+    existing = (
+        json.loads(out_path.read_text(encoding="utf-8")) if out_path.exists() else None
+    )
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+
+    def _save(data: dict[str, Any]) -> None:
+        atomic_write_json(out_path, data)
+
+    resolved = provision_demo(
+        biz_seed_path, media_dir, cfg, existing, checkpoint_cb=_save
+    )
+    print(
+        f"SEED OK ({cfg.target_env}/{cfg.auth_mode}): {json.dumps(resolved['persistedCounts'])}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

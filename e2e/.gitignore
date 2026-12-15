@@ -5,6 +5,7 @@ reports/*
 !reports/.gitkeep
 *.log
 *.png
+!fixtures/demo/media/*.png
 *.sql
 *.tmp
 *token*

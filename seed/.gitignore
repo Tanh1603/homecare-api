@@ -1,0 +1,13 @@
+# Ignore local DEV seed secrets, runtime manifests, backups, logs, and Python cache
+.env.dev
+.env.dev.local
+reports/*
+!reports/.gitkeep
+backups/*
+!backups/.gitkeep
+*.dump
+*.sql
+*.log
+*token*
+__pycache__/
+*.pyc

@@ -1,0 +1,2417 @@
+{
+  "schemaVersion": "1.0.0",
+  "datasetVersion": "1.0.0",
+  "collectedAtUtc": "2026-12-14T10:00:00Z",
+  "verifiedCount": 35,
+  "syntheticExpandedCount": 78,
+  "models": [
+    {
+      "key": "ac-daikin-atkc25uavmv",
+      "brand": "Daikin",
+      "model": "ATKC25UAVMV",
+      "name": "Máy lạnh Daikin Inverter 1 HP ATKC25UAVMV",
+      "deviceCategory": "AC",
+      "specs": {
+        "capacityHp": 1.0,
+        "inverter": true,
+        "coolingOnly": true,
+        "refrigerant": "R32"
+      },
+      "referencePriceVnd": 10990000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.dienmayxanh.com/kinh-nghiem-hay/duoi-cai-nong-oi-buc-len-den-40-do-nen-mua-dieu-ho-989810",
+        "collectedAtUtc": "2026-12-14T10:00:00Z"
+      }
+    },
+    {
+      "key": "ac-daikin-ftkz25vvmv",
+      "brand": "Daikin",
+      "model": "FTKZ25VVMV",
+      "name": "Máy lạnh Daikin Inverter 1 HP FTKZ25VVMV",
+      "deviceCategory": "AC",
+      "specs": {
+        "capacityHp": 1.0,
+        "inverter": true,
+        "wifi": true,
+        "refrigerant": "R32"
+      },
+      "referencePriceVnd": 14990000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.dienmayxanh.com/kinh-nghiem-hay/duoi-cai-nong-oi-buc-len-den-40-do-nen-mua-dieu-ho-989810",
+        "collectedAtUtc": "2026-12-14T10:00:00Z"
+      }
+    },
+    {
+      "key": "ac-daikin-fthf35ravmv",
+      "brand": "Daikin",
+      "model": "FTHF35RAVMV",
+      "name": "Máy lạnh 2 chiều Daikin Inverter 1.5 HP FTHF35RAVMV",
+      "deviceCategory": "AC",
+      "specs": {
+        "capacityHp": 1.5,
+        "inverter": true,
+        "twoWay": true,
+        "refrigerant": "R32"
+      },
+      "referencePriceVnd": 13890000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.dienmayxanh.com/may-lanh/daikin-fthf35ravmv-vs-panasonic-cu-cs-xu9xkh-8",
+        "collectedAtUtc": "2026-12-14T10:00:00Z"
+      }
+    },
+    {
+      "key": "ac-daikin-atkb25zvmv",
+      "brand": "Daikin",
+      "model": "ATKB25ZVMV",
+      "name": "Máy lạnh Daikin Inverter 1 HP ATKB25ZVMV",
+      "deviceCategory": "AC",
+      "specs": {
+        "capacityHp": 1.0,
+        "inverter": true,
+        "humidityControl": true,
+        "refrigerant": "R32"
+      },
+      "referencePriceVnd": 9890000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.dienmayxanh.com/may-lanh",
+        "collectedAtUtc": "2026-12-14T10:00:00Z"
+      }
+    },
+    {
+      "key": "ac-panasonic-xu9xkh8",
+      "brand": "Panasonic",
+      "model": "CU/CS-XU9XKH-8",
+      "name": "Máy lạnh Panasonic Inverter 1 HP CU/CS-XU9XKH-8",
+      "deviceCategory": "AC",
+      "specs": {
+        "capacityHp": 1.0,
+        "inverter": true,
+        "nanoeX": true,
+        "refrigerant": "R32"
+      },
+      "referencePriceVnd": 11990000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.dienmayxanh.com/may-lanh/daikin-fthf35ravmv-vs-panasonic-cu-cs-xu9xkh-8",
+        "collectedAtUtc": "2026-12-14T10:00:00Z"
+      }
+    },
+    {
+      "key": "ac-panasonic-pu9wkh8m",
+      "brand": "Panasonic",
+      "model": "CU/CS-PU9WKH-8M",
+      "name": "Máy lạnh Panasonic Inverter 1 HP CU/CS-PU9WKH-8M",
+      "deviceCategory": "AC",
+      "specs": {
+        "capacityHp": 1.0,
+        "inverter": true,
+        "nanoeG": true,
+        "refrigerant": "R32"
+      },
+      "referencePriceVnd": 10690000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.dienmayxanh.com/may-lanh",
+        "collectedAtUtc": "2026-12-14T10:00:00Z"
+      }
+    },
+    {
+      "key": "ac-lg-b10end",
+      "brand": "LG",
+      "model": "B10END",
+      "name": "Máy lạnh 2 chiều LG Inverter 1 HP B10END",
+      "deviceCategory": "AC",
+      "specs": {
+        "capacityHp": 1.0,
+        "inverter": true,
+        "twoWay": true
+      },
+      "referencePriceVnd": 10490000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.dienmayxanh.com/may-lanh",
+        "collectedAtUtc": "2026-12-14T10:00:00Z"
+      }
+    },
+    {
+      "key": "ac-samsung-ar13tyhycwknsv",
+      "brand": "Samsung",
+      "model": "AR13TYHYCWKNSV",
+      "name": "Máy lạnh Samsung Inverter 1.5 HP AR13TYHYCWKNSV",
+      "deviceCategory": "AC",
+      "specs": {
+        "capacityHp": 1.5,
+        "inverter": true,
+        "refrigerant": "R32"
+      },
+      "referencePriceVnd": 11290000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.dienmayxanh.com/may-lanh",
+        "collectedAtUtc": "2026-12-14T10:00:00Z"
+      }
+    },
+    {
+      "key": "washer-electrolux-ewf1023p5sc",
+      "brand": "Electrolux",
+      "model": "EWF1023P5SC",
+      "name": "Máy giặt Electrolux UltimateCare 500 Inverter 10 kg EWF1023P5SC",
+      "deviceCategory": "WASHER",
+      "specs": {
+        "capacityKg": 10.0,
+        "inverter": true,
+        "drumType": "FRONT_LOAD"
+      },
+      "referencePriceVnd": 11490000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.dienmayxanh.com/kinh-nghiem-hay/bang-gia-may-giat-1585484",
+        "collectedAtUtc": "2026-12-14T10:00:00Z"
+      }
+    },
+    {
+      "key": "washer-lg-fb1209s5w",
+      "brand": "LG",
+      "model": "FB1209S5W",
+      "name": "Máy giặt LG Inverter 9 kg FB1209S5W",
+      "deviceCategory": "WASHER",
+      "specs": {
+        "capacityKg": 9.0,
+        "inverter": true,
+        "drumType": "FRONT_LOAD"
+      },
+      "referencePriceVnd": 7990000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.dienmayxanh.com/kinh-nghiem-hay/bang-gia-may-giat-1585484",
+        "collectedAtUtc": "2026-12-14T10:00:00Z"
+      }
+    },
+    {
+      "key": "washer-lg-f2515sntg",
+      "brand": "LG",
+      "model": "F2515SNTG",
+      "name": "Máy giặt LG Inverter 15 kg F2515SNTG",
+      "deviceCategory": "WASHER",
+      "specs": {
+        "capacityKg": 15.0,
+        "inverter": true,
+        "drumType": "FRONT_LOAD"
+      },
+      "referencePriceVnd": 15590000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.dienmayxanh.com/kinh-nghiem-hay/bang-gia-may-giat-1585484",
+        "collectedAtUtc": "2026-12-14T10:00:00Z"
+      }
+    },
+    {
+      "key": "washer-samsung-ww10dg6u34lbsv",
+      "brand": "Samsung",
+      "model": "WW10DG6U34LBSV",
+      "name": "Máy giặt Samsung Inverter 10 kg WW10DG6U34LBSV",
+      "deviceCategory": "WASHER",
+      "specs": {
+        "capacityKg": 10.0,
+        "inverter": true,
+        "drumType": "FRONT_LOAD"
+      },
+      "referencePriceVnd": 8390000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.dienmayxanh.com/kinh-nghiem-hay/bang-gia-may-giat-1585484",
+        "collectedAtUtc": "2026-12-14T10:00:00Z"
+      }
+    },
+    {
+      "key": "washer-samsung-wa10t5260bysv",
+      "brand": "Samsung",
+      "model": "WA10T5260BY/SV",
+      "name": "Máy giặt Samsung Inverter 10 kg WA10T5260BY/SV",
+      "deviceCategory": "WASHER",
+      "specs": {
+        "capacityKg": 10.0,
+        "inverter": true,
+        "drumType": "TOP_LOAD"
+      },
+      "referencePriceVnd": 7490000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.dienmayxanh.com/kinh-nghiem-hay/kich-thuoc-cac-dong-may-giat-hien-nay-1090593",
+        "collectedAtUtc": "2026-12-14T10:00:00Z"
+      }
+    },
+    {
+      "key": "washer-aqua-aw11bp4657mb",
+      "brand": "Aqua",
+      "model": "AW11-BP4657M(B)",
+      "name": "Máy giặt Aqua Inverter 11 kg AW11-BP4657M(B)",
+      "deviceCategory": "WASHER",
+      "specs": {
+        "capacityKg": 11.0,
+        "inverter": true,
+        "drumType": "FRONT_LOAD"
+      },
+      "referencePriceVnd": 8990000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.dienmayxanh.com/kinh-nghiem-hay/kich-thuoc-cac-dong-may-giat-hien-nay-1090593",
+        "collectedAtUtc": "2026-12-14T10:00:00Z"
+      }
+    },
+    {
+      "key": "washer-aqua-awm8316kb",
+      "brand": "Aqua",
+      "model": "AWM8-316K(B)",
+      "name": "Máy giặt Aqua 8 kg AWM8-316K(B)",
+      "deviceCategory": "WASHER",
+      "specs": {
+        "capacityKg": 8.0,
+        "inverter": false,
+        "drumType": "TOP_LOAD"
+      },
+      "referencePriceVnd": 4590000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.dienmayxanh.com/kinh-nghiem-hay/bang-gia-may-giat-1585484",
+        "collectedAtUtc": "2026-12-14T10:00:00Z"
+      }
+    },
+    {
+      "key": "fridge-samsung-rt20har8dbusv",
+      "brand": "Samsung",
+      "model": "RT20HAR8DBU/SV",
+      "name": "Tủ lạnh Samsung Inverter 208 lít RT20HAR8DBU/SV",
+      "deviceCategory": "FRIDGE",
+      "specs": {
+        "capacityLiters": 208,
+        "inverter": true,
+        "doors": 2
+      },
+      "referencePriceVnd": 6290000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": false,
+      "maintenanceCadenceMonths": 12,
+      "provenance": {
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.dienmayxanh.com/kinh-nghiem-hay/top-tu-lanh-ban-chay-nhat-thang-5-2022-dien-may-xanh-1436577",
+        "collectedAtUtc": "2026-12-14T10:00:00Z"
+      }
+    },
+    {
+      "key": "fridge-toshiba-grrf611wipgv",
+      "brand": "Toshiba",
+      "model": "GR-RF611WI-PGV(22)-XK",
+      "name": "Tủ lạnh Toshiba Inverter 474 lít GR-RF611WI-PGV(22)-XK",
+      "deviceCategory": "FRIDGE",
+      "specs": {
+        "capacityLiters": 474,
+        "inverter": true,
+        "doors": 4
+      },
+      "referencePriceVnd": 18990000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": false,
+      "maintenanceCadenceMonths": 12,
+      "provenance": {
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.dienmayxanh.com/tu-lanh",
+        "collectedAtUtc": "2026-12-14T10:00:00Z"
+      }
+    },
+    {
+      "key": "fridge-toshiba-grb22vuukg",
+      "brand": "Toshiba",
+      "model": "GR-B22VU UKG",
+      "name": "Tủ lạnh Toshiba Inverter 180 lít GR-B22VU UKG",
+      "deviceCategory": "FRIDGE",
+      "specs": {
+        "capacityLiters": 180,
+        "inverter": true,
+        "doors": 2
+      },
+      "referencePriceVnd": 5580000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": false,
+      "maintenanceCadenceMonths": 12,
+      "provenance": {
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.dienmayxanh.com/tu-lanh",
+        "collectedAtUtc": "2026-12-14T10:00:00Z"
+      }
+    },
+    {
+      "key": "fridge-panasonic-nry590ymmv",
+      "brand": "Panasonic",
+      "model": "NR-YW590YMMV",
+      "name": "Tủ lạnh Panasonic Inverter 540 lít 4 cánh NR-YW590YMMV",
+      "deviceCategory": "FRIDGE",
+      "specs": {
+        "capacityLiters": 540,
+        "inverter": true,
+        "doors": 4
+      },
+      "referencePriceVnd": 42990000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": false,
+      "maintenanceCadenceMonths": 12,
+      "provenance": {
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.dienmayxanh.com/kinh-nghiem-hay/chon-mua-tu-lanh-theo-kich-thuoc-1076853",
+        "collectedAtUtc": "2026-12-14T10:00:00Z"
+      }
+    },
+    {
+      "key": "fridge-panasonic-nrbl267pkv1",
+      "brand": "Panasonic",
+      "model": "NR-BL267PKV1",
+      "name": "Tủ lạnh Panasonic Inverter 234 lít NR-BL267PKV1",
+      "deviceCategory": "FRIDGE",
+      "specs": {
+        "capacityLiters": 234,
+        "inverter": true,
+        "doors": 2
+      },
+      "referencePriceVnd": 7290000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": false,
+      "maintenanceCadenceMonths": 12,
+      "provenance": {
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.dienmayxanh.com/tu-lanh",
+        "collectedAtUtc": "2026-12-14T10:00:00Z"
+      }
+    },
+    {
+      "key": "fridge-aqua-aqrt220fafb",
+      "brand": "Aqua",
+      "model": "AQR-T220FA(FB)",
+      "name": "Tủ lạnh Aqua Inverter 189 lít AQR-T220FA(FB)",
+      "deviceCategory": "FRIDGE",
+      "specs": {
+        "capacityLiters": 189,
+        "inverter": true,
+        "doors": 2
+      },
+      "referencePriceVnd": 5390000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": false,
+      "maintenanceCadenceMonths": 12,
+      "provenance": {
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.dienmayxanh.com/tu-lanh",
+        "collectedAtUtc": "2026-12-14T10:00:00Z"
+      }
+    },
+    {
+      "key": "wh-ariston-an215rs25fe",
+      "brand": "Ariston",
+      "model": "AN2 15 RS 2.5 FE",
+      "name": "Máy nước nóng gián tiếp Ariston 15 lít 2500W AN2 15 RS 2.5 FE",
+      "deviceCategory": "WATER_HEATER",
+      "specs": {
+        "capacityLiters": 15,
+        "powerWatts": 2500,
+        "elcb": true,
+        "heatingType": "INDIRECT"
+      },
+      "referencePriceVnd": 2890000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 12,
+      "provenance": {
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.dienmayxanh.com/may-doi-tra/may-nuoc-nong",
+        "collectedAtUtc": "2026-12-14T10:00:00Z"
+      }
+    },
+    {
+      "key": "wh-ferroli-divossn",
+      "brand": "Ferroli",
+      "model": "DIVO SSN",
+      "name": "Máy nước nóng trực tiếp Ferroli 4500W DIVO SSN",
+      "deviceCategory": "WATER_HEATER",
+      "specs": {
+        "powerWatts": 4500,
+        "pump": false,
+        "elcb": true,
+        "heatingType": "DIRECT"
+      },
+      "referencePriceVnd": 2050000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 12,
+      "provenance": {
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.dienmayxanh.com/kinh-nghiem-hay/5-may-nuoc-nong-gia-re-hap-dan-761128",
+        "collectedAtUtc": "2026-12-14T10:00:00Z"
+      }
+    },
+    {
+      "key": "wh-ferroli-divossp",
+      "brand": "Ferroli",
+      "model": "DIVO SSP",
+      "name": "Máy nước nóng trực tiếp có bơm Ferroli 4500W DIVO SSP",
+      "deviceCategory": "WATER_HEATER",
+      "specs": {
+        "powerWatts": 4500,
+        "pump": true,
+        "elcb": true,
+        "heatingType": "DIRECT"
+      },
+      "referencePriceVnd": 2830000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 12,
+      "provenance": {
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.dienmayxanh.com/kinh-nghiem-hay/5-may-nuoc-nong-gia-re-hap-dan-761128",
+        "collectedAtUtc": "2026-12-14T10:00:00Z"
+      }
+    },
+    {
+      "key": "wh-kangaroo-kg79a2",
+      "brand": "Kangaroo",
+      "model": "KG79A2",
+      "name": "Máy nước nóng gián tiếp Kangaroo 22 lít 2500W KG79A2",
+      "deviceCategory": "WATER_HEATER",
+      "specs": {
+        "capacityLiters": 22,
+        "powerWatts": 2500,
+        "elcb": true,
+        "heatingType": "INDIRECT"
+      },
+      "referencePriceVnd": 2590000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 12,
+      "provenance": {
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.dienmayxanh.com/kinh-nghiem-hay/5-may-nuoc-nong-gia-re-hap-dan-761128",
+        "collectedAtUtc": "2026-12-14T10:00:00Z"
+      }
+    },
+    {
+      "key": "wp-kangaroo-kg10a17",
+      "brand": "Kangaroo",
+      "model": "KG10A17",
+      "name": "Máy lọc nước RO Kangaroo KG10A17",
+      "deviceCategory": "WATER_PURIFIER",
+      "specs": {
+        "technology": "RO",
+        "stages": 10
+      },
+      "referencePriceVnd": 5490000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.dienmayxanh.com/kinh-nghiem-hay/top-may-loc-nuoc-gia-tot-va-co-luot-danh-gia-cao-1478754",
+        "collectedAtUtc": "2026-12-14T10:00:00Z"
+      }
+    },
+    {
+      "key": "wp-hoaphat-hpn666",
+      "brand": "Hòa Phát",
+      "model": "HPN666",
+      "name": "Máy lọc nước RO Hydrogen Hòa Phát HPN666",
+      "deviceCategory": "WATER_PURIFIER",
+      "specs": {
+        "technology": "RO_HYDROGEN",
+        "stages": 10
+      },
+      "referencePriceVnd": 5990000,
+      "manufacturerWarrantyMonths": 36,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.dienmayxanh.com/kinh-nghiem-hay/top-may-loc-nuoc-gia-tot-va-co-luot-danh-gia-cao-1478754",
+        "collectedAtUtc": "2026-12-14T10:00:00Z"
+      }
+    },
+    {
+      "key": "fan-toshiba-flsa10hvn",
+      "brand": "Toshiba",
+      "model": "F-LSA10(H)VN",
+      "name": "Quạt đứng Toshiba 5 cánh F-LSA10(H)VN",
+      "deviceCategory": "FAN",
+      "specs": {
+        "blades": 5,
+        "powerWatts": 50
+      },
+      "referencePriceVnd": 1090000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": false,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.dienmayxanh.com/quat-dieu-hoa",
+        "collectedAtUtc": "2026-12-14T10:00:00Z"
+      }
+    },
+    {
+      "key": "fan-senko-l1638",
+      "brand": "Senko",
+      "model": "L1638",
+      "name": "Quạt đứng Senko 3 cánh L1638",
+      "deviceCategory": "FAN",
+      "specs": {
+        "blades": 3,
+        "powerWatts": 47
+      },
+      "referencePriceVnd": 485000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": false,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.dienmayxanh.com/quat-dieu-hoa",
+        "collectedAtUtc": "2026-12-14T10:00:00Z"
+      }
+    },
+    {
+      "key": "fan-asia-vy616990",
+      "brand": "Asia",
+      "model": "VY616990",
+      "name": "Quạt đứng Asia 5 cánh VY616990",
+      "deviceCategory": "FAN",
+      "specs": {
+        "blades": 5,
+        "powerWatts": 55
+      },
+      "referencePriceVnd": 750000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": false,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.dienmayxanh.com/quat-dieu-hoa",
+        "collectedAtUtc": "2026-12-14T10:00:00Z"
+      }
+    },
+    {
+      "key": "vac-bosch-bgc05aaa2",
+      "brand": "Bosch",
+      "model": "BGC05AAA2",
+      "name": "Máy hút bụi dạng hộp Bosch BGC05AAA2",
+      "deviceCategory": "VACUUM",
+      "specs": {
+        "powerWatts": 700,
+        "filter": "HEPA"
+      },
+      "referencePriceVnd": 2061000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": false,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.dienmayxanh.com/may-hut-bui",
+        "collectedAtUtc": "2026-12-14T10:00:00Z"
+      }
+    },
+    {
+      "key": "vac-bosch-bbs711w",
+      "brand": "Bosch",
+      "model": "BBS711W",
+      "name": "Máy hút bụi không dây Bosch Unlimited 7 BBS711W",
+      "deviceCategory": "VACUUM",
+      "specs": {
+        "cordless": true,
+        "filter": "HEPA"
+      },
+      "referencePriceVnd": 9990000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": false,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.dienmayxanh.com/may-hut-bui",
+        "collectedAtUtc": "2026-12-14T10:00:00Z"
+      }
+    },
+    {
+      "key": "dryer-electrolux-edh803j5wc",
+      "brand": "Electrolux",
+      "model": "EDH803J5WC",
+      "name": "Máy sấy bơm nhiệt Electrolux 8 kg EDH803J5WC",
+      "deviceCategory": "OTHER",
+      "specs": {
+        "capacityKg": 8.0,
+        "heatPump": true,
+        "inverter": true
+      },
+      "referencePriceVnd": 12990000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.dienmayxanh.com/may-say-quan-ao",
+        "collectedAtUtc": "2026-12-14T10:00:00Z"
+      }
+    },
+    {
+      "key": "dryer-casper-td72vwd",
+      "brand": "Casper",
+      "model": "TD-72VWD",
+      "name": "Máy sấy thông hơi Casper 7.2 kg TD-72VWD",
+      "deviceCategory": "OTHER",
+      "specs": {
+        "capacityKg": 7.2,
+        "heatPump": false
+      },
+      "referencePriceVnd": 7150000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.dienmayxanh.com/may-say-quan-ao",
+        "collectedAtUtc": "2026-12-14T10:00:00Z"
+      }
+    },
+    {
+      "key": "dryer-midea-md100a70",
+      "brand": "Midea",
+      "model": "MD100A70",
+      "name": "Máy sấy thông hơi Midea 7 kg MD100A70",
+      "deviceCategory": "OTHER",
+      "specs": {
+        "capacityKg": 7.0,
+        "heatPump": false
+      },
+      "referencePriceVnd": 6900000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.dienmayxanh.com/may-say-quan-ao",
+        "collectedAtUtc": "2026-12-14T10:00:00Z"
+      }
+    },
+    {
+      "key": "ac-daikin-ftkf35xvmv",
+      "brand": "Daikin",
+      "model": "FTKF35XVMV",
+      "name": "Máy lạnh Daikin Inverter 1.5 HP FTKF35XVMV",
+      "deviceCategory": "AC",
+      "specs": {
+        "capacityHp": 1.5,
+        "inverter": true,
+        "refrigerant": "R32"
+      },
+      "referencePriceVnd": 12490000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "ac-daikin-ftkb50xvmv",
+      "brand": "Daikin",
+      "model": "FTKB50XVMV",
+      "name": "Máy lạnh Daikin Inverter 2 HP FTKB50XVMV",
+      "deviceCategory": "AC",
+      "specs": {
+        "capacityHp": 2.0,
+        "inverter": true,
+        "refrigerant": "R32"
+      },
+      "referencePriceVnd": 17490000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "ac-panasonic-cucs-pu12zkh-8m",
+      "brand": "Panasonic",
+      "model": "CU/CS-PU12ZKH-8M",
+      "name": "Máy lạnh Panasonic Inverter 1.5 HP CU/CS-PU12ZKH-8M",
+      "deviceCategory": "AC",
+      "specs": {
+        "capacityHp": 1.5,
+        "inverter": true,
+        "refrigerant": "R32"
+      },
+      "referencePriceVnd": 13690000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "ac-panasonic-cucs-xu18zkh-8",
+      "brand": "Panasonic",
+      "model": "CU/CS-XU18ZKH-8",
+      "name": "Máy lạnh Panasonic Inverter 2 HP CU/CS-XU18ZKH-8",
+      "deviceCategory": "AC",
+      "specs": {
+        "capacityHp": 2.0,
+        "inverter": true,
+        "nanoeX": true
+      },
+      "referencePriceVnd": 22990000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "ac-lg-v10win1",
+      "brand": "LG",
+      "model": "V10WIN1",
+      "name": "Máy lạnh LG Dual Inverter 1 HP V10WIN1",
+      "deviceCategory": "AC",
+      "specs": {
+        "capacityHp": 1.0,
+        "inverter": true
+      },
+      "referencePriceVnd": 8990000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "ac-lg-v13win1",
+      "brand": "LG",
+      "model": "V13WIN1",
+      "name": "Máy lạnh LG Dual Inverter 1.5 HP V13WIN1",
+      "deviceCategory": "AC",
+      "specs": {
+        "capacityHp": 1.5,
+        "inverter": true
+      },
+      "referencePriceVnd": 10990000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "ac-samsung-ar10cyfaawknsv",
+      "brand": "Samsung",
+      "model": "AR10CYFAAWKNSV",
+      "name": "Máy lạnh Samsung WindFree Inverter 1 HP AR10CYFAAWKNSV",
+      "deviceCategory": "AC",
+      "specs": {
+        "capacityHp": 1.0,
+        "inverter": true
+      },
+      "referencePriceVnd": 9790000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "ac-toshiba-ras-h10z1kcvg-v",
+      "brand": "Toshiba",
+      "model": "RAS-H10Z1KCVG-V",
+      "name": "Máy lạnh Toshiba Inverter 1 HP RAS-H10Z1KCVG-V",
+      "deviceCategory": "AC",
+      "specs": {
+        "capacityHp": 1.0,
+        "inverter": true
+      },
+      "referencePriceVnd": 9490000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "ac-casper-gc-09is35",
+      "brand": "Casper",
+      "model": "GC-09IS35",
+      "name": "Máy lạnh Casper Inverter 1 HP GC-09IS35",
+      "deviceCategory": "AC",
+      "specs": {
+        "capacityHp": 1.0,
+        "inverter": true
+      },
+      "referencePriceVnd": 6990000,
+      "manufacturerWarrantyMonths": 36,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "ac-mitsubishielectric-msy-jy25vf",
+      "brand": "Mitsubishi Electric",
+      "model": "MSY-JY25VF",
+      "name": "Máy lạnh Mitsubishi Electric Inverter 1 HP MSY-JY25VF",
+      "deviceCategory": "AC",
+      "specs": {
+        "capacityHp": 1.0,
+        "inverter": true
+      },
+      "referencePriceVnd": 11490000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "ac-sharp-ah-x10zew",
+      "brand": "Sharp",
+      "model": "AH-X10ZEW",
+      "name": "Máy lạnh Sharp J-Tech Inverter 1 HP AH-X10ZEW",
+      "deviceCategory": "AC",
+      "specs": {
+        "capacityHp": 1.0,
+        "inverter": true
+      },
+      "referencePriceVnd": 7890000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "ac-aqua-aqa-rv10qa2",
+      "brand": "Aqua",
+      "model": "AQA-RV10QA2",
+      "name": "Máy lạnh Aqua Inverter 1 HP AQA-RV10QA2",
+      "deviceCategory": "AC",
+      "specs": {
+        "capacityHp": 1.0,
+        "inverter": true
+      },
+      "referencePriceVnd": 7590000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "washer-lg-fv1410s4w1",
+      "brand": "LG",
+      "model": "FV1410S4W1",
+      "name": "Máy giặt LG AI DD Inverter 10 kg FV1410S4W1",
+      "deviceCategory": "WASHER",
+      "specs": {
+        "capacityKg": 10.0,
+        "inverter": true,
+        "drumType": "FRONT_LOAD"
+      },
+      "referencePriceVnd": 10990000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "washer-lg-t2109vsab",
+      "brand": "LG",
+      "model": "T2109VSAB",
+      "name": "Máy giặt LG Smart Inverter 9 kg T2109VSAB",
+      "deviceCategory": "WASHER",
+      "specs": {
+        "capacityKg": 9.0,
+        "inverter": true,
+        "drumType": "TOP_LOAD"
+      },
+      "referencePriceVnd": 6290000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "washer-electrolux-ewf9024p5wb",
+      "brand": "Electrolux",
+      "model": "EWF9024P5WB",
+      "name": "Máy giặt Electrolux Inverter 9 kg EWF9024P5WB",
+      "deviceCategory": "WASHER",
+      "specs": {
+        "capacityKg": 9.0,
+        "inverter": true,
+        "drumType": "FRONT_LOAD"
+      },
+      "referencePriceVnd": 9490000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "washer-electrolux-ewf1142q7wb",
+      "brand": "Electrolux",
+      "model": "EWF1142Q7WB",
+      "name": "Máy giặt Electrolux UltimateCare 700 11 kg EWF1142Q7WB",
+      "deviceCategory": "WASHER",
+      "specs": {
+        "capacityKg": 11.0,
+        "inverter": true,
+        "drumType": "FRONT_LOAD"
+      },
+      "referencePriceVnd": 14990000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "washer-samsung-ww90t634dlnsv",
+      "brand": "Samsung",
+      "model": "WW90T634DLN/SV",
+      "name": "Máy giặt Samsung AI EcoBubble 9 kg WW90T634DLN/SV",
+      "deviceCategory": "WASHER",
+      "specs": {
+        "capacityKg": 9.0,
+        "inverter": true,
+        "drumType": "FRONT_LOAD"
+      },
+      "referencePriceVnd": 9290000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "washer-toshiba-tw-bk95g4vww",
+      "brand": "Toshiba",
+      "model": "TW-BK95G4V(WW)",
+      "name": "Máy giặt Toshiba Inverter 8.5 kg TW-BK95G4V(WW)",
+      "deviceCategory": "WASHER",
+      "specs": {
+        "capacityKg": 8.5,
+        "inverter": true,
+        "drumType": "FRONT_LOAD"
+      },
+      "referencePriceVnd": 7290000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "washer-panasonic-na-v95fc1lvt",
+      "brand": "Panasonic",
+      "model": "NA-V95FC1LVT",
+      "name": "Máy giặt sấy Panasonic Inverter 9.5 kg NA-V95FC1LVT",
+      "deviceCategory": "WASHER",
+      "specs": {
+        "capacityKg": 9.5,
+        "inverter": true,
+        "drumType": "FRONT_LOAD"
+      },
+      "referencePriceVnd": 13490000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "washer-sharp-es-fk852ev-w",
+      "brand": "Sharp",
+      "model": "ES-FK852EV-W",
+      "name": "Máy giặt Sharp Inverter 8.5 kg ES-FK852EV-W",
+      "deviceCategory": "WASHER",
+      "specs": {
+        "capacityKg": 8.5,
+        "inverter": true,
+        "drumType": "FRONT_LOAD"
+      },
+      "referencePriceVnd": 6890000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "washer-casper-wf-85i140bgb",
+      "brand": "Casper",
+      "model": "WF-85I140BGB",
+      "name": "Máy giặt Casper Inverter 8.5 kg WF-85I140BGB",
+      "deviceCategory": "WASHER",
+      "specs": {
+        "capacityKg": 8.5,
+        "inverter": true,
+        "drumType": "FRONT_LOAD"
+      },
+      "referencePriceVnd": 5990000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "fridge-samsung-rt31cg5424s9sv",
+      "brand": "Samsung",
+      "model": "RT31CG5424S9/SV",
+      "name": "Tủ lạnh Samsung Inverter 305 lít RT31CG5424S9/SV",
+      "deviceCategory": "FRIDGE",
+      "specs": {
+        "capacityLiters": 305,
+        "inverter": true,
+        "doors": 2
+      },
+      "referencePriceVnd": 8990000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": false,
+      "maintenanceCadenceMonths": 12,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "fridge-samsung-rs64r5301b4sv",
+      "brand": "Samsung",
+      "model": "RS64R5301B4/SV",
+      "name": "Tủ lạnh Samsung Side by Side 617 lít RS64R5301B4/SV",
+      "deviceCategory": "FRIDGE",
+      "specs": {
+        "capacityLiters": 617,
+        "inverter": true,
+        "doors": 2
+      },
+      "referencePriceVnd": 24990000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": false,
+      "maintenanceCadenceMonths": 12,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "fridge-lg-gv-b262wb",
+      "brand": "LG",
+      "model": "GV-B262WB",
+      "name": "Tủ lạnh LG Inverter 266 lít GV-B262WB",
+      "deviceCategory": "FRIDGE",
+      "specs": {
+        "capacityLiters": 266,
+        "inverter": true,
+        "doors": 2
+      },
+      "referencePriceVnd": 7490000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": false,
+      "maintenanceCadenceMonths": 12,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "fridge-lg-gr-d257mc",
+      "brand": "LG",
+      "model": "GR-D257MC",
+      "name": "Tủ lạnh LG Side by Side 635 lít GR-D257MC",
+      "deviceCategory": "FRIDGE",
+      "specs": {
+        "capacityLiters": 635,
+        "inverter": true,
+        "doors": 2
+      },
+      "referencePriceVnd": 27990000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": false,
+      "maintenanceCadenceMonths": 12,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "fridge-panasonic-nr-bx421gpkv",
+      "brand": "Panasonic",
+      "model": "NR-BX421GPKV",
+      "name": "Tủ lạnh Panasonic Inverter 377 lít NR-BX421GPKV",
+      "deviceCategory": "FRIDGE",
+      "specs": {
+        "capacityLiters": 377,
+        "inverter": true,
+        "doors": 2
+      },
+      "referencePriceVnd": 14990000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": false,
+      "maintenanceCadenceMonths": 12,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "fridge-sharp-sj-x316e-ds",
+      "brand": "Sharp",
+      "model": "SJ-X316E-DS",
+      "name": "Tủ lạnh Sharp J-Tech Inverter 287 lít SJ-X316E-DS",
+      "deviceCategory": "FRIDGE",
+      "specs": {
+        "capacityLiters": 287,
+        "inverter": true,
+        "doors": 2
+      },
+      "referencePriceVnd": 7190000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": false,
+      "maintenanceCadenceMonths": 12,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "fridge-sharp-sj-fx630v-st",
+      "brand": "Sharp",
+      "model": "SJ-FX630V-ST",
+      "name": "Tủ lạnh Sharp Inverter 556 lít 4 cánh SJ-FX630V-ST",
+      "deviceCategory": "FRIDGE",
+      "specs": {
+        "capacityLiters": 556,
+        "inverter": true,
+        "doors": 4
+      },
+      "referencePriceVnd": 16490000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": false,
+      "maintenanceCadenceMonths": 12,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "fridge-electrolux-etb3440k-a",
+      "brand": "Electrolux",
+      "model": "ETB3440K-A",
+      "name": "Tủ lạnh Electrolux NutriFresh Inverter 312 lít ETB3440K-A",
+      "deviceCategory": "FRIDGE",
+      "specs": {
+        "capacityLiters": 312,
+        "inverter": true,
+        "doors": 2
+      },
+      "referencePriceVnd": 10490000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": false,
+      "maintenanceCadenceMonths": 12,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "fridge-mitsubishielectric-mr-cx46ej-brw-v",
+      "brand": "Mitsubishi Electric",
+      "model": "MR-CX46EJ-BRW-V",
+      "name": "Tủ lạnh Mitsubishi Electric Inverter 358 lít 3 cánh MR-CX46EJ-BRW-V",
+      "deviceCategory": "FRIDGE",
+      "specs": {
+        "capacityLiters": 358,
+        "inverter": true,
+        "doors": 3
+      },
+      "referencePriceVnd": 17490000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": false,
+      "maintenanceCadenceMonths": 12,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "water_heater-ariston-sl220r2.5fe",
+      "brand": "Ariston",
+      "model": "SL2 20 R 2.5 FE",
+      "name": "Máy nước nóng gián tiếp Ariston Slim2 20 lít SL2 20 R 2.5 FE",
+      "deviceCategory": "WATER_HEATER",
+      "specs": {
+        "capacityLiters": 20,
+        "powerWatts": 2500,
+        "elcb": true
+      },
+      "referencePriceVnd": 3290000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 12,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "water_heater-ariston-aurespremium+4.5p",
+      "brand": "Ariston",
+      "model": "AURES PREMIUM+ 4.5P",
+      "name": "Máy nước nóng trực tiếp có bơm Ariston 4500W AURES PREMIUM+ 4.5P",
+      "deviceCategory": "WATER_HEATER",
+      "specs": {
+        "powerWatts": 4500,
+        "pump": true,
+        "elcb": true
+      },
+      "referencePriceVnd": 4190000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 12,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "water_heater-panasonic-dh-4rp1vw",
+      "brand": "Panasonic",
+      "model": "DH-4RP1VW",
+      "name": "Máy nước nóng trực tiếp có bơm Panasonic 4500W DH-4RP1VW",
+      "deviceCategory": "WATER_HEATER",
+      "specs": {
+        "powerWatts": 4500,
+        "pump": true,
+        "elcb": true
+      },
+      "referencePriceVnd": 3590000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": true,
+      "maintenanceCadenceMonths": 12,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "water_heater-panasonic-dh-4us1vw",
+      "brand": "Panasonic",
+      "model": "DH-4US1VW",
+      "name": "Máy nước nóng trực tiếp Panasonic 4500W DH-4US1VW",
+      "deviceCategory": "WATER_HEATER",
+      "specs": {
+        "powerWatts": 4500,
+        "pump": false,
+        "elcb": true
+      },
+      "referencePriceVnd": 2490000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": true,
+      "maintenanceCadenceMonths": 12,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "water_heater-electrolux-ewe451kb-dwg2",
+      "brand": "Electrolux",
+      "model": "EWE451KB-DWG2",
+      "name": "Máy nước nóng trực tiếp Electrolux 4500W EWE451KB-DWG2",
+      "deviceCategory": "WATER_HEATER",
+      "specs": {
+        "powerWatts": 4500,
+        "elcb": true
+      },
+      "referencePriceVnd": 2990000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 12,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "water_heater-ferroli-qqevo20lme",
+      "brand": "Ferroli",
+      "model": "QQ EVO 20L ME",
+      "name": "Máy nước nóng gián tiếp Ferroli 20 lít QQ EVO 20L ME",
+      "deviceCategory": "WATER_HEATER",
+      "specs": {
+        "capacityLiters": 20,
+        "powerWatts": 2500,
+        "elcb": true
+      },
+      "referencePriceVnd": 2790000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 12,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "water_purifier-karofi-kad-d66",
+      "brand": "Karofi",
+      "model": "KAD-D66",
+      "name": "Máy lọc nước RO nóng nguội lạnh Karofi 11 lõi KAD-D66",
+      "deviceCategory": "WATER_PURIFIER",
+      "specs": {
+        "technology": "RO",
+        "stages": 11
+      },
+      "referencePriceVnd": 8490000,
+      "manufacturerWarrantyMonths": 36,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "water_purifier-karofi-e8ro",
+      "brand": "Karofi",
+      "model": "E8RO",
+      "name": "Máy lọc nước RO Karofi 8 lõi E8RO",
+      "deviceCategory": "WATER_PURIFIER",
+      "specs": {
+        "technology": "RO",
+        "stages": 8
+      },
+      "referencePriceVnd": 4690000,
+      "manufacturerWarrantyMonths": 36,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "water_purifier-kangaroo-kg10a4vtu",
+      "brand": "Kangaroo",
+      "model": "KG10A4VTU",
+      "name": "Máy lọc nước RO nóng lạnh Kangaroo 10 lõi KG10A4VTU",
+      "deviceCategory": "WATER_PURIFIER",
+      "specs": {
+        "technology": "RO",
+        "stages": 10
+      },
+      "referencePriceVnd": 7290000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "water_purifier-sunhouse-sha76210kl",
+      "brand": "Sunhouse",
+      "model": "SHA76210KL",
+      "name": "Máy lọc nước RO nóng nguội lạnh Sunhouse 10 lõi SHA76210KL",
+      "deviceCategory": "WATER_PURIFIER",
+      "specs": {
+        "technology": "RO",
+        "stages": 10
+      },
+      "referencePriceVnd": 6890000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "water_purifier-sunhouse-sha8868k",
+      "brand": "Sunhouse",
+      "model": "SHA8868K",
+      "name": "Máy lọc nước RO Sunhouse 7 lõi SHA8868K",
+      "deviceCategory": "WATER_PURIFIER",
+      "specs": {
+        "technology": "RO",
+        "stages": 7
+      },
+      "referencePriceVnd": 4190000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "water_purifier-panasonic-tk-as45",
+      "brand": "Panasonic",
+      "model": "TK-AS45",
+      "name": "Máy lọc nước điện giải ion kiềm Panasonic TK-AS45",
+      "deviceCategory": "WATER_PURIFIER",
+      "specs": {
+        "technology": "ION_ALKALINE",
+        "stages": 4
+      },
+      "referencePriceVnd": 22990000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "water_purifier-toshiba-twp-w1643svw",
+      "brand": "Toshiba",
+      "model": "TWP-W1643SV(W)",
+      "name": "Máy lọc nước RO nóng lạnh Toshiba 4 lõi TWP-W1643SV(W)",
+      "deviceCategory": "WATER_PURIFIER",
+      "specs": {
+        "technology": "RO",
+        "stages": 4
+      },
+      "referencePriceVnd": 7990000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "water_purifier-aosmith-a1",
+      "brand": "AOSmith",
+      "model": "A1",
+      "name": "Máy lọc nước RO để bàn A.O.Smith A1",
+      "deviceCategory": "WATER_PURIFIER",
+      "specs": {
+        "technology": "RO_SIDE_STREAM",
+        "stages": 5
+      },
+      "referencePriceVnd": 8990000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "air_purifier-sharp-fp-j30e-a",
+      "brand": "Sharp",
+      "model": "FP-J30E-A",
+      "name": "Máy lọc không khí Sharp Plasmacluster FP-J30E-A",
+      "deviceCategory": "AIR_PURIFIER",
+      "specs": {
+        "areaM2": 23,
+        "hepa": true,
+        "plasmacluster": true
+      },
+      "referencePriceVnd": 2390000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": false,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "air_purifier-sharp-fp-j40e-w",
+      "brand": "Sharp",
+      "model": "FP-J40E-W",
+      "name": "Máy lọc không khí Sharp Inverter 30m2 FP-J40E-W",
+      "deviceCategory": "AIR_PURIFIER",
+      "specs": {
+        "areaM2": 30,
+        "hepa": true,
+        "inverter": true
+      },
+      "referencePriceVnd": 3690000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": false,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "air_purifier-lg-as65gdwh0",
+      "brand": "LG",
+      "model": "AS65GDWH0",
+      "name": "Máy lọc không khí LG PuriCare 360 Hit AS65GDWH0",
+      "deviceCategory": "AIR_PURIFIER",
+      "specs": {
+        "areaM2": 60,
+        "hepa": true
+      },
+      "referencePriceVnd": 5490000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": false,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "air_purifier-philips-ac082010",
+      "brand": "Philips",
+      "model": "AC0820/10",
+      "name": "Máy lọc không khí Philips Series 800 AC0820/10",
+      "deviceCategory": "AIR_PURIFIER",
+      "specs": {
+        "areaM2": 49,
+        "hepa": true
+      },
+      "referencePriceVnd": 2990000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": false,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "air_purifier-philips-ac171520",
+      "brand": "Philips",
+      "model": "AC1715/20",
+      "name": "Máy lọc không khí Philips Series 1000i AC1715/20",
+      "deviceCategory": "AIR_PURIFIER",
+      "specs": {
+        "areaM2": 78,
+        "hepa": true,
+        "wifi": true
+      },
+      "referencePriceVnd": 4990000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": false,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "air_purifier-xiaomi-ac-m16-sc",
+      "brand": "Xiaomi",
+      "model": "AC-M16-SC",
+      "name": "Máy lọc không khí Xiaomi Smart Air Purifier 4 AC-M16-SC",
+      "deviceCategory": "AIR_PURIFIER",
+      "specs": {
+        "areaM2": 48,
+        "hepa": true,
+        "wifi": true
+      },
+      "referencePriceVnd": 3890000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": false,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "air_purifier-daikin-mc40uvm6-7",
+      "brand": "Daikin",
+      "model": "MC40UVM6-7",
+      "name": "Máy lọc không khí Daikin Streamer 31m2 MC40UVM6-7",
+      "deviceCategory": "AIR_PURIFIER",
+      "specs": {
+        "areaM2": 31,
+        "hepa": true
+      },
+      "referencePriceVnd": 4790000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": false,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "air_purifier-samsung-ax34r3020wwsv",
+      "brand": "Samsung",
+      "model": "AX34R3020WW/SV",
+      "name": "Máy lọc không khí Samsung 34m2 AX34R3020WW/SV",
+      "deviceCategory": "AIR_PURIFIER",
+      "specs": {
+        "areaM2": 34,
+        "hepa": true
+      },
+      "referencePriceVnd": 3290000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": false,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "fan-mitsubishielectric-lv16-ra-cy-gy",
+      "brand": "Mitsubishi Electric",
+      "model": "LV16-RA-CY-GY",
+      "name": "Quạt đứng Mitsubishi Electric có remote LV16-RA-CY-GY",
+      "deviceCategory": "FAN",
+      "specs": {
+        "blades": 3,
+        "remote": true
+      },
+      "referencePriceVnd": 1790000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": false,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "fan-panasonic-f-409kbe",
+      "brand": "Panasonic",
+      "model": "F-409KBE",
+      "name": "Quạt đứng Panasonic có điều khiển từ xa F-409KBE",
+      "deviceCategory": "FAN",
+      "specs": {
+        "blades": 3,
+        "remote": true
+      },
+      "referencePriceVnd": 2390000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": false,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "fan-panasonic-f-60mz2",
+      "brand": "Panasonic",
+      "model": "F-60MZ2",
+      "name": "Quạt trần Panasonic 3 cánh F-60MZ2",
+      "deviceCategory": "FAN",
+      "specs": {
+        "blades": 3,
+        "ceilingFan": true
+      },
+      "referencePriceVnd": 1290000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": true,
+      "maintenanceCadenceMonths": 12,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "fan-sunhouse-shd7727",
+      "brand": "Sunhouse",
+      "model": "SHD7727",
+      "name": "Quạt điều hòa Sunhouse 40 lít SHD7727",
+      "deviceCategory": "FAN",
+      "specs": {
+        "tankLiters": 40,
+        "powerWatts": 150
+      },
+      "referencePriceVnd": 3690000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": false,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "fan-kangaroo-kg50f62",
+      "brand": "Kangaroo",
+      "model": "KG50F62",
+      "name": "Quạt điều hòa Kangaroo 33 lít KG50F62",
+      "deviceCategory": "FAN",
+      "specs": {
+        "tankLiters": 33,
+        "powerWatts": 100
+      },
+      "referencePriceVnd": 2990000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": false,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "fan-xiaomi-bplds07dm",
+      "brand": "Xiaomi",
+      "model": "BPLDS07DM",
+      "name": "Quạt đứng thông minh Xiaomi Smart Standing Fan 2 Pro",
+      "deviceCategory": "FAN",
+      "specs": {
+        "blades": 7,
+        "battery": true
+      },
+      "referencePriceVnd": 2190000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": false,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "vacuum-dreame-l10s-ultra",
+      "brand": "Dreame",
+      "model": "L10S-ULTRA",
+      "name": "Robot hút bụi lau nhà Dreame Bot L10s Ultra",
+      "deviceCategory": "VACUUM",
+      "specs": {
+        "robot": true,
+        "autoEmpty": true,
+        "hepa": true
+      },
+      "referencePriceVnd": 15990000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": false,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "vacuum-roborock-q-revo",
+      "brand": "Roborock",
+      "model": "Q-REVO",
+      "name": "Robot hút bụi lau nhà Roborock Q Revo",
+      "deviceCategory": "VACUUM",
+      "specs": {
+        "robot": true,
+        "autoEmpty": true,
+        "hepa": true
+      },
+      "referencePriceVnd": 16990000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": false,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "vacuum-philips-fc935001",
+      "brand": "Philips",
+      "model": "FC9350/01",
+      "name": "Máy hút bụi dạng hộp Philips PowerPro Compact FC9350/01",
+      "deviceCategory": "VACUUM",
+      "specs": {
+        "powerWatts": 1800,
+        "filter": "EPA10"
+      },
+      "referencePriceVnd": 2590000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": false,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "vacuum-electrolux-ec41-2db",
+      "brand": "Electrolux",
+      "model": "EC41-2DB",
+      "name": "Máy hút bụi không túi Electrolux 2000W EC41-2DB",
+      "deviceCategory": "VACUUM",
+      "specs": {
+        "powerWatts": 2000,
+        "filter": "HEPA"
+      },
+      "referencePriceVnd": 2790000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": false,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "vacuum-samsung-vc18m2120sbsv",
+      "brand": "Samsung",
+      "model": "VC18M2120SB/SV",
+      "name": "Máy hút bụi Samsung 1800W VC18M2120SB/SV",
+      "deviceCategory": "VACUUM",
+      "specs": {
+        "powerWatts": 1800
+      },
+      "referencePriceVnd": 2190000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": false,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "vacuum-xiaomi-bhr6783eu",
+      "brand": "Xiaomi",
+      "model": "BHR6783EU",
+      "name": "Robot hút bụi Xiaomi Vacuum S10+ BHR6783EU",
+      "deviceCategory": "VACUUM",
+      "specs": {
+        "robot": true,
+        "hepa": true
+      },
+      "referencePriceVnd": 7990000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": false,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "kitchen_appliance-bosch-ppi82560ms",
+      "brand": "Bosch",
+      "model": "PPI82560MS",
+      "name": "Bếp từ đôi lắp âm Bosch Serie 8 PPI82560MS",
+      "deviceCategory": "KITCHEN_APPLIANCE",
+      "specs": {
+        "zones": 2,
+        "powerWatts": 3500,
+        "builtIn": true
+      },
+      "referencePriceVnd": 13990000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 12,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "kitchen_appliance-bosch-sms4eci14e",
+      "brand": "Bosch",
+      "model": "SMS4ECI14E",
+      "name": "Máy rửa chén độc lập Bosch Serie 4 13 bộ SMS4ECI14E",
+      "deviceCategory": "KITCHEN_APPLIANCE",
+      "specs": {
+        "placeSettings": 13,
+        "inverter": true
+      },
+      "referencePriceVnd": 16990000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "kitchen_appliance-electrolux-ehi7280ba",
+      "brand": "Electrolux",
+      "model": "EHI7280BA",
+      "name": "Bếp từ đôi lắp âm Electrolux EHI7280BA",
+      "deviceCategory": "KITCHEN_APPLIANCE",
+      "specs": {
+        "zones": 2,
+        "powerWatts": 3700,
+        "builtIn": true
+      },
+      "referencePriceVnd": 11490000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 12,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "kitchen_appliance-electrolux-esf5512lox",
+      "brand": "Electrolux",
+      "model": "ESF5512LOX",
+      "name": "Máy rửa chén độc lập Electrolux 13 bộ ESF5512LOX",
+      "deviceCategory": "KITCHEN_APPLIANCE",
+      "specs": {
+        "placeSettings": 13
+      },
+      "referencePriceVnd": 14990000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "kitchen_appliance-sunhouse-shb9101",
+      "brand": "Sunhouse",
+      "model": "SHB9101",
+      "name": "Bếp từ đôi lắp âm Sunhouse SHB9101",
+      "deviceCategory": "KITCHEN_APPLIANCE",
+      "specs": {
+        "zones": 2,
+        "powerWatts": 3600,
+        "builtIn": true
+      },
+      "referencePriceVnd": 4990000,
+      "manufacturerWarrantyMonths": 36,
+      "installable": true,
+      "maintenanceCadenceMonths": 12,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "kitchen_appliance-sunhouse-shb6626",
+      "brand": "Sunhouse",
+      "model": "SHB6626",
+      "name": "Máy hút mùi áp tường Sunhouse SHB6626",
+      "deviceCategory": "KITCHEN_APPLIANCE",
+      "specs": {
+        "suctionM3h": 1100,
+        "builtIn": true
+      },
+      "referencePriceVnd": 3190000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "kitchen_appliance-panasonic-nn-st34hmyue",
+      "brand": "Panasonic",
+      "model": "NN-ST34HMYUE",
+      "name": "Lò vi sóng Panasonic 25 lít NN-ST34HMYUE",
+      "deviceCategory": "KITCHEN_APPLIANCE",
+      "specs": {
+        "capacityLiters": 25,
+        "powerWatts": 800
+      },
+      "referencePriceVnd": 2690000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": false,
+      "maintenanceCadenceMonths": 12,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "kitchen_appliance-sharp-r-g222vn-s",
+      "brand": "Sharp",
+      "model": "R-G222VN-S",
+      "name": "Lò vi sóng có nướng Sharp 20 lít R-G222VN-S",
+      "deviceCategory": "KITCHEN_APPLIANCE",
+      "specs": {
+        "capacityLiters": 20,
+        "grill": true
+      },
+      "referencePriceVnd": 2190000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": false,
+      "maintenanceCadenceMonths": 12,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "kitchen_appliance-toshiba-er-sm20w1vn",
+      "brand": "Toshiba",
+      "model": "ER-SM20(W1)VN",
+      "name": "Lò vi sóng Toshiba 20 lít ER-SM20(W1)VN",
+      "deviceCategory": "KITCHEN_APPLIANCE",
+      "specs": {
+        "capacityLiters": 20
+      },
+      "referencePriceVnd": 1990000,
+      "manufacturerWarrantyMonths": 12,
+      "installable": false,
+      "maintenanceCadenceMonths": 12,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "kitchen_appliance-philips-hd927090",
+      "brand": "Philips",
+      "model": "HD9270/90",
+      "name": "Nồi chiên không dầu Philips 6.2 lít HD9270/90",
+      "deviceCategory": "KITCHEN_APPLIANCE",
+      "specs": {
+        "capacityLiters": 6.2,
+        "powerWatts": 2000
+      },
+      "referencePriceVnd": 3490000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": false,
+      "maintenanceCadenceMonths": 12,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "other-lg-dvhp09b",
+      "brand": "LG",
+      "model": "DVHP09B",
+      "name": "Máy sấy bơm nhiệt LG Dual Inverter 9 kg DVHP09B",
+      "deviceCategory": "OTHER",
+      "specs": {
+        "capacityKg": 9.0,
+        "heatPump": true,
+        "inverter": true
+      },
+      "referencePriceVnd": 16990000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "other-samsung-dv90ta240aesv",
+      "brand": "Samsung",
+      "model": "DV90TA240AE/SV",
+      "name": "Máy sấy bơm nhiệt Samsung 9 kg DV90TA240AE/SV",
+      "deviceCategory": "OTHER",
+      "specs": {
+        "capacityKg": 9.0,
+        "heatPump": true
+      },
+      "referencePriceVnd": 12990000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "other-toshiba-td-k90mevsk",
+      "brand": "Toshiba",
+      "model": "TD-K90MEV(SK)",
+      "name": "Máy sấy ngưng tụ Toshiba 8 kg TD-K90MEV(SK)",
+      "deviceCategory": "OTHER",
+      "specs": {
+        "capacityKg": 8.0,
+        "condenser": true
+      },
+      "referencePriceVnd": 9490000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    },
+    {
+      "key": "other-aqua-aqh-h900g.ps",
+      "brand": "Aqua",
+      "model": "AQH-H900G.PS",
+      "name": "Máy sấy bơm nhiệt Aqua 9 kg AQH-H900G.PS",
+      "deviceCategory": "OTHER",
+      "specs": {
+        "capacityKg": 9.0,
+        "heatPump": true
+      },
+      "referencePriceVnd": 11490000,
+      "manufacturerWarrantyMonths": 24,
+      "installable": true,
+      "maintenanceCadenceMonths": 6,
+      "provenance": {
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
+      }
+    }
+  ]
+}

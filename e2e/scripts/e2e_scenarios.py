@@ -181,6 +181,8 @@ class ScenarioRunner:
         self.run_case("commerce", "cod_idempotent_create_and_cancel_restores_stock", self._comm_cod_idempotent_cancel)
         self.run_case("commerce", "installable_product_blocks_cod", self._comm_installable_blocks_cod)
         self.run_case("commerce", "cod_dispatch_deliver_return_receive_restock_manual_refund", self._comm_cod_full_lifecycle)
+        self.run_case("commerce", "cod_failed_delivery_resellable_and_damaged", self._comm_cod_failed_delivery)
+        self.run_case("commerce", "manual_refund_org_admin_403_and_admin_takeover", self._comm_manual_refund_takeover)
         self.run_case("commerce", "vnpay_checkout_generates_sandbox_url_and_cancels", self._comm_vnpay_checkout)
 
     def _get_product(self, prod_id: str) -> dict[str, Any]:
@@ -409,6 +411,83 @@ class ScenarioRunner:
         )["data"]
         _assert(confirmed["refundStatus"] == "REFUNDED", f"expected REFUNDED, got {confirmed['refundStatus']}")
         return f"order={order_id} return={return_id} proof={proof_media_id} stock={before_qty}->{after_deliver_qty}->{after_receive_qty} refund=REFUNDED"
+
+    def _comm_cod_failed_delivery(self) -> str:
+        prod_id = self.resolved["products"]["screwKitNoWarranty"]["id"]
+        org_a_id = self.resolved["organizations"]["orgA"]["id"]
+        before = self._get_product(prod_id)["availableQty"]
+        # RESELLABLE restores stock
+        o1 = self.client.request(
+            "POST",
+            "/api/v1/orders",
+            self.tokens["customerA"],
+            extra_headers={"Idempotency-Key": f"e2e-fail-resell-{uuid.uuid4().hex}"},
+            body={"items": [{"productId": prod_id, "quantity": 1}], "shippingAddress": "123 Le Loi, Q1", "paymentMethod": "COD"},
+        )["data"]
+        self.client.request("POST", f"/api/v1/orders/{o1['id']}/dispatch", self.tokens["ownerA"], org_id=org_a_id, body={"note": "dispatch"})
+        self.client.request(
+            "POST",
+            f"/api/v1/orders/{o1['id']}/delivery-failed-return",
+            self.tokens["ownerA"],
+            org_id=org_a_id,
+            body={"condition": "RESELLABLE", "reason": "E2E customer unreachable"},
+        )
+        after_resell = self._get_product(prod_id)["availableQty"]
+        _assert(after_resell == before, f"RESELLABLE failed delivery stock mismatch: {after_resell} != {before}")
+        # DAMAGED does NOT restore stock
+        o2 = self.client.request(
+            "POST",
+            "/api/v1/orders",
+            self.tokens["customerA"],
+            extra_headers={"Idempotency-Key": f"e2e-fail-dmg-{uuid.uuid4().hex}"},
+            body={"items": [{"productId": prod_id, "quantity": 1}], "shippingAddress": "123 Le Loi, Q1", "paymentMethod": "COD"},
+        )["data"]
+        self.client.request("POST", f"/api/v1/orders/{o2['id']}/dispatch", self.tokens["ownerA"], org_id=org_a_id, body={"note": "dispatch"})
+        self.client.request(
+            "POST",
+            f"/api/v1/orders/{o2['id']}/delivery-failed-return",
+            self.tokens["ownerA"],
+            org_id=org_a_id,
+            body={"condition": "DAMAGED", "reason": "E2E damaged in transit"},
+        )
+        after_dmg = self._get_product(prod_id)["availableQty"]
+        _assert(after_dmg == before - 1, f"DAMAGED failed delivery must not restock: {after_dmg} != {before - 1}")
+        return f"resellable={before}->{after_resell}, damaged={before}->{after_dmg}"
+
+    def _comm_manual_refund_takeover(self) -> str:
+        prod_id = self.resolved["products"]["screwKitNoWarranty"]["id"]
+        org_a_id = self.resolved["organizations"]["orgA"]["id"]
+        order = self.client.request(
+            "POST",
+            "/api/v1/orders",
+            self.tokens["customerA"],
+            extra_headers={"Idempotency-Key": f"e2e-takeover-{uuid.uuid4().hex}"},
+            body={"items": [{"productId": prod_id, "quantity": 1}], "shippingAddress": "123 Le Loi, Q1", "paymentMethod": "COD"},
+        )["data"]
+        oid = order["id"]
+        lid = order["lines"][0]["id"]
+        self.client.request("POST", f"/api/v1/orders/{oid}/dispatch", self.tokens["ownerA"], org_id=org_a_id, body={"note": "dispatch"})
+        self.client.request("POST", f"/api/v1/orders/{oid}/cod-deliver", self.tokens["ownerA"], org_id=org_a_id, body={"collectedAmount": order["totalAmount"], "note": "paid"})
+        ret = self.client.request("POST", f"/api/v1/orders/{oid}/lines/{lid}/returns", self.tokens["customerA"], body={"returnType": "REFUND", "quantity": 1, "reason": "E2E takeover"})["data"]
+        rid = ret["id"]
+        self.client.request("POST", f"/api/v1/orders/{oid}/returns/{rid}/resolve", self.tokens["ownerA"], org_id=org_a_id, body={"action": "APPROVE", "resolutionNote": "ok"})
+        self.client.request("POST", f"/api/v1/orders/{oid}/returns/{rid}/receive", self.tokens["ownerA"], org_id=org_a_id, body={"condition": "RESELLABLE", "inspectionNote": "ok"})
+        # Negative RBAC check: ORG_ADMIN (ownerA2) MUST receive 403!
+        _expect_status(
+            lambda: self.client.request("POST", f"/api/v1/orders/{oid}/returns/{rid}/claim-manual-refund", self.tokens["ownerA2"], org_id=org_a_id),
+            {403},
+            "ORG_ADMIN claim-manual-refund must be 403",
+        )
+        # ORG_OWNER claims -> Global Admin (PERSONAL mode) takes over
+        claimed = self.client.request("POST", f"/api/v1/orders/{oid}/returns/{rid}/claim-manual-refund", self.tokens["ownerA"], org_id=org_a_id)["data"]
+        taken = self.client.request(
+            "POST",
+            f"/api/v1/orders/{oid}/returns/{rid}/takeover-manual-refund",
+            self.tokens["admin"],
+            body={"statementChecked": True, "note": "E2E Global Admin takeover", "expectedClaimVersion": claimed.get("claimVersion", 1)},
+        )["data"]
+        _assert(taken.get("claimVersion", 0) > claimed.get("claimVersion", 0), "claimVersion did not increment on takeover")
+        return f"orgAdmin=403 ownerClaim={claimed.get('claimVersion')}->adminTakeover={taken.get('claimVersion')}"
 
     def _comm_vnpay_checkout(self) -> str:
         prod_id = self.resolved["products"]["screwKitNoWarranty"]["id"]

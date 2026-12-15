@@ -13,6 +13,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  seed-validate:
+    name: Validate DEV/demo seed catalog and scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate catalog snapshot and synthetic business fixtures
+        run: python3 seed/scripts/validate_catalog.py
+      - name: Run seed guard, idempotency, and crash-recovery unit tests
+        run: python3 -m unittest discover -s seed/tests -v
+
   verify:
     name: Test, integration test and package
     runs-on: ubuntu-latest
