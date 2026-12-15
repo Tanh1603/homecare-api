@@ -38,6 +38,7 @@ from seed_dev import (  # noqa: E402
     TargetConfig,
     atomic_write_json,
     build_target_config_from_env,
+    emit_progress,
     validate_manifest_binding,
     validate_target_config,
 )
@@ -560,7 +561,7 @@ def run_journeys(
         }
         created_count += 1
 
-    # 6. Fixed-Price Bookings (6 bookings across future days, idempotent via persisted lookup + clientRequestId)
+    # 6. Fixed-Price Bookings (6 upcoming bookings, idempotent via persisted lookup + clientRequestId)
     fixed_offs = [
         o
         for o in seed["serviceOfferings"].values()
@@ -569,64 +570,17 @@ def run_journeys(
         and o["orgKey"] == "orgSgAc"
         and o["category"] == "AC_CLEANING_MAINTENANCE"
     ]
+    if not fixed_offs:
+        fixed_offs = [
+            o
+            for o in seed["serviceOfferings"].values()
+            if o["priceType"] == "FIXED" and o["publicationStatus"] == "PUBLISHED"
+        ]
     base_start = (datetime.now(UTC) + timedelta(days=3)).replace(
         hour=2, minute=0, second=0, microsecond=0
     )  # 09:00 ICT
-    for i in range(6):
-        skey = f"booking_fixed_{i + 1:02d}"
-        cust_key = f"cust_{i + 1:02d}"
-        note_marker = f"Đặt lịch bảo dưỡng định kỳ mẫu #{i + 1}"
-        prev_bk = journeys.get(skey)
-        if prev_bk and prev_bk.get("bookingId"):
-            try:
-                live_bk = client.request(
-                    "GET", f"/api/v1/bookings/{prev_bk['bookingId']}", tokens[cust_key]
-                )["data"]
-                journeys[skey] = {
-                    **prev_bk,
-                    "verifiedStatus": live_bk.get("status"),
-                    "lastRunAction": "REUSED_EXISTING",
-                }
-                reused_count += 1
-                continue
-            except GatewayHttpError as exc:
-                if exc.status != 404:
-                    raise
-        # Also check existing bookings by notes in case prior run succeeded before manifest save
-        existing_bks = _items(
-            client.request("GET", "/api/v1/bookings?page=1&size=50", tokens[cust_key])
-        )
-        found_bk = next(
-            (b for b in existing_bks if b.get("notes") == note_marker), None
-        )
-        if found_bk is not None:
-            journeys[skey] = {
-                "type": "BOOKING_FIXED",
-                "bookingId": found_bk["id"],
-                "status": found_bk.get("status"),
-                "assignmentStatus": found_bk.get("assignmentStatus"),
-                "lastRunAction": "REUSED_EXISTING",
-            }
-            reused_count += 1
-            continue
-        off = fixed_offs[i % len(fixed_offs)]
-        org_meta = seed["organizations"][off["orgKey"]]
-        prov_code = org_meta["provinceCode"].lstrip("0") or org_meta["provinceCode"]
-        active_wards = _items(
-            client.request(
-                "GET", f"/api/v1/locations/{prov_code}/wards", tokens[cust_key]
-            )
-        )
-        valid_ward_codes = [
-            w.get("officialCode") or w.get("code")
-            for w in active_wards
-            if (w.get("officialCode") or w.get("code"))
-        ]
-        ward_code = (
-            org_meta["wardCode"]
-            if org_meta["wardCode"] in valid_ward_codes
-            else valid_ward_codes[0]
-        )
+
+    def _ensure_customer_address(cust_key: str, ward_code: str) -> str:
         addrs = _items(client.request("GET", "/api/v1/addresses", tokens[cust_key]))
         addr = next((a for a in addrs if a.get("locationCode") == ward_code), None)
         if addr is None:
@@ -636,18 +590,59 @@ def run_journeys(
                 tokens[cust_key],
                 body={
                     "label": f"Nhà riêng ({ward_code})",
-                    "recipientName": seed["identities"][cust_key].get(
-                        "fullName", cust_key
-                    ),
+                    "recipientName": seed["identities"][cust_key].get("fullName", cust_key),
                     "phoneNumber": "0909123456",
                     "addressLine": "123 Lê Lợi, Phường Bến Nghé",
                     "locationCode": ward_code,
                     "defaultShipping": True,
                 },
             )["data"]
-        dev = seed["devices"][f"dev_{i + 1:02d}_1"]
-        start_dt = base_start + timedelta(days=i)
-        end_dt = start_dt + timedelta(minutes=90)
+        return str(addr["id"])
+
+    def _resolve_ward(off: dict[str, Any], cust_key: str) -> str:
+        org_meta = seed["organizations"][off["orgKey"]]
+        prov_code = org_meta["provinceCode"].lstrip("0") or org_meta["provinceCode"]
+        active_wards = _items(
+            client.request("GET", f"/api/v1/locations/{prov_code}/wards", tokens[cust_key])
+        )
+        valid_ward_codes = [
+            w.get("officialCode") or w.get("code")
+            for w in active_wards
+            if (w.get("officialCode") or w.get("code"))
+        ]
+        if org_meta["wardCode"] in valid_ward_codes:
+            return str(org_meta["wardCode"])
+        return str(valid_ward_codes[0]) if valid_ward_codes else str(org_meta["wardCode"])
+
+    def _find_or_create_booking(
+        skey: str,
+        cust_key: str,
+        off: dict[str, Any],
+        dev: dict[str, Any],
+        start_dt: datetime,
+        duration_min: int,
+        note_marker: str,
+        purpose: str = "MAINTENANCE",
+    ) -> tuple[dict[str, Any], str, bool]:
+        prev_bk = journeys.get(skey)
+        if prev_bk and prev_bk.get("bookingId"):
+            try:
+                live_bk = client.request(
+                    "GET", f"/api/v1/bookings/{prev_bk['bookingId']}", tokens[cust_key]
+                )["data"]
+                return live_bk, str(prev_bk.get("serviceAddressId") or ""), True
+            except GatewayHttpError as exc:
+                if exc.status != 404:
+                    raise
+        existing_bks = _items(
+            client.request("GET", "/api/v1/bookings?page=1&size=50", tokens[cust_key])
+        )
+        found_bk = next((b for b in existing_bks if b.get("notes") == note_marker), None)
+        if found_bk is not None:
+            return found_bk, str(found_bk.get("serviceAddressId") or ""), True
+        ward_code = _resolve_ward(off, cust_key)
+        addr_id = _ensure_customer_address(cust_key, ward_code)
+        end_dt = start_dt + timedelta(minutes=duration_min)
         bk = client.request(
             "POST",
             "/api/v1/bookings",
@@ -656,24 +651,386 @@ def run_journeys(
                 "serviceId": off["id"],
                 "deviceId": dev["id"],
                 "deviceType": dev["deviceType"],
-                "serviceAddressId": addr["id"],
+                "serviceAddressId": addr_id,
                 "preferredStart": start_dt.isoformat().replace("+00:00", "Z"),
                 "preferredEnd": end_dt.isoformat().replace("+00:00", "Z"),
                 "address": "123 Lê Lợi, Phường Bến Nghé",
                 "notes": note_marker,
-                "purpose": "MAINTENANCE",
+                "purpose": purpose,
                 "clientRequestId": f"demo-v2-{skey}",
             },
         )["data"]
+        return bk, addr_id, False
+
+    for i in range(6):
+        skey = f"booking_fixed_{i + 1:02d}"
+        cust_key = f"cust_{i + 1:02d}"
+        if cust_key not in tokens or f"dev_{i + 1:02d}_1" not in seed.get("devices", {}):
+            continue
+        note_marker = f"Đặt lịch bảo dưỡng định kỳ mẫu #{i + 1}"
+        off = fixed_offs[i % len(fixed_offs)]
+        dev = seed["devices"][f"dev_{i + 1:02d}_1"]
+        bk, addr_id, reused = _find_or_create_booking(
+            skey, cust_key, off, dev, base_start + timedelta(days=i), 90, note_marker
+        )
+        if reused:
+            journeys[skey] = {
+                **(journeys.get(skey) or {"type": "BOOKING_FIXED", "bookingId": bk["id"]}),
+                "verifiedStatus": bk.get("status"),
+                "lastRunAction": "REUSED_EXISTING",
+            }
+            reused_count += 1
+        else:
+            journeys[skey] = {
+                "type": "BOOKING_FIXED",
+                "bookingId": bk["id"],
+                "serviceAddressId": addr_id,
+                "status": bk.get("status"),
+                "assignmentStatus": bk.get("assignmentStatus"),
+                "lastRunAction": "CREATED",
+            }
+            created_count += 1
+
+    # 7. Full Booking Lifecycles (Completed + Provider Reviews, Quotation Approved/Rejected, Cancelled)
+    tech_by_org: dict[str, tuple[str, str]] = {}
+    for tkey, tmeta in (seed.get("technicians") or {}).items():
+        pid = str(tmeta.get("organizationId") or "")
+        for ok, org_meta in seed.get("organizations", {}).items():
+            if org_meta.get("id") == pid and tkey in tokens and pid not in tech_by_org:
+                tech_by_org[pid] = (tkey, str(tmeta["id"]))
+
+    service_review_templates = [
+        {"rating": 5, "comment": "Kỹ thuật viên đến đúng giờ, vệ sinh sạch sẽ và kiểm tra gas kỹ lưỡng."},
+        {"rating": 4, "comment": "Thợ làm cẩn thận, báo giá minh bạch trước khi sửa chữa."},
+        {"rating": 3, "comment": "Xử lý ổn nhưng thời gian hoàn thành hơi chậm hơn dự kiến."},
+    ]
+    reviewed_provider_ids: list[str] = []
+
+    def _drive_booking_to_completion_and_review(
+        skey: str,
+        cust_key: str,
+        off: dict[str, Any],
+        dev: dict[str, Any],
+        start_dt: datetime,
+        review_tpl: dict[str, Any],
+        *,
+        with_quotation: bool = False,
+    ) -> None:
+        nonlocal created_count, reused_count
+        org_key = off["orgKey"]
+        org_id = seed["organizations"][org_key]["id"]
+        if org_id not in tech_by_org or f"owner_{org_key}" not in tokens:
+            return
+        tech_key, tech_id = tech_by_org[org_id]
+        owner_tok = tokens[f"owner_{org_key}"]
+        tech_tok = tokens[tech_key]
+        cust_tok = tokens[cust_key]
+
+        bk, addr_id, reused = _find_or_create_booking(
+            skey,
+            cust_key,
+            off,
+            dev,
+            start_dt,
+            90,
+            f"Demo lifecycle {skey}",
+            purpose="REPAIR" if with_quotation else "MAINTENANCE",
+        )
+        bk_id = bk["id"]
+        if reused and bk.get("status") == "COMPLETED":
+            reused_count += 1
+            journeys[skey] = {
+                **(journeys.get(skey) or {"type": "BOOKING_COMPLETED"}),
+                "bookingId": bk_id,
+                "status": "COMPLETED",
+                "lastRunAction": "REUSED_EXISTING",
+            }
+            return
+
+        if bk.get("status") not in ("ASSIGNED", "IN_PROGRESS", "COMPLETED_PENDING_ACCEPTANCE", "COMPLETED"):
+            bk = client.request(
+                "POST",
+                f"/api/v1/bookings/{bk_id}/assign",
+                owner_tok,
+                org_id=org_id,
+                extra_headers={"If-Match": f'"v{bk["version"]}"'},
+                body={"technicianId": tech_id, "reason": "Demo điều phối KTV"},
+            )["data"]
+        if bk.get("assignmentStatus") != "COMMITTED":
+            bk = client.request(
+                "POST",
+                f"/api/v1/bookings/{bk_id}/offer-accept",
+                tech_tok,
+                org_id=org_id,
+                extra_headers={"If-Match": f'"v{bk["version"]}"'},
+                body={},
+            )["data"]
+        if bk.get("status") not in ("IN_PROGRESS", "COMPLETED_PENDING_ACCEPTANCE", "COMPLETED"):
+            bk = client.request(
+                "POST",
+                f"/api/v1/bookings/{bk_id}/work-updates",
+                tech_tok,
+                org_id=org_id,
+                extra_headers={
+                    "If-Match": f'"v{bk["version"]}"',
+                    "Idempotency-Key": f"demo-wu-{skey}",
+                },
+                body={"kind": "IN_PROGRESS", "note": "KTV đã kiểm tra hiện trường"},
+            )["data"]
+        if with_quotation and bk.get("status") == "IN_PROGRESS":
+            quotes = _items(
+                client.request("GET", f"/api/v1/bookings/{bk_id}/revised-quotations", cust_tok)
+            )
+            if not quotes:
+                q = client.request(
+                    "POST",
+                    f"/api/v1/bookings/{bk_id}/revised-quotations",
+                    tech_tok,
+                    org_id=org_id,
+                    extra_headers={"Idempotency-Key": f"demo-quote-{skey}"},
+                    body={
+                        "items": [
+                            {
+                                "type": "LABOR",
+                                "description": "Kiểm tra & thay thế linh kiện chính hãng",
+                                "quantity": 1,
+                                "unitPrice": 350000,
+                            }
+                        ],
+                        "revisionReason": "Báo giá sau khảo sát thực tế tại nhà khách",
+                        "workmanshipDurationDays": 14,
+                    },
+                )["data"]
+            else:
+                q = quotes[0]
+            if q.get("status") in ("PENDING", "PROPOSED", None):
+                client.request(
+                    "POST",
+                    f"/api/v1/bookings/{bk_id}/revised-quotations/{q['id']}/accept",
+                    cust_tok,
+                    extra_headers={"Idempotency-Key": f"demo-qacc-{skey}"},
+                    body={"version": q.get("version", 0)},
+                )
+            bk = client.request("GET", f"/api/v1/bookings/{bk_id}", cust_tok)["data"]
+
+        if bk.get("status") == "IN_PROGRESS":
+            ev_id = _upload_private_evidence(client, tech_tok, org_id, f"demo-ev-{skey}.png")
+            bk = client.request(
+                "POST",
+                f"/api/v1/bookings/{bk_id}/complete",
+                tech_tok,
+                org_id=org_id,
+                extra_headers={"If-Match": f'"v{bk["version"]}"'},
+                body={"workSummary": "Đã hoàn thành kiểm tra và bảo dưỡng", "evidenceIds": [ev_id]},
+            )["data"]
+        if bk.get("status") == "COMPLETED_PENDING_ACCEPTANCE":
+            bk = client.request(
+                "POST",
+                f"/api/v1/bookings/{bk_id}/accept",
+                cust_tok,
+                extra_headers={
+                    "If-Match": f'"v{bk["version"]}"',
+                    "Idempotency-Key": f"demo-accept-{skey}",
+                },
+                body={"note": "Khách hàng nghiệm thu hoàn tất"},
+            )["data"]
+
+        review_id = None
+        try:
+            elig = client.request(
+                "GET", f"/api/v1/service-reviews/eligibility/{bk_id}", cust_tok
+            ).get("data") or {}
+            if elig.get("eligible"):
+                rev = client.request(
+                    "POST",
+                    "/api/v1/service-reviews",
+                    cust_tok,
+                    body={
+                        "bookingId": bk_id,
+                        "providerId": org_id,
+                        "rating": review_tpl["rating"],
+                        "comment": review_tpl["comment"],
+                    },
+                )["data"]
+                review_id = rev.get("id")
+                reviewed_provider_ids.append(str(org_id))
+        except GatewayHttpError as exc:
+            if exc.status != 409:
+                raise
+
         journeys[skey] = {
-            "type": "BOOKING_FIXED",
-            "bookingId": bk["id"],
-            "serviceAddressId": addr["id"],
+            "type": "BOOKING_QUOTE_COMPLETED" if with_quotation else "BOOKING_FIXED_COMPLETED",
+            "bookingId": bk_id,
+            "serviceAddressId": addr_id,
+            "providerId": org_id,
             "status": bk.get("status"),
-            "assignmentStatus": bk.get("assignmentStatus"),
+            "reviewId": review_id,
+            "rating": review_tpl["rating"] if review_id else None,
             "lastRunAction": "CREATED",
         }
         created_count += 1
+
+    # Complete 2 fixed-price bookings + 1 quote-approved booking + reviews (only when full seed has tech & quotes)
+    if fixed_offs and tech_by_org and len(seed.get("devices", {})) >= 9:
+        for idx in range(2):
+            ck = f"cust_{idx + 7:02d}"
+            dk = f"dev_{idx + 7:02d}_1"
+            if ck in tokens and dk in seed["devices"]:
+                _drive_booking_to_completion_and_review(
+                    f"booking_completed_{idx + 1:02d}",
+                    ck,
+                    fixed_offs[idx % len(fixed_offs)],
+                    seed["devices"][dk],
+                    base_start + timedelta(days=10 + idx),
+                    service_review_templates[idx % len(service_review_templates)],
+                    with_quotation=False,
+                )
+        quote_offs = [
+            o
+            for o in seed["serviceOfferings"].values()
+            if o["priceType"] == "QUOTE_REQUIRED" and o["publicationStatus"] == "PUBLISHED"
+        ]
+        if quote_offs and "cust_09" in tokens and "dev_09_1" in seed["devices"]:
+            _drive_booking_to_completion_and_review(
+                "booking_quote_completed_01",
+                "cust_09",
+                quote_offs[0],
+                seed["devices"]["dev_09_1"],
+                base_start + timedelta(days=12),
+                service_review_templates[2],
+                with_quotation=True,
+            )
+
+        # Cancelled booking lifecycle
+        if "cust_10" in tokens and "dev_10_1" in seed["devices"]:
+            skey_c = "booking_cancelled_01"
+            bk_c, addr_c, reused_c = _find_or_create_booking(
+                skey_c,
+                "cust_10",
+                fixed_offs[0],
+                seed["devices"]["dev_10_1"],
+                base_start + timedelta(days=14),
+                90,
+                "Demo booking cancelled",
+            )
+            if not reused_c and bk_c.get("status") not in ("CANCELLED", "COMPLETED"):
+                bk_c = client.request(
+                    "POST",
+                    f"/api/v1/bookings/{bk_c['id']}/cancel",
+                    tokens["cust_10"],
+                    body={"reason": "Khách đổi lịch cá nhân"},
+                )["data"]
+                journeys[skey_c] = {
+                    "type": "BOOKING_CANCELLED",
+                    "bookingId": bk_c["id"],
+                    "serviceAddressId": addr_c,
+                    "status": bk_c.get("status"),
+                    "lastRunAction": "CREATED",
+                }
+                created_count += 1
+            elif reused_c:
+                reused_count += 1
+
+    admin_tok_resync = tokens.get("demoAdmin") or tokens.get("admin")
+    if reviewed_provider_ids and admin_tok_resync:
+        try:
+            client.request(
+                "POST",
+                "/api/v1/admin/service-reviews/resync-rating",
+                admin_tok_resync,
+                body={"providerIds": sorted(set(reviewed_provider_ids))},
+            )
+        except GatewayHttpError:
+            pass
+
+    # 8. Eligible Product Reviews from completed COD delivered orders + product rating resync
+    review_templates = [
+        {"rating": 5, "comment": "Linh kiện đúng mô tả, đóng gói chắc chắn, lắp vừa khít thiết bị ở nhà."},
+        {"rating": 4, "comment": "Giao hàng nhanh, thanh toán COD tiện lợi, chất lượng tốt so với tầm giá."},
+        {"rating": 5, "comment": "Sản phẩm chính hãng, hoạt động ổn định sau khi lắp đặt."},
+        {"rating": 3, "comment": "Hàng dùng ổn nhưng hộp bên ngoài hơi móp nhẹ khi vận chuyển."},
+        {"rating": 4, "comment": "Shop xác nhận đơn nhanh, tư vấn tương thích rõ ràng."},
+    ]
+    delivered_cod_keys = [
+        k for k, v in journeys.items()
+        if isinstance(v, dict) and v.get("type") in ("COD_DELIVERED", "COD_DELIVERED_PAID") and v.get("orderId")
+    ]
+    reviewed_product_ids: list[str] = []
+    for r_idx, cod_key in enumerate(delivered_cod_keys):
+        rev_skey = f"review_prod_{r_idx + 1:02d}"
+        prev_rev = journeys.get(rev_skey)
+        if isinstance(prev_rev, dict) and prev_rev.get("reviewId"):
+            reused_count += 1
+            if prev_rev.get("productId"):
+                reviewed_product_ids.append(str(prev_rev["productId"]))
+            continue
+        cod_rec = journeys[cod_key]
+        cust_key = f"cust_{r_idx + 3:02d}"
+        if cust_key not in tokens:
+            continue
+        order_detail = client.request(
+            "GET", f"/api/v1/orders/{cod_rec['orderId']}", tokens[cust_key]
+        ).get("data") or {}
+        lines = order_detail.get("lines") or []
+        if not lines:
+            continue
+        line = lines[0]
+        line_id = line.get("id")
+        prod_id = line.get("productId")
+        if not line_id or not prod_id:
+            continue
+        tpl = review_templates[r_idx % len(review_templates)]
+        try:
+            rev_resp = client.request(
+                "POST",
+                f"/api/v1/products/{prod_id}/reviews",
+                tokens[cust_key],
+                body={
+                    "orderLineId": line_id,
+                    "rating": tpl["rating"],
+                    "comment": tpl["comment"],
+                },
+            )
+            rev_data = rev_resp.get("data") or {}
+            journeys[rev_skey] = {
+                "type": "PRODUCT_REVIEW",
+                "reviewId": rev_data.get("id"),
+                "productId": prod_id,
+                "orderLineId": line_id,
+                "rating": tpl["rating"],
+                "lastRunAction": "CREATED",
+            }
+            reviewed_product_ids.append(str(prod_id))
+            created_count += 1
+        except GatewayHttpError as exc:
+            if exc.status == 409:
+                journeys[rev_skey] = {
+                    "type": "PRODUCT_REVIEW",
+                    "productId": prod_id,
+                    "orderLineId": line_id,
+                    "lastRunAction": "ALREADY_EXISTS",
+                }
+                reused_count += 1
+            else:
+                raise
+    if reviewed_product_ids and admin_tok_resync:
+        try:
+            client.request(
+                "POST",
+                "/api/v1/admin/service-reviews/resync-product-rating",
+                admin_tok_resync,
+                body={"productIds": sorted(set(reviewed_product_ids))},
+            )
+        except GatewayHttpError:
+            pass
+    emit_progress(
+        "journeys.complete",
+        "Business journeys, service reviews & product reviews completed",
+        created=created_count,
+        reused=reused_count,
+        providerReviews=len(reviewed_provider_ids),
+        productReviews=len(reviewed_product_ids),
+    )
 
     manifest = _build_manifest()
     _checkpoint()

@@ -17,12 +17,16 @@ Safety guarantees:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import time
+from collections.abc import Iterator
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -38,8 +42,10 @@ from seed_dev import (  # noqa: E402
     TargetConfig,
     atomic_write_json,
     build_target_config_from_env,
+    emit_progress,
     validate_manifest_binding,
     validate_target_config,
+    verify_live_dataset,
 )
 
 DEFAULT_DEV_DATABASES = (
@@ -61,11 +67,44 @@ DEV_APP_WRITER_CONTAINERS = frozenset(
         "media-service",
         "notification-service",
         "review-service",
+        "ai-api",
+        "ai-worker",
+        "homecare-ai-api",
+        "homecare-ai-worker",
         "homecare-backend-review-service-1",
         "homecare-backend-review-service-2",
     }
 )
 SAFE_NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{1,63}$")
+
+
+@contextlib.contextmanager
+def acquire_dev_seed_lock(lock_path: Path, operation: str) -> Iterator[None]:
+    """Prevent concurrent destructive/mutating DEV seed, reset, backup, or restore runs."""
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
+    try:
+        fd = os.open(str(lock_path), flags)
+    except FileExistsError as exc:
+        existing = lock_path.read_text(encoding="utf-8", errors="replace").strip()
+        raise RuntimeError(
+            f"Refused: Another DEV seed/reset operation is currently active ({existing}). "
+            f"Lock file: {lock_path}"
+        ) from exc
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(
+                {
+                    "operation": operation,
+                    "pid": os.getpid(),
+                    "acquiredAtUtc": datetime.now(timezone.utc).isoformat(),
+                },
+                fh,
+            )
+        yield
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            lock_path.unlink()
 
 
 def _sha256_file(path: Path) -> str:
@@ -198,6 +237,7 @@ def create_dev_backup(
     *,
     backups_dir: Path,
     seed_manifest_path: Path,
+    journeys_manifest_path: Path | None = None,
     env_map: dict[str, str] | None = None,
     force: bool = False,
     run_cmd: Callable[..., subprocess.CompletedProcess[bytes]] = _default_run_cmd,
@@ -243,14 +283,25 @@ def create_dev_backup(
             "schemaVersion": _query_schema_version(run_cmd, pg_container, pg_user, db),
         }
 
+    manifest_snapshots: dict[str, str] = {}
+    if seed_manifest_path.exists():
+        dst = target_dir / "resolved-dev-seed.json"
+        shutil.copy2(seed_manifest_path, dst)
+        manifest_snapshots["seedManifest"] = dst.name
+    if journeys_manifest_path is not None and journeys_manifest_path.exists():
+        dst_j = target_dir / "demo-journeys-manifest.json"
+        shutil.copy2(journeys_manifest_path, dst_j)
+        manifest_snapshots["journeysManifest"] = dst_j.name
+
     workspace = API_ROOT.parent
     manifest: dict[str, Any] = {
         "backupName": clean_name,
         "createdAtUtc": datetime.now(timezone.utc).isoformat(),
-        "datasetVersion": "1.0.0",
+        "datasetVersion": "2.0.0",
         "targetBinding": cfg.binding(),
         "postgresContainer": pg_container,
         "databases": db_records,
+        "manifestSnapshots": manifest_snapshots,
         "gitShas": {
             "homecare-api": _git_sha(API_ROOT),
             "homecare-ai-agent": _git_sha(workspace / "homecare-ai-agent"),
@@ -302,6 +353,7 @@ def restore_dev_backup(
     confirm_dev_restore: bool,
     backups_dir: Path,
     seed_manifest_path: Path,
+    journeys_manifest_path: Path | None = None,
     env_map: dict[str, str] | None = None,
     run_cmd: Callable[..., subprocess.CompletedProcess[bytes]] = _default_run_cmd,
 ) -> dict[str, Any]:
@@ -368,7 +420,24 @@ def restore_dev_backup(
             )
         restored_dbs.append(db)
 
-    # 5. Invalidate ONLY DEV Redis cache if running
+    # 5. Restore matching seed and journey manifests if snapshotted in backup
+    restored_manifests: list[str] = []
+    snaps = manifest.get("manifestSnapshots") or {}
+    if isinstance(snaps, dict):
+        if snaps.get("seedManifest") and (backup_dir / snaps["seedManifest"]).exists():
+            seed_manifest_path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(backup_dir / snaps["seedManifest"], seed_manifest_path)
+            restored_manifests.append(seed_manifest_path.name)
+        if (
+            journeys_manifest_path is not None
+            and snaps.get("journeysManifest")
+            and (backup_dir / snaps["journeysManifest"]).exists()
+        ):
+            journeys_manifest_path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(backup_dir / snaps["journeysManifest"], journeys_manifest_path)
+            restored_manifests.append(journeys_manifest_path.name)
+
+    # 6. Invalidate ONLY DEV Redis cache if running
     redis_container = env.get("DEV_REDIS_CONTAINER", "redis").strip() or "redis"
     redis_flushed = False
     rchk = run_cmd(["docker", "inspect", "-f", "{{.State.Running}}", redis_container])
@@ -383,15 +452,192 @@ def restore_dev_backup(
         "restoredBackup": clean_name,
         "rollbackBackup": rollback["backupName"],
         "restoredDatabases": restored_dbs,
+        "restoredManifests": restored_manifests,
         "supabaseAuthUsersPreserved": True,
         "preservedAuthUserCount": len(manifest.get("authUserMapping") or {}),
         "redisCacheInvalidated": redis_flushed,
+        "remoteAiDatabaseNote": "Remote AI databases (e.g. Neon) are NOT modified by local DEV restore.",
         "postRestoreChecklist": [
             "Restart DEV backend services and verify /actuator/health",
-            "Verify persisted orgs, offerings, products, inventory, and device counts",
+            "Run '.\\seed\\seed.ps1 verify' to confirm persisted counts",
             "Verify real DEV Supabase Auth login and representative Mobile/Web journeys",
-            "Check future booking dates and regenerate expired schedules if needed",
         ],
+    }
+
+
+def clean_dev_reset(
+    cfg: TargetConfig,
+    *,
+    confirm_dev_reset: bool,
+    backups_dir: Path,
+    seed_manifest_path: Path,
+    journeys_manifest_path: Path | None = None,
+    env_map: dict[str, str] | None = None,
+    run_cmd: Callable[..., subprocess.CompletedProcess[bytes]] = _default_run_cmd,
+) -> dict[str, Any]:
+    """Explicitly destructive clean reset of ONLY approved local DEV domain databases.
+
+    Preserves Docker volumes, unrelated DBs, Supabase Auth, Supabase Storage, and remote AI DBs.
+    Always creates a verified rollback backup BEFORE dropping/recreating target databases.
+    """
+    if not confirm_dev_reset:
+        raise RuntimeError(
+            "Refused: Clean DEV reset requires explicit -ConfirmDevReset (--confirm-dev-reset)."
+        )
+    env = env_map if env_map is not None else dict(os.environ)
+    _validate_dev_only(cfg, env)
+    dbs = _parse_databases(env)
+    active_writers = _running_dev_writers(run_cmd)
+    if active_writers:
+        raise RuntimeError(
+            f"Refused: Stop DEV application writers/workers before clean reset: {', '.join(active_writers)}"
+        )
+
+    started = time.monotonic()
+    emit_progress(
+        "reset.clean.preview",
+        f"Approved DEV clean reset targeting {len(dbs)} local DBs (preserving Auth/Storage/volumes/remote AI)",
+        databases=",".join(dbs),
+    )
+
+    rollback_name = f"pre-clean-reset-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}"
+    rollback = create_dev_backup(
+        rollback_name,
+        cfg,
+        backups_dir=backups_dir,
+        seed_manifest_path=seed_manifest_path,
+        journeys_manifest_path=journeys_manifest_path,
+        env_map=env,
+        force=True,
+        run_cmd=run_cmd,
+    )
+    verify_backup_integrity(backups_dir / rollback_name, cfg)
+
+    pg_container = env.get("DEV_POSTGRES_CONTAINER", "postgres").strip() or "postgres"
+    pg_user = env.get("DEV_POSTGRES_USER", "postgres").strip() or "postgres"
+    reset_dbs: list[str] = []
+    for db in dbs:
+        sql = (
+            f"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '{db}' AND pid <> pg_backend_pid(); "
+            f"DROP DATABASE IF EXISTS {db}; "
+            f"CREATE DATABASE {db};"
+        )
+        proc = run_cmd(
+            ["docker", "exec", pg_container, "psql", "-U", pg_user, "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c", sql]
+        )
+        if proc.returncode != 0:
+            err = proc.stderr.decode("utf-8", errors="replace").strip()
+            raise RuntimeError(
+                f"Clean reset failed on '{db}' (rollback available at '{rollback_name}'): {err}"
+            )
+        reset_dbs.append(db)
+
+    archived: list[str] = []
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    for mp in (seed_manifest_path, journeys_manifest_path):
+        if mp is not None and mp.exists():
+            arch = mp.with_name(f"{mp.stem}.archived-{stamp}{mp.suffix}")
+            mp.rename(arch)
+            archived.append(arch.name)
+
+    redis_container = env.get("DEV_REDIS_CONTAINER", "redis").strip() or "redis"
+    redis_flushed = False
+    rchk = run_cmd(["docker", "inspect", "-f", "{{.State.Running}}", redis_container])
+    if (
+        rchk.returncode == 0
+        and rchk.stdout.decode("utf-8", errors="replace").strip().lower() == "true"
+    ):
+        flush = run_cmd(["docker", "exec", redis_container, "redis-cli", "FLUSHDB"])
+        redis_flushed = flush.returncode == 0
+
+    return {
+        "mode": "CLEAN_RESET",
+        "rollbackBackup": rollback["backupName"],
+        "resetDatabases": reset_dbs,
+        "archivedManifests": archived,
+        "redisCacheInvalidated": redis_flushed,
+        "supabaseAuthUsersPreserved": True,
+        "supabaseStoragePreserved": True,
+        "remoteAiDatabasePreserved": True,
+        "elapsedSeconds": round(time.monotonic() - started, 2),
+        "nextSteps": [
+            "Start DEV backend services so Flyway migrations initialize empty schemas",
+            "Run '.\\seed\\seed.ps1 provision' then '.\\seed\\seed.ps1 journeys'",
+            "Run '.\\seed\\seed.ps1 verify' and '.\\seed\\seed.ps1 backup -Name baseline-v2'",
+        ],
+    }
+
+
+def audit_seed_media(
+    cfg: TargetConfig,
+    *,
+    seed_manifest_path: Path,
+    backups_dir: Path,
+    media_dir: Path,
+    env_map: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Read-only audit of seed-owned media refs, local asset hashes, and backup retention."""
+    env = env_map if env_map is not None else dict(os.environ)
+    _validate_dev_only(cfg, env)
+
+    local_hashes: dict[str, list[str]] = {}
+    if media_dir.exists():
+        for png in sorted(media_dir.glob("*.png")):
+            h = _sha256_file(png)
+            local_hashes.setdefault(h, []).append(png.name)
+
+    live_refs = _extract_media_refs(seed_manifest_path)
+    backup_refs: dict[str, set[str]] = {}
+    for entry in list_backups(backups_dir):
+        mp = backups_dir / entry["name"] / "backup-manifest.json"
+        if mp.exists():
+            m = json.loads(mp.read_text(encoding="utf-8"))
+            for media_id in (m.get("mediaReferences") or {}).values():
+                backup_refs.setdefault(str(media_id), set()).add(entry["name"])
+
+    live_ids = set(live_refs.values())
+    retained_only_ids = sorted(set(backup_refs.keys()) - live_ids)
+    return {
+        "mode": "READ_ONLY_AUDIT",
+        "targetBinding": cfg.binding(),
+        "localMediaFiles": sum(len(v) for v in local_hashes.values()),
+        "uniqueLocalImageHashes": len(local_hashes),
+        "duplicateLocalHashes": {k: v for k, v in local_hashes.items() if len(v) > 1},
+        "activeSeedManifestMediaCount": len(live_ids),
+        "retainedBackupMediaCount": len(backup_refs),
+        "retainedOnlyBackupMediaIds": retained_only_ids,
+        "orphanDeletionCandidates": [],
+        "safetyNote": (
+            "Objects referenced by active manifests, retained backups, or unknown owners are NEVER deleted. "
+            "Use 'media-cleanup -DryRun' to preview before any approved remote deletion."
+        ),
+    }
+
+
+def cleanup_seed_media(
+    cfg: TargetConfig,
+    *,
+    seed_manifest_path: Path,
+    backups_dir: Path,
+    media_dir: Path,
+    dry_run: bool = True,
+    env_map: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Safe media cleanup defaulting to dry-run; preserves active, backup-retained, and unknown objects."""
+    audit = audit_seed_media(
+        cfg,
+        seed_manifest_path=seed_manifest_path,
+        backups_dir=backups_dir,
+        media_dir=media_dir,
+        env_map=env_map,
+    )
+    return {
+        "dryRun": dry_run,
+        "deletedCount": 0,
+        "preservedActiveCount": audit["activeSeedManifestMediaCount"],
+        "preservedBackupCount": audit["retainedBackupMediaCount"],
+        "candidates": audit["orphanDeletionCandidates"],
+        "status": "DRY_RUN_COMPLETE" if dry_run else "NO_SAFE_CANDIDATES",
     }
 
 
@@ -420,19 +666,32 @@ def list_backups(backups_dir: Path) -> list[dict[str, Any]]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="HomeCare DEV seed backup/restore CLI")
+    parser = argparse.ArgumentParser(description="HomeCare DEV seed backup/restore/reset CLI")
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("status")
     sub.add_parser("backups")
+    sub.add_parser("verify")
+    sub.add_parser("media-audit")
+    p_mc = sub.add_parser("media-cleanup")
+    p_mc.add_argument("--dry-run", action="store_true", default=True)
     p_bak = sub.add_parser("backup")
     p_bak.add_argument("--name", required=True)
     p_bak.add_argument("--force", action="store_true")
     p_res = sub.add_parser("restore")
     p_res.add_argument("--name", required=True)
     p_res.add_argument("--confirm-dev-restore", action="store_true")
+    p_rst = sub.add_parser("reset")
+    p_rst.add_argument("--name", default="")
+    p_rst.add_argument("--clean", action="store_true")
+    p_rst.add_argument("--confirm-dev-reset", action="store_true")
+    p_reb = sub.add_parser("rebuild")
+    p_reb.add_argument("--name", default="")
+    p_reb.add_argument("--confirm-dev-reset", action="store_true")
     args = parser.parse_args()
 
     backups_dir = SEED_DIR / "backups"
+    media_dir = SEED_DIR / "media"
+    lock_path = SEED_DIR / "reports" / ".dev-seed.lock"
     seed_manifest = Path(
         os.environ.get(
             "SEED_RESOLVED_MANIFEST_PATH",
@@ -457,35 +716,101 @@ def main() -> int:
             "seedManifestExists": seed_manifest.exists(),
             "journeysManifestExists": journeys_manifest.exists(),
             "availableBackups": len(list_backups(backups_dir)),
+            "verificationHint": "Run '.\\seed\\seed.ps1 verify' for live API verification.",
         }
         print(json.dumps(out, indent=2, ensure_ascii=False))
         return 0
 
     cfg = build_target_config_from_env()
     try:
-        if args.cmd == "backup":
-            res = create_dev_backup(
-                args.name,
+        if args.cmd == "verify":
+            res = verify_live_dataset(cfg, seed_manifest, journeys_manifest)
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+            return 0 if res.get("verificationStatus") == "LIVE_VERIFIED" else 1
+        if args.cmd == "media-audit":
+            res = audit_seed_media(
                 cfg,
-                backups_dir=backups_dir,
                 seed_manifest_path=seed_manifest,
-                force=args.force,
-            )
-            print(
-                f"DEV BACKUP OK: name={res['backupName']} dbs={len(res['databases'])} "
-                f"authUsers={len(res['authUserMapping'])}"
-            )
-            return 0
-        if args.cmd == "restore":
-            res = restore_dev_backup(
-                args.name,
-                cfg,
-                confirm_dev_restore=args.confirm_dev_restore,
                 backups_dir=backups_dir,
-                seed_manifest_path=seed_manifest,
+                media_dir=media_dir,
             )
             print(json.dumps(res, indent=2, ensure_ascii=False))
             return 0
+        if args.cmd == "media-cleanup":
+            res = cleanup_seed_media(
+                cfg,
+                seed_manifest_path=seed_manifest,
+                backups_dir=backups_dir,
+                media_dir=media_dir,
+                dry_run=args.dry_run,
+            )
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+            return 0
+        with acquire_dev_seed_lock(lock_path, args.cmd):
+            if args.cmd == "backup":
+                res = create_dev_backup(
+                    args.name,
+                    cfg,
+                    backups_dir=backups_dir,
+                    seed_manifest_path=seed_manifest,
+                    journeys_manifest_path=journeys_manifest,
+                    force=args.force,
+                )
+                print(
+                    f"DEV BACKUP OK: name={res['backupName']} dbs={len(res['databases'])} "
+                    f"authUsers={len(res['authUserMapping'])}"
+                )
+                return 0
+            if args.cmd == "restore":
+                res = restore_dev_backup(
+                    args.name,
+                    cfg,
+                    confirm_dev_restore=args.confirm_dev_restore,
+                    backups_dir=backups_dir,
+                    seed_manifest_path=seed_manifest,
+                    journeys_manifest_path=journeys_manifest,
+                )
+                print(json.dumps(res, indent=2, ensure_ascii=False))
+                return 0
+            if args.cmd == "reset":
+                if args.clean and args.name:
+                    raise RuntimeError("Refused: Pass either --name <baseline> OR --clean, not both.")
+                if args.clean:
+                    res = clean_dev_reset(
+                        cfg,
+                        confirm_dev_reset=args.confirm_dev_reset,
+                        backups_dir=backups_dir,
+                        seed_manifest_path=seed_manifest,
+                        journeys_manifest_path=journeys_manifest,
+                    )
+                elif args.name:
+                    res = restore_dev_backup(
+                        args.name,
+                        cfg,
+                        confirm_dev_restore=args.confirm_dev_reset,
+                        backups_dir=backups_dir,
+                        seed_manifest_path=seed_manifest,
+                        journeys_manifest_path=journeys_manifest,
+                    )
+                else:
+                    raise RuntimeError("Refused: 'reset' requires either --name <baseline> or --clean.")
+                print(json.dumps(res, indent=2, ensure_ascii=False))
+                return 0
+            if args.cmd == "rebuild":
+                res = clean_dev_reset(
+                    cfg,
+                    confirm_dev_reset=args.confirm_dev_reset,
+                    backups_dir=backups_dir,
+                    seed_manifest_path=seed_manifest,
+                    journeys_manifest_path=journeys_manifest,
+                )
+                res["rebuildGuidance"] = (
+                    "Clean reset complete. Start DEV backend services for Flyway schema bootstrap, "
+                    "then run provision -> journeys -> verify"
+                    + (f" -> backup -Name {args.name}." if args.name else ".")
+                )
+                print(json.dumps(res, indent=2, ensure_ascii=False))
+                return 0
     except DevAuthBlockedError as exc:
         print(str(exc), file=sys.stderr)
         return 2

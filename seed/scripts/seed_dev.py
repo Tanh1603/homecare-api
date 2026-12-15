@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 import uuid
@@ -32,10 +33,63 @@ from urllib.parse import urlparse
 
 API_ROOT = Path(__file__).resolve().parents[2]
 E2E_SCRIPTS_DIR = API_ROOT / "e2e" / "scripts"
-if str(E2E_SCRIPTS_DIR) not in sys.path:
-    sys.path.insert(0, str(E2E_SCRIPTS_DIR))
+SEED_SCRIPTS_DIR = Path(__file__).resolve().parent
+for _dir in (E2E_SCRIPTS_DIR, SEED_SCRIPTS_DIR):
+    if str(_dir) not in sys.path:
+        sys.path.insert(0, str(_dir))
 
 from e2e_seed import E2EClient, GatewayHttpError, _items  # noqa: E402
+from validate_catalog import (  # noqa: E402
+    EXTERNAL_VERIFIED_STATUSES,
+    PERMITTED_EXTERNAL_IMAGE_RIGHTS,
+    validate_external_image_url,
+)
+
+
+def load_verified_catalog_bundle(
+    catalog_snapshot_path: Path | None,
+) -> tuple[dict[str, str], dict[str, str], dict[str, dict[str, Any]]]:
+    """Load verified model URLs, verified part URLs, and catalog model metadata."""
+    if catalog_snapshot_path is None or not catalog_snapshot_path.exists():
+        return {}, {}, {}
+    snap = json.loads(catalog_snapshot_path.read_text(encoding="utf-8"))
+    model_urls: dict[str, str] = {}
+    models_by_key: dict[str, dict[str, Any]] = {}
+    for model in snap.get("models", []) or []:
+        key = str(model.get("key") or "").strip()
+        if not key:
+            continue
+        models_by_key[key] = model
+        url = model.get("imageUrl")
+        if (
+            isinstance(url, str)
+            and url.strip()
+            and model.get("imageVerificationStatus") in EXTERNAL_VERIFIED_STATUSES
+            and model.get("imageUsageRights") in PERMITTED_EXTERNAL_IMAGE_RIGHTS
+            and not validate_external_image_url(url)
+        ):
+            model_urls[key] = url
+
+    part_urls: dict[str, str] = {}
+    for ref, entry in (snap.get("partImages") or {}).items():
+        if not isinstance(entry, dict):
+            continue
+        url = entry.get("imageUrl")
+        if (
+            isinstance(url, str)
+            and url.strip()
+            and entry.get("imageVerificationStatus") in EXTERNAL_VERIFIED_STATUSES
+            and entry.get("imageUsageRights") in PERMITTED_EXTERNAL_IMAGE_RIGHTS
+            and not validate_external_image_url(url)
+        ):
+            part_urls[str(ref)] = url
+    return model_urls, part_urls, models_by_key
+
+
+def load_verified_catalog_image_urls(catalog_snapshot_path: Path | None) -> dict[str, str]:
+    """Load strictly verified, permitted, <=255-char HTTPS external image URLs keyed by catalogModelKey."""
+    model_urls, _, _ = load_verified_catalog_bundle(catalog_snapshot_path)
+    return model_urls
 
 DEMO_NAMESPACE = uuid.UUID("c19a7e40-8b2d-4f6a-9d1e-5a3c7b9f2e40")
 APPROVED_LOOPBACK_HOSTS = {"127.0.0.1", "localhost"}
@@ -58,9 +112,23 @@ class TargetConfig:
     jwks_url: str | None = None
     supabase_url: str | None = None
     approved_supabase_project_ref: str | None = None
+    supabase_publishable_key: str | None = None
+    supabase_secret_key: str | None = None
     supabase_anon_key: str | None = None
     supabase_service_role_key: str | None = None
     dev_user_password: str | None = None
+
+    @property
+    def effective_publishable_key(self) -> str | None:
+        return (self.supabase_publishable_key or "").strip() or (
+            self.supabase_anon_key or ""
+        ).strip() or None
+
+    @property
+    def effective_secret_key(self) -> str | None:
+        return (self.supabase_secret_key or "").strip() or (
+            self.supabase_service_role_key or ""
+        ).strip() or None
 
     def binding(self) -> dict[str, str]:
         data = {
@@ -73,6 +141,16 @@ class TargetConfig:
         if self.approved_supabase_project_ref:
             data["supabaseProjectRef"] = self.approved_supabase_project_ref
         return data
+
+
+def emit_progress(phase: str, message: str, **metrics: Any) -> None:
+    """Emit flushed, non-secret progress output so operators never see a frozen terminal."""
+    suffix = (
+        " | " + " ".join(f"{k}={v}" for k, v in metrics.items() if v is not None)
+        if metrics
+        else ""
+    )
+    print(f"[SEED] {phase}: {message}{suffix}", flush=True)
 
 
 def atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
@@ -138,9 +216,15 @@ def validate_target_config(
             name
             for name, val in (
                 ("DEV_APPROVED_SUPABASE_PROJECT_REF", cfg.approved_supabase_project_ref),
-                ("DEV_SUPABASE_URL", cfg.supabase_url),
-                ("DEV_SUPABASE_ANON_KEY", cfg.supabase_anon_key),
-                ("DEV_SUPABASE_SERVICE_ROLE_KEY", cfg.supabase_service_role_key),
+                ("DEV_SUPABASE_URL/SUPABASE_URL", cfg.supabase_url),
+                (
+                    "DEV_SUPABASE_PUBLISHABLE_KEY/DEV_SUPABASE_ANON_KEY/SUPABASE_PUBLISHABLE_KEY",
+                    cfg.effective_publishable_key,
+                ),
+                (
+                    "DEV_SUPABASE_SECRET_KEY/DEV_SUPABASE_SERVICE_ROLE_KEY/SUPABASE_SECRET_KEY",
+                    cfg.effective_secret_key,
+                ),
                 ("DEV_DEMO_USER_PASSWORD", cfg.dev_user_password),
             )
             if not (val or "").strip()
@@ -216,6 +300,34 @@ def validate_manifest_binding(
         )
 
 
+def _first_non_empty(env: dict[str, str], *keys: str) -> str | None:
+    for key in keys:
+        val = (env.get(key) or "").strip()
+        if val:
+            return val
+    return None
+
+
+def is_modern_supabase_key(api_key: str | None) -> bool:
+    """Return True for Supabase modern non-JWT API keys (sb_publishable_* / sb_secret_*)."""
+    cleaned = (api_key or "").strip()
+    return cleaned.startswith(("sb_publishable_", "sb_secret_"))
+
+
+def build_supabase_headers(
+    api_key: str, *, bearer: str | None = None
+) -> dict[str, str]:
+    """Build Supabase Auth HTTP headers.
+
+    Modern sb_publishable_ / sb_secret_ keys are sent via apikey only (never Authorization Bearer).
+    Genuine JWTs and legacy service_role JWTs are preserved in Authorization Bearer.
+    """
+    headers = {"apikey": api_key, "Content-Type": "application/json"}
+    if bearer and not is_modern_supabase_key(bearer):
+        headers["Authorization"] = f"Bearer {bearer}"
+    return headers
+
+
 def build_target_config_from_env(env_map: dict[str, str] | None = None) -> TargetConfig:
     env = env_map if env_map is not None else dict(os.environ)
     target_env = (
@@ -249,12 +361,27 @@ def build_target_config_from_env(env_map: dict[str, str] | None = None) -> Targe
         or env.get("DEMO_GATEWAY_URL")
         or "http://127.0.0.1:8080"
     )
-    sb_url = (env.get("DEV_SUPABASE_URL") or "").strip().rstrip("/")
-    approved_ref = (env.get("DEV_APPROVED_SUPABASE_PROJECT_REF") or "").strip() or None
+    sb_url = (
+        _first_non_empty(env, "DEV_SUPABASE_URL", "SUPABASE_URL") or ""
+    ).rstrip("/")
+    approved_ref = _first_non_empty(env, "DEV_APPROVED_SUPABASE_PROJECT_REF")
     issuer = (
-        env.get("SEED_AUTH_ISSUER") or (f"{sb_url}/auth/v1" if sb_url else "")
+        _first_non_empty(env, "SEED_AUTH_ISSUER", "SUPABASE_JWT_ISSUER")
+        or (f"{sb_url}/auth/v1" if sb_url else "")
     ).rstrip("/")
     runtime_id = env.get("SEED_RUNTIME_IDENTITY") or "homecare-dev"
+    publishable_key = _first_non_empty(
+        env,
+        "DEV_SUPABASE_PUBLISHABLE_KEY",
+        "DEV_SUPABASE_ANON_KEY",
+        "SUPABASE_PUBLISHABLE_KEY",
+    )
+    secret_key = _first_non_empty(
+        env,
+        "DEV_SUPABASE_SECRET_KEY",
+        "DEV_SUPABASE_SERVICE_ROLE_KEY",
+        "SUPABASE_SECRET_KEY",
+    )
     return TargetConfig(
         target_env=target_env,
         gateway_url=gw.rstrip("/"),
@@ -264,8 +391,10 @@ def build_target_config_from_env(env_map: dict[str, str] | None = None) -> Targe
         jwks_url=(env.get("SEED_JWKS_URL") or env.get("DEMO_JWKS_URL") or None),
         supabase_url=sb_url or None,
         approved_supabase_project_ref=approved_ref,
-        supabase_anon_key=env.get("DEV_SUPABASE_ANON_KEY"),
-        supabase_service_role_key=env.get("DEV_SUPABASE_SERVICE_ROLE_KEY"),
+        supabase_publishable_key=publishable_key,
+        supabase_secret_key=secret_key,
+        supabase_anon_key=publishable_key,
+        supabase_service_role_key=secret_key,
         dev_user_password=env.get("DEV_DEMO_USER_PASSWORD"),
     )
 
@@ -278,6 +407,11 @@ class SeedClient(E2EClient):
         self.cfg = cfg
         self._sb_users_by_email: dict[str, dict[str, Any]] | None = None
         self._subs: dict[str, str] = {}
+        self.request_count = 0
+
+    def request(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        self.request_count += 1
+        return super().request(*args, **kwargs)
 
     def _sb_request(
         self,
@@ -290,9 +424,7 @@ class SeedClient(E2EClient):
     ) -> dict[str, Any]:
         assert self.cfg.supabase_url
         url = f"{self.cfg.supabase_url.rstrip('/')}{path}"
-        headers = {"apikey": api_key, "Content-Type": "application/json"}
-        if bearer:
-            headers["Authorization"] = f"Bearer {bearer}"
+        headers = build_supabase_headers(api_key, bearer=bearer)
         data = json.dumps(body).encode("utf-8") if body is not None else None
         req = urllib.request.Request(url, data=data, headers=headers, method=method)
         try:
@@ -306,15 +438,16 @@ class SeedClient(E2EClient):
     def _load_supabase_users(self) -> dict[str, dict[str, Any]]:
         if self._sb_users_by_email is not None:
             return self._sb_users_by_email
-        assert self.cfg.supabase_service_role_key
+        secret_key = self.cfg.effective_secret_key
+        assert secret_key
         users: dict[str, dict[str, Any]] = {}
         page = 1
         while True:
             resp = self._sb_request(
                 "GET",
                 f"/auth/v1/admin/users?page={page}&per_page=1000",
-                api_key=self.cfg.supabase_service_role_key,
-                bearer=self.cfg.supabase_service_role_key,
+                api_key=secret_key,
+                bearer=secret_key,
             )
             batch = resp.get("users", [])
             for u in batch:
@@ -333,11 +466,9 @@ class SeedClient(E2EClient):
         key = identity["key"]
         if key in self._tokens and key in self._subs:
             return self._subs[key], self._tokens[key]
-        assert (
-            self.cfg.supabase_service_role_key
-            and self.cfg.supabase_anon_key
-            and self.cfg.dev_user_password
-        )
+        secret_key = self.cfg.effective_secret_key
+        publishable_key = self.cfg.effective_publishable_key
+        assert secret_key and publishable_key and self.cfg.dev_user_password
         email = identity["email"].lower()
         role = identity["role"]
         roles = [role] + (["PROVIDER"] if role == "ORGANIZATION" else [])
@@ -347,8 +478,8 @@ class SeedClient(E2EClient):
             user = self._sb_request(
                 "POST",
                 "/auth/v1/admin/users",
-                api_key=self.cfg.supabase_service_role_key,
-                bearer=self.cfg.supabase_service_role_key,
+                api_key=secret_key,
+                bearer=secret_key,
                 body={
                     "email": email,
                     "password": self.cfg.dev_user_password,
@@ -364,7 +495,7 @@ class SeedClient(E2EClient):
         token_resp = self._sb_request(
             "POST",
             "/auth/v1/token?grant_type=password",
-            api_key=self.cfg.supabase_anon_key,
+            api_key=publishable_key,
             body={"email": email, "password": self.cfg.dev_user_password},
         )
         token = str(token_resp["access_token"])
@@ -449,9 +580,19 @@ def provision_demo(
     *,
     client: SeedClient | None = None,
     checkpoint_cb: Callable[[dict[str, Any]], None] | None = None,
+    catalog_snapshot_path: Path | None = None,
 ) -> dict[str, Any]:
+    started_at = time.monotonic()
     validate_manifest_binding(existing_manifest, cfg)
     biz = json.loads(biz_seed_path.read_text(encoding="utf-8"))
+    resolved_catalog_path = (
+        catalog_snapshot_path
+        if catalog_snapshot_path is not None
+        else biz_seed_path.parent.parent / "catalog" / "catalog-snapshot.json"
+    )
+    verified_catalog_images, verified_part_images, catalog_models = load_verified_catalog_bundle(
+        resolved_catalog_path
+    )
     client = client or SeedClient(cfg)
     prev_media = dict((existing_manifest or {}).get("uploadedMedia", {}))
     prev_products = dict((existing_manifest or {}).get("products", {}))
@@ -736,31 +877,31 @@ def provision_demo(
         owner_tok = tokens[f"owner_{ok}"]
         existing = off_cache[ok].get(off_cfg["name"])
         if existing is None:
-            thumb_id = upload_media_for_entity(
+            created = _create_with_stale_media_recovery(
                 f"off:{off_cfg['key']}",
                 ok,
                 "AC" if "AC" in off_cfg["category"] else "OTHER",
+                lambda thumb_id: client.request(
+                    "POST",
+                    "/api/v1/services",
+                    owner_tok,
+                    org_id=org["id"],
+                    body={
+                        "providerId": org["id"],
+                        "name": off_cfg["name"],
+                        "category": off_cfg["category"],
+                        "description": f"Dịch vụ {off_cfg['name']} do {org['name']} thực hiện theo quy chuẩn HomeCare.",
+                        "shortDescription": off_cfg["name"],
+                        "basePrice": off_cfg["basePrice"],
+                        "estimatedDurationMinutes": off_cfg["durationMinutes"],
+                        "active": False,
+                        "priceType": off_cfg["priceType"],
+                        "inspectionFee": off_cfg["inspectionFee"],
+                        "workmanshipDurationDays": 14,
+                        "thumbnailMediaId": thumb_id,
+                    },
+                )["data"],
             )
-            created = client.request(
-                "POST",
-                "/api/v1/services",
-                owner_tok,
-                org_id=org["id"],
-                body={
-                    "providerId": org["id"],
-                    "name": off_cfg["name"],
-                    "category": off_cfg["category"],
-                    "description": f"Dịch vụ {off_cfg['name']} do {org['name']} thực hiện theo quy chuẩn HomeCare.",
-                    "shortDescription": off_cfg["name"],
-                    "basePrice": off_cfg["basePrice"],
-                    "estimatedDurationMinutes": off_cfg["durationMinutes"],
-                    "active": False,
-                    "priceType": off_cfg["priceType"],
-                    "inspectionFee": off_cfg["inspectionFee"],
-                    "workmanshipDurationDays": 14,
-                    "thumbnailMediaId": thumb_id,
-                },
-            )["data"]
             existing = created
             off_cache[ok][existing["name"]] = existing
         # Crash-safe recovery: always ensure coverage, publish, and active on unpublished/inactive offerings
@@ -836,6 +977,11 @@ def provision_demo(
 
     newly_created_products = 0
     recovered_inventory_products = 0
+    direct_url_products = 0
+    fallback_products = 0
+    preserved_media_products = 0
+    updated_direct_url_products = 0
+    storage_uploads_avoided = 0
     allow_explicit_inv_recovery = (
         os.environ.get("SEED_ALLOW_EXPLICIT_INVENTORY_RECOVERY", "").lower() == "true"
     )
@@ -869,36 +1015,50 @@ def provision_demo(
         existing = prod_cache[ok].get(prod_cfg["sku"])
         prev_prod_meta = prev_products.get(prod_cfg["key"], {})
         prev_inv_state = prev_prod_meta.get("inventoryState")
+        mk = str(prod_cfg.get("catalogModelKey") or "").strip()
+        img_ref = str(prod_cfg.get("imageRef") or "").strip()
+        direct_image_url = verified_catalog_images.get(mk) or verified_part_images.get(img_ref)
         if existing is None:
-            created = _create_with_stale_media_recovery(
-                f"prod:{prod_cfg['sku']}",
-                ok,
-                prod_cfg["category"],
-                lambda img_id: client.request(
-                    "POST",
-                    "/api/v1/products",
-                    owner_tok,
-                    org_id=org["id"],
-                    body={
-                        "merchantId": org["id"],
-                        "sku": prod_cfg["sku"],
-                        "name": prod_cfg["name"],
-                        "category": prod_cfg["category"],
-                        "brand": prod_cfg["brand"],
-                        "model": prod_cfg["model"],
-                        "productType": prod_cfg["productType"],
-                        "warrantyMonths": prod_cfg["warrantyMonths"],
-                        "returnWindowDays": prod_cfg["returnWindowDays"],
-                        "description": f"{prod_cfg['name']} — mã {prod_cfg['model']}, cung cấp bởi {org['name']}.",
-                        "unitPrice": prod_cfg["unitPrice"],
-                        "status": "ACTIVE",
-                        "deviceEligibility": prod_cfg["deviceEligibility"],
-                        "warrantyStartTrigger": prod_cfg["warrantyStartTrigger"],
-                        "installable": prod_cfg["installable"],
-                        "imageMediaId": img_id,
-                    },
-                )["data"],
-            )
+            cat_model = catalog_models.get(mk, {})
+            specs = cat_model.get("specs") or {}
+            spec_parts = [f"{k}: {v}" for k, v in list(specs.items())[:4]]
+            spec_suffix = f" Thông số: {', '.join(spec_parts)}." if spec_parts else ""
+            warr_months = cat_model.get("manufacturerWarrantyMonths")
+            warr_suffix = f" Bảo hành hãng {warr_months} tháng." if isinstance(warr_months, int) and warr_months > 0 else ""
+            enriched_desc = (
+                f"{prod_cfg['name']} — mã {prod_cfg['model']}, cung cấp bởi {org['name']}.{spec_suffix}{warr_suffix}"
+            )[:1490]
+            # Direct external URL or native UI fallback — omit imageMediaId to avoid Storage uploads
+            product_body: dict[str, Any] = {
+                "merchantId": org["id"],
+                "sku": prod_cfg["sku"],
+                "name": prod_cfg["name"],
+                "category": prod_cfg["category"],
+                "brand": prod_cfg["brand"],
+                "model": prod_cfg["model"],
+                "productType": prod_cfg["productType"],
+                "warrantyMonths": prod_cfg["warrantyMonths"],
+                "returnWindowDays": prod_cfg["returnWindowDays"],
+                "description": enriched_desc,
+                "unitPrice": prod_cfg["unitPrice"],
+                "status": "ACTIVE",
+                "deviceEligibility": prod_cfg["deviceEligibility"],
+                "warrantyStartTrigger": prod_cfg["warrantyStartTrigger"],
+                "installable": prod_cfg["installable"],
+            }
+            if direct_image_url:
+                product_body["imageUrl"] = direct_image_url
+                direct_url_products += 1
+            else:
+                fallback_products += 1
+            storage_uploads_avoided += 1
+            created = client.request(
+                "POST",
+                "/api/v1/products",
+                owner_tok,
+                org_id=org["id"],
+                body=product_body,
+            )["data"]
             # Checkpoint PENDING_INIT immediately after POST /products before PATCH /inventory
             products[prod_cfg["key"]] = {
                 "id": created["id"],
@@ -922,28 +1082,48 @@ def provision_demo(
             prod_cache[ok][existing["sku"]] = existing
             newly_created_products += 1
             inv_state = "INITIALIZED"
-        elif (
-            prev_inv_state == "PENDING_INIT"
-            and allow_explicit_inv_recovery
-            and existing.get("availableQty", 0) == 0
-            and existing.get("reservedQty", 0) == 0
-            and prod_cfg["initialStock"] > 0
-        ):
-            # Authoritative recovery ONLY when manifest proves PENDING_INIT + explicit operator opt-in
-            existing = client.request(
-                "PATCH",
-                f"/api/v1/products/{existing['id']}/inventory",
-                owner_tok,
-                org_id=org["id"],
-                body={"availableQty": prod_cfg["initialStock"]},
-            )["data"]
-            prod_cache[ok][existing["sku"]] = existing
-            recovered_inventory_products += 1
-            inv_state = "INITIALIZED"
         else:
-            # Never replenish an existing product without authoritative PENDING_INIT + explicit opt-in
-            # (protects sold-out products with 0 available/reserved even if manifest is missing)
-            inv_state = prev_inv_state or "EXISTING_UNTOUCHED"
+            # Safe handling of already-provisioned products:
+            # Never overwrite imageUrl if imageMediaId is attached (avoids inconsistent media ownership)
+            if existing.get("imageMediaId"):
+                preserved_media_products += 1
+            elif direct_image_url:
+                if existing.get("imageUrl") != direct_image_url:
+                    existing = client.request(
+                        "PATCH",
+                        f"/api/v1/products/{existing['id']}",
+                        owner_tok,
+                        org_id=org["id"],
+                        body={"imageUrl": direct_image_url},
+                    )["data"]
+                    prod_cache[ok][existing["sku"]] = existing
+                    updated_direct_url_products += 1
+                direct_url_products += 1
+            else:
+                fallback_products += 1
+
+            if (
+                prev_inv_state == "PENDING_INIT"
+                and allow_explicit_inv_recovery
+                and existing.get("availableQty", 0) == 0
+                and existing.get("reservedQty", 0) == 0
+                and prod_cfg["initialStock"] > 0
+            ):
+                # Authoritative recovery ONLY when manifest proves PENDING_INIT + explicit operator opt-in
+                existing = client.request(
+                    "PATCH",
+                    f"/api/v1/products/{existing['id']}/inventory",
+                    owner_tok,
+                    org_id=org["id"],
+                    body={"availableQty": prod_cfg["initialStock"]},
+                )["data"]
+                prod_cache[ok][existing["sku"]] = existing
+                recovered_inventory_products += 1
+                inv_state = "INITIALIZED"
+            else:
+                # Never replenish an existing product without authoritative PENDING_INIT + explicit opt-in
+                # (protects sold-out products with 0 available/reserved even if manifest is missing)
+                inv_state = prev_inv_state or "EXISTING_UNTOUCHED"
         products[prod_cfg["key"]] = {
             "id": existing["id"],
             "sku": existing["sku"],
@@ -1074,6 +1254,12 @@ def provision_demo(
                 "serialNumber": dev["serialNumber"],
             }
 
+    unique_offering_ids = {str(o["id"]) for o in offerings.values() if o.get("id")}
+    if len(unique_offering_ids) != len(offerings):
+        raise RuntimeError(
+            f"Seed verification failed: duplicate logical offerings collapsed "
+            f"({len(offerings)} fixture keys -> {len(unique_offering_ids)} unique persisted IDs)."
+        )
     published_offerings = sum(
         1
         for o in offerings.values()
@@ -1084,19 +1270,48 @@ def provision_demo(
             f"Seed verification failed: only {published_offerings}/{len(offerings)} service offerings are PUBLISHED+active."
         )
 
+    unique_product_ids = {str(p["id"]) for p in products.values() if p.get("id")}
+    unique_device_ids = {str(d["id"]) for d in devices.values() if d.get("id")}
+    elapsed_seconds = round(time.monotonic() - started_at, 3)
+    http_requests_total = int(getattr(client, "request_count", 0))
+    image_coverage_pct = round(
+        (direct_url_products / len(products) * 100.0) if products else 0.0, 2
+    )
     persisted_counts = {
         "serviceCategories": len(service_categories),
         "organizations": len(orgs),
         "technicians": len(technicians),
         "serviceOfferings": len(offerings),
+        "uniquePersistedOfferings": len(unique_offering_ids),
         "publishedActiveOfferings": published_offerings,
         "products": len(products),
+        "uniquePersistedProducts": len(unique_product_ids),
         "newlyCreatedProductsThisRun": newly_created_products,
         "recoveredInventoryProductsThisRun": recovered_inventory_products,
+        "productsWithDirectImageUrl": direct_url_products,
+        "productsWithCategoryFallback": fallback_products,
+        "productsPreservedAttachedMedia": preserved_media_products,
+        "productsUpdatedDirectUrlThisRun": updated_direct_url_products,
+        "productStorageUploadsAvoided": storage_uploads_avoided,
+        "imageCoveragePct": image_coverage_pct,
+        "httpRequestsTotal": http_requests_total,
+        "elapsedSeconds": elapsed_seconds,
         "households": len(households),
         "devices": len(devices),
+        "uniquePersistedDevices": len(unique_device_ids),
         "uploadedMediaAssets": len(uploaded_media),
     }
+    emit_progress(
+        "provision.complete",
+        f"Provisioned {biz['datasetVersion']}",
+        orgs=len(orgs),
+        uniqueOfferings=len(unique_offering_ids),
+        uniqueProducts=len(unique_product_ids),
+        devices=len(unique_device_ids),
+        imageCoveragePct=image_coverage_pct,
+        httpRequests=http_requests_total,
+        elapsedSeconds=elapsed_seconds,
+    )
 
     manifest = {
         "datasetVersion": biz["datasetVersion"],
@@ -1118,6 +1333,83 @@ def provision_demo(
     if checkpoint_cb is not None:
         checkpoint_cb(manifest)
     return manifest
+
+
+def verify_live_dataset(
+    cfg: TargetConfig,
+    seed_manifest_path: Path,
+    journey_manifest_path: Path | None = None,
+    *,
+    client: Any | None = None,
+    env_map: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Verify actual persisted entities in the running Gateway against the resolved seed manifest."""
+    validate_target_config(cfg, env_map=env_map)
+    if not seed_manifest_path.exists():
+        return {
+            "verificationStatus": "NOT_RUN",
+            "reason": f"Seed manifest not found at {seed_manifest_path}. Run provision first.",
+            "targetBinding": cfg.binding(),
+        }
+    manifest = json.loads(seed_manifest_path.read_text(encoding="utf-8"))
+    validate_manifest_binding(manifest, cfg)
+
+    c = client if client is not None else SeedClient(cfg)
+    svc_resp = c.request("GET", "/api/v1/services?page=1&size=100")
+    prod_resp = c.request("GET", "/api/v1/products?page=1&size=100")
+    cat_resp = c.request("GET", "/api/v1/service-categories")
+
+    def _total(resp: dict[str, Any]) -> int:
+        data = resp.get("data")
+        if isinstance(data, dict) and isinstance(data.get("pagination"), dict):
+            return int(data["pagination"].get("totalItems", len(data.get("items") or [])))
+        return len(_items(resp))
+
+    manifest_offs = manifest.get("serviceOfferings") or {}
+    manifest_prods = manifest.get("products") or {}
+    unique_off_ids = {str(v.get("id")) for v in manifest_offs.values() if isinstance(v, dict) and v.get("id")}
+    unique_prod_ids = {str(v.get("id")) for v in manifest_prods.values() if isinstance(v, dict) and v.get("id")}
+
+    api_services_total = _total(svc_resp)
+    api_products_total = _total(prod_resp)
+    api_categories_total = _total(cat_resp)
+
+    checks_failed: list[str] = []
+    if len(unique_off_ids) != len(manifest_offs):
+        checks_failed.append(
+            f"Duplicate logical offerings in manifest: keys={len(manifest_offs)} != uniqueIds={len(unique_off_ids)}"
+        )
+    if api_services_total < len(unique_off_ids):
+        checks_failed.append(
+            f"API-visible services ({api_services_total}) < manifest unique offerings ({len(unique_off_ids)})"
+        )
+    if api_products_total < len(unique_prod_ids):
+        checks_failed.append(
+            f"API-visible products ({api_products_total}) < manifest unique products ({len(unique_prod_ids)})"
+        )
+
+    journeys_count = 0
+    if journey_manifest_path is not None and journey_manifest_path.exists():
+        jm = json.loads(journey_manifest_path.read_text(encoding="utf-8"))
+        journeys_count = len(jm.get("journeys") or {})
+
+    return {
+        "verificationStatus": "LIVE_VERIFIED" if not checks_failed else "FAILED",
+        "targetBinding": cfg.binding(),
+        "datasetVersion": manifest.get("datasetVersion"),
+        "counts": {
+            "manifestServiceCategories": len(manifest.get("serviceCategories") or {}),
+            "apiServiceCategories": api_categories_total,
+            "manifestOfferings": len(manifest_offs),
+            "uniquePersistedOfferings": len(unique_off_ids),
+            "apiVisibleServices": api_services_total,
+            "manifestProducts": len(manifest_prods),
+            "uniquePersistedProducts": len(unique_prod_ids),
+            "apiVisibleProducts": api_products_total,
+            "journeysRecorded": journeys_count,
+        },
+        "failedChecks": checks_failed,
+    }
 
 
 def main() -> int:

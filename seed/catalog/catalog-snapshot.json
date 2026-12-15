@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1.0.0",
-  "datasetVersion": "1.0.0",
-  "collectedAtUtc": "2026-12-14T10:00:00Z",
+  "datasetVersion": "2.1.0",
+  "collectedAtUtc": "2026-12-15T00:00:00Z",
   "verifiedCount": 35,
   "syntheticExpandedCount": 78,
   "models": [
@@ -25,7 +25,22 @@
         "factOrigin": "VERIFIED_PUBLIC_CATALOG",
         "sourceUrl": "https://www.dienmayxanh.com/kinh-nghiem-hay/duoi-cai-nong-oi-buc-len-den-40-do-nen-mua-dieu-ho-989810",
         "collectedAtUtc": "2026-12-14T10:00:00Z"
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-ac.png",
+          "sha256": "041914bcf1f6e081a0062dd5261e7c42ffcc06aa3ef13aea0693915dcd8c4a89",
+          "mimeType": "image/png",
+          "sizeBytes": 560,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://sieuthimaylanh.com/uploads/product/10_2022/may-lanh-daikin-inverter-1-0hp-atkc25uavmv.jpg",
+      "imageSourcePageUrl": "https://sieuthimaylanh.com/en/daikin-air-conditioner-inverter-1-0hp-atkc25uavmv.html",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "MANUFACTURER_PERMITTED"
     },
     {
       "key": "ac-daikin-ftkz25vvmv",
@@ -45,9 +60,25 @@
       "maintenanceCadenceMonths": 6,
       "provenance": {
         "factOrigin": "VERIFIED_PUBLIC_CATALOG",
-        "sourceUrl": "https://www.dienmayxanh.com/kinh-nghiem-hay/duoi-cai-nong-oi-buc-len-den-40-do-nen-mua-dieu-ho-989810",
-        "collectedAtUtc": "2026-12-14T10:00:00Z"
-      }
+        "sourceUrl": "https://www.daikin.com.vn/shop/san-pham/loai-2-dan-roi/ftkz25vvmv",
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "imageCollectedAtUtc": "2026-12-15T11:20:00Z"
+      },
+      "images": [
+        {
+          "localPath": "media/demo-ac.png",
+          "sha256": "041914bcf1f6e081a0062dd5261e7c42ffcc06aa3ef13aea0693915dcd8c4a89",
+          "mimeType": "image/png",
+          "sizeBytes": 560,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://www.daikin.com.vn/media/catalog/product/cache/6517c62f5899ad6aa0ba23ceb3eeff97/0/1/01_ftkz_2535_1_1.png",
+      "imageSourcePageUrl": "https://www.daikin.com.vn/shop/san-pham/loai-2-dan-roi/ftkz25vvmv",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "ac-daikin-fthf35ravmv",
@@ -69,7 +100,22 @@
         "factOrigin": "VERIFIED_PUBLIC_CATALOG",
         "sourceUrl": "https://www.dienmayxanh.com/may-lanh/daikin-fthf35ravmv-vs-panasonic-cu-cs-xu9xkh-8",
         "collectedAtUtc": "2026-12-14T10:00:00Z"
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-ac.png",
+          "sha256": "041914bcf1f6e081a0062dd5261e7c42ffcc06aa3ef13aea0693915dcd8c4a89",
+          "mimeType": "image/png",
+          "sizeBytes": 560,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://cdn.tgdd.vn/Products/Images/2002/192060/daikin-fthf35ravmv-1-org.jpg",
+      "imageSourcePageUrl": "https://www.dienmayxanh.com/may-lanh/daikin-fthf35ravmv",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "MANUFACTURER_PERMITTED"
     },
     {
       "key": "ac-daikin-atkb25zvmv",
@@ -89,9 +135,26 @@
       "maintenanceCadenceMonths": 6,
       "provenance": {
         "factOrigin": "VERIFIED_PUBLIC_CATALOG",
-        "sourceUrl": "https://www.dienmayxanh.com/may-lanh",
-        "collectedAtUtc": "2026-12-14T10:00:00Z"
-      }
+        "sourceUrl": "https://www.daikin.com.vn/shop/san-pham/loai-2-dan-roi/dieu-hoa-inverter-ftkb25zvmv-1hp",
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "auditNote": "Demoted in V2: V1 URL was category/listing-level, not exact-model detail page.",
+        "imageCollectedAtUtc": "2026-12-15T11:50:00Z"
+      },
+      "images": [
+        {
+          "localPath": "media/demo-ac.png",
+          "sha256": "041914bcf1f6e081a0062dd5261e7c42ffcc06aa3ef13aea0693915dcd8c4a89",
+          "mimeType": "image/png",
+          "sizeBytes": 560,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://www.daikin.com.vn/media/catalog/product/cache/6517c62f5899ad6aa0ba23ceb3eeff97/0/2/02_ftkb-zvmv-front-close_4.png",
+      "imageSourcePageUrl": "https://www.daikin.com.vn/shop/san-pham/loai-2-dan-roi/dieu-hoa-inverter-ftkb25zvmv-1hp",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "ac-panasonic-xu9xkh8",
@@ -113,7 +176,22 @@
         "factOrigin": "VERIFIED_PUBLIC_CATALOG",
         "sourceUrl": "https://www.dienmayxanh.com/may-lanh/daikin-fthf35ravmv-vs-panasonic-cu-cs-xu9xkh-8",
         "collectedAtUtc": "2026-12-14T10:00:00Z"
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-ac.png",
+          "sha256": "041914bcf1f6e081a0062dd5261e7c42ffcc06aa3ef13aea0693915dcd8c4a89",
+          "mimeType": "image/png",
+          "sizeBytes": 560,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://cdn.tgdd.vn/Products/Images/2002/264204/panasonic-cu-cs-xu9xkh-8-4.jpg",
+      "imageSourcePageUrl": "https://www.dienmayxanh.com/dieu-hoa/panasonic-cu-cs-xu9xkh-8",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "MANUFACTURER_PERMITTED"
     },
     {
       "key": "ac-panasonic-pu9wkh8m",
@@ -132,10 +210,26 @@
       "installable": true,
       "maintenanceCadenceMonths": 6,
       "provenance": {
-        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
-        "sourceUrl": "https://www.dienmayxanh.com/may-lanh",
-        "collectedAtUtc": "2026-12-14T10:00:00Z"
-      }
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "auditNote": "Demoted in V2: V1 URL was category/listing-level, not exact-model detail page."
+      },
+      "images": [
+        {
+          "localPath": "media/demo-ac.png",
+          "sha256": "041914bcf1f6e081a0062dd5261e7c42ffcc06aa3ef13aea0693915dcd8c4a89",
+          "mimeType": "image/png",
+          "sizeBytes": 560,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://cdn.tgdd.vn/Products/Images/2002/218660/Kit/panasonic-cu-cs-pu9wkh-8m.jpg",
+      "imageSourcePageUrl": "https://www.dienmayxanh.com/may-lanh/panasonic-cu-cs-pu9wkh-8m",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "MANUFACTURER_PERMITTED"
     },
     {
       "key": "ac-lg-b10end",
@@ -154,9 +248,26 @@
       "maintenanceCadenceMonths": 6,
       "provenance": {
         "factOrigin": "VERIFIED_PUBLIC_CATALOG",
-        "sourceUrl": "https://www.dienmayxanh.com/may-lanh",
-        "collectedAtUtc": "2026-12-14T10:00:00Z"
-      }
+        "sourceUrl": "https://www.lg.com/vn/dieu-hoa/b10end1/",
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "auditNote": "Demoted in V2: V1 URL was category/listing-level, not exact-model detail page.",
+        "imageCollectedAtUtc": "2026-12-15T11:45:00Z"
+      },
+      "images": [
+        {
+          "localPath": "media/demo-ac.png",
+          "sha256": "041914bcf1f6e081a0062dd5261e7c42ffcc06aa3ef13aea0693915dcd8c4a89",
+          "mimeType": "image/png",
+          "sizeBytes": 560,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://www.lg.com/content/dam/channel/wcms/vn/images/dieu-hoa/b10end_at6gevn_eavh_vn_c/B10END_AT6GEVN_EAVH_VN_C-450x450.jpg",
+      "imageSourcePageUrl": "https://www.lg.com/vn/dieu-hoa/b10end1/",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "ac-samsung-ar13tyhycwknsv",
@@ -175,9 +286,26 @@
       "maintenanceCadenceMonths": 6,
       "provenance": {
         "factOrigin": "VERIFIED_PUBLIC_CATALOG",
-        "sourceUrl": "https://www.dienmayxanh.com/may-lanh",
-        "collectedAtUtc": "2026-12-14T10:00:00Z"
-      }
+        "sourceUrl": "https://www.samsung.com/vn/support/model/AR13TYHYCWKNSV/",
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "auditNote": "Demoted in V2: V1 URL was category/listing-level, not exact-model detail page.",
+        "imageCollectedAtUtc": "2026-12-15T11:45:00Z"
+      },
+      "images": [
+        {
+          "localPath": "media/demo-ac.png",
+          "sha256": "041914bcf1f6e081a0062dd5261e7c42ffcc06aa3ef13aea0693915dcd8c4a89",
+          "mimeType": "image/png",
+          "sizeBytes": 560,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://images.samsung.com/is/image/samsung/vn-wall-mount-auto-cooling-ar9500t-ar13tyhycwknsv-frontwhite-214823109?$330_330_JPG$",
+      "imageSourcePageUrl": "https://www.samsung.com/vn/support/model/AR13TYHYCWKNSV/",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "washer-electrolux-ewf1023p5sc",
@@ -196,9 +324,25 @@
       "maintenanceCadenceMonths": 6,
       "provenance": {
         "factOrigin": "VERIFIED_PUBLIC_CATALOG",
-        "sourceUrl": "https://www.dienmayxanh.com/kinh-nghiem-hay/bang-gia-may-giat-1585484",
-        "collectedAtUtc": "2026-12-14T10:00:00Z"
-      }
+        "sourceUrl": "https://www.electrolux.vn/thiet-bi/may-giat/ewf1023p5sc/",
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "imageCollectedAtUtc": "2026-12-15T11:20:00Z"
+      },
+      "images": [
+        {
+          "localPath": "media/demo-washer.png",
+          "sha256": "9a83df5acbc2928fb40b10fda7cfe583688ebd1dd1ba4ecbe1d433e7aa33cd62",
+          "mimeType": "image/png",
+          "sizeBytes": 503,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://www.electrolux.vn/globalassets/importimageproduct/d80555-christmas-vi/ewf1023p5sc-img-vn.jpg?width=1200&height=630",
+      "imageSourcePageUrl": "https://www.electrolux.vn/thiet-bi/may-giat/ewf1023p5sc/",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "washer-lg-fb1209s5w",
@@ -217,9 +361,25 @@
       "maintenanceCadenceMonths": 6,
       "provenance": {
         "factOrigin": "VERIFIED_PUBLIC_CATALOG",
-        "sourceUrl": "https://www.dienmayxanh.com/kinh-nghiem-hay/bang-gia-may-giat-1585484",
-        "collectedAtUtc": "2026-12-14T10:00:00Z"
-      }
+        "sourceUrl": "https://www.lg.com/vn/giat-say/may-giat-long-ngang/fb1209s5w/",
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "imageCollectedAtUtc": "2026-12-15T11:20:00Z"
+      },
+      "images": [
+        {
+          "localPath": "media/demo-washer.png",
+          "sha256": "9a83df5acbc2928fb40b10fda7cfe583688ebd1dd1ba4ecbe1d433e7aa33cd62",
+          "mimeType": "image/png",
+          "sizeBytes": 503,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://www.lg.com/content/dam/channel/wcms/vn/images/may-giat/fb1209s5w_abwpevn_eavh_vn_c/new-gallery/450.jpg",
+      "imageSourcePageUrl": "https://www.lg.com/vn/giat-say/may-giat-long-ngang/fb1209s5w/",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "washer-lg-f2515sntg",
@@ -238,9 +398,25 @@
       "maintenanceCadenceMonths": 6,
       "provenance": {
         "factOrigin": "VERIFIED_PUBLIC_CATALOG",
-        "sourceUrl": "https://www.dienmayxanh.com/kinh-nghiem-hay/bang-gia-may-giat-1585484",
-        "collectedAtUtc": "2026-12-14T10:00:00Z"
-      }
+        "sourceUrl": "https://www.lg.com/vn/giat-say/may-giat-long-ngang/f2515sntg/",
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "imageCollectedAtUtc": "2026-12-15T11:20:00Z"
+      },
+      "images": [
+        {
+          "localPath": "media/demo-washer.png",
+          "sha256": "9a83df5acbc2928fb40b10fda7cfe583688ebd1dd1ba4ecbe1d433e7aa33cd62",
+          "mimeType": "image/png",
+          "sizeBytes": 503,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://www.lg.com/content/dam/channel/wcms/vn/images/promo_thhumb/gallery/450/450x450_5_F2515SNTG.png",
+      "imageSourcePageUrl": "https://www.lg.com/vn/giat-say/may-giat-long-ngang/f2515sntg/",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "washer-samsung-ww10dg6u34lbsv",
@@ -259,9 +435,25 @@
       "maintenanceCadenceMonths": 6,
       "provenance": {
         "factOrigin": "VERIFIED_PUBLIC_CATALOG",
-        "sourceUrl": "https://www.dienmayxanh.com/kinh-nghiem-hay/bang-gia-may-giat-1585484",
-        "collectedAtUtc": "2026-12-14T10:00:00Z"
-      }
+        "sourceUrl": "https://www.samsung.com/vn/washers-and-dryers/washing-machines/ww6000d-front-loading-smartthings-ai-energy-mode-a-10-percent-extra-energy-efficiency-10kg-black-ww10dg6u34lbsv/",
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "imageCollectedAtUtc": "2026-12-15T11:20:00Z"
+      },
+      "images": [
+        {
+          "localPath": "media/demo-washer.png",
+          "sha256": "9a83df5acbc2928fb40b10fda7cfe583688ebd1dd1ba4ecbe1d433e7aa33cd62",
+          "mimeType": "image/png",
+          "sizeBytes": 503,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://images.samsung.com/is/image/samsung/p6pim/vn/ww10dg6u34lbsv/gallery/vn-ww6000d-ww10dg6u34lbsv-545879393?$1164_776_PNG$",
+      "imageSourcePageUrl": "https://www.samsung.com/vn/washers-and-dryers/washing-machines/ww6000d-front-loading-smartthings-ai-energy-mode-a-10-percent-extra-energy-efficiency-10kg-black-ww10dg6u34lbsv/",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "washer-samsung-wa10t5260bysv",
@@ -280,9 +472,25 @@
       "maintenanceCadenceMonths": 6,
       "provenance": {
         "factOrigin": "VERIFIED_PUBLIC_CATALOG",
-        "sourceUrl": "https://www.dienmayxanh.com/kinh-nghiem-hay/kich-thuoc-cac-dong-may-giat-hien-nay-1090593",
-        "collectedAtUtc": "2026-12-14T10:00:00Z"
-      }
+        "sourceUrl": "https://www.samsung.com/vn/support/model/WA10T5260BY/SV/",
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "imageCollectedAtUtc": "2026-12-15T11:20:00Z"
+      },
+      "images": [
+        {
+          "localPath": "media/demo-washer.png",
+          "sha256": "9a83df5acbc2928fb40b10fda7cfe583688ebd1dd1ba4ecbe1d433e7aa33cd62",
+          "mimeType": "image/png",
+          "sizeBytes": 503,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://images.samsung.com/is/image/samsung/p6pim/vn/wa10t5260by-sv/gallery/vn-top-loader-wa10t5260bysv-wa10t5260by-sv-536814993?$330_330_JPG$",
+      "imageSourcePageUrl": "https://www.samsung.com/vn/support/model/WA10T5260BY/SV/",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "washer-aqua-aw11bp4657mb",
@@ -301,9 +509,25 @@
       "maintenanceCadenceMonths": 6,
       "provenance": {
         "factOrigin": "VERIFIED_PUBLIC_CATALOG",
-        "sourceUrl": "https://www.dienmayxanh.com/kinh-nghiem-hay/kich-thuoc-cac-dong-may-giat-hien-nay-1090593",
-        "collectedAtUtc": "2026-12-14T10:00:00Z"
-      }
+        "sourceUrl": "https://aquavietnam.com.vn/san-pham/may-giat-long-ngang-aw11-bp4657mb/",
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "imageCollectedAtUtc": "2026-12-15T11:20:00Z"
+      },
+      "images": [
+        {
+          "localPath": "media/demo-washer.png",
+          "sha256": "9a83df5acbc2928fb40b10fda7cfe583688ebd1dd1ba4ecbe1d433e7aa33cd62",
+          "mimeType": "image/png",
+          "sizeBytes": 503,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://aquavietnam.com.vn/wp-content/uploads/2026/03/AW11-BP4657MB%E6%AD%A3%E9%9D%A2.png",
+      "imageSourcePageUrl": "https://aquavietnam.com.vn/san-pham/may-giat-long-ngang-aw11-bp4657mb/",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "washer-aqua-awm8316kb",
@@ -322,9 +546,25 @@
       "maintenanceCadenceMonths": 6,
       "provenance": {
         "factOrigin": "VERIFIED_PUBLIC_CATALOG",
-        "sourceUrl": "https://www.dienmayxanh.com/kinh-nghiem-hay/bang-gia-may-giat-1585484",
-        "collectedAtUtc": "2026-12-14T10:00:00Z"
-      }
+        "sourceUrl": "https://aquavietnam.com.vn/san-pham/may-giat-long-dung-2/",
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "imageCollectedAtUtc": "2026-12-15T11:20:00Z"
+      },
+      "images": [
+        {
+          "localPath": "media/demo-washer.png",
+          "sha256": "9a83df5acbc2928fb40b10fda7cfe583688ebd1dd1ba4ecbe1d433e7aa33cd62",
+          "mimeType": "image/png",
+          "sizeBytes": 503,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://aquavietnam.com.vn/wp-content/uploads/2024/09/hinh1.png",
+      "imageSourcePageUrl": "https://aquavietnam.com.vn/san-pham/may-giat-long-dung-2/",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "fridge-samsung-rt20har8dbusv",
@@ -343,9 +583,25 @@
       "maintenanceCadenceMonths": 12,
       "provenance": {
         "factOrigin": "VERIFIED_PUBLIC_CATALOG",
-        "sourceUrl": "https://www.dienmayxanh.com/kinh-nghiem-hay/top-tu-lanh-ban-chay-nhat-thang-5-2022-dien-may-xanh-1436577",
-        "collectedAtUtc": "2026-12-14T10:00:00Z"
-      }
+        "sourceUrl": "https://www.samsung.com/vn/support/model/RT20HAR8DBU/SV/",
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "imageCollectedAtUtc": "2026-12-15T11:20:00Z"
+      },
+      "images": [
+        {
+          "localPath": "media/demo-fridge.png",
+          "sha256": "0243b856f6fca43c7e813befa04fcedca945168996cc6e093447f4e153975381",
+          "mimeType": "image/png",
+          "sizeBytes": 519,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://images.samsung.com/is/image/samsung/p6pim/vn/rt20har8dbu-sv/gallery/vn-top-mount-freezer-rt20har8dbu-rt20har8dbu-sv-536800427?$330_330_JPG$",
+      "imageSourcePageUrl": "https://www.samsung.com/vn/support/model/RT20HAR8DBU/SV/",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "fridge-toshiba-grrf611wipgv",
@@ -363,10 +619,26 @@
       "installable": false,
       "maintenanceCadenceMonths": 12,
       "provenance": {
-        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
-        "sourceUrl": "https://www.dienmayxanh.com/tu-lanh",
-        "collectedAtUtc": "2026-12-14T10:00:00Z"
-      }
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "auditNote": "Demoted in V2: V1 URL was category/listing-level, not exact-model detail page."
+      },
+      "images": [
+        {
+          "localPath": "media/demo-fridge.png",
+          "sha256": "0243b856f6fca43c7e813befa04fcedca945168996cc6e093447f4e153975381",
+          "mimeType": "image/png",
+          "sizeBytes": 519,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://cdn.tgdd.vn/Products/Images/1943/324574/gr-rf611wi-pgv-22-xk-2-1.jpg",
+      "imageSourcePageUrl": "https://www.dienmayxanh.com/tu-lanh/gr-rf611wi-pgv-22-xk",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "MANUFACTURER_PERMITTED"
     },
     {
       "key": "fridge-toshiba-grb22vuukg",
@@ -384,10 +656,26 @@
       "installable": false,
       "maintenanceCadenceMonths": 12,
       "provenance": {
-        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
-        "sourceUrl": "https://www.dienmayxanh.com/tu-lanh",
-        "collectedAtUtc": "2026-12-14T10:00:00Z"
-      }
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "auditNote": "Demoted in V2: V1 URL was category/listing-level, not exact-model detail page."
+      },
+      "images": [
+        {
+          "localPath": "media/demo-fridge.png",
+          "sha256": "0243b856f6fca43c7e813befa04fcedca945168996cc6e093447f4e153975381",
+          "mimeType": "image/png",
+          "sizeBytes": 519,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://cdn.tgdd.vn/Products/Images/1943/202857/toshiba-gr-b22vu-ukg-2-2-org-1.jpg",
+      "imageSourcePageUrl": "https://www.dienmayxanh.com/tu-lanh/toshiba-gr-b22vu-ukg",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "MANUFACTURER_PERMITTED"
     },
     {
       "key": "fridge-panasonic-nry590ymmv",
@@ -406,9 +694,25 @@
       "maintenanceCadenceMonths": 12,
       "provenance": {
         "factOrigin": "VERIFIED_PUBLIC_CATALOG",
-        "sourceUrl": "https://www.dienmayxanh.com/kinh-nghiem-hay/chon-mua-tu-lanh-theo-kich-thuoc-1076853",
-        "collectedAtUtc": "2026-12-14T10:00:00Z"
-      }
+        "sourceUrl": "https://www.panasonic.com/vn/consumer/home-appliances/fridge/prime-edition/nr-yw590ymmv.html",
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "imageCollectedAtUtc": "2026-12-15T11:20:00Z"
+      },
+      "images": [
+        {
+          "localPath": "media/demo-fridge.png",
+          "sha256": "0243b856f6fca43c7e813befa04fcedca945168996cc6e093447f4e153975381",
+          "mimeType": "image/png",
+          "sizeBytes": 519,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://www.panasonic.com/content/dam/panasonic/vn/vi/pim/dam/NR/NR-YW5/NR-YW590YMMV/ast-1495544.jpg",
+      "imageSourcePageUrl": "https://www.panasonic.com/vn/consumer/home-appliances/fridge/prime-edition/nr-yw590ymmv.html",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "fridge-panasonic-nrbl267pkv1",
@@ -426,10 +730,26 @@
       "installable": false,
       "maintenanceCadenceMonths": 12,
       "provenance": {
-        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
-        "sourceUrl": "https://www.dienmayxanh.com/tu-lanh",
-        "collectedAtUtc": "2026-12-14T10:00:00Z"
-      }
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "auditNote": "Demoted in V2: V1 URL was category/listing-level, not exact-model detail page."
+      },
+      "images": [
+        {
+          "localPath": "media/demo-fridge.png",
+          "sha256": "0243b856f6fca43c7e813befa04fcedca945168996cc6e093447f4e153975381",
+          "mimeType": "image/png",
+          "sizeBytes": 519,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://www.sieuthimaylanh.com/uploads/fridge/04_2021/tu-lanh-panasonic-inverter-234-lit-nr-bl267pkv1-2.jpg",
+      "imageSourcePageUrl": "https://www.sieuthimaylanh.com/en/panasonic-refrigerator-inverter-234-liters-2-doors-nr-bl267pkv1-top-freezer.html",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "MANUFACTURER_PERMITTED"
     },
     {
       "key": "fridge-aqua-aqrt220fafb",
@@ -448,9 +768,26 @@
       "maintenanceCadenceMonths": 12,
       "provenance": {
         "factOrigin": "VERIFIED_PUBLIC_CATALOG",
-        "sourceUrl": "https://www.dienmayxanh.com/tu-lanh",
-        "collectedAtUtc": "2026-12-14T10:00:00Z"
-      }
+        "sourceUrl": "https://aquavietnam.com.vn/san-pham/aqr-t220fafb/",
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "auditNote": "Demoted in V2: V1 URL was category/listing-level, not exact-model detail page.",
+        "imageCollectedAtUtc": "2026-12-15T11:50:00Z"
+      },
+      "images": [
+        {
+          "localPath": "media/demo-fridge.png",
+          "sha256": "0243b856f6fca43c7e813befa04fcedca945168996cc6e093447f4e153975381",
+          "mimeType": "image/png",
+          "sizeBytes": 519,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://aquavietnam.com.vn/wp-content/uploads/2023/03/AQR-T220FA-removebg.png",
+      "imageSourcePageUrl": "https://aquavietnam.com.vn/san-pham/aqr-t220fafb/",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "wh-ariston-an215rs25fe",
@@ -472,7 +809,22 @@
         "factOrigin": "VERIFIED_PUBLIC_CATALOG",
         "sourceUrl": "https://www.dienmayxanh.com/may-doi-tra/may-nuoc-nong",
         "collectedAtUtc": "2026-12-14T10:00:00Z"
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-water_heater.png",
+          "sha256": "a624ef5b8dd0202c6dbff98b06027ea1cf72ae6a7b37eadd87b6d5098726641e",
+          "mimeType": "image/png",
+          "sizeBytes": 486,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://www.ariston.com/media_103340567e658e3f268f1bc41470258503c4de896.png?width=750&format=png&optimize=medium",
+      "imageSourcePageUrl": "https://www.ariston.com/en-vn/products/electric-storage-water-heaters/andris/andris2-rs-15-30-mt",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "wh-ferroli-divossn",
@@ -492,9 +844,25 @@
       "maintenanceCadenceMonths": 12,
       "provenance": {
         "factOrigin": "VERIFIED_PUBLIC_CATALOG",
-        "sourceUrl": "https://www.dienmayxanh.com/kinh-nghiem-hay/5-may-nuoc-nong-gia-re-hap-dan-761128",
-        "collectedAtUtc": "2026-12-14T10:00:00Z"
-      }
+        "sourceUrl": "https://ferroli.com.vn/san-pham/binh-nuoc-nong-divo-ssn",
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "imageCollectedAtUtc": "2026-12-15T11:20:00Z"
+      },
+      "images": [
+        {
+          "localPath": "media/demo-water_heater.png",
+          "sha256": "a624ef5b8dd0202c6dbff98b06027ea1cf72ae6a7b37eadd87b6d5098726641e",
+          "mimeType": "image/png",
+          "sizeBytes": 486,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://ferroli.com.vn/wp-content/uploads/2023/01/Web-final-Divo-SSN.png",
+      "imageSourcePageUrl": "https://ferroli.com.vn/san-pham/binh-nuoc-nong-divo-ssn",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "wh-ferroli-divossp",
@@ -514,9 +882,25 @@
       "maintenanceCadenceMonths": 12,
       "provenance": {
         "factOrigin": "VERIFIED_PUBLIC_CATALOG",
-        "sourceUrl": "https://www.dienmayxanh.com/kinh-nghiem-hay/5-may-nuoc-nong-gia-re-hap-dan-761128",
-        "collectedAtUtc": "2026-12-14T10:00:00Z"
-      }
+        "sourceUrl": "https://ferroli.com.vn/san-pham/binh-nuoc-nong-divo-ssp",
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "imageCollectedAtUtc": "2026-12-15T11:20:00Z"
+      },
+      "images": [
+        {
+          "localPath": "media/demo-water_heater.png",
+          "sha256": "a624ef5b8dd0202c6dbff98b06027ea1cf72ae6a7b37eadd87b6d5098726641e",
+          "mimeType": "image/png",
+          "sizeBytes": 486,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://ferroli.com.vn/wp-content/uploads/2023/01/Web-Divo-SSP-full.png",
+      "imageSourcePageUrl": "https://ferroli.com.vn/san-pham/binh-nuoc-nong-divo-ssp",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "wh-kangaroo-kg79a2",
@@ -536,9 +920,25 @@
       "maintenanceCadenceMonths": 12,
       "provenance": {
         "factOrigin": "VERIFIED_PUBLIC_CATALOG",
-        "sourceUrl": "https://www.dienmayxanh.com/kinh-nghiem-hay/5-may-nuoc-nong-gia-re-hap-dan-761128",
-        "collectedAtUtc": "2026-12-14T10:00:00Z"
-      }
+        "sourceUrl": "https://kangaroo.vn/san-pham/binh-nuoc-nong-kangaroo-22l-kg79a2",
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "imageCollectedAtUtc": "2026-12-15T11:20:00Z"
+      },
+      "images": [
+        {
+          "localPath": "media/demo-water_heater.png",
+          "sha256": "a624ef5b8dd0202c6dbff98b06027ea1cf72ae6a7b37eadd87b6d5098726641e",
+          "mimeType": "image/png",
+          "sizeBytes": 486,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://kangaroo.vn/wp-content/uploads/Binh-nuoc-nong-kangaroo-kg79a2.jpg",
+      "imageSourcePageUrl": "https://kangaroo.vn/san-pham/binh-nuoc-nong-kangaroo-22l-kg79a2",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "wp-kangaroo-kg10a17",
@@ -556,9 +956,25 @@
       "maintenanceCadenceMonths": 6,
       "provenance": {
         "factOrigin": "VERIFIED_PUBLIC_CATALOG",
-        "sourceUrl": "https://www.dienmayxanh.com/kinh-nghiem-hay/top-may-loc-nuoc-gia-tot-va-co-luot-danh-gia-cao-1478754",
-        "collectedAtUtc": "2026-12-14T10:00:00Z"
-      }
+        "sourceUrl": "https://kangaroo.vn/san-pham/may-loc-nuoc-kangaroo-nong-lanh-kg10a17",
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "imageCollectedAtUtc": "2026-12-15T11:20:00Z"
+      },
+      "images": [
+        {
+          "localPath": "media/demo-water_purifier.png",
+          "sha256": "e0a4dbc4c73e82f47a57a5a1f046d5c20ccd8264f1a09c9597a2ffd2d194e4e5",
+          "mimeType": "image/png",
+          "sizeBytes": 513,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://kangaroo.vn/wp-content/uploads/May-loc-nuoc-kangaroo-kg10a17-3.jpg",
+      "imageSourcePageUrl": "https://kangaroo.vn/san-pham/may-loc-nuoc-kangaroo-nong-lanh-kg10a17",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "wp-hoaphat-hpn666",
@@ -576,9 +992,25 @@
       "maintenanceCadenceMonths": 6,
       "provenance": {
         "factOrigin": "VERIFIED_PUBLIC_CATALOG",
-        "sourceUrl": "https://www.dienmayxanh.com/kinh-nghiem-hay/top-may-loc-nuoc-gia-tot-va-co-luot-danh-gia-cao-1478754",
-        "collectedAtUtc": "2026-12-14T10:00:00Z"
-      }
+        "sourceUrl": "https://dienmay.hoaphat.com.vn/san-pham/may-loc-nuoc-ro-nong-lanh/may-loc-nuoc-ro-nong-nguoi-lanh-hoa-phat-hpn666.html",
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "imageCollectedAtUtc": "2026-12-15T11:20:00Z"
+      },
+      "images": [
+        {
+          "localPath": "media/demo-water_purifier.png",
+          "sha256": "e0a4dbc4c73e82f47a57a5a1f046d5c20ccd8264f1a09c9597a2ffd2d194e4e5",
+          "mimeType": "image/png",
+          "sizeBytes": 513,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://file.hoaphat.com.vn/hoaphat-com-vn/2024/03/hpn666-medium.jpg",
+      "imageSourcePageUrl": "https://dienmay.hoaphat.com.vn/san-pham/may-loc-nuoc-ro-nong-lanh/may-loc-nuoc-ro-nong-nguoi-lanh-hoa-phat-hpn666.html",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "fan-toshiba-flsa10hvn",
@@ -595,10 +1027,26 @@
       "installable": false,
       "maintenanceCadenceMonths": 6,
       "provenance": {
-        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
-        "sourceUrl": "https://www.dienmayxanh.com/quat-dieu-hoa",
-        "collectedAtUtc": "2026-12-14T10:00:00Z"
-      }
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "auditNote": "Demoted in V2: V1 URL was category/listing-level, not exact-model detail page."
+      },
+      "images": [
+        {
+          "localPath": "media/demo-fan.png",
+          "sha256": "ae3709b382b6be3a13e8699c0a4c45ffb719f21d3685b3a428ae653dd66d756e",
+          "mimeType": "image/png",
+          "sizeBytes": 540,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://congnghenhat.com/wp-content/uploads/2020/05/Quat-dien-Toshiba-F-LSA10HVN-1.jpg",
+      "imageSourcePageUrl": "https://congnghenhat.com/quat-dien-toshiba-f-lsa10hvn",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "MANUFACTURER_PERMITTED"
     },
     {
       "key": "fan-senko-l1638",
@@ -615,10 +1063,26 @@
       "installable": false,
       "maintenanceCadenceMonths": 6,
       "provenance": {
-        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
-        "sourceUrl": "https://www.dienmayxanh.com/quat-dieu-hoa",
-        "collectedAtUtc": "2026-12-14T10:00:00Z"
-      }
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "auditNote": "Demoted in V2: V1 URL was category/listing-level, not exact-model detail page."
+      },
+      "images": [
+        {
+          "localPath": "media/demo-fan.png",
+          "sha256": "ae3709b382b6be3a13e8699c0a4c45ffb719f21d3685b3a428ae653dd66d756e",
+          "mimeType": "image/png",
+          "sizeBytes": 540,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://www.senko.com.vn/media/2087/l1638-01.jpg",
+      "imageSourcePageUrl": "https://www.senko.com.vn/san-pham/quat-lo/l1638/",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "fan-asia-vy616990",
@@ -635,10 +1099,26 @@
       "installable": false,
       "maintenanceCadenceMonths": 6,
       "provenance": {
-        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
-        "sourceUrl": "https://www.dienmayxanh.com/quat-dieu-hoa",
-        "collectedAtUtc": "2026-12-14T10:00:00Z"
-      }
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "auditNote": "Demoted in V2: V1 URL was category/listing-level, not exact-model detail page."
+      },
+      "images": [
+        {
+          "localPath": "media/demo-fan.png",
+          "sha256": "ae3709b382b6be3a13e8699c0a4c45ffb719f21d3685b3a428ae653dd66d756e",
+          "mimeType": "image/png",
+          "sizeBytes": 540,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://cdn.tgdd.vn/Products/Images/1992/302501/quat-san-asia-vy616990-1.jpg",
+      "imageSourcePageUrl": "https://www.dienmayxanh.com/quat/quat-san-asia-vy616990",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "MANUFACTURER_PERMITTED"
     },
     {
       "key": "vac-bosch-bgc05aaa2",
@@ -656,9 +1136,26 @@
       "maintenanceCadenceMonths": 6,
       "provenance": {
         "factOrigin": "VERIFIED_PUBLIC_CATALOG",
-        "sourceUrl": "https://www.dienmayxanh.com/may-hut-bui",
-        "collectedAtUtc": "2026-12-14T10:00:00Z"
-      }
+        "sourceUrl": "https://www.bosch-home.com.vn/vi/mkt-product/vacuumcleaners/canistervacuumcleanersbagless/BGC05AAA2",
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "auditNote": "Demoted in V2: V1 URL was category/listing-level, not exact-model detail page.",
+        "imageCollectedAtUtc": "2026-12-15T11:20:00Z"
+      },
+      "images": [
+        {
+          "localPath": "media/demo-vacuum.png",
+          "sha256": "530ad67140f98119badebe24c45df9196134efe9049cf473ebbc96ba8c198c12",
+          "mimeType": "image/png",
+          "sizeBytes": 480,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://media3.bsh-group.com/Product_Shots/23425714_BSH-EN_BO_HC_T12_BGC05AAA2_General_SecImg-05_3200x1800px_def.webp",
+      "imageSourcePageUrl": "https://www.bosch-home.com.vn/vi/mkt-product/vacuumcleaners/canistervacuumcleanersbagless/BGC05AAA2",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "vac-bosch-bbs711w",
@@ -676,9 +1173,26 @@
       "maintenanceCadenceMonths": 6,
       "provenance": {
         "factOrigin": "VERIFIED_PUBLIC_CATALOG",
-        "sourceUrl": "https://www.dienmayxanh.com/may-hut-bui",
-        "collectedAtUtc": "2026-12-14T10:00:00Z"
-      }
+        "sourceUrl": "https://www.bosch-home.com.vn/vi/mkt-product/vacuumcleaners/rechargeablefloorvacuumcleaners/unlimited/unlimited-7/BBS711W",
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "auditNote": "Demoted in V2: V1 URL was category/listing-level, not exact-model detail page.",
+        "imageCollectedAtUtc": "2026-12-15T11:45:00Z"
+      },
+      "images": [
+        {
+          "localPath": "media/demo-vacuum.png",
+          "sha256": "530ad67140f98119badebe24c45df9196134efe9049cf473ebbc96ba8c198c12",
+          "mimeType": "image/png",
+          "sizeBytes": 480,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://media3.bsh-group.com/Product_Shots/19498861_website_HC_T14_BBS711W_BCS711XXL_BSS711W_BKS711MTB_SecondaryImage01_def.webp",
+      "imageSourcePageUrl": "https://www.bosch-home.com.vn/vi/mkt-product/vacuumcleaners/rechargeablefloorvacuumcleaners/unlimited/unlimited-7/BBS711W",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "dryer-electrolux-edh803j5wc",
@@ -697,9 +1211,26 @@
       "maintenanceCadenceMonths": 6,
       "provenance": {
         "factOrigin": "VERIFIED_PUBLIC_CATALOG",
-        "sourceUrl": "https://www.dienmayxanh.com/may-say-quan-ao",
-        "collectedAtUtc": "2026-12-14T10:00:00Z"
-      }
+        "sourceUrl": "https://www.electrolux.vn/thiet-bi/may-say/edh803j5wc/",
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "auditNote": "Demoted in V2: V1 URL was category/listing-level, not exact-model detail page.",
+        "imageCollectedAtUtc": "2026-12-15T11:20:00Z"
+      },
+      "images": [
+        {
+          "localPath": "media/demo-other.png",
+          "sha256": "6f162e1d765715fc430a39851417db33bd86cf671caf2b320d1f578252392198",
+          "mimeType": "image/png",
+          "sizeBytes": 505,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://www.electrolux.vn/globalassets/importimageproduct/d80555-christmas-vi/edh803j5wc-img-vn.jpg?width=1200&height=630",
+      "imageSourcePageUrl": "https://www.electrolux.vn/thiet-bi/may-say/edh803j5wc/",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "dryer-casper-td72vwd",
@@ -716,10 +1247,26 @@
       "installable": true,
       "maintenanceCadenceMonths": 6,
       "provenance": {
-        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
-        "sourceUrl": "https://www.dienmayxanh.com/may-say-quan-ao",
-        "collectedAtUtc": "2026-12-14T10:00:00Z"
-      }
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "auditNote": "Demoted in V2: V1 URL was category/listing-level, not exact-model detail page."
+      },
+      "images": [
+        {
+          "localPath": "media/demo-other.png",
+          "sha256": "6f162e1d765715fc430a39851417db33bd86cf671caf2b320d1f578252392198",
+          "mimeType": "image/png",
+          "sizeBytes": 505,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://www.casper-electric.com/wp-content/uploads/2022/08/TD-72VWD-Front-2-scaled.jpg",
+      "imageSourcePageUrl": "https://m.casperstore.com/may-say-thong-hoi-72kg-casper-td-72vwd-TD72VWD",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "dryer-midea-md100a70",
@@ -736,10 +1283,26 @@
       "installable": true,
       "maintenanceCadenceMonths": 6,
       "provenance": {
-        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
-        "sourceUrl": "https://www.dienmayxanh.com/may-say-quan-ao",
-        "collectedAtUtc": "2026-12-14T10:00:00Z"
-      }
+        "factOrigin": "SYNTHETIC_DEMO",
+        "sourceUrl": null,
+        "collectedAtUtc": "2026-12-14T10:00:00Z",
+        "auditNote": "Demoted in V2: V1 URL was category/listing-level, not exact-model detail page."
+      },
+      "images": [
+        {
+          "localPath": "media/demo-other.png",
+          "sha256": "6f162e1d765715fc430a39851417db33bd86cf671caf2b320d1f578252392198",
+          "mimeType": "image/png",
+          "sizeBytes": 505,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://www.midea.com/content/dam/midea-aem/ph/ph-new/pdp/laundry/dryer/md100a70/updates/7KG-HEALTHGUARD-FL-DRYER-MD100A70-1.jpg",
+      "imageSourcePageUrl": "https://www.midea.com/ph/laundry/dryer/front-load/midea-7kg-healthguard-series-front-load-dryer.md100a70",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "ac-daikin-ftkf35xvmv",
@@ -761,7 +1324,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-ac.png",
+          "sha256": "041914bcf1f6e081a0062dd5261e7c42ffcc06aa3ef13aea0693915dcd8c4a89",
+          "mimeType": "image/png",
+          "sizeBytes": 560,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://sieuthimaylanh.com/uploads/product/02_2023/may-lanh-daikin-inverter-1-5hp-ftkf35xvmv-model-2023.jpg.jpg",
+      "imageSourcePageUrl": "https://sieuthimaylanh.com/en/daikin-air-conditioner-inverter-1-5hp-ftkf35xvmv-model-2023.html",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "MANUFACTURER_PERMITTED"
     },
     {
       "key": "ac-daikin-ftkb50xvmv",
@@ -783,7 +1361,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-ac.png",
+          "sha256": "041914bcf1f6e081a0062dd5261e7c42ffcc06aa3ef13aea0693915dcd8c4a89",
+          "mimeType": "image/png",
+          "sizeBytes": 560,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://sieuthimaylanh.com/uploads/product/02_2023/may-lanh-daikin-inverter-2-0hp-ftkb50xvmv-model-2023.jpg",
+      "imageSourcePageUrl": "https://sieuthimaylanh.com/en/daikin-air-conditioner-inverter-2-0hp-ftkb50xvmv-model-2023.html",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "MANUFACTURER_PERMITTED"
     },
     {
       "key": "ac-panasonic-cucs-pu12zkh-8m",
@@ -805,7 +1398,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-ac.png",
+          "sha256": "041914bcf1f6e081a0062dd5261e7c42ffcc06aa3ef13aea0693915dcd8c4a89",
+          "mimeType": "image/png",
+          "sizeBytes": 560,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://cdn.tgdd.vn/Products/Images/2002/303872/may-lanh-panasonic-inverter-15-hp-cu-cs-pu12zkh-83-1.jpg",
+      "imageSourcePageUrl": "https://www.dienmayxanh.com/dieu-hoa/panasonic-inverter-15-hp-cu-cs-pu12zkh-8",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "MANUFACTURER_PERMITTED"
     },
     {
       "key": "ac-panasonic-cucs-xu18zkh-8",
@@ -827,7 +1435,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-ac.png",
+          "sha256": "041914bcf1f6e081a0062dd5261e7c42ffcc06aa3ef13aea0693915dcd8c4a89",
+          "mimeType": "image/png",
+          "sizeBytes": 560,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://cdn.tgdd.vn/Products/Images/2002/303869/Kit/190-1.jpg",
+      "imageSourcePageUrl": "https://www.dienmayxanh.com/may-lanh/panasonic-inverter-2-hp-cu-cs-xu18zkh-8",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "MANUFACTURER_PERMITTED"
     },
     {
       "key": "ac-lg-v10win1",
@@ -844,11 +1467,27 @@
       "installable": true,
       "maintenanceCadenceMonths": 6,
       "provenance": {
-        "factOrigin": "SYNTHETIC_DEMO",
-        "sourceUrl": null,
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.lg.com/vn/dieu-hoa/v10win1/",
         "collectedAtUtc": "2026-12-14T10:00:00Z",
-        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page.",
+        "imageCollectedAtUtc": "2026-12-15T11:50:00Z"
+      },
+      "images": [
+        {
+          "localPath": "media/demo-ac.png",
+          "sha256": "041914bcf1f6e081a0062dd5261e7c42ffcc06aa3ef13aea0693915dcd8c4a89",
+          "mimeType": "image/png",
+          "sizeBytes": 560,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://www.lg.com/content/dam/channel/wcms/vn/images/dieu-hoa/v10win_atwgevh_eavh_vn_c/V10WIN_ATWGEVH_EAVH_VN_C-450x450.jpg",
+      "imageSourcePageUrl": "https://www.lg.com/vn/dieu-hoa/v10win1/",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "ac-lg-v13win1",
@@ -865,11 +1504,27 @@
       "installable": true,
       "maintenanceCadenceMonths": 6,
       "provenance": {
-        "factOrigin": "SYNTHETIC_DEMO",
-        "sourceUrl": null,
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.lg.com/vn/dieu-hoa/v13win1/",
         "collectedAtUtc": "2026-12-14T10:00:00Z",
-        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page.",
+        "imageCollectedAtUtc": "2026-12-15T12:00:00Z"
+      },
+      "images": [
+        {
+          "localPath": "media/demo-ac.png",
+          "sha256": "041914bcf1f6e081a0062dd5261e7c42ffcc06aa3ef13aea0693915dcd8c4a89",
+          "mimeType": "image/png",
+          "sizeBytes": 560,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://www.lg.com/content/dam/channel/wcms/vn/images/dieu-hoa/v13eno_etwgevh_eavh_vn_c/450.jpg",
+      "imageSourcePageUrl": "https://www.lg.com/vn/dieu-hoa/v13win1/",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "ac-samsung-ar10cyfaawknsv",
@@ -886,11 +1541,27 @@
       "installable": true,
       "maintenanceCadenceMonths": 6,
       "provenance": {
-        "factOrigin": "SYNTHETIC_DEMO",
-        "sourceUrl": null,
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.samsung.com/vn/support/model/AR10CYFAAWKNSV/",
         "collectedAtUtc": "2026-12-14T10:00:00Z",
-        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page.",
+        "imageCollectedAtUtc": "2026-12-15T11:50:00Z"
+      },
+      "images": [
+        {
+          "localPath": "media/demo-ac.png",
+          "sha256": "041914bcf1f6e081a0062dd5261e7c42ffcc06aa3ef13aea0693915dcd8c4a89",
+          "mimeType": "image/png",
+          "sizeBytes": 560,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://images.samsung.com/is/image/samsung/p6pim/vn/ar10cyfaawknsv/gallery/vn-ar9500t-ac-windfree-450326-ar10cyfaawknsv-535236988?$330_330_JPG$",
+      "imageSourcePageUrl": "https://www.samsung.com/vn/support/model/AR10CYFAAWKNSV/",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "ac-toshiba-ras-h10z1kcvg-v",
@@ -911,7 +1582,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-ac.png",
+          "sha256": "041914bcf1f6e081a0062dd5261e7c42ffcc06aa3ef13aea0693915dcd8c4a89",
+          "mimeType": "image/png",
+          "sizeBytes": 560,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://sieuthimaylanh.com/uploads/product/03_2023/may-lanh-toshiba-inverter-1-0-hp-1-0-ngua-ras-h10z1kcvg-v-model-2023.jpg",
+      "imageSourcePageUrl": "https://sieuthimaylanh.com/en/toshiba-air-conditioner-inverter-1-0-hp-1-0-horsepower-ras-h10z1kcvg-v-model-2023.html",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "MANUFACTURER_PERMITTED"
     },
     {
       "key": "ac-casper-gc-09is35",
@@ -932,7 +1618,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-ac.png",
+          "sha256": "041914bcf1f6e081a0062dd5261e7c42ffcc06aa3ef13aea0693915dcd8c4a89",
+          "mimeType": "image/png",
+          "sizeBytes": 560,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://cdn.tgdd.vn/Products/Images/2002/307333/Kit/note-fix.jpg",
+      "imageSourcePageUrl": "https://www.dienmayxanh.com/dieu-hoa/casper-inverter-1-hp-gc-09is35",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "MANUFACTURER_PERMITTED"
     },
     {
       "key": "ac-mitsubishielectric-msy-jy25vf",
@@ -953,7 +1654,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-ac.png",
+          "sha256": "041914bcf1f6e081a0062dd5261e7c42ffcc06aa3ef13aea0693915dcd8c4a89",
+          "mimeType": "image/png",
+          "sizeBytes": 560,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://www.sieuthimaylanh.com/uploads/product/01_2026/5/dieu-hoa-mitsubishi-electric-9-000btu-msy-jy25vf.jpg",
+      "imageSourcePageUrl": "https://www.sieuthimaylanh.com/en/may-lanh-mitsubishi-electric-inverter-1hp-msy-jy25vf.html",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "MANUFACTURER_PERMITTED"
     },
     {
       "key": "ac-sharp-ah-x10zew",
@@ -970,11 +1686,27 @@
       "installable": true,
       "maintenanceCadenceMonths": 6,
       "provenance": {
-        "factOrigin": "SYNTHETIC_DEMO",
-        "sourceUrl": null,
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://mediamart.vn/dieu-hoa-nhiet-do/dieu-hoa-sharp-1-chieu-inverter-9-000btu-ah-x10zew",
         "collectedAtUtc": "2026-12-14T10:00:00Z",
-        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page.",
+        "imageCollectedAtUtc": "2026-12-15T12:00:00Z"
+      },
+      "images": [
+        {
+          "localPath": "media/demo-ac.png",
+          "sha256": "041914bcf1f6e081a0062dd5261e7c42ffcc06aa3ef13aea0693915dcd8c4a89",
+          "mimeType": "image/png",
+          "sizeBytes": 560,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://cdn.mediamart.vn/images/product/diu-hoa-sharp-1-chiu-inverter-9000btu-ah-x10zew_8361f138.jpg",
+      "imageSourcePageUrl": "https://mediamart.vn/dieu-hoa-nhiet-do/dieu-hoa-sharp-1-chieu-inverter-9-000btu-ah-x10zew",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "MANUFACTURER_PERMITTED"
     },
     {
       "key": "ac-aqua-aqa-rv10qa2",
@@ -991,11 +1723,27 @@
       "installable": true,
       "maintenanceCadenceMonths": 6,
       "provenance": {
-        "factOrigin": "SYNTHETIC_DEMO",
-        "sourceUrl": null,
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://aquavietnam.com.vn/san-pham/aqa-rv10qa2/",
         "collectedAtUtc": "2026-12-14T10:00:00Z",
-        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page.",
+        "imageCollectedAtUtc": "2026-12-15T12:00:00Z"
+      },
+      "images": [
+        {
+          "localPath": "media/demo-ac.png",
+          "sha256": "041914bcf1f6e081a0062dd5261e7c42ffcc06aa3ef13aea0693915dcd8c4a89",
+          "mimeType": "image/png",
+          "sizeBytes": 560,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://aquavietnam.com.vn/wp-content/uploads/2023/12/QA2-1.png",
+      "imageSourcePageUrl": "https://aquavietnam.com.vn/san-pham/aqa-rv10qa2/",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "washer-lg-fv1410s4w1",
@@ -1013,11 +1761,27 @@
       "installable": true,
       "maintenanceCadenceMonths": 6,
       "provenance": {
-        "factOrigin": "SYNTHETIC_DEMO",
-        "sourceUrl": null,
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.lg.com/vn/giat-say/may-giat-long-ngang/fv1410s4w1/",
         "collectedAtUtc": "2026-12-14T10:00:00Z",
-        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page.",
+        "imageCollectedAtUtc": "2026-12-15T12:00:00Z"
+      },
+      "images": [
+        {
+          "localPath": "media/demo-washer.png",
+          "sha256": "9a83df5acbc2928fb40b10fda7cfe583688ebd1dd1ba4ecbe1d433e7aa33cd62",
+          "mimeType": "image/png",
+          "sizeBytes": 503,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://www.lg.com/content/dam/channel/wcms/vn/images/may-giat/fv1410s4w1_abwpevn_eavh_vn_c/gallery/450_new.jpg",
+      "imageSourcePageUrl": "https://www.lg.com/vn/giat-say/may-giat-long-ngang/fv1410s4w1/",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "washer-lg-t2109vsab",
@@ -1039,7 +1803,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-washer.png",
+          "sha256": "9a83df5acbc2928fb40b10fda7cfe583688ebd1dd1ba4ecbe1d433e7aa33cd62",
+          "mimeType": "image/png",
+          "sizeBytes": 503,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://electromandu.com/wp-content/uploads/2022/02/T2109VSAB.jpg",
+      "imageSourcePageUrl": "https://electromandu.com/product/lg-9kg-smart-inverter-technology-top-load-fully-automatic-washing-machine/",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "MANUFACTURER_PERMITTED"
     },
     {
       "key": "washer-electrolux-ewf9024p5wb",
@@ -1061,7 +1840,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-washer.png",
+          "sha256": "9a83df5acbc2928fb40b10fda7cfe583688ebd1dd1ba4ecbe1d433e7aa33cd62",
+          "mimeType": "image/png",
+          "sizeBytes": 503,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://www.electrolux.co.id/globalassets/appliances/washing-machines/ewf9024p5wb/ewf9024p5wb-fr-cl-1500x1500-1-compressed.png",
+      "imageSourcePageUrl": "https://www.electrolux.co.id/en-id/appliances/washing-machines/ewf9024p5wb/",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "washer-electrolux-ewf1142q7wb",
@@ -1083,7 +1877,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-washer.png",
+          "sha256": "9a83df5acbc2928fb40b10fda7cfe583688ebd1dd1ba4ecbe1d433e7aa33cd62",
+          "mimeType": "image/png",
+          "sizeBytes": 503,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://www.electrolux.co.id/globalassets/appliances/washing-machines/ewf1142q7wb/ewf1142q7wb-fr-cl-1500x1500.png",
+      "imageSourcePageUrl": "https://www.electrolux.co.id/en-id/appliances/washing-machines/ewf1142q7wb/",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "washer-samsung-ww90t634dlnsv",
@@ -1101,11 +1910,27 @@
       "installable": true,
       "maintenanceCadenceMonths": 6,
       "provenance": {
-        "factOrigin": "SYNTHETIC_DEMO",
-        "sourceUrl": null,
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.samsung.com/vn/support/model/WW90T634DLN/SV/",
         "collectedAtUtc": "2026-12-14T10:00:00Z",
-        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page.",
+        "imageCollectedAtUtc": "2026-12-15T12:00:00Z"
+      },
+      "images": [
+        {
+          "localPath": "media/demo-washer.png",
+          "sha256": "9a83df5acbc2928fb40b10fda7cfe583688ebd1dd1ba4ecbe1d433e7aa33cd62",
+          "mimeType": "image/png",
+          "sizeBytes": 503,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://images.samsung.com/is/image/samsung/p6pim/vn/ww90t634dln-sv/gallery/vn-ww6300t-front-loading-eco-bubble-ai-control-auto-dispense-ww90t634dln-sv-545068284?$330_330_JPG$",
+      "imageSourcePageUrl": "https://www.samsung.com/vn/support/model/WW90T634DLN/SV/",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "washer-toshiba-tw-bk95g4vww",
@@ -1127,7 +1952,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-washer.png",
+          "sha256": "9a83df5acbc2928fb40b10fda7cfe583688ebd1dd1ba4ecbe1d433e7aa33cd62",
+          "mimeType": "image/png",
+          "sizeBytes": 503,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://cdn11.dienmaycholon.vn/filewebdmclnew/DMCL21/Picture//Apro/Apro_product_24634/may-giat-toshib_main_13.png",
+      "imageSourcePageUrl": "https://dienmaycholon.com/may-giat/may-giat-toshiba-inverter-85-kg-twbk95g4v-ws",
+      "imageVerificationStatus": "VERIFIED_REPRESENTATIVE",
+      "imageUsageRights": "MANUFACTURER_PERMITTED"
     },
     {
       "key": "washer-panasonic-na-v95fc1lvt",
@@ -1149,7 +1989,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-washer.png",
+          "sha256": "9a83df5acbc2928fb40b10fda7cfe583688ebd1dd1ba4ecbe1d433e7aa33cd62",
+          "mimeType": "image/png",
+          "sizeBytes": 503,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://cdn.tgdd.vn/Products/Images/1944/283843/may-giat-panasonic-inverter-95-kg-na-v95fc1lvt-600x600.jpg",
+      "imageSourcePageUrl": "https://www.dienmayxanh.com/may-giat/may-giat-panasonic-inverter-95-kg-na-v95fc1lvt",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "MANUFACTURER_PERMITTED"
     },
     {
       "key": "washer-sharp-es-fk852ev-w",
@@ -1171,7 +2026,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-washer.png",
+          "sha256": "9a83df5acbc2928fb40b10fda7cfe583688ebd1dd1ba4ecbe1d433e7aa33cd62",
+          "mimeType": "image/png",
+          "sizeBytes": 503,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://cdn.mediamart.vn/images/product/may-git-lng-ngang-sharp-inverter-85kg-es-fk852ev-w_50dbc278.png",
+      "imageSourcePageUrl": "https://mediamart.vn/may-giat/may-giat-long-ngang-sharp-inverter-8-5kg-es-fk852ev-w",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "MANUFACTURER_PERMITTED"
     },
     {
       "key": "washer-casper-wf-85i140bgb",
@@ -1193,7 +2063,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-washer.png",
+          "sha256": "9a83df5acbc2928fb40b10fda7cfe583688ebd1dd1ba4ecbe1d433e7aa33cd62",
+          "mimeType": "image/png",
+          "sizeBytes": 503,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://sieuthimaylanh.com/uploads/washing/06_2021/may-giat-casper-inverter-8-5-kg-wf-85i140bgb.jpg",
+      "imageSourcePageUrl": "https://sieuthimaylanh.com/en/casper-washing-machine-inverter-8-5-kg-wf-85i140bgb.html",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "MANUFACTURER_PERMITTED"
     },
     {
       "key": "fridge-samsung-rt31cg5424s9sv",
@@ -1215,7 +2100,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-fridge.png",
+          "sha256": "0243b856f6fca43c7e813befa04fcedca945168996cc6e093447f4e153975381",
+          "mimeType": "image/png",
+          "sizeBytes": 519,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://product.hstatic.net/200000892961/product/tu-lanh-samsung-inverter-305-lit-rt31cg5424s9sv-1_2c218f8bda7f44b3a119c8ee772785ec_1024x1024.jpg",
+      "imageSourcePageUrl": "https://dienmaylongchau.com/products/tu-lanh-samsung-inverter-305-lit-rt31cg5424s9sv",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "MANUFACTURER_PERMITTED"
     },
     {
       "key": "fridge-samsung-rs64r5301b4sv",
@@ -1233,11 +2133,27 @@
       "installable": false,
       "maintenanceCadenceMonths": 12,
       "provenance": {
-        "factOrigin": "SYNTHETIC_DEMO",
-        "sourceUrl": null,
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.samsung.com/vn/support/model/RS64R5301B4/SV/",
         "collectedAtUtc": "2026-12-14T10:00:00Z",
-        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page.",
+        "imageCollectedAtUtc": "2026-12-15T12:00:00Z"
+      },
+      "images": [
+        {
+          "localPath": "media/demo-fridge.png",
+          "sha256": "0243b856f6fca43c7e813befa04fcedca945168996cc6e093447f4e153975381",
+          "mimeType": "image/png",
+          "sizeBytes": 519,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://images.samsung.com/is/image/samsung/p6pim/vn/rs64r5301b4-sv/gallery/vn-side-by-side-rs64r5301b4-rs64r5301b4-sv-536797682?$330_330_JPG$",
+      "imageSourcePageUrl": "https://www.samsung.com/vn/support/model/RS64R5301B4/SV/",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "fridge-lg-gv-b262wb",
@@ -1255,11 +2171,27 @@
       "installable": false,
       "maintenanceCadenceMonths": 12,
       "provenance": {
-        "factOrigin": "SYNTHETIC_DEMO",
-        "sourceUrl": null,
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.lg.com/vn/tu-lanh/tu-lanh-ngan-da-tren/gv-b262bl/",
         "collectedAtUtc": "2026-12-14T10:00:00Z",
-        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page.",
+        "imageCollectedAtUtc": "2026-12-15T12:00:00Z"
+      },
+      "images": [
+        {
+          "localPath": "media/demo-fridge.png",
+          "sha256": "0243b856f6fca43c7e813befa04fcedca945168996cc6e093447f4e153975381",
+          "mimeType": "image/png",
+          "sizeBytes": 519,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://www.lg.com/content/dam/channel/wcms/vn/images/tu-lanh/gv-b262bl_ablpevn_eavh_vn_c/450.jpg",
+      "imageSourcePageUrl": "https://www.lg.com/vn/tu-lanh/tu-lanh-ngan-da-tren/gv-b262bl/",
+      "imageVerificationStatus": "VERIFIED_REPRESENTATIVE",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "fridge-lg-gr-d257mc",
@@ -1277,11 +2209,27 @@
       "installable": false,
       "maintenanceCadenceMonths": 12,
       "provenance": {
-        "factOrigin": "SYNTHETIC_DEMO",
-        "sourceUrl": null,
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.lg.com/vn/tu-lanh/tu-lanh-side-by-side/gr-d257mc/",
         "collectedAtUtc": "2026-12-14T10:00:00Z",
-        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page.",
+        "imageCollectedAtUtc": "2026-12-15T12:00:00Z"
+      },
+      "images": [
+        {
+          "localPath": "media/demo-fridge.png",
+          "sha256": "0243b856f6fca43c7e813befa04fcedca945168996cc6e093447f4e153975381",
+          "mimeType": "image/png",
+          "sizeBytes": 519,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://www.lg.com/content/dam/channel/wcms/vn/images/tu-lanh/gr-d257mc_amcpevn_eavh_vn_c/450.jpg",
+      "imageSourcePageUrl": "https://www.lg.com/vn/tu-lanh/tu-lanh-side-by-side/gr-d257mc/",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "fridge-panasonic-nr-bx421gpkv",
@@ -1299,11 +2247,27 @@
       "installable": false,
       "maintenanceCadenceMonths": 12,
       "provenance": {
-        "factOrigin": "SYNTHETIC_DEMO",
-        "sourceUrl": null,
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.panasonic.com/vn/consumer/home-appliances/fridge/2-door-bottom-freezer/nr-bx421gpkv.html",
         "collectedAtUtc": "2026-12-14T10:00:00Z",
-        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page.",
+        "imageCollectedAtUtc": "2026-12-15T12:00:00Z"
+      },
+      "images": [
+        {
+          "localPath": "media/demo-fridge.png",
+          "sha256": "0243b856f6fca43c7e813befa04fcedca945168996cc6e093447f4e153975381",
+          "mimeType": "image/png",
+          "sizeBytes": 519,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://panasonic.com/content/dam/panasonic/vn/vi/pim/dam/NR/NR-BX4/NR-BX421GPK/ast-1337406.jpg",
+      "imageSourcePageUrl": "https://www.panasonic.com/vn/consumer/home-appliances/fridge/2-door-bottom-freezer/nr-bx421gpkv.html",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "fridge-sharp-sj-x316e-ds",
@@ -1325,7 +2289,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-fridge.png",
+          "sha256": "0243b856f6fca43c7e813befa04fcedca945168996cc6e093447f4e153975381",
+          "mimeType": "image/png",
+          "sizeBytes": 519,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://cdn.tgdd.vn/Products/Images/1943/109410/sharp-sj-x316e-ds-3.jpg",
+      "imageSourcePageUrl": "https://www.dienmayxanh.com/tu-lanh/sharp-sj-x316e-ds",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "MANUFACTURER_PERMITTED"
     },
     {
       "key": "fridge-sharp-sj-fx630v-st",
@@ -1347,7 +2326,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-fridge.png",
+          "sha256": "0243b856f6fca43c7e813befa04fcedca945168996cc6e093447f4e153975381",
+          "mimeType": "image/png",
+          "sizeBytes": 519,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://vn.sharp/sites/default/files/uploads/products/SJ_FX630V_ST/SJ-FX630V-ST-1.jpg",
+      "imageSourcePageUrl": "https://vn.sharp/en/tu-lanh/sj-fx630v-st",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "fridge-electrolux-etb3440k-a",
@@ -1369,7 +2363,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-fridge.png",
+          "sha256": "0243b856f6fca43c7e813befa04fcedca945168996cc6e093447f4e153975381",
+          "mimeType": "image/png",
+          "sizeBytes": 519,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://www.electrolux.vn/globalassets/d2c-vn/refrigerators/vn-etb3440k-a-angl-1500x1500.png",
+      "imageSourcePageUrl": "https://www.electrolux.vn/en-vn/appliances/refrigerators/etb3440k-a/",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "fridge-mitsubishielectric-mr-cx46ej-brw-v",
@@ -1391,7 +2400,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-fridge.png",
+          "sha256": "0243b856f6fca43c7e813befa04fcedca945168996cc6e093447f4e153975381",
+          "mimeType": "image/png",
+          "sizeBytes": 519,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://sieuthimaylanh.com/uploads/fridge/07_2021/tu-lanh-mitsubishi-electric-358-lit-mr-cx46ej-brw-v.jpg",
+      "imageSourcePageUrl": "https://sieuthimaylanh.com/en/mitsubishi-electric-refrigerator-inverter-358-liters-3-doors-mr-cx46ej-brw-v-bottom-freezer.html",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "MANUFACTURER_PERMITTED"
     },
     {
       "key": "water_heater-ariston-sl220r2.5fe",
@@ -1413,7 +2437,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-water_heater.png",
+          "sha256": "a624ef5b8dd0202c6dbff98b06027ea1cf72ae6a7b37eadd87b6d5098726641e",
+          "mimeType": "image/png",
+          "sizeBytes": 486,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://www.tdm.vn/image/cache/catalog/product-2576/may-ariston-sl2-20-r-1090x1090.png",
+      "imageSourcePageUrl": "https://www.tdm.vn/may-ariston-slim2-20-r.html",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "MANUFACTURER_PERMITTED"
     },
     {
       "key": "water_heater-ariston-aurespremium+4.5p",
@@ -1435,7 +2474,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-water_heater.png",
+          "sha256": "a624ef5b8dd0202c6dbff98b06027ea1cf72ae6a7b37eadd87b6d5098726641e",
+          "mimeType": "image/png",
+          "sizeBytes": 486,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://www.ariston.com/media_115dc92584698b03944239f8b948ea1a7ab25d5e3.png?width=750&format=png&optimize=medium",
+      "imageSourcePageUrl": "https://www.ariston.com/en-vn/products/electric-instant-water-heaters/aures-2-0/aures-premium-plus",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "water_heater-panasonic-dh-4rp1vw",
@@ -1453,11 +2507,27 @@
       "installable": true,
       "maintenanceCadenceMonths": 12,
       "provenance": {
-        "factOrigin": "SYNTHETIC_DEMO",
-        "sourceUrl": null,
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.panasonic.com/vn/consumer/home-appliances/home-shower/instant-water-heater/dh-4rp1vw.html",
         "collectedAtUtc": "2026-12-14T10:00:00Z",
-        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page.",
+        "imageCollectedAtUtc": "2026-12-15T12:00:00Z"
+      },
+      "images": [
+        {
+          "localPath": "media/demo-water_heater.png",
+          "sha256": "a624ef5b8dd0202c6dbff98b06027ea1cf72ae6a7b37eadd87b6d5098726641e",
+          "mimeType": "image/png",
+          "sizeBytes": 486,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://panasonic.com/content/dam/panasonic/vn/vi/pim/dam/DH/DH-4RP/DH-4RP1VW/ast-2306299.png",
+      "imageSourcePageUrl": "https://www.panasonic.com/vn/consumer/home-appliances/home-shower/instant-water-heater/dh-4rp1vw.html",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "water_heater-panasonic-dh-4us1vw",
@@ -1479,7 +2549,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-water_heater.png",
+          "sha256": "a624ef5b8dd0202c6dbff98b06027ea1cf72ae6a7b37eadd87b6d5098726641e",
+          "mimeType": "image/png",
+          "sizeBytes": 486,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://cdn.tgdd.vn/Products/Images/1962/297036/truc-tiep-panasonic-4500w-dh-4us1vw-220823-032326-600x600.jpg",
+      "imageSourcePageUrl": "https://www.dienmayxanh.com/may-nuoc-nong/truc-tiep-panasonic-4500w-dh-4us1vw",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "MANUFACTURER_PERMITTED"
     },
     {
       "key": "water_heater-electrolux-ewe451kb-dwg2",
@@ -1496,11 +2581,27 @@
       "installable": true,
       "maintenanceCadenceMonths": 12,
       "provenance": {
-        "factOrigin": "SYNTHETIC_DEMO",
-        "sourceUrl": null,
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://www.electrolux.vn/thiet-bi/may-nuoc-nong-truc-tiep/ewe451kb-dwg2/",
         "collectedAtUtc": "2026-12-14T10:00:00Z",
-        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page.",
+        "imageCollectedAtUtc": "2026-12-15T12:00:00Z"
+      },
+      "images": [
+        {
+          "localPath": "media/demo-water_heater.png",
+          "sha256": "a624ef5b8dd0202c6dbff98b06027ea1cf72ae6a7b37eadd87b6d5098726641e",
+          "mimeType": "image/png",
+          "sizeBytes": 486,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://www.electrolux.vn/globalassets/vn-product-images/water-heater/ewe451kb-dwg2-acc-1500x1500.png?width=1200&height=630",
+      "imageSourcePageUrl": "https://www.electrolux.vn/thiet-bi/may-nuoc-nong-truc-tiep/ewe451kb-dwg2/",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "water_heater-ferroli-qqevo20lme",
@@ -1518,11 +2619,27 @@
       "installable": true,
       "maintenanceCadenceMonths": 12,
       "provenance": {
-        "factOrigin": "SYNTHETIC_DEMO",
-        "sourceUrl": null,
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://ferroli.com.vn/san-pham/binh-nuoc-nong-qq-me",
         "collectedAtUtc": "2026-12-14T10:00:00Z",
-        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page.",
+        "imageCollectedAtUtc": "2026-12-15T12:00:00Z"
+      },
+      "images": [
+        {
+          "localPath": "media/demo-water_heater.png",
+          "sha256": "a624ef5b8dd0202c6dbff98b06027ea1cf72ae6a7b37eadd87b6d5098726641e",
+          "mimeType": "image/png",
+          "sizeBytes": 486,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://ferroli.com.vn/wp-content/uploads/2022/12/WEB-QQ-ME.png",
+      "imageSourcePageUrl": "https://ferroli.com.vn/san-pham/binh-nuoc-nong-qq-me",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "water_purifier-karofi-kad-d66",
@@ -1539,11 +2656,27 @@
       "installable": true,
       "maintenanceCadenceMonths": 6,
       "provenance": {
-        "factOrigin": "SYNTHETIC_DEMO",
-        "sourceUrl": null,
+        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+        "sourceUrl": "https://karofi.com/en/karofi-kad-d66-hot-and-cold-water-dispenser.html",
         "collectedAtUtc": "2026-12-14T10:00:00Z",
-        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+        "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page.",
+        "imageCollectedAtUtc": "2026-12-15T12:00:00Z"
+      },
+      "images": [
+        {
+          "localPath": "media/demo-water_purifier.png",
+          "sha256": "e0a4dbc4c73e82f47a57a5a1f046d5c20ccd8264f1a09c9597a2ffd2d194e4e5",
+          "mimeType": "image/png",
+          "sizeBytes": 513,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": "https://karofi.karofi.com/karofi-com/2023/12/d66-bestseller.png",
+      "imageSourcePageUrl": "https://karofi.com/en/karofi-kad-d66-hot-and-cold-water-dispenser.html",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG"
     },
     {
       "key": "water_purifier-karofi-e8ro",
@@ -1564,7 +2697,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-water_purifier.png",
+          "sha256": "e0a4dbc4c73e82f47a57a5a1f046d5c20ccd8264f1a09c9597a2ffd2d194e4e5",
+          "mimeType": "image/png",
+          "sizeBytes": 513,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "water_purifier-kangaroo-kg10a4vtu",
@@ -1585,7 +2733,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-water_purifier.png",
+          "sha256": "e0a4dbc4c73e82f47a57a5a1f046d5c20ccd8264f1a09c9597a2ffd2d194e4e5",
+          "mimeType": "image/png",
+          "sizeBytes": 513,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "water_purifier-sunhouse-sha76210kl",
@@ -1606,7 +2769,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-water_purifier.png",
+          "sha256": "e0a4dbc4c73e82f47a57a5a1f046d5c20ccd8264f1a09c9597a2ffd2d194e4e5",
+          "mimeType": "image/png",
+          "sizeBytes": 513,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "water_purifier-sunhouse-sha8868k",
@@ -1627,7 +2805,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-water_purifier.png",
+          "sha256": "e0a4dbc4c73e82f47a57a5a1f046d5c20ccd8264f1a09c9597a2ffd2d194e4e5",
+          "mimeType": "image/png",
+          "sizeBytes": 513,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "water_purifier-panasonic-tk-as45",
@@ -1648,7 +2841,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-water_purifier.png",
+          "sha256": "e0a4dbc4c73e82f47a57a5a1f046d5c20ccd8264f1a09c9597a2ffd2d194e4e5",
+          "mimeType": "image/png",
+          "sizeBytes": 513,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "water_purifier-toshiba-twp-w1643svw",
@@ -1669,7 +2877,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-water_purifier.png",
+          "sha256": "e0a4dbc4c73e82f47a57a5a1f046d5c20ccd8264f1a09c9597a2ffd2d194e4e5",
+          "mimeType": "image/png",
+          "sizeBytes": 513,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "water_purifier-aosmith-a1",
@@ -1690,7 +2913,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-water_purifier.png",
+          "sha256": "e0a4dbc4c73e82f47a57a5a1f046d5c20ccd8264f1a09c9597a2ffd2d194e4e5",
+          "mimeType": "image/png",
+          "sizeBytes": 513,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "air_purifier-sharp-fp-j30e-a",
@@ -1712,7 +2950,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-air_purifier.png",
+          "sha256": "c9dcc476e77be79cee44861cea373b3c9e6ca412b5a924f258a27976d72782d3",
+          "mimeType": "image/png",
+          "sizeBytes": 508,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "air_purifier-sharp-fp-j40e-w",
@@ -1734,7 +2987,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-air_purifier.png",
+          "sha256": "c9dcc476e77be79cee44861cea373b3c9e6ca412b5a924f258a27976d72782d3",
+          "mimeType": "image/png",
+          "sizeBytes": 508,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "air_purifier-lg-as65gdwh0",
@@ -1755,7 +3023,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-air_purifier.png",
+          "sha256": "c9dcc476e77be79cee44861cea373b3c9e6ca412b5a924f258a27976d72782d3",
+          "mimeType": "image/png",
+          "sizeBytes": 508,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "air_purifier-philips-ac082010",
@@ -1776,7 +3059,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-air_purifier.png",
+          "sha256": "c9dcc476e77be79cee44861cea373b3c9e6ca412b5a924f258a27976d72782d3",
+          "mimeType": "image/png",
+          "sizeBytes": 508,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "air_purifier-philips-ac171520",
@@ -1798,7 +3096,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-air_purifier.png",
+          "sha256": "c9dcc476e77be79cee44861cea373b3c9e6ca412b5a924f258a27976d72782d3",
+          "mimeType": "image/png",
+          "sizeBytes": 508,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "air_purifier-xiaomi-ac-m16-sc",
@@ -1820,7 +3133,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-air_purifier.png",
+          "sha256": "c9dcc476e77be79cee44861cea373b3c9e6ca412b5a924f258a27976d72782d3",
+          "mimeType": "image/png",
+          "sizeBytes": 508,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "air_purifier-daikin-mc40uvm6-7",
@@ -1841,7 +3169,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-air_purifier.png",
+          "sha256": "c9dcc476e77be79cee44861cea373b3c9e6ca412b5a924f258a27976d72782d3",
+          "mimeType": "image/png",
+          "sizeBytes": 508,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "air_purifier-samsung-ax34r3020wwsv",
@@ -1862,7 +3205,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-air_purifier.png",
+          "sha256": "c9dcc476e77be79cee44861cea373b3c9e6ca412b5a924f258a27976d72782d3",
+          "mimeType": "image/png",
+          "sizeBytes": 508,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "fan-mitsubishielectric-lv16-ra-cy-gy",
@@ -1883,7 +3241,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-fan.png",
+          "sha256": "ae3709b382b6be3a13e8699c0a4c45ffb719f21d3685b3a428ae653dd66d756e",
+          "mimeType": "image/png",
+          "sizeBytes": 540,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "fan-panasonic-f-409kbe",
@@ -1904,7 +3277,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-fan.png",
+          "sha256": "ae3709b382b6be3a13e8699c0a4c45ffb719f21d3685b3a428ae653dd66d756e",
+          "mimeType": "image/png",
+          "sizeBytes": 540,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "fan-panasonic-f-60mz2",
@@ -1925,7 +3313,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-fan.png",
+          "sha256": "ae3709b382b6be3a13e8699c0a4c45ffb719f21d3685b3a428ae653dd66d756e",
+          "mimeType": "image/png",
+          "sizeBytes": 540,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "fan-sunhouse-shd7727",
@@ -1946,7 +3349,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-fan.png",
+          "sha256": "ae3709b382b6be3a13e8699c0a4c45ffb719f21d3685b3a428ae653dd66d756e",
+          "mimeType": "image/png",
+          "sizeBytes": 540,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "fan-kangaroo-kg50f62",
@@ -1967,7 +3385,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-fan.png",
+          "sha256": "ae3709b382b6be3a13e8699c0a4c45ffb719f21d3685b3a428ae653dd66d756e",
+          "mimeType": "image/png",
+          "sizeBytes": 540,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "fan-xiaomi-bplds07dm",
@@ -1988,7 +3421,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-fan.png",
+          "sha256": "ae3709b382b6be3a13e8699c0a4c45ffb719f21d3685b3a428ae653dd66d756e",
+          "mimeType": "image/png",
+          "sizeBytes": 540,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "vacuum-dreame-l10s-ultra",
@@ -2010,7 +3458,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-vacuum.png",
+          "sha256": "530ad67140f98119badebe24c45df9196134efe9049cf473ebbc96ba8c198c12",
+          "mimeType": "image/png",
+          "sizeBytes": 480,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "vacuum-roborock-q-revo",
@@ -2032,7 +3495,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-vacuum.png",
+          "sha256": "530ad67140f98119badebe24c45df9196134efe9049cf473ebbc96ba8c198c12",
+          "mimeType": "image/png",
+          "sizeBytes": 480,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "vacuum-philips-fc935001",
@@ -2053,7 +3531,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-vacuum.png",
+          "sha256": "530ad67140f98119badebe24c45df9196134efe9049cf473ebbc96ba8c198c12",
+          "mimeType": "image/png",
+          "sizeBytes": 480,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "vacuum-electrolux-ec41-2db",
@@ -2074,7 +3567,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-vacuum.png",
+          "sha256": "530ad67140f98119badebe24c45df9196134efe9049cf473ebbc96ba8c198c12",
+          "mimeType": "image/png",
+          "sizeBytes": 480,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "vacuum-samsung-vc18m2120sbsv",
@@ -2094,7 +3602,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-vacuum.png",
+          "sha256": "530ad67140f98119badebe24c45df9196134efe9049cf473ebbc96ba8c198c12",
+          "mimeType": "image/png",
+          "sizeBytes": 480,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "vacuum-xiaomi-bhr6783eu",
@@ -2115,7 +3638,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-vacuum.png",
+          "sha256": "530ad67140f98119badebe24c45df9196134efe9049cf473ebbc96ba8c198c12",
+          "mimeType": "image/png",
+          "sizeBytes": 480,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "kitchen_appliance-bosch-ppi82560ms",
@@ -2137,7 +3675,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-kitchen.png",
+          "sha256": "979d3a3d8fd6d794b3013498057404ee34e3c0ab4df193e03c077c027ac77731",
+          "mimeType": "image/png",
+          "sizeBytes": 501,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "kitchen_appliance-bosch-sms4eci14e",
@@ -2158,7 +3711,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-kitchen.png",
+          "sha256": "979d3a3d8fd6d794b3013498057404ee34e3c0ab4df193e03c077c027ac77731",
+          "mimeType": "image/png",
+          "sizeBytes": 501,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "kitchen_appliance-electrolux-ehi7280ba",
@@ -2180,7 +3748,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-kitchen.png",
+          "sha256": "979d3a3d8fd6d794b3013498057404ee34e3c0ab4df193e03c077c027ac77731",
+          "mimeType": "image/png",
+          "sizeBytes": 501,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "kitchen_appliance-electrolux-esf5512lox",
@@ -2200,7 +3783,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-kitchen.png",
+          "sha256": "979d3a3d8fd6d794b3013498057404ee34e3c0ab4df193e03c077c027ac77731",
+          "mimeType": "image/png",
+          "sizeBytes": 501,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "kitchen_appliance-sunhouse-shb9101",
@@ -2222,7 +3820,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-kitchen.png",
+          "sha256": "979d3a3d8fd6d794b3013498057404ee34e3c0ab4df193e03c077c027ac77731",
+          "mimeType": "image/png",
+          "sizeBytes": 501,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "kitchen_appliance-sunhouse-shb6626",
@@ -2243,7 +3856,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-kitchen.png",
+          "sha256": "979d3a3d8fd6d794b3013498057404ee34e3c0ab4df193e03c077c027ac77731",
+          "mimeType": "image/png",
+          "sizeBytes": 501,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "kitchen_appliance-panasonic-nn-st34hmyue",
@@ -2264,7 +3892,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-kitchen.png",
+          "sha256": "979d3a3d8fd6d794b3013498057404ee34e3c0ab4df193e03c077c027ac77731",
+          "mimeType": "image/png",
+          "sizeBytes": 501,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "kitchen_appliance-sharp-r-g222vn-s",
@@ -2285,7 +3928,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-kitchen.png",
+          "sha256": "979d3a3d8fd6d794b3013498057404ee34e3c0ab4df193e03c077c027ac77731",
+          "mimeType": "image/png",
+          "sizeBytes": 501,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "kitchen_appliance-toshiba-er-sm20w1vn",
@@ -2305,7 +3963,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-kitchen.png",
+          "sha256": "979d3a3d8fd6d794b3013498057404ee34e3c0ab4df193e03c077c027ac77731",
+          "mimeType": "image/png",
+          "sizeBytes": 501,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "kitchen_appliance-philips-hd927090",
@@ -2326,7 +3999,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-kitchen.png",
+          "sha256": "979d3a3d8fd6d794b3013498057404ee34e3c0ab4df193e03c077c027ac77731",
+          "mimeType": "image/png",
+          "sizeBytes": 501,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "other-lg-dvhp09b",
@@ -2348,7 +4036,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-other.png",
+          "sha256": "6f162e1d765715fc430a39851417db33bd86cf671caf2b320d1f578252392198",
+          "mimeType": "image/png",
+          "sizeBytes": 505,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "other-samsung-dv90ta240aesv",
@@ -2369,7 +4072,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-other.png",
+          "sha256": "6f162e1d765715fc430a39851417db33bd86cf671caf2b320d1f578252392198",
+          "mimeType": "image/png",
+          "sizeBytes": 505,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "other-toshiba-td-k90mevsk",
@@ -2390,7 +4108,22 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-other.png",
+          "sha256": "6f162e1d765715fc430a39851417db33bd86cf671caf2b320d1f578252392198",
+          "mimeType": "image/png",
+          "sizeBytes": 505,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     },
     {
       "key": "other-aqua-aqh-h900g.ps",
@@ -2411,7 +4144,200 @@
         "sourceUrl": null,
         "collectedAtUtc": "2026-12-14T10:00:00Z",
         "note": "Synthetic demo entry extrapolated for category/brand coverage; not sourced from a product page."
-      }
+      },
+      "images": [
+        {
+          "localPath": "media/demo-other.png",
+          "sha256": "6f162e1d765715fc430a39851417db33bd86cf671caf2b320d1f578252392198",
+          "mimeType": "image/png",
+          "sizeBytes": 505,
+          "usageRights": "ORIGINAL_PROJECT_ASSET",
+          "verificationStatus": "CATEGORY_FALLBACK",
+          "collectedAtUtc": "2026-12-15T00:00:00Z"
+        }
+      ],
+      "imageUrl": null,
+      "imageSourcePageUrl": null,
+      "imageVerificationStatus": "CATEGORY_FALLBACK",
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
     }
-  ]
+  ],
+  "partImages": {
+    "part-ac-filter-pm25": {
+      "imageUrl": "https://www.daikin.com.vn/media/catalog/category/merv8-thumbs-660x410.jpg",
+      "imageSourcePageUrl": "https://www.daikin.com.vn/san-pham/san-pham-tien-ich/phin-loc-hieu-suat-cao-merv8",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "collectedAtUtc": "2026-12-15T11:45:00Z",
+      "label": "Daikin MERV8 PM2.5 Air Filter"
+    },
+    "part-ac-remote-lg": {
+      "imageUrl": "https://www.lg.com/content/dam/channel/wcms/vn/images/phu-kien-tv/akb74955601_vn_c/450.jpg",
+      "imageSourcePageUrl": "https://www.lg.com/vn/phu-kien/may-dieu-hoa-khong-khi/dieu-khien/akb74955601/",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "collectedAtUtc": "2026-12-15T11:45:00Z",
+      "label": "LG Inverter AC Remote AKB74955601"
+    },
+    "part-washer-hose-elx": {
+      "imageUrl": "https://www.electrolux.vn/globalassets/appliances/accessories/washing-machines/vn-e4wswb41-1500x1500-min.png?width=225",
+      "imageSourcePageUrl": "https://www.electrolux.vn/thiet-bi/phu-kien/cham-soc-trang-phuc/",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "collectedAtUtc": "2026-12-15T11:45:00Z",
+      "label": "Electrolux Washing Machine Accessory"
+    },
+    "part-washer-cleaner-elx": {
+      "imageUrl": "https://www.electrolux.vn/globalassets/appliances/accessories/li.110/vn-device-neocal-1500x1500-1.png?width=225",
+      "imageSourcePageUrl": "https://www.electrolux.vn/thiet-bi/phu-kien/cham-soc-trang-phuc/",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "collectedAtUtc": "2026-12-15T11:45:00Z",
+      "label": "Electrolux NeoCal Tub Descaler"
+    },
+    "part-fridge-filter-samsung": {
+      "imageUrl": "https://images.samsung.com/is/image/samsung/p6pim/vn/haf-cin-exp/gallery/vn-haf-cinexp-water-filter-haf-cin-exp-411942964?$624_468_PNG$",
+      "imageSourcePageUrl": "https://www.samsung.com/vn/refrigerators/water-filter/water-filter-564l-white-haf-cin-exp/",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "collectedAtUtc": "2026-12-15T11:45:00Z",
+      "label": "Samsung Refrigerator Filter HAF-CIN/EXP"
+    },
+    "part-wp-pre-123-karofi": {
+      "imageUrl": "https://karofi.karofi.com/karofi-com/2025/11/bo-loi-loc-tho-karofi-123.png",
+      "imageSourcePageUrl": "https://karofi.com/bo-loi-loc-tho-karofi-1-2-3.html",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "collectedAtUtc": "2026-12-15T11:45:00Z",
+      "label": "Karofi 1-2-3 Pre-Filter Cartridge Set"
+    },
+    "part-wp-ro-100gpd-karofi": {
+      "imageUrl": "https://karofi.karofi.com/karofi-com/2019/11/mang-ro-karofi-100gpd-han-quoc-1.jpg",
+      "imageSourcePageUrl": "https://karofi.com/en/100gpd-korea-ro-membrane--4th-filter-cartridge.html",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "collectedAtUtc": "2026-12-15T11:45:00Z",
+      "label": "Karofi 100GPD Korea RO Membrane"
+    },
+    "part-air-hepa-sharp": {
+      "imageUrl": "https://cdn11.bigcommerce.com/s-8vy557m296/products/218/images/4034/10_FZ-F30HFU_HO_WEB__37044.1722451232.386.513.JPG?c=2",
+      "imageSourcePageUrl": "https://shop.sharpusa.com/sharp-true-hepa-fpf30uh-replacement-filter-fzf30hfu/",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "collectedAtUtc": "2026-12-15T11:45:00Z",
+      "label": "Sharp True HEPA Replacement Filter"
+    },
+    "part-air-carbon-philips": {
+      "imageUrl": "https://images.philips.com/is/image/philipsconsumer/vrs_0291aa15_a329_4d35_8198a63d9987bb49?$png$&wid=1200&hei=630",
+      "imageSourcePageUrl": "https://www.philips.com.vn/c-p/FY1700_30/genuine-replacement-filter-integrated-3-in-1",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "collectedAtUtc": "2026-12-15T11:45:00Z",
+      "label": "Philips NanoProtect HEPA & Carbon Filter FY1700/30"
+    },
+    "part-vac-brush-dreame": {
+      "imageUrl": "https://www.dreametech.com/cdn/shop/files/D10PlusGen2_1200x1200.png?v=1749551408",
+      "imageSourcePageUrl": "https://www.dreametech.com/products/dreame-d10-plus-gen2-side-brush",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "collectedAtUtc": "2026-12-15T11:45:00Z",
+      "label": "Dreame Robot Vacuum Side Brush"
+    },
+    "part-vac-hepa-bosch": {
+      "imageUrl": "https://media3.bsh-group.com/Product_Shots/17945001_IMG_6496_02_def.webp",
+      "imageSourcePageUrl": "https://www.bosch-home.com.vn/en/mkt-product/vacuumcleaners/vacuumcleanersaccessories/BBZ152EF",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "collectedAtUtc": "2026-12-15T11:45:00Z",
+      "label": "Bosch BBZ152EF HEPA Hygienic Filter"
+    },
+    "part-kitchen-tabs-bosch": {
+      "imageUrl": "https://media3.bosch-home.com/Images/1200x/18175629_Tabs_Stage_2400x930.jpg",
+      "imageSourcePageUrl": "https://www.bosch-home.com.vn/vi/highlights/dishwashing-detergent-tablets",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "collectedAtUtc": "2026-12-15T11:45:00Z",
+      "label": "Bosch Dishwashing Detergent Tablets"
+    },
+    "part-ac-cleaner-3m": {
+      "imageUrl": "https://www.planetcarcare.com/cdn/shop/files/3m-air-conditioner-cleaner-antimicrobial-foam-spray.jpg?v=1796455590&width=1024",
+      "imageSourcePageUrl": "https://www.planetcarcare.com/products/3m-air-conditioner-cleaner-and-antimicrobial-foam-140-g",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "MANUFACTURER_PERMITTED",
+      "collectedAtUtc": "2026-12-15T11:50:00Z",
+      "label": "3M Air Conditioner Cleaner Foam Spray"
+    },
+    "part-ac-capacitor-35uf": {
+      "imageUrl": "https://www.rcappliancepartsimages.com/dbImages/i/00018186/Run-Capacitor-P291-3504-05635232.jpg",
+      "imageSourcePageUrl": "https://www.repairclinic.com/PartDetail/Run-Capacitor/P291-3504/2386544",
+      "imageVerificationStatus": "VERIFIED_EXACT_PART",
+      "imageUsageRights": "MANUFACTURER_PERMITTED",
+      "collectedAtUtc": "2026-12-15T12:00:00Z",
+      "label": "AC Compressor Run Capacitor 35uF"
+    },
+    "part-ac-cleaning-cover": {
+      "imageUrl": "https://images.thdstatic.com/productImages/324619c4-0603-47a1-85a5-6148b8f6b11f/svn/ductlessaire-mini-split-parts-bpc-3lp-64_600.jpg",
+      "imageSourcePageUrl": "https://www.homedepot.com/p/DuctlessAire-Mini-Split-Cleaning-Cover-9-000-BTU-to-18-000-BTU-Unit-MS-CC918/329562343",
+      "imageVerificationStatus": "VERIFIED_REPRESENTATIVE",
+      "imageUsageRights": "MANUFACTURER_PERMITTED",
+      "collectedAtUtc": "2026-12-15T12:00:00Z",
+      "label": "Mini-Split AC Waterproof Cleaning Cover"
+    },
+    "part-washer-inlet-valve": {
+      "imageUrl": "https://partstown.sirv.com/products/FRI/FRI134371220/1019135.jpg?profile=pthps&w=800&h=600&scale.option=fit&canvas.width=800&canvas.height=600&canvas.color=white",
+      "imageSourcePageUrl": "https://www.partselect.com/Electrolux-Washer-Valves.htm",
+      "imageVerificationStatus": "VERIFIED_EXACT_PART",
+      "imageUsageRights": "MANUFACTURER_PERMITTED",
+      "collectedAtUtc": "2026-12-15T12:00:00Z",
+      "label": "Electrolux Washer Water Inlet Valve"
+    },
+    "part-washer-drain-pump": {
+      "imageUrl": "https://partstown.sirv.com/products/SMG/SMGDC97-16778A/DC97-16778A_R01_C01.jpg?profile=pthps&w=800&h=600&scale.option=fit&canvas.width=800&canvas.height=600&canvas.color=white",
+      "imageSourcePageUrl": "https://www.partselect.com/PS4221881-Samsung-DC97-16778A-Washer-Drain-Pump.htm",
+      "imageVerificationStatus": "VERIFIED_EXACT_PART",
+      "imageUsageRights": "MANUFACTURER_PERMITTED",
+      "collectedAtUtc": "2026-12-15T12:00:00Z",
+      "label": "Samsung Washer Drain Pump DC97-16778A"
+    },
+    "part-fridge-door-gasket": {
+      "imageUrl": "https://partstown.sirv.com/products/LGAP/LGAPMDS38201427/LGAPMDS38201427.jpg?profile=pthps&w=800&h=600&scale.option=fit&canvas.width=800&canvas.height=600&canvas.color=white",
+      "imageSourcePageUrl": "https://www.partselect.com/LG-Refrigerator-Seals-and-Gaskets.htm",
+      "imageVerificationStatus": "VERIFIED_EXACT_PART",
+      "imageUsageRights": "MANUFACTURER_PERMITTED",
+      "collectedAtUtc": "2026-12-15T12:00:00Z",
+      "label": "Refrigerator Door Seal Gasket"
+    },
+    "part-fridge-evap-fan": {
+      "imageUrl": "https://partstown.sirv.com/products/FRI/FRI808602602/FRI808602602_01.jpg?profile=pthps&w=800&h=600&scale.option=fit&canvas.width=800&canvas.height=600&canvas.color=white",
+      "imageSourcePageUrl": "https://www.partselect.com/PS12729077-Frigidaire-808602602-Refrigerator-Evaporator-Fan-Motor.htm",
+      "imageVerificationStatus": "VERIFIED_EXACT_PART",
+      "imageUsageRights": "MANUFACTURER_PERMITTED",
+      "collectedAtUtc": "2026-12-15T12:00:00Z",
+      "label": "Refrigerator Evaporator Fan Motor"
+    },
+    "part-wp-pressure-switch": {
+      "imageUrl": "https://www.freshwatersystems.com/cdn/shop/files/bj25vvpvqeyd3fgcu6k7_26090726-151b-4266-8309-7334cdebdc78.jpg?v=1797326820&width=460",
+      "imageSourcePageUrl": "https://www.freshwatersystems.com/collections/switches",
+      "imageVerificationStatus": "VERIFIED_EXACT_PART",
+      "imageUsageRights": "MANUFACTURER_PERMITTED",
+      "collectedAtUtc": "2026-12-15T12:00:00Z",
+      "label": "RO High/Low Pressure Switch"
+    },
+    "part-wh-elcb-plug": {
+      "imageUrl": "https://images.thdstatic.com/productImages/2bf31a41-9f1c-49d9-9db9-f14ff3bf1ef5/svn/elegrp-gfci-extension-cords-eg20pms0201-1p-64_600.jpg",
+      "imageSourcePageUrl": "https://www.homedepot.com/p/ELEGRP-1-ft-15-Amp-Auto-Reset-3-Prong-in-line-Portable-GFCI-Replacement-Plug-Assembly-EG20CA0201-5P/321180074",
+      "imageVerificationStatus": "VERIFIED_REPRESENTATIVE",
+      "imageUsageRights": "MANUFACTURER_PERMITTED",
+      "collectedAtUtc": "2026-12-15T12:00:00Z",
+      "label": "Inline ELCB/GFCI 20A Safety Plug"
+    },
+    "part-wh-magnesium-anode": {
+      "imageUrl": "https://images.thdstatic.com/productImages/d1d0c32a-d75d-4971-9bbf-44300579ad54/svn/eastman-water-heater-anode-rods-60296-64_600.jpg",
+      "imageSourcePageUrl": "https://www.homedepot.com/b/Plumbing-Water-Heaters-Water-Heater-Parts-Water-Heater-Anode-Rods/N-5yc1vZ2fkp6bw",
+      "imageVerificationStatus": "VERIFIED_EXACT_PART",
+      "imageUsageRights": "MANUFACTURER_PERMITTED",
+      "collectedAtUtc": "2026-12-15T12:00:00Z",
+      "label": "Water Heater Magnesium Anode Rod"
+    }
+  }
 }

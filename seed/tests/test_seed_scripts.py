@@ -26,6 +26,10 @@ for p in (SEED_SCRIPTS, E2E_SCRIPTS):
 
 from demo_journeys import run_journeys  # noqa: E402
 from dev_backup_restore import (  # noqa: E402
+    acquire_dev_seed_lock,
+    audit_seed_media,
+    clean_dev_reset,
+    cleanup_seed_media,
     create_dev_backup,
     list_backups,
     restore_dev_backup,
@@ -34,12 +38,20 @@ from dev_backup_restore import (  # noqa: E402
 from e2e_seed import GatewayHttpError  # noqa: E402
 from seed_dev import (  # noqa: E402
     DevAuthBlockedError,
+    SeedClient,
     TargetConfig,
+    build_supabase_headers,
+    build_target_config_from_env,
+    is_modern_supabase_key,
     provision_demo,
     validate_manifest_binding,
     validate_target_config,
+    verify_live_dataset,
 )
-from validate_catalog import validate_catalog_snapshot  # noqa: E402
+from validate_catalog import (  # noqa: E402
+    validate_business_seed,
+    validate_catalog_snapshot,
+)
 
 
 class FakeGatewayClient:
@@ -64,6 +76,7 @@ class FakeGatewayClient:
         self.orders: dict[str, dict[str, Any]] = {}
         self.bookings: dict[str, dict[str, Any]] = {}
         self.returns: dict[str, list[dict[str, Any]]] = {}
+        self.upload_calls: list[str] = []
         self._seq = 0
 
     def _next_id(self, prefix: str) -> str:
@@ -74,6 +87,7 @@ class FakeGatewayClient:
         return f"sub-{identity['key']}", f"tok-{identity['key']}"
 
     def upload_public_image(self, token: str, org_id: str, png_path: Path) -> str:
+        self.upload_calls.append(f"{org_id}:{png_path.name}")
         return self._next_id("media")
 
     def request(
@@ -146,6 +160,8 @@ class FakeGatewayClient:
         if method == "GET" and path.startswith("/api/v1/services?"):
             return {"data": {"items": self.offerings.get(org_id or "", [])}}
         if method == "POST" and path == "/api/v1/services":
+            if (body or {}).get("thumbnailMediaId") == "media-stale":
+                raise GatewayHttpError(409, path, "MEDIA_ALREADY_ATTACHED_OR_STALE")
             off = {
                 **(body or {}),
                 "id": self._next_id("off"),
@@ -189,6 +205,13 @@ class FakeGatewayClient:
                 for p in lst:
                     if p["id"] == pid:
                         p["availableQty"] = (body or {})["availableQty"]
+                        return {"data": p}
+        if method == "PATCH" and path.startswith("/api/v1/products/"):
+            pid = path.split("/")[4]
+            for lst in self.products.values():
+                for p in lst:
+                    if p["id"] == pid:
+                        p.update(body or {})
                         return {"data": p}
         if method == "GET" and path.startswith("/api/v1/households"):
             return {"data": {"items": self.households.get(token or "", [])}}
@@ -240,6 +263,10 @@ class FakeGatewayClient:
             if bid not in self.bookings:
                 raise GatewayHttpError(404, path, "not found")
             return {"data": self.bookings[bid]}
+        if method == "POST" and path.startswith("/api/v1/products/") and path.endswith("/reviews"):
+            return {"data": {"id": self._next_id("rev"), **(body or {})}}
+        if method == "POST" and path == "/api/v1/admin/service-reviews/resync-product-rating":
+            return {"data": {"ok": True}}
         raise AssertionError(f"Unhandled fake endpoint: {method} {path}")
 
 
@@ -677,13 +704,14 @@ class SeedIdempotencyAndRecoveryTest(unittest.TestCase):
             )
             stale_manifest = {
                 "targetBinding": cfg.binding(),
-                "uploadedMedia": {"prod:DEMO-PRT-001": "media-stale"},
+                "uploadedMedia": {"off:off_1": "media-stale"},
                 "products": {},
             }
             res = provision_demo(
                 biz_path, API_ROOT / "seed" / "media", cfg, stale_manifest, client=fake
             )
-            self.assertNotEqual(res["uploadedMedia"]["prod:DEMO-PRT-001"], "media-stale")
+            self.assertNotEqual(res["uploadedMedia"]["off:off_1"], "media-stale")
+            self.assertEqual(res["persistedCounts"]["serviceOfferings"], 1)
             self.assertEqual(res["persistedCounts"]["products"], 1)
 
     def test_unexpected_500_error_is_not_swallowed(self) -> None:
@@ -1111,6 +1139,764 @@ class DevBackupAndRestoreTest(unittest.TestCase):
                 (bdir / res["rollbackBackup"] / "backup-manifest.json").exists()
             )
             self.assertEqual(sum(1 for c in recorded_cmds if "pg_restore" in c), 2)
+
+
+class TestSupabaseModernKeyCompatibility(unittest.TestCase):
+    """Regression tests for modern sb_publishable_/sb_secret_ keys, legacy fallbacks, and headers."""
+
+    def _base_dev_env(self) -> dict[str, str]:
+        return {
+            "SEED_TARGET_ENV": "DEV",
+            "HOMECARE_DEV_SEED_APPROVED": "true",
+            "SEED_GATEWAY_URL": "http://127.0.0.1:8080",
+            "SEED_RUNTIME_IDENTITY": "homecare-dev",
+            "DEV_APPROVED_SUPABASE_PROJECT_REF": "devproj1234567890abcd",
+            "DEV_DEMO_USER_PASSWORD": "local-dev-password",
+        }
+
+    def test_modern_dev_keys_resolve_and_pass_validation(self) -> None:
+        env = {
+            **self._base_dev_env(),
+            "DEV_SUPABASE_URL": "https://devproj1234567890abcd.supabase.co",
+            "DEV_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_dev_pub_key",
+            "DEV_SUPABASE_SECRET_KEY": "sb_secret_dev_sec_key",
+        }
+        cfg = build_target_config_from_env(env)
+        validate_target_config(cfg, env_map=env)
+        self.assertEqual(cfg.effective_publishable_key, "sb_publishable_dev_pub_key")
+        self.assertEqual(cfg.effective_secret_key, "sb_secret_dev_sec_key")
+
+    def test_precedence_dev_modern_over_dev_legacy_over_standard_supabase(self) -> None:
+        # 1. Standard SUPABASE_* fallback when DEV_SUPABASE_* unset
+        env_std = {
+            **self._base_dev_env(),
+            "SUPABASE_URL": "https://devproj1234567890abcd.supabase.co",
+            "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_std",
+            "SUPABASE_SECRET_KEY": "sb_secret_std",
+            "SUPABASE_JWT_ISSUER": "https://devproj1234567890abcd.supabase.co/auth/v1",
+        }
+        cfg_std = build_target_config_from_env(env_std)
+        validate_target_config(cfg_std, env_map=env_std)
+        self.assertEqual(cfg_std.effective_publishable_key, "sb_publishable_std")
+        self.assertEqual(cfg_std.effective_secret_key, "sb_secret_std")
+
+        # 2. Legacy DEV_SUPABASE_ANON_KEY / SERVICE_ROLE_KEY beat SUPABASE_*
+        env_legacy = {
+            **env_std,
+            "DEV_SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoiYW5vbiJ9.sig",
+            "DEV_SUPABASE_SERVICE_ROLE_KEY": "eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.sig",
+        }
+        cfg_legacy = build_target_config_from_env(env_legacy)
+        validate_target_config(cfg_legacy, env_map=env_legacy)
+        self.assertEqual(
+            cfg_legacy.effective_publishable_key,
+            "eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoiYW5vbiJ9.sig",
+        )
+        self.assertEqual(
+            cfg_legacy.effective_secret_key,
+            "eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.sig",
+        )
+
+        # 3. Preferred DEV_SUPABASE_PUBLISHABLE_KEY / SECRET_KEY beat legacy DEV_SUPABASE_*
+        env_modern = {
+            **env_legacy,
+            "DEV_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_preferred",
+            "DEV_SUPABASE_SECRET_KEY": "sb_secret_preferred",
+        }
+        cfg_modern = build_target_config_from_env(env_modern)
+        validate_target_config(cfg_modern, env_map=env_modern)
+        self.assertEqual(cfg_modern.effective_publishable_key, "sb_publishable_preferred")
+        self.assertEqual(cfg_modern.effective_secret_key, "sb_secret_preferred")
+
+    def test_headers_omit_bearer_for_modern_keys_and_preserve_for_jwt(self) -> None:
+        self.assertTrue(is_modern_supabase_key("sb_publishable_abc"))
+        self.assertTrue(is_modern_supabase_key("sb_secret_xyz"))
+        self.assertFalse(is_modern_supabase_key("eyJhbGciOiJIUzI1NiJ9.payload.sig"))
+
+        modern_admin = build_supabase_headers("sb_secret_xyz", bearer="sb_secret_xyz")
+        self.assertEqual(modern_admin["apikey"], "sb_secret_xyz")
+        self.assertNotIn("Authorization", modern_admin)
+
+        modern_pub = build_supabase_headers("sb_publishable_abc", bearer="sb_publishable_abc")
+        self.assertEqual(modern_pub["apikey"], "sb_publishable_abc")
+        self.assertNotIn("Authorization", modern_pub)
+
+        user_jwt_with_modern_key = build_supabase_headers(
+            "sb_publishable_abc", bearer="eyJhbGciOiJFUzI1NiJ9.user.sig"
+        )
+        self.assertEqual(user_jwt_with_modern_key["apikey"], "sb_publishable_abc")
+        self.assertEqual(
+            user_jwt_with_modern_key["Authorization"],
+            "Bearer eyJhbGciOiJFUzI1NiJ9.user.sig",
+        )
+
+        legacy_admin = build_supabase_headers(
+            "eyJhbGciOiJIUzI1NiJ9.srv.sig", bearer="eyJhbGciOiJIUzI1NiJ9.srv.sig"
+        )
+        self.assertEqual(legacy_admin["apikey"], "eyJhbGciOiJIUzI1NiJ9.srv.sig")
+        self.assertEqual(
+            legacy_admin["Authorization"], "Bearer eyJhbGciOiJIUzI1NiJ9.srv.sig"
+        )
+
+    def test_missing_credentials_raises_dev_auth_blocked_without_leaking_values(self) -> None:
+        env = {
+            **self._base_dev_env(),
+            "DEV_SUPABASE_URL": "https://devproj1234567890abcd.supabase.co",
+            "DEV_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_only_one",
+            # Missing secret key
+        }
+        cfg = build_target_config_from_env(env)
+        with self.assertRaises(DevAuthBlockedError) as ctx:
+            validate_target_config(cfg, env_map=env)
+        msg = str(ctx.exception)
+        self.assertIn("DEV_SUPABASE_SECRET_KEY", msg)
+        self.assertNotIn("sb_publishable_only_one", msg)
+
+    def test_seed_client_sends_modern_secret_key_via_apikey_only(self) -> None:
+        env = {
+            **self._base_dev_env(),
+            "DEV_SUPABASE_URL": "https://devproj1234567890abcd.supabase.co",
+            "DEV_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_test",
+            "DEV_SUPABASE_SECRET_KEY": "sb_secret_test",
+        }
+        cfg = build_target_config_from_env(env)
+        client = SeedClient(cfg)
+        captured_headers: list[dict[str, str]] = []
+
+        class _FakeResp:
+            def __init__(self, payload: dict[str, Any]) -> None:
+                self._payload = payload
+
+            def read(self) -> bytes:
+                return json.dumps(self._payload).encode("utf-8")
+
+            def __enter__(self) -> _FakeResp:
+                return self
+
+            def __exit__(self, *args: Any) -> None:
+                return None
+
+        def fake_urlopen(req: Any, timeout: int = 15) -> _FakeResp:
+            captured_headers.append(dict(req.header_items()))
+            if "/admin/users" in req.full_url:
+                return _FakeResp({"users": [{"id": "user-uuid-1", "email": "demo@example.test"}]})
+            return _FakeResp({"access_token": "eyJ.real.jwt"})
+
+        with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            sub, tok = client.mint_token(
+                {"key": "demo", "email": "demo@example.test", "role": "CUSTOMER"}
+            )
+        self.assertEqual(sub, "user-uuid-1")
+        self.assertEqual(tok, "eyJ.real.jwt")
+        self.assertEqual(len(captured_headers), 2)
+        admin_hdrs = {k.lower(): v for k, v in captured_headers[0].items()}
+        login_hdrs = {k.lower(): v for k, v in captured_headers[1].items()}
+        self.assertEqual(admin_hdrs.get("apikey"), "sb_secret_test")
+        self.assertNotIn("authorization", admin_hdrs)
+        self.assertEqual(login_hdrs.get("apikey"), "sb_publishable_test")
+        self.assertNotIn("authorization", login_hdrs)
+
+
+class TestDatasetV2ValidationResetAndMediaAudit(unittest.TestCase):
+    """Regression tests for Dataset V2 duplicate-offering guard, clean reset, locks, verify, and media audit."""
+
+    def _dev_cfg_and_env(self) -> tuple[TargetConfig, dict[str, str]]:
+        env = {
+            "SEED_TARGET_ENV": "DEV",
+            "HOMECARE_DEV_SEED_APPROVED": "true",
+            "SEED_GATEWAY_URL": "http://127.0.0.1:8080",
+            "SEED_RUNTIME_IDENTITY": "homecare-dev",
+            "DEV_APPROVED_SUPABASE_PROJECT_REF": "devproj1234567890abcd",
+            "DEV_SUPABASE_URL": "https://devproj1234567890abcd.supabase.co",
+            "DEV_SUPABASE_PUBLISHABLE_KEY": "sb_publishable_test",
+            "DEV_SUPABASE_SECRET_KEY": "sb_secret_test",
+            "DEV_DEMO_USER_PASSWORD": "local-dev-password",
+            "DEV_BACKUP_DATABASES": "household_db,commerce_db",
+        }
+        return build_target_config_from_env(env), env
+
+    def test_duplicate_logical_offerings_and_uncovered_categories_rejected(self) -> None:
+        cat = json.loads((API_ROOT / "seed" / "catalog" / "catalog-snapshot.json").read_text(encoding="utf-8"))
+        biz = json.loads((API_ROOT / "seed" / "fixtures" / "demo-business-seed.json").read_text(encoding="utf-8"))
+        # Baseline V2 passes with 0 errors
+        self.assertEqual(validate_catalog_snapshot(cat), [])
+        self.assertEqual(validate_business_seed(biz, cat, set(), set()), [])
+
+        # Inject duplicate (orgKey, name) with different key
+        bad_biz = copy.deepcopy(biz)
+        dup = copy.deepcopy(bad_biz["serviceOfferings"][0])
+        dup["key"] = "off_dup_test"
+        bad_biz["serviceOfferings"].append(dup)
+        errs = validate_business_seed(bad_biz, cat, set(), set())
+        self.assertTrue(any("duplicate logical offering" in e for e in errs))
+
+        # Remove all offerings of one category -> uncovered category error
+        bad_cat_biz = copy.deepcopy(biz)
+        bad_cat_biz["serviceOfferings"] = [
+            o for o in bad_cat_biz["serviceOfferings"] if o["category"] != "EMERGENCY_HOME_REPAIR"
+        ]
+        errs2 = validate_business_seed(bad_cat_biz, cat, set(), set())
+        self.assertTrue(any("EMERGENCY_HOME_REPAIR" in e for e in errs2))
+
+    def test_clean_reset_guards_rollback_archive_and_lock(self) -> None:
+        cfg, env = self._dev_cfg_and_env()
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            bdir = root / "backups"
+            smanifest = root / "resolved-dev-seed.json"
+            jmanifest = root / "demo-journeys-manifest.json"
+            lock_path = root / ".dev-seed.lock"
+            smanifest.write_text(json.dumps({"targetBinding": cfg.binding(), "identities": {}, "uploadedMedia": {"k1": "m1"}}), encoding="utf-8")
+            jmanifest.write_text(json.dumps({"targetBinding": cfg.binding(), "journeys": {"j1": {}}}), encoding="utf-8")
+
+            # Refused without confirmation
+            with self.assertRaises(RuntimeError):
+                clean_dev_reset(cfg, confirm_dev_reset=False, backups_dir=bdir, seed_manifest_path=smanifest, env_map=env)
+
+            # Concurrent lock blocks second caller
+            with acquire_dev_seed_lock(lock_path, "reset"):
+                with self.assertRaises(RuntimeError) as lock_ctx:
+                    with acquire_dev_seed_lock(lock_path, "provision"):
+                        pass
+                self.assertIn("currently active", str(lock_ctx.exception))
+
+            recorded_sql: list[str] = []
+
+            def fake_cmd(args: list[str], *, input_bytes: bytes | None = None) -> subprocess.CompletedProcess[bytes]:
+                if args[:2] == ["docker", "inspect"]:
+                    return subprocess.CompletedProcess(args, 0, b"true\n", b"")
+                if args[:2] == ["docker", "ps"]:
+                    return subprocess.CompletedProcess(args, 0, b"postgres\nredis\n", b"")
+                if "pg_dump" in args:
+                    return subprocess.CompletedProcess(args, 0, f"PGDMP-{args[-1]}".encode(), b"")
+                if "psql" in args:
+                    recorded_sql.append(args[-1])
+                    return subprocess.CompletedProcess(args, 0, b"V12\n", b"")
+                return subprocess.CompletedProcess(args, 0, b"OK\n", b"")
+
+            res = clean_dev_reset(
+                cfg,
+                confirm_dev_reset=True,
+                backups_dir=bdir,
+                seed_manifest_path=smanifest,
+                journeys_manifest_path=jmanifest,
+                env_map=env,
+                run_cmd=fake_cmd,
+            )
+            self.assertEqual(res["resetDatabases"], ["household_db", "commerce_db"])
+            self.assertTrue(res["supabaseAuthUsersPreserved"])
+            self.assertTrue(res["remoteAiDatabasePreserved"])
+            self.assertFalse(smanifest.exists())
+            self.assertFalse(jmanifest.exists())
+            self.assertEqual(len(res["archivedManifests"]), 2)
+            self.assertTrue((bdir / res["rollbackBackup"] / "backup-manifest.json").exists())
+            self.assertTrue(any("DROP DATABASE IF EXISTS household_db" in s for s in recorded_sql))
+
+    def test_media_audit_dry_run_cleanup_and_live_verify(self) -> None:
+        cfg, env = self._dev_cfg_and_env()
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            bdir = root / "backups"
+            smanifest = root / "resolved-dev-seed.json"
+            smanifest.write_text(
+                json.dumps(
+                    {
+                        "datasetVersion": "2.0.0",
+                        "targetBinding": cfg.binding(),
+                        "serviceCategories": {"AC": {"id": "c1"}},
+                        "serviceOfferings": {"off_01": {"id": "o1"}, "off_02": {"id": "o2"}},
+                        "products": {"p1": {"id": "prod1"}},
+                        "uploadedMedia": {"k1": "media-live-1"},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            audit = audit_seed_media(
+                cfg,
+                seed_manifest_path=smanifest,
+                backups_dir=bdir,
+                media_dir=API_ROOT / "seed" / "media",
+                env_map=env,
+            )
+            self.assertEqual(audit["mode"], "READ_ONLY_AUDIT")
+            self.assertEqual(audit["activeSeedManifestMediaCount"], 1)
+            self.assertGreaterEqual(audit["localMediaFiles"], 10)
+
+            cleanup = cleanup_seed_media(
+                cfg,
+                seed_manifest_path=smanifest,
+                backups_dir=bdir,
+                media_dir=API_ROOT / "seed" / "media",
+                dry_run=True,
+                env_map=env,
+            )
+            self.assertTrue(cleanup["dryRun"])
+            self.assertEqual(cleanup["deletedCount"], 0)
+
+            class _FakeVerifyClient:
+                def request(self, method: str, path: str, *args: Any, **kwargs: Any) -> dict[str, Any]:
+                    if "/services" in path:
+                        return {"data": {"items": [{"id": "o1"}, {"id": "o2"}], "pagination": {"totalItems": 2}}}
+                    if "/products" in path:
+                        return {"data": {"items": [{"id": "prod1"}], "pagination": {"totalItems": 1}}}
+                    return {"data": [{"code": "AC"}]}
+
+            v_ok = verify_live_dataset(cfg, smanifest, client=_FakeVerifyClient(), env_map=env)
+            self.assertEqual(v_ok["verificationStatus"], "LIVE_VERIFIED")
+            self.assertEqual(v_ok["counts"]["uniquePersistedOfferings"], 2)
+
+
+class TestDirectExternalProductImages(unittest.TestCase):
+    def _test_cfg(self) -> TargetConfig:
+        return TargetConfig(
+            "TEST",
+            "http://127.0.0.1:18080",
+            "local-jwks",
+            "http://127.0.0.1:18090/auth/v1",
+            "homecare-e2e",
+            jwks_url="http://127.0.0.1:18090",
+        )
+
+    def test_direct_external_url_provisioning_fallback_and_idempotency(self) -> None:
+        from seed_dev import load_verified_catalog_image_urls
+
+        cfg = self._test_cfg()
+        fake = FakeGatewayClient()
+        verified_url = "https://www.daikin.com.vn/media/catalog/product/01_ftkz_2535_1_1.png"
+        biz = _minimal_business_fixture()
+        biz["products"][0]["catalogModelKey"] = "ac-daikin-ftkz25vvmv"
+        biz["products"].append(
+            {
+                **biz["products"][0],
+                "key": "prod_fallback",
+                "sku": "DEMO-PRT-002",
+                "name": "Linh kiện tổng hợp không có ảnh ngoài",
+                "catalogModelKey": "synthetic-fallback-model",
+            }
+        )
+        snap = {
+            "datasetVersion": "2.1.0",
+            "collectedAtUtc": "2026-12-15T11:20:00Z",
+            "models": [
+                {
+                    "key": "ac-daikin-ftkz25vvmv",
+                    "brand": "Daikin",
+                    "model": "FTKZ25VVMV",
+                    "name": "Daikin FTKZ25VVMV",
+                    "deviceCategory": "AC",
+                    "imageUrl": verified_url,
+                    "imageSourcePageUrl": "https://www.daikin.com.vn/shop/san-pham/loai-2-dan-roi/ftkz25vvmv",
+                    "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+                    "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+                    "provenance": {
+                        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+                        "sourceUrl": "https://www.daikin.com.vn/shop/san-pham/loai-2-dan-roi/ftkz25vvmv",
+                        "collectedAtUtc": "2026-12-15T11:20:00Z",
+                    },
+                },
+                {
+                    "key": "synthetic-fallback-model",
+                    "brand": "Demo",
+                    "model": "SYN-01",
+                    "name": "Synthetic Model",
+                    "deviceCategory": "AC",
+                    "imageUrl": None,
+                    "imageSourcePageUrl": None,
+                    "imageVerificationStatus": "CATEGORY_FALLBACK",
+                    "imageUsageRights": "ORIGINAL_PROJECT_ASSET",
+                    "provenance": {
+                        "factOrigin": "SYNTHETIC_DEMO",
+                        "sourceUrl": None,
+                        "collectedAtUtc": "2026-12-15T11:20:00Z",
+                    },
+                },
+            ],
+        }
+        with tempfile.TemporaryDirectory() as td:
+            biz_path = Path(td) / "biz.json"
+            snap_path = Path(td) / "catalog-snapshot.json"
+            biz_path.write_text(json.dumps(biz), encoding="utf-8")
+            snap_path.write_text(json.dumps(snap), encoding="utf-8")
+
+            self.assertEqual(
+                load_verified_catalog_image_urls(snap_path),
+                {"ac-daikin-ftkz25vvmv": verified_url},
+            )
+
+            res1 = provision_demo(
+                biz_path,
+                API_ROOT / "seed" / "media",
+                cfg,
+                None,
+                client=fake,
+                catalog_snapshot_path=snap_path,
+            )
+            # Only the 1 service offering uploaded media; BOTH products skipped Storage upload
+            self.assertEqual(len(fake.upload_calls), 1)
+            self.assertEqual(res1["persistedCounts"]["productsWithDirectImageUrl"], 1)
+            self.assertEqual(res1["persistedCounts"]["productsWithCategoryFallback"], 1)
+            self.assertEqual(res1["persistedCounts"]["productStorageUploadsAvoided"], 2)
+
+            created_prods = list(fake.products.values())[0]
+            by_sku = {p["sku"]: p for p in created_prods}
+            self.assertEqual(by_sku["DEMO-PRT-001"].get("imageUrl"), verified_url)
+            self.assertIsNone(by_sku["DEMO-PRT-001"].get("imageMediaId"))
+            self.assertIsNone(by_sku["DEMO-PRT-002"].get("imageUrl"))
+            self.assertIsNone(by_sku["DEMO-PRT-002"].get("imageMediaId"))
+
+            # Re-run must be idempotent: zero redundant PATCH /api/v1/products/{id}
+            patch_count_before = sum(
+                1 for m, p in fake.calls if m == "PATCH" and p.startswith("/api/v1/products/") and not p.endswith("/inventory")
+            )
+            res2 = provision_demo(
+                biz_path,
+                API_ROOT / "seed" / "media",
+                cfg,
+                res1,
+                client=fake,
+                catalog_snapshot_path=snap_path,
+            )
+            patch_count_after = sum(
+                1 for m, p in fake.calls if m == "PATCH" and p.startswith("/api/v1/products/") and not p.endswith("/inventory")
+            )
+            self.assertEqual(patch_count_before, patch_count_after)
+            self.assertEqual(res2["persistedCounts"]["productsUpdatedDirectUrlThisRun"], 0)
+
+    def test_existing_product_with_attached_media_is_preserved_and_unattached_is_updated(self) -> None:
+        cfg = self._test_cfg()
+        fake = FakeGatewayClient()
+        verified_url = "https://www.lg.com/content/dam/channel/wcms/vn/images/may-giat/fb1209s5w_abwpevn_eavh_vn_c/new-gallery/450.jpg"
+        biz = _minimal_business_fixture()
+        biz["products"][0]["catalogModelKey"] = "washer-lg-fb1209s5w"
+        biz["products"].append(
+            {
+                **biz["products"][0],
+                "key": "prod_unattached",
+                "sku": "DEMO-PRT-002",
+                "name": "LG FB1209S5W chưa gắn media",
+                "catalogModelKey": "washer-lg-fb1209s5w",
+            }
+        )
+        snap = {
+            "datasetVersion": "2.1.0",
+            "collectedAtUtc": "2026-12-15T11:20:00Z",
+            "models": [
+                {
+                    "key": "washer-lg-fb1209s5w",
+                    "brand": "LG",
+                    "model": "FB1209S5W",
+                    "name": "LG FB1209S5W",
+                    "deviceCategory": "WASHER",
+                    "imageUrl": verified_url,
+                    "imageSourcePageUrl": "https://www.lg.com/vn/giat-say/may-giat-long-ngang/fb1209s5w/",
+                    "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+                    "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+                    "provenance": {
+                        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+                        "sourceUrl": "https://www.lg.com/vn/giat-say/may-giat-long-ngang/fb1209s5w/",
+                        "collectedAtUtc": "2026-12-15T11:20:00Z",
+                    },
+                }
+            ],
+        }
+        with tempfile.TemporaryDirectory() as td:
+            biz_path = Path(td) / "biz.json"
+            snap_path = Path(td) / "catalog-snapshot.json"
+            biz_path.write_text(json.dumps(biz), encoding="utf-8")
+            snap_path.write_text(json.dumps(snap), encoding="utf-8")
+
+            first = provision_demo(biz_path, API_ROOT / "seed" / "media", cfg, None, client=fake)
+            org_id = first["organizations"]["org1"]["id"]
+            for p in fake.products[org_id]:
+                if p["sku"] == "DEMO-PRT-001":
+                    p["imageMediaId"] = "media-v1-owned"
+                    p["imageUrl"] = "https://supabase.example.test/storage/v1/object/public/v1.png"
+
+            second = provision_demo(
+                biz_path,
+                API_ROOT / "seed" / "media",
+                cfg,
+                first,
+                client=fake,
+                catalog_snapshot_path=snap_path,
+            )
+            by_sku = {p["sku"]: p for p in fake.products[org_id]}
+            self.assertEqual(by_sku["DEMO-PRT-001"]["imageMediaId"], "media-v1-owned")
+            self.assertEqual(
+                by_sku["DEMO-PRT-001"]["imageUrl"],
+                "https://supabase.example.test/storage/v1/object/public/v1.png",
+            )
+            self.assertEqual(by_sku["DEMO-PRT-002"]["imageUrl"], verified_url)
+            self.assertIsNone(by_sku["DEMO-PRT-002"].get("imageMediaId"))
+            self.assertEqual(second["persistedCounts"]["productsPreservedAttachedMedia"], 1)
+            self.assertEqual(second["persistedCounts"]["productsUpdatedDirectUrlThisRun"], 1)
+
+    def test_invalid_external_image_urls_are_rejected(self) -> None:
+        from validate_catalog import validate_external_image_url
+
+        self.assertEqual(
+            validate_external_image_url("https://www.daikin.com.vn/media/catalog/product/a.png"),
+            [],
+        )
+        self.assertTrue(validate_external_image_url("http://example.com/a.png"))
+        self.assertTrue(validate_external_image_url("https://localhost/a.png"))
+        self.assertTrue(validate_external_image_url("https://127.0.0.1/a.png"))
+        self.assertTrue(validate_external_image_url("https://192.168.1.50/a.png"))
+        self.assertTrue(validate_external_image_url("https://10.0.0.1/a.png"))
+        self.assertTrue(validate_external_image_url("https://example.com/" + "a" * 250 + ".png"))
+        self.assertTrue(
+            validate_external_image_url("https://cdn.example.com/a.jpg?X-Amz-Signature=abc123&X-Amz-Expires=300")
+        )
+        self.assertTrue(validate_external_image_url("https://googleads.g.doubleclick.net/pixel.gif"))
+
+    def test_part_image_ref_and_metrics_and_ssrf_live_guard(self) -> None:
+        from seed_dev import load_verified_catalog_bundle
+        from validate_catalog import verify_external_image_url_live
+
+        cfg = self._test_cfg()
+        fake = FakeGatewayClient()
+        part_url = "https://karofi.karofi.com/karofi-com/2025/11/bo-loi-loc-tho-karofi-123.png"
+        biz = _minimal_business_fixture()
+        biz["products"][0].pop("catalogModelKey", None)
+        biz["products"][0]["imageRef"] = "part-wp-pre-123-karofi"
+        snap = {
+            "datasetVersion": "2.1.0",
+            "collectedAtUtc": "2026-12-15T11:50:00Z",
+            "models": [
+                {
+                    "key": "wp-karofi-ero80",
+                    "brand": "Karofi",
+                    "model": "ERO80",
+                    "name": "Karofi ERO80",
+                    "deviceCategory": "WATER_PURIFIER",
+                    "manufacturerWarrantyMonths": 24,
+                    "specs": {"filtrationStages": 8},
+                    "provenance": {
+                        "factOrigin": "VERIFIED_PUBLIC_CATALOG",
+                        "sourceUrl": "https://karofi.com/en/water-purifier-karofi-ero-ero80.html",
+                        "collectedAtUtc": "2026-12-15T11:50:00Z",
+                    },
+                }
+            ],
+            "partImages": {
+                "part-wp-pre-123-karofi": {
+                    "imageUrl": part_url,
+                    "imageSourcePageUrl": "https://karofi.com/bo-loi-loc-tho-karofi-1-2-3.html",
+                    "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+                    "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+                    "collectedAtUtc": "2026-12-15T11:50:00Z",
+                }
+            },
+        }
+        with tempfile.TemporaryDirectory() as td:
+            biz_path = Path(td) / "biz.json"
+            snap_path = Path(td) / "catalog-snapshot.json"
+            biz_path.write_text(json.dumps(biz), encoding="utf-8")
+            snap_path.write_text(json.dumps(snap), encoding="utf-8")
+            _, part_urls, _ = load_verified_catalog_bundle(snap_path)
+            self.assertEqual(part_urls["part-wp-pre-123-karofi"], part_url)
+
+            res = provision_demo(
+                biz_path, API_ROOT / "seed" / "media", cfg, None, client=fake, catalog_snapshot_path=snap_path
+            )
+            created_prod = list(fake.products.values())[0][0]
+            self.assertEqual(created_prod.get("imageUrl"), part_url)
+            self.assertIsNone(created_prod.get("imageMediaId"))
+            self.assertEqual(res["persistedCounts"]["productsWithDirectImageUrl"], 1)
+            self.assertEqual(res["persistedCounts"]["imageCoveragePct"], 100.0)
+            self.assertIn("elapsedSeconds", res["persistedCounts"])
+
+        ok_local, _ = verify_external_image_url_live("https://127.0.0.1/test.png")
+        self.assertFalse(ok_local)
+
+    def test_cod_delivered_paid_triggers_product_review_and_admin_resync(self) -> None:
+        from demo_journeys import run_journeys
+
+        cfg = self._test_cfg()
+        fake = FakeGatewayClient()
+        seed = {
+            "datasetVersion": "2.1.0",
+            "targetBinding": cfg.binding(),
+            "identities": {
+                "demoAdmin": {"key": "demoAdmin", "role": "ADMIN"},
+                "owner_orgSgAc": {"key": "owner_orgSgAc", "role": "ORGANIZATION"},
+                "cust_03": {"key": "cust_03", "role": "CUSTOMER"},
+            },
+            "organizations": {"orgSgAc": {"id": "org-sg-ac"}},
+            "serviceOfferings": {},
+            "products": {
+                "prod_1": {
+                    "id": "prod-1",
+                    "sku": "DEMO-PRT-001",
+                    "orgKey": "orgSgAc",
+                    "installable": False,
+                }
+            },
+            "devices": {},
+        }
+        fake.orders["ord-cancel"] = {"id": "ord-cancel", "status": "CANCELLED"}
+        fake.orders["ord-vnp"] = {"id": "ord-vnp", "status": "AWAITING_PAYMENT"}
+        fake.orders["ord-deliv"] = {
+            "id": "ord-deliv",
+            "status": "DELIVERED",
+            "paymentStatus": "PAID",
+            "lines": [{"id": "line-1", "productId": "prod-1"}],
+        }
+        fake.returns["ord-deliv"] = [{"id": "ret-1", "refundStatus": "REFUNDED"}]
+        res = run_journeys(
+            {
+                **seed,
+                "identities": {
+                    **seed["identities"],
+                    **{f"cust_{i:02d}": {"key": f"cust_{i:02d}", "role": "CUSTOMER"} for i in range(1, 14)},
+                    "orgAdmin_orgSgAc": {"key": "orgAdmin_orgSgAc", "role": "ORGANIZATION"},
+                },
+            },
+            cfg,
+            {
+                "targetBinding": cfg.binding(),
+                "journeys": {
+                    "cod_cancel_01": {"orderId": "ord-cancel"},
+                    "cod_cancel_02": {"orderId": "ord-cancel"},
+                    "cod_delivered_01": {
+                        "type": "COD_DELIVERED_PAID",
+                        "orderId": "ord-deliv",
+                        "status": "DELIVERED",
+                        "paymentStatus": "PAID",
+                    },
+                    **{f"cod_delivered_{i:02d}": {"orderId": "ord-deliv"} for i in range(2, 7)},
+                    "cod_failed_resellable": {"orderId": "ord-cancel"},
+                    "cod_failed_damaged": {"orderId": "ord-cancel"},
+                    "cod_partial_return_admin_takeover": {"orderId": "ord-deliv", "returnId": "ret-1"},
+                    "vnpay_sandbox_url_01": {"orderId": "ord-vnp"},
+                },
+            },
+            client=fake,
+        )
+        # Note: fake.orders["ord-1"] has DELIVERED, so cod_delivered_01 is reused and triggers review_prod_01!
+        self.assertIn("review_prod_01", res["journeys"])
+        self.assertEqual(res["journeys"]["review_prod_01"]["type"], "PRODUCT_REVIEW")
+        self.assertTrue(
+            any(m == "POST" and p == "/api/v1/admin/service-reviews/resync-product-rating" for m, p in fake.calls)
+        )
+
+    def test_duplicate_model_image_url_rejected_by_validator(self) -> None:
+        import hashlib
+        from validate_catalog import validate_catalog_snapshot
+
+        ac_sha = hashlib.sha256((API_ROOT / "seed" / "media" / "demo-ac.png").read_bytes()).hexdigest()
+        dup_url = "https://example.com/shared-ac.jpg"
+        snap = {
+            "schemaVersion": "1.0.0",
+            "datasetVersion": "2.1.0",
+            "collectedAtUtc": "2026-12-15T00:00:00Z",
+            "models": [
+                {
+                    "key": "ac-a",
+                    "brand": "Daikin",
+                    "model": "A1",
+                    "name": "AC A",
+                    "deviceCategory": "AC",
+                    "specs": {},
+                    "provenance": {"factOrigin": "VERIFIED_PUBLIC_CATALOG", "sourceUrl": "https://example.com/a", "collectedAtUtc": "2026-12-15T00:00:00Z"},
+                    "images": [{"localPath": "media/demo-ac.png", "sha256": ac_sha, "mimeType": "image/png", "sizeBytes": 560, "usageRights": "ORIGINAL_PROJECT_ASSET", "verificationStatus": "CATEGORY_FALLBACK"}],
+                    "imageUrl": dup_url,
+                    "imageSourcePageUrl": "https://example.com/a",
+                    "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+                    "imageUsageRights": "MANUFACTURER_PERMITTED",
+                },
+                {
+                    "key": "ac-b",
+                    "brand": "Panasonic",
+                    "model": "B1",
+                    "name": "AC B",
+                    "deviceCategory": "AC",
+                    "specs": {},
+                    "provenance": {"factOrigin": "VERIFIED_PUBLIC_CATALOG", "sourceUrl": "https://example.com/b", "collectedAtUtc": "2026-12-15T00:00:00Z"},
+                    "images": [{"localPath": "media/demo-ac.png", "sha256": ac_sha, "mimeType": "image/png", "sizeBytes": 560, "usageRights": "ORIGINAL_PROJECT_ASSET", "verificationStatus": "CATEGORY_FALLBACK"}],
+                    "imageUrl": dup_url,
+                    "imageSourcePageUrl": "https://example.com/b",
+                    "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+                    "imageUsageRights": "MANUFACTURER_PERMITTED",
+                },
+            ],
+        }
+        errors = validate_catalog_snapshot(snap)
+        self.assertTrue(any("duplicate external imageUrl" in err for err in errors), errors)
+
+    def test_image_verification_tiers_and_category_fallback_handling(self) -> None:
+        import hashlib
+        from seed_dev import load_verified_catalog_bundle
+        from validate_catalog import validate_catalog_snapshot
+
+        washer_sha = hashlib.sha256((API_ROOT / "seed" / "media" / "demo-washer.png").read_bytes()).hexdigest()
+        ac_sha = hashlib.sha256((API_ROOT / "seed" / "media" / "demo-ac.png").read_bytes()).hexdigest()
+        snap = {
+            "schemaVersion": "1.0.0",
+            "datasetVersion": "2.1.0",
+            "collectedAtUtc": "2026-12-15T00:00:00Z",
+            "models": [
+                {
+                    "key": "washer-rep",
+                    "brand": "Toshiba",
+                    "model": "TW-BK95G4VWW",
+                    "name": "Washer Rep",
+                    "deviceCategory": "WASHER",
+                    "specs": {},
+                    "provenance": {"factOrigin": "VERIFIED_PUBLIC_CATALOG", "sourceUrl": "https://example.com/w1", "collectedAtUtc": "2026-12-15T00:00:00Z"},
+                    "images": [{"localPath": "media/demo-washer.png", "sha256": washer_sha, "mimeType": "image/png", "sizeBytes": 560, "usageRights": "ORIGINAL_PROJECT_ASSET", "verificationStatus": "CATEGORY_FALLBACK"}],
+                    "imageUrl": "https://example.com/washer-rep.png",
+                    "imageSourcePageUrl": "https://example.com/w1",
+                    "imageVerificationStatus": "VERIFIED_REPRESENTATIVE",
+                    "imageUsageRights": "MANUFACTURER_PERMITTED",
+                },
+                {
+                    "key": "ac-fallback",
+                    "brand": "Daikin",
+                    "model": "FB-1",
+                    "name": "AC Fallback",
+                    "deviceCategory": "AC",
+                    "specs": {},
+                    "provenance": {"factOrigin": "VERIFIED_PUBLIC_CATALOG", "sourceUrl": "https://example.com/ac1", "collectedAtUtc": "2026-12-15T00:00:00Z"},
+                    "images": [{"localPath": "media/demo-ac.png", "sha256": ac_sha, "mimeType": "image/png", "sizeBytes": 560, "usageRights": "ORIGINAL_PROJECT_ASSET", "verificationStatus": "CATEGORY_FALLBACK"}],
+                    "imageUrl": None,
+                    "imageSourcePageUrl": None,
+                    "imageVerificationStatus": "CATEGORY_FALLBACK",
+                    "imageUsageRights": "ORIGINAL_PROJECT_ASSET",
+                },
+            ],
+            "partImages": {
+                "part-exact": {
+                    "imageUrl": "https://example.com/part-exact.jpg",
+                    "imageSourcePageUrl": "https://example.com/p1",
+                    "imageVerificationStatus": "VERIFIED_EXACT_PART",
+                    "imageUsageRights": "MANUFACTURER_PERMITTED",
+                    "collectedAtUtc": "2026-12-15T00:00:00Z",
+                },
+                "part-illus": {
+                    "imageUrl": "https://example.com/part-illus.png",
+                    "imageSourcePageUrl": "https://commons.wikimedia.org/wiki/File:Test.png",
+                    "imageVerificationStatus": "CATEGORY_ILLUSTRATION",
+                    "imageUsageRights": "LICENSED_STOCK",
+                    "collectedAtUtc": "2026-12-15T00:00:00Z",
+                },
+            },
+        }
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            snap_path = root / "catalog-snapshot.json"
+            snap_path.write_text(json.dumps(snap), encoding="utf-8")
+            errors = validate_catalog_snapshot(snap)
+            self.assertEqual(errors, [])
+            model_urls, part_urls, _ = load_verified_catalog_bundle(snap_path)
+            self.assertEqual(model_urls, {"washer-rep": "https://example.com/washer-rep.png"})
+            self.assertEqual(
+                part_urls,
+                {
+                    "part-exact": "https://example.com/part-exact.jpg",
+                    "part-illus": "https://example.com/part-illus.png",
+                },
+            )
 
 
 if __name__ == "__main__":

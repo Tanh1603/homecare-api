@@ -1,71 +1,119 @@
-# HomeCare DEV / Demo Seed Dataset (`seed/`)
+# HomeCare DEV / Demo Seed Dataset V2 (`seed/`)
 
-`seed/` holds the frozen realistic catalog snapshot, synthetic Vietnamese business dataset, local category illustrations, and idempotent DEV provisioning scripts.
+`seed/` holds the frozen realistic catalog snapshot (`V2.0.0`), rebalanced synthetic Vietnamese business dataset, verified local category illustrations, idempotent DEV provisioning/journeys/reviews scripts, and safe DEV baseline backup/restore/reset tooling.
 
 **Environment rule (3 environments only: `DEV`, `TEST`, `PROD`):**
 
 - **`e2e/`** is isolated **TEST** infrastructure (`homecare-e2e`, local JWKS, deterministic `base-seed.json`, disposable).
-- **`seed/`** is the **DEV / demo dataset** (persistent DEV database, real approved DEV Supabase Auth users, non-destructive).
+- **`seed/`** is the **DEV / demo dataset** (persistent DEV database, real approved DEV Supabase Auth users, non-destructive by default).
 - **`PROD`** is strictly forbidden for synthetic accounts, demo orders, bookings, or reviews.
 
-## Directory Layout
+---
 
-```text
-seed/
-├── catalog/
-│   └── catalog-snapshot.json      # 113 models (35 VERIFIED_PUBLIC_CATALOG + 78 SYNTHETIC_DEMO)
-├── fixtures/
-│   └── demo-business-seed.json    # 9 orgs, 68 .test users, 16 svc cats, 48 offerings, 160 products, 24 households, 72 devices
-├── media/
-│   └── demo-*.png                 # 11 self-generated local PNG category illustrations (zero hotlinking)
-├── scripts/
-│   ├── validate_catalog.py        # Strict schema, enum, dedupe, and provenance validator
-│   ├── seed_dev.py                # Idempotent, crash-recoverable DEV/demo seeder
-│   └── demo_journeys.py           # Idempotent business journey generator (18 journeys)
-├── tests/
-│   └── test_seed_scripts.py       # Unit & recovery regression tests (stdlib unittest)
-├── reports/                       # Git-ignored runtime manifests (.gitkeep only)
-└── README.md
-```
+## 1. Dataset V2 Summary (Before vs After)
 
-## Catalog Provenance & Imported Attributes (Task 5)
+| Entity               |                            V1 |                V2 (`2.0.0`) | Notes                                                                                                                                                                            |
+| -------------------- | ----------------------------: | ----------------------------: | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Catalog Models | 113 | 113 | 72 active catalog-linked models have live-verified external `imageUrl`s (`70 VERIFIED_EXACT_MODEL`, `2 VERIFIED_REPRESENTATIVE`; HTTPS, <=255 chars, real image bytes) + 41 unlinked `CATEGORY_FALLBACK` |
+| Parts & Accessories (`partImages`) | 0 external | **22 groups (88/88 parts)** | `13 VERIFIED_EXACT_MODEL`, `7 VERIFIED_EXACT_PART`, `2 VERIFIED_REPRESENTATIVE` covering 100% of non-catalog-linked part products via `imageRef` |
+| Product Image Coverage | 160 Storage uploads (480 HTTP) | **160/160 (100.0%, 0 uploads)** | `122 VERIFIED_EXACT_MODEL`, `28 VERIFIED_EXACT_PART`, `10 VERIFIED_REPRESENTATIVE` across 94 unique verified URLs; existing V1 `imageMediaId` preserved untouched |
+| Identities           |                            68 |                            36 | 1 Admin, 6 Org Owners, 2 Org Admins, 2 Org Staff, 12 Specialized Technicians, 14 Customers (`cust_01..cust_14`, incl. empty-state `cust_14`)                                 |
+| Organizations        |                             9 |                             6 | Balanced across `BOTH` (4), `SERVICE` (1), `COMMERCE` (1) across HCM, Hà Nội, Đà Nẵng                                                                                 |
+| Service Categories   |               16 (12 covered) |  **16 (16/16 covered)** | Added offerings for `AC_REPAIR_INSTALL`, `ELECTRICAL_REPAIR`, `WATER_HEATER_GAS`, `EMERGENCY_HOME_REPAIR`                                                                |
+| Service Offerings    | 48 keys (**14 unique**) | **52 keys (52 unique)** | 100% unique `(orgKey, name)` validated strictly before provisioning                                                                                                            |
+| Products             |  160 (all `UNKNOWN`, 0 OOS) |                 160 (diverse) | Includes 12 out-of-stock (`0`), 18 low-stock (`2`), plus `VERIFIED_COMPATIBLE`, `INCOMPATIBLE`, and `UNKNOWN` compatibility statuses                                   |
+| Households / Devices |                       24 / 72 |                       18 / 68 | `cust_01` has 2 households + multiple similar ACs (AI disambiguation); 1 empty household + `cust_14` empty customer; varied purchase dates, warranties & overdue maintenance |
+| Product Reviews      |                             0 |          Eligible COD reviews | Generated via `demo_journeys.py` after `DELIVERED + PAID` orders + Admin rating resync                                                                                       |
 
-- **35 `VERIFIED_PUBLIC_CATALOG` models:** collected once via Firecrawl MCP from public Vietnamese catalog pages (`dienmayxanh.com`), each carrying a non-homepage `https://` `provenance.sourceUrl` and `collectedAtUtc`.
-- **78 `SYNTHETIC_DEMO` models:** extrapolated for balanced coverage across 10 categories and 25 brands; `provenance.sourceUrl` is strictly `null` (retailer homepage URLs are forbidden as evidence).
-- **Attributes imported into existing HomeCare APIs (zero production schema changes):**
-  - **Products (`POST /api/v1/products`):** `brand`, `model`, `name`, `category`, `productType`, `unitPrice` (derived from `referencePriceVnd`), `warrantyMonths` (from `manufacturerWarrantyMonths`), `returnWindowDays`, `deviceEligibility`, `warrantyStartTrigger`, `installable`, `imageMediaId`.
-  - **Household Appliances (`POST /api/v1/devices`):** `name`, `deviceType` (from `deviceCategory`), `brand`, `model`, `serialNumber`, `purchaseDate`, plus child warranty, maintenance schedule (using `maintenanceCadenceMonths`), and care history.
-  - **Reference-only (not stored in extra production columns):** `specs` map (`capacityHp`, `inverter`, `refrigerant`, etc.), `provenance` (`factOrigin`, `sourceUrl`, `collectedAtUtc`).
+---
 
-## Usage (`seed/seed.ps1` — System Python 3, Independent of AI Agent Venv)
+## 2. Configuration (`seed/.env.dev`)
 
-1. Copy `seed/.env.dev.example` to `seed/.env.dev` (git-ignored) and set `DEV_APPROVED_SUPABASE_PROJECT_REF`, `DEV_SUPABASE_URL`, DEV keys, and `HOMECARE_DEV_SEED_APPROVED=true`.
-2. Run commands from `homecare-api/`:
+1. Copy `seed/.env.dev.example` to `seed/.env.dev` (git-ignored).
+2. Fill in the approved DEV values:
+   - `HOMECARE_DEV_SEED_APPROVED=true`
+   - `DEV_APPROVED_SUPABASE_PROJECT_REF=<your-dev-ref>`
+   - `DEV_SUPABASE_URL=https://<your-dev-ref>.supabase.co`
+   - `DEV_SUPABASE_PUBLISHABLE_KEY=<sb_publishable_...>`
+   - `DEV_SUPABASE_SECRET_KEY=<sb_secret_...>`
+   - `DEV_DEMO_USER_PASSWORD=<local-dev-password>`
+3. **Key compatibility:** Modern `sb_publishable_*` and `sb_secret_*` keys are sent via the `apikey` header only (never `Authorization: Bearer`). Legacy `DEV_SUPABASE_ANON_KEY` / `DEV_SUPABASE_SERVICE_ROLE_KEY` and standard `SUPABASE_URL` / `SUPABASE_PUBLISHABLE_KEY` / `SUPABASE_SECRET_KEY` / `SUPABASE_JWT_ISSUER` are supported as fallbacks (`DEV_SUPABASE_*` takes precedence).
+4. **Never commit** `seed/.env.dev`, passwords, tokens, service/secret keys, or `seed/backups/`.
+
+---
+
+## 3. Windows PowerShell Operator Commands
+
+Run from `homecare-api/` (if PowerShell ExecutionPolicy blocks `.ps1`, prefix with `powershell -ExecutionPolicy Bypass -File`):
+
+### Validation, Provisioning & Live Verification
 
 ```powershell
-# Validate catalog provenance + run all 14 unit/guard/backup/restore tests
-.\seed\seed.ps1 validate
+# 1. Validate catalog provenance, external image URL rules, unique offerings, and run all 25 regression tests
+powershell -ExecutionPolicy Bypass -File .\seed\seed.ps1 validate
 
-# Provision catalog + synthetic business data into approved DEV (real Supabase Auth)
-.\seed\seed.ps1 provision
+# 2. Provision Dataset V2 into approved DEV (idempotent, flushed progress output)
+powershell -ExecutionPolicy Bypass -File .\seed\seed.ps1 provision
 
-# Generate 18 idempotent business journeys
-.\seed\seed.ps1 journeys
+# 3. Generate idempotent business journeys + eligible product reviews + rating resync
+powershell -ExecutionPolicy Bypass -File .\seed\seed.ps1 journeys
 
-# Inspect current DEV seed/backup status or list local backups
-.\seed\seed.ps1 status
-.\seed\seed.ps1 backups
+# 4. Lightweight local status (manifest + backup presence)
+powershell -ExecutionPolicy Bypass -File .\seed\seed.ps1 status
 
-# Create a verified DEV baseline backup (native pg_dump + SHA-256 manifest + Auth UUID map)
-.\seed\seed.ps1 backup -Name baseline-v1
-
-# Explicitly restore an approved DEV baseline (stop DEV writers first; auto-creates rollback backup)
-.\seed\seed.ps1 restore -Name baseline-v1 -ConfirmDevRestore
+# 5. Live API verification (actual persisted unique counts vs manifest)
+powershell -ExecutionPolicy Bypass -File .\seed\seed.ps1 verify
 ```
 
-## DEV Database Topology, Safety & Verification Status
+### Baseline Backup, Restore & Safe DEV Reset (No Manual Docker Volume Deletion!)
 
-- **Backed-up local DEV databases (`compose.infra.yml`, container `postgres`):** `household_db, provider_db, booking_db, commerce_db, review_db, notification_db, media_db` (configurable via `DEV_BACKUP_DATABASES`; add `ai_agent_db` only if AI Agent uses local Postgres — remote Neon AI DB is managed separately).
-- **Supabase Auth preservation:** Ordinary DEV backup/restore preserves existing Supabase Auth users and UUIDs (never deletes users or resets passwords).
-- **Manifest binding & crash recovery:** Manifests bind `{environment, gatewayUrl, authMode, authIssuer, runtimeIdentity, supabaseProjectRef}`. Never replenishes sold-out products with missing manifests; unexpected Gateway errors raise immediately.
-- **Verification status:** All safety guards, SHA-256 integrity checks, rollback creation, and writer-stop checks are unit-tested (`14/14 PASS`). Live end-to-end DEV `pg_dump` / `pg_restore` against a running approved DEV stack remains **`UNVERIFIED`** until executed manually on DEV.
+> **Prerequisite for `restore`, `reset`, and `rebuild`:** Stop DEV application writers/workers (`api-gateway`, `*-service`, `ai-api`, `ai-worker`) while keeping `postgres` and `redis` running. All destructive commands enforce a file lock (`seed/reports/.dev-seed.lock`) and automatically create a verified SHA-256 rollback backup before mutating any database.
+
+```powershell
+# Create a verified DEV baseline backup (pg_dump + SHA-256 + seed/journey manifests + Auth UUID map)
+powershell -ExecutionPolicy Bypass -File .\seed\seed.ps1 backup -Name baseline-v2
+
+# List local baseline backups
+powershell -ExecutionPolicy Bypass -File .\seed\seed.ps1 backups
+
+# Fast ordinary reset back to a verified baseline (preserves Supabase Auth & Storage, restores manifests)
+powershell -ExecutionPolicy Bypass -File .\seed\seed.ps1 reset -Name baseline-v2 -ConfirmDevReset
+
+# Equivalent restore command (backward-compatible)
+powershell -ExecutionPolicy Bypass -File .\seed\seed.ps1 restore -Name baseline-v2 -ConfirmDevRestore
+
+# Clean DEV reset (drops/recreates ONLY approved local DEV domain DBs; archives old manifests; auto-rollback first)
+powershell -ExecutionPolicy Bypass -File .\seed\seed.ps1 reset -Clean -ConfirmDevReset
+
+# Full rebuild workflow (executes clean reset + prints Flyway/provision/journeys/verify steps)
+powershell -ExecutionPolicy Bypass -File .\seed\seed.ps1 rebuild -ConfirmDevReset -Name baseline-v2
+```
+
+### Media Audit & Safe Dry-Run Cleanup
+
+```powershell
+# Read-only audit of local PNG hashes, active manifest media refs, and backup-retained media refs
+powershell -ExecutionPolicy Bypass -File .\seed\seed.ps1 media-audit
+
+# Safe dry-run cleanup preview (never deletes active, backup-retained, or unknown-owner objects)
+powershell -ExecutionPolicy Bypass -File .\seed\seed.ps1 media-cleanup -DryRun
+```
+
+---
+
+## 4. Migrating Existing DEV from V1 to V2
+
+Because V2 fixes duplicate offering names (`14 -> 52` unique offerings) and rebalances identities (`68 -> 36`):
+
+1. Stop DEV backend services (`compose.app.yml` / local JVM / AI worker).
+2. Run `.\seed\seed.ps1 reset -Clean -ConfirmDevReset` (automatically saves a `pre-clean-reset-*` rollback backup first and preserves all existing Supabase Auth users).
+3. Start DEV backend services so Flyway initializes clean schemas.
+4. Run `provision` → `journeys` → `verify` → `backup -Name baseline-v2`.
+
+---
+
+## 5. Scope & Remote Resource Limitations
+
+- **Local DEV DBs managed by `backup` / `restore` / `reset -Clean`:** `household_db, provider_db, booking_db, commerce_db, review_db, notification_db, media_db` (configurable via `DEV_BACKUP_DATABASES`).
+- **Preserved / NOT modified by local reset:** Supabase Auth users & UUIDs, Supabase Storage objects, unrelated local databases, Docker volumes, and remote AI databases (e.g. Neon `AI_DATABASE_URL` — manage separately or use an isolated AI test DB).
+- **External payment isolation:** VNPay Sandbox scenarios remain optional; if sandbox credentials/callbacks are unconfigured, core DEV seeding remains fully usable and VNPay is reported honestly without faking IPN callbacks.
