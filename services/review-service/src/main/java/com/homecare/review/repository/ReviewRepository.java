@@ -19,6 +19,41 @@ public interface ReviewRepository extends JpaRepository<ReviewEntity, UUID> {
             String targetType, UUID targetId, String status, Pageable pageable);
 
     @Query("""
+        select r from ReviewEntity r
+        where r.targetType = :targetType
+          and r.targetId = :targetId
+          and r.status = 'PUBLISHED'
+          and (:rating is null or r.rating = :rating)
+          and (:q is null
+               or lower(r.comment) like lower(concat('%', cast(:q as string), '%'))
+               or lower(coalesce(r.authorName, '')) like lower(concat('%', cast(:q as string), '%')))
+        order by r.createdAt desc, r.id asc
+        """)
+    Page<ReviewEntity> findPublishedReviewsFiltered(
+            @Param("targetType") String targetType,
+            @Param("targetId") UUID targetId,
+            @Param("rating") Integer rating,
+            @Param("q") String q,
+            Pageable pageable);
+
+    @Query("""
+        select r from ReviewEntity r
+        where r.targetType = 'PRODUCT_ORDER_LINE'
+          and r.targetId in :productIds
+          and r.status = 'PUBLISHED'
+          and (:rating is null or r.rating = :rating)
+          and (:q is null
+               or lower(r.comment) like lower(concat('%', cast(:q as string), '%'))
+               or lower(coalesce(r.authorName, '')) like lower(concat('%', cast(:q as string), '%')))
+        order by r.createdAt desc, r.id asc
+        """)
+    Page<ReviewEntity> findPublishedProductReviewsForTargets(
+            @Param("productIds") List<UUID> productIds,
+            @Param("rating") Integer rating,
+            @Param("q") String q,
+            Pageable pageable);
+
+    @Query("""
         select coalesce(avg(r.rating), 0.0), count(r)
         from ReviewEntity r
         where r.targetType = 'SERVICE_BOOKING'
@@ -28,11 +63,52 @@ public interface ReviewRepository extends JpaRepository<ReviewEntity, UUID> {
     List<Object[]> summarizePublishedServiceReviews(@Param("providerId") UUID providerId);
 
     @Query("""
+        select coalesce(avg(r.rating), 0.0), count(r)
+        from ReviewEntity r
+        where r.targetType = :targetType
+          and r.targetId = :targetId
+          and r.status = 'PUBLISHED'
+        """)
+    List<Object[]> summarizePublishedReviewsByTarget(
+            @Param("targetType") String targetType,
+            @Param("targetId") UUID targetId);
+
+    @Query("""
+        select r.rating, count(r)
+        from ReviewEntity r
+        where r.targetType = :targetType
+          and r.targetId = :targetId
+          and r.status = 'PUBLISHED'
+        group by r.rating
+        """)
+    List<Object[]> countPublishedReviewsByRating(
+            @Param("targetType") String targetType,
+            @Param("targetId") UUID targetId);
+
+    @Query("""
+        select r.rating, count(r)
+        from ReviewEntity r
+        where r.targetType = 'PRODUCT_ORDER_LINE'
+          and r.targetId in :productIds
+          and r.status = 'PUBLISHED'
+        group by r.rating
+        """)
+    List<Object[]> countPublishedProductReviewsByRatingForTargets(
+            @Param("productIds") List<UUID> productIds);
+
+    @Query("""
         select distinct r.targetId
         from ReviewEntity r
         where r.targetType = 'SERVICE_BOOKING'
         """)
     List<UUID> findDistinctServiceProviderIds();
+
+    @Query("""
+        select distinct r.targetId
+        from ReviewEntity r
+        where r.targetType = 'PRODUCT_ORDER_LINE'
+        """)
+    List<UUID> findDistinctProductIds();
 
     @Query("""
         select r from ReviewEntity r

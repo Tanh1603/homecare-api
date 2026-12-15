@@ -100,6 +100,7 @@ public final class DomainEventContracts {
 
     // Review rating sync events (007-reviews-and-notifications)
     public static final String REVIEW_RATING_UPDATED = "review.rating.updated.v1";
+    public static final String REVIEW_PRODUCT_RATING_UPDATED = "review.product.rating.updated.v1";
 
     // Centralized media lifecycle events (media-service)
     public static final String MEDIA_ATTACHED = "media.attached.v1";

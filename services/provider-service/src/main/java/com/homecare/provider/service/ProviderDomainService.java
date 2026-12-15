@@ -3509,31 +3509,59 @@ public class ProviderDomainService {
                 : categoryFieldRepository.findByCategoryIdInOrderByDisplayOrderAscCodeAsc(categoryIdsByCode.values())
                         .stream()
                         .collect(Collectors.groupingBy(ServiceCategoryFieldEntity::getCategoryId));
+        Set<UUID> providerIds = offerings.stream()
+                .map(ServiceOffering::getProviderId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<UUID, ProviderEntity> providersById = providerIds.isEmpty()
+                ? Map.of()
+                : providerRepository.findAllById(providerIds).stream()
+                        .collect(Collectors.toMap(ProviderEntity::getId, p -> p, (a, b) -> a));
         return offerings.stream()
                 .map(o -> {
                     UUID catId = categoryIdsByCode.get(ServiceCategoryEntity.normalizeCode(o.getCategory()));
                     List<ServiceCategoryFieldEntity> fields = catId != null
                             ? fieldsByCategoryId.getOrDefault(catId, List.of())
                             : List.of();
-                    return toOfferingResponse(o, providerNames.getOrDefault(o.getProviderId(), "HomeCare Partner"),
+                    ProviderEntity provider = providersById.get(o.getProviderId());
+                    String name = provider != null && provider.getName() != null
+                            ? provider.getName()
+                            : providerNames.getOrDefault(o.getProviderId(), "HomeCare Partner");
+                    return toOfferingResponse(
+                            o,
+                            name,
+                            provider != null ? provider.getRatingAvg() : 0.0,
+                            provider != null ? provider.getReviewCount() : 0,
                             fields);
                 })
                 .toList();
     }
 
     private ServiceOfferingResponse toOfferingResponse(ServiceOffering o) {
-        String providerName = providerRepository.findById(o.getProviderId())
-                .map(ProviderEntity::getName)
-                .orElse("HomeCare Partner");
+        ProviderEntity provider = o.getProviderId() != null
+                ? providerRepository.findById(o.getProviderId()).orElse(null)
+                : null;
+        String providerName = provider != null && provider.getName() != null
+                ? provider.getName()
+                : "HomeCare Partner";
         List<ServiceCategoryFieldEntity> fields = categoryRepository
                 .findByCodeIgnoreCase(ServiceCategoryEntity.normalizeCode(o.getCategory()))
                 .map(cat -> categoryFieldRepository.findByCategoryIdOrderByDisplayOrderAscCodeAsc(cat.getId()))
                 .orElse(List.of());
-        return toOfferingResponse(o, providerName, fields);
+        return toOfferingResponse(
+                o,
+                providerName,
+                provider != null ? provider.getRatingAvg() : 0.0,
+                provider != null ? provider.getReviewCount() : 0,
+                fields);
     }
 
     private ServiceOfferingResponse toOfferingResponse(
-            ServiceOffering o, String providerName, List<ServiceCategoryFieldEntity> fields) {
+            ServiceOffering o,
+            String providerName,
+            double providerRatingAvg,
+            int providerReviewCount,
+            List<ServiceCategoryFieldEntity> fields) {
         List<CoverageAreaItem> areas = o.getId() != null ? getOfferingCoverage(o.getId()) : List.of();
         long threshold = governanceService.getInspectionFeeSoftWarningVnd();
         String warning = o.isInspectionFeeAuditFlag()
@@ -3579,6 +3607,8 @@ public class ProviderDomainService {
                 .attributeDetails(attrDetails)
                 .compatibilityMode(o.getCompatibilityMode() != null ? o.getCompatibilityMode() : CompatibilityMode.NOT_APPLICABLE)
                 .deviceCompatibility(o.getDeviceCompatibility() != null ? o.getDeviceCompatibility() : DeviceCompatibilitySpec.empty())
+                .providerRatingAvg(providerRatingAvg)
+                .providerReviewCount(providerReviewCount)
                 .build();
     }
 
@@ -3725,6 +3755,14 @@ public class ProviderDomainService {
                 t.getStatus(),
                 t.isOnline(),
                 AllocationPlanner.parseAreaCodes(t.getServiceAreaCodes()));
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<UUID> findProviderIdByOrganizationId(UUID organizationId) {
+        if (organizationId == null) {
+            return Optional.empty();
+        }
+        return providerRepository.findByOrganizationId(organizationId).map(ProviderEntity::getId);
     }
 
     private ScheduleWindowResponse toScheduleResponse(ScheduleWindow w) {

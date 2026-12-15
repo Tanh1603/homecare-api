@@ -22,6 +22,7 @@ import com.homecare.commerce.service.InstallationCompletionConsumer;
 import org.springframework.amqp.core.Declarables;
 import com.homecare.commerce.service.CommerceOrganizationConsumer;
 import com.homecare.commerce.service.CommercePartsClaimRecoveryConsumer;
+import com.homecare.commerce.service.ProductReviewRatingConsumer;
 import com.homecare.common.config.HomecareSecurityProperties;
 import com.homecare.common.event.DomainEventContracts;
 import com.homecare.common.security.SupabaseJwtConverterSupport;
@@ -134,6 +135,18 @@ public class CommerceSecurityAndRabbitConfig {
         Queue dlq = QueueBuilder.durable(dead).build();
         return new Declarables(queue, dlq,
                 BindingBuilder.bind(queue).to(domainEventsExchange).with(DomainEventContracts.INSTALLATION_COMPLETED),
+                BindingBuilder.bind(dlq).to(commerceEventsDlx).with(dead));
+    }
+
+    @Bean
+    public Declarables productReviewRatingBindings(TopicExchange domainEventsExchange, DirectExchange commerceEventsDlx) {
+        String name = ProductReviewRatingConsumer.QUEUE;
+        String dead = DomainEventContracts.dlqName(name);
+        Queue queue = QueueBuilder.durable(name).deadLetterExchange(DomainEventContracts.DLX)
+                .deadLetterRoutingKey(dead).build();
+        Queue dlq = QueueBuilder.durable(dead).build();
+        return new Declarables(queue, dlq,
+                BindingBuilder.bind(queue).to(domainEventsExchange).with(DomainEventContracts.REVIEW_PRODUCT_RATING_UPDATED),
                 BindingBuilder.bind(dlq).to(commerceEventsDlx).with(dead));
     }
 

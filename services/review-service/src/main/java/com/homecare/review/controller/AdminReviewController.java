@@ -28,6 +28,8 @@ import com.homecare.common.web.PageResponse;
 import com.homecare.common.web.servlet.ServletApiResponseFactory;
 import com.homecare.review.dto.ReviewDtos.AdminHideReviewRequest;
 import com.homecare.review.dto.ReviewDtos.AdminRestoreReviewRequest;
+import com.homecare.review.dto.ReviewDtos.AdminResyncProductRatingRequest;
+import com.homecare.review.dto.ReviewDtos.AdminResyncProductRatingResponse;
 import com.homecare.review.dto.ReviewDtos.AdminResyncRatingRequest;
 import com.homecare.review.dto.ReviewDtos.AdminResyncRatingResponse;
 import com.homecare.review.dto.ReviewDtos.AdminReviewResponse;
@@ -110,7 +112,23 @@ public class AdminReviewController {
         requireAdmin(jwt);
         return ResponseEntity.ok(responseFactory.ok(
                 ApiMessages.UPDATED,
-                service.adminResyncRatings(request != null ? request.providerId() : null),
+                service.adminResyncRatings(
+                        request != null ? request.providerId() : null,
+                        request != null ? request.providerIds() : null),
+                httpRequest));
+    }
+
+    @PostMapping("/resync-product-rating")
+    public ResponseEntity<ApiResponse<AdminResyncProductRatingResponse>> resyncProductRatings(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestBody(required = false) AdminResyncProductRatingRequest request,
+            HttpServletRequest httpRequest) {
+        requireAdmin(jwt);
+        return ResponseEntity.ok(responseFactory.ok(
+                ApiMessages.UPDATED,
+                service.adminResyncProductRatings(
+                        request != null ? request.productId() : null,
+                        request != null ? request.productIds() : null),
                 httpRequest));
     }
 }

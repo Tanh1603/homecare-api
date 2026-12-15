@@ -30,6 +30,8 @@ import com.homecare.common.web.PageResponse;
 import com.homecare.common.web.servlet.ServletApiResponseFactory;
 import com.homecare.review.dto.ReviewDtos.CreateProductReviewRequest;
 import com.homecare.review.dto.ReviewDtos.CreateServiceReviewRequest;
+import com.homecare.review.dto.ReviewDtos.PublicReviewResponse;
+import com.homecare.review.dto.ReviewDtos.RatingSummaryResponse;
 import com.homecare.review.dto.ReviewDtos.ReviewResponse;
 import com.homecare.review.dto.ReviewDtos.ServiceReviewEligibilityResponse;
 import com.homecare.review.dto.ReviewDtos.UpdateReviewRequest;
@@ -141,14 +143,26 @@ public class ReviewController {
     }
 
     @GetMapping("/providers/{providerId}/service-reviews")
-    public ResponseEntity<ApiResponse<PageResponse<ReviewResponse>>> listProviderReviews(
+    public ResponseEntity<ApiResponse<PageResponse<PublicReviewResponse>>> listProviderReviews(
             @PathVariable UUID providerId,
+            @RequestParam(required = false) Integer rating,
+            @RequestParam(required = false) String q,
             @RequestParam(defaultValue = PageResponse.DEFAULT_PAGE_STRING) int page,
             @RequestParam(defaultValue = PageResponse.DEFAULT_SIZE_STRING) int size,
             HttpServletRequest httpRequest) {
         return ResponseEntity.ok(responseFactory.ok(
                 ApiMessages.RETRIEVED,
-                service.providerReviewsPage(providerId, page, size),
+                service.providerReviewsPage(providerId, rating, q, page, size),
+                httpRequest));
+    }
+
+    @GetMapping("/providers/{providerId}/service-reviews/summary")
+    public ResponseEntity<ApiResponse<RatingSummaryResponse>> getProviderReviewSummary(
+            @PathVariable UUID providerId,
+            HttpServletRequest httpRequest) {
+        return ResponseEntity.ok(responseFactory.ok(
+                ApiMessages.RETRIEVED,
+                service.providerRatingSummary(providerId),
                 httpRequest));
     }
 
@@ -175,14 +189,26 @@ public class ReviewController {
     }
 
     @GetMapping("/products/{productId}/reviews")
-    public ResponseEntity<ApiResponse<PageResponse<ReviewResponse>>> listProductReviews(
+    public ResponseEntity<ApiResponse<PageResponse<PublicReviewResponse>>> listProductReviews(
             @PathVariable UUID productId,
+            @RequestParam(required = false) Integer rating,
+            @RequestParam(required = false) String q,
             @RequestParam(defaultValue = PageResponse.DEFAULT_PAGE_STRING) int page,
             @RequestParam(defaultValue = PageResponse.DEFAULT_SIZE_STRING) int size,
             HttpServletRequest httpRequest) {
         return ResponseEntity.ok(responseFactory.ok(
                 ApiMessages.RETRIEVED,
-                service.productReviewsPage(productId, page, size),
+                service.productReviewsPage(productId, rating, q, page, size),
+                httpRequest));
+    }
+
+    @GetMapping("/products/{productId}/reviews/summary")
+    public ResponseEntity<ApiResponse<RatingSummaryResponse>> getProductReviewSummary(
+            @PathVariable UUID productId,
+            HttpServletRequest httpRequest) {
+        return ResponseEntity.ok(responseFactory.ok(
+                ApiMessages.RETRIEVED,
+                service.productRatingSummary(productId),
                 httpRequest));
     }
 }

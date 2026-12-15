@@ -68,7 +68,9 @@ public final class CommerceDtos {
             String warrantyStartTrigger,
             boolean installable,
             String defaultInstallCategory,
-            UUID imageMediaId) {
+            UUID imageMediaId,
+            double ratingAvg,
+            int reviewCount) {
     }
 
     @Builder

@@ -33,13 +33,18 @@ public interface ProviderRepository extends JpaRepository<ProviderEntity, UUID> 
         UPDATE providers
         SET rating_avg = :ratingAvg,
             review_count = :reviewCount,
-            rating_calculated_at = :calculatedAt
+            rating_calculated_at = :calculatedAt,
+            rating_revision = GREATEST(rating_revision, :ratingRevision)
         WHERE id = :providerId
-          AND (rating_calculated_at IS NULL OR rating_calculated_at < :calculatedAt)
+          AND (
+            (:ratingRevision > 0 AND rating_revision < :ratingRevision)
+            OR (:ratingRevision = 0 AND rating_revision = 0 AND (rating_calculated_at IS NULL OR rating_calculated_at < :calculatedAt))
+          )
         """, nativeQuery = true)
     int updateRatingIfNewer(
             @Param("providerId") UUID providerId,
             @Param("ratingAvg") double ratingAvg,
             @Param("reviewCount") int reviewCount,
+            @Param("ratingRevision") long ratingRevision,
             @Param("calculatedAt") Instant calculatedAt);
 }

@@ -146,7 +146,9 @@ public final class ProviderDtos {
             Map<String, Object> attributes,
             List<OfferingAttributeDetailDto> attributeDetails,
             CompatibilityMode compatibilityMode,
-            DeviceCompatibilitySpec deviceCompatibility) {}
+            DeviceCompatibilitySpec deviceCompatibility,
+            double providerRatingAvg,
+            int providerReviewCount) {}
 
     public record VerifiedCategoryBadge(String code, String name) {}
 

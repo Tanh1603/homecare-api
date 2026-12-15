@@ -56,7 +56,9 @@ public class ReviewSecurityConfig {
                         .permitAll()
                         .requestMatchers(HttpMethod.GET,
                                 "/api/v1/providers/*/service-reviews",
-                                "/api/v1/products/*/reviews")
+                                "/api/v1/providers/*/service-reviews/summary",
+                                "/api/v1/products/*/reviews",
+                                "/api/v1/products/*/reviews/summary")
                         .permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(oauth2 -> oauth2

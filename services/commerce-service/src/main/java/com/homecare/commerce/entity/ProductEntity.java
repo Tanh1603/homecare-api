@@ -94,6 +94,21 @@ public class ProductEntity {
     @Column(nullable = false)
     private String status;
 
+    @Column(name = "rating_avg", nullable = false)
+    @Builder.Default
+    private double ratingAvg = 0.0;
+
+    @Column(name = "review_count", nullable = false)
+    @Builder.Default
+    private int reviewCount = 0;
+
+    @Column(name = "rating_calculated_at")
+    private Instant ratingCalculatedAt;
+
+    @Column(name = "rating_revision", nullable = false)
+    @Builder.Default
+    private long ratingRevision = 0L;
+
     @Version
     private Long version;
 

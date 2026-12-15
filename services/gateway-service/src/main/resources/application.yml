@@ -35,7 +35,7 @@ spring:
             - id: review-service-route
               uri: ${REVIEW_URL:http://localhost:8086}
               predicates:
-                - Path=/api/v1/service-reviews,/api/v1/service-reviews/**,/api/v1/providers/*/service-reviews,/api/v1/products/*/reviews,/api/v1/products/*/reviews/**,/api/v1/admin/service-reviews,/api/v1/admin/service-reviews/**
+                - Path=/api/v1/service-reviews,/api/v1/service-reviews/**,/api/v1/providers/*/service-reviews,/api/v1/providers/*/service-reviews/**,/api/v1/products/*/reviews,/api/v1/products/*/reviews/**,/api/v1/org/reviews,/api/v1/org/reviews/**,/api/v1/admin/service-reviews,/api/v1/admin/service-reviews/**
             - id: provider-service-route
               uri: ${PROVIDER_URL:http://localhost:8083}
               predicates:

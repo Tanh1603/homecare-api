@@ -10,6 +10,8 @@ import com.homecare.commerce.v1.ClaimInstallationEntitlementResponse;
 import com.homecare.commerce.v1.ClaimPartsOrderLineRequest;
 import com.homecare.commerce.v1.ClaimPartsOrderLineResponse;
 import com.homecare.commerce.v1.CommerceVerificationServiceGrpc;
+import com.homecare.commerce.v1.ListOrganizationProductIdsRequest;
+import com.homecare.commerce.v1.ListOrganizationProductIdsResponse;
 import com.homecare.commerce.v1.MarkInstallationLifecycleRequest;
 import com.homecare.commerce.v1.MarkInstallationLifecycleResponse;
 import com.homecare.commerce.v1.ReleaseInstallationEntitlementRequest;
@@ -18,6 +20,8 @@ import com.homecare.commerce.v1.ReleasePartsOrderLineRequest;
 import com.homecare.commerce.v1.ReleasePartsOrderLineResponse;
 import com.homecare.commerce.v1.VerifyOrderLineEligibilityRequest;
 import com.homecare.commerce.v1.VerifyOrderLineEligibilityResponse;
+import com.homecare.commerce.v1.VerifyOrganizationProductOwnershipRequest;
+import com.homecare.commerce.v1.VerifyOrganizationProductOwnershipResponse;
 
 import io.grpc.stub.StreamObserver;
 import lombok.RequiredArgsConstructor;
@@ -200,6 +204,34 @@ public class CommerceVerificationGrpcService extends CommerceVerificationService
                     .build());
             responseObserver.onCompleted();
         }
+    }
+
+    @Override
+    public void verifyOrganizationProductOwnership(
+            VerifyOrganizationProductOwnershipRequest request,
+            StreamObserver<VerifyOrganizationProductOwnershipResponse> responseObserver) {
+        UUID orgId = parseUuidOrNull(request.getOrganizationId());
+        UUID productId = parseUuidOrNull(request.getProductId());
+        boolean owned = domainService.isProductOwnedByOrganization(orgId, productId);
+        responseObserver.onNext(VerifyOrganizationProductOwnershipResponse.newBuilder()
+                .setOwned(owned)
+                .build());
+        responseObserver.onCompleted();
+    }
+
+    @Override
+    public void listOrganizationProductIds(
+            ListOrganizationProductIdsRequest request,
+            StreamObserver<ListOrganizationProductIdsResponse> responseObserver) {
+        UUID orgId = parseUuidOrNull(request.getOrganizationId());
+        var result = domainService.listProductIdsForOrganization(orgId, request.getLimit());
+        ListOrganizationProductIdsResponse.Builder builder = ListOrganizationProductIdsResponse.newBuilder()
+                .setTruncated(result.truncated());
+        for (UUID id : result.productIds()) {
+            builder.addProductIds(id.toString());
+        }
+        responseObserver.onNext(builder.build());
+        responseObserver.onCompleted();
     }
 
     private static UUID parseUuidOrNull(String raw) {
