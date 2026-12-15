@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0.0",
-  "datasetVersion": "1.0.0",
+  "datasetVersion": "2.0.0",
   "dataset": "HOMECARE_REALISTIC_DEMO",
   "syntheticOnly": true,
   "isolatedFromE2E": true,
@@ -157,30 +157,6 @@
       "specialty": "WATER"
     },
     {
-      "key": "orgSgParts",
-      "name": "Kho Linh Kiện Điện Máy Chợ Lớn (Demo)",
-      "type": "COMMERCE",
-      "legalEntityType": "COMPANY",
-      "taxCode": "0319001004",
-      "city": "TP. Hồ Chí Minh",
-      "provinceCode": "79",
-      "wardCode": "26743",
-      "phone": "0901001004",
-      "specialty": "PARTS"
-    },
-    {
-      "key": "orgSgKitchen",
-      "name": "Thiết Bị Bếp & Gia Dụng Phú Nhuận (Demo)",
-      "type": "BOTH",
-      "legalEntityType": "COMPANY",
-      "taxCode": "0319001005",
-      "city": "TP. Hồ Chí Minh",
-      "provinceCode": "79",
-      "wardCode": "26746",
-      "phone": "0901001005",
-      "specialty": "KITCHEN"
-    },
-    {
       "key": "orgHnAc",
       "name": "Điện Lạnh Hoàn Kiếm (Demo)",
       "type": "BOTH",
@@ -206,8 +182,8 @@
     },
     {
       "key": "orgDnMulti",
-      "name": "Điện Máy & Dịch Vụ Sông Hàn (Demo)",
-      "type": "BOTH",
+      "name": "Kho Linh Kiện Điện Gia Dụng Đà Nẵng (Demo)",
+      "type": "COMMERCE",
       "legalEntityType": "COMPANY",
       "taxCode": "0409003001",
       "city": "Đà Nẵng",
@@ -215,18 +191,6 @@
       "wardCode": "20194",
       "phone": "0903003001",
       "specialty": "MULTI"
-    },
-    {
-      "key": "orgDnParts",
-      "name": "Vật Tư Điện Lạnh Miền Trung (Demo)",
-      "type": "COMMERCE",
-      "legalEntityType": "COMPANY",
-      "taxCode": "0409003002",
-      "city": "Đà Nẵng",
-      "provinceCode": "48",
-      "wardCode": "20195",
-      "phone": "0903003002",
-      "specialty": "PARTS"
     }
   ],
   "identities": [
@@ -261,22 +225,6 @@
       "email": "demo-owner-orgsgwater@homecare.test"
     },
     {
-      "key": "owner_orgSgParts",
-      "role": "ORGANIZATION",
-      "orgKey": "orgSgParts",
-      "orgRole": "ORG_OWNER",
-      "fullName": "Chủ Đơn Vị Kho Linh Kiện Điện Máy Chợ Lớn (Demo)",
-      "email": "demo-owner-orgsgparts@homecare.test"
-    },
-    {
-      "key": "owner_orgSgKitchen",
-      "role": "ORGANIZATION",
-      "orgKey": "orgSgKitchen",
-      "orgRole": "ORG_OWNER",
-      "fullName": "Chủ Đơn Vị Thiết Bị Bếp & Gia Dụng Phú Nhuận (Demo)",
-      "email": "demo-owner-orgsgkitchen@homecare.test"
-    },
-    {
       "key": "owner_orgHnAc",
       "role": "ORGANIZATION",
       "orgKey": "orgHnAc",
@@ -301,14 +249,6 @@
       "email": "demo-owner-orgdnmulti@homecare.test"
     },
     {
-      "key": "owner_orgDnParts",
-      "role": "ORGANIZATION",
-      "orgKey": "orgDnParts",
-      "orgRole": "ORG_OWNER",
-      "fullName": "Chủ Đơn Vị Vật Tư Điện Lạnh Miền Trung (Demo)",
-      "email": "demo-owner-orgdnparts@homecare.test"
-    },
-    {
       "key": "orgAdmin_orgSgAc",
       "role": "ORGANIZATION",
       "orgKey": "orgSgAc",
@@ -325,14 +265,6 @@
       "email": "demo-staff-orgsgac@homecare.test"
     },
     {
-      "key": "orgAdmin_orgSgMulti",
-      "role": "ORGANIZATION",
-      "orgKey": "orgSgMulti",
-      "orgRole": "ORG_ADMIN",
-      "fullName": "Quản Lý Vận Hành orgSgMulti",
-      "email": "demo-orgadmin-orgsgmulti@homecare.test"
-    },
-    {
       "key": "staff_orgSgMulti",
       "role": "ORGANIZATION",
       "orgKey": "orgSgMulti",
@@ -341,1017 +273,832 @@
       "email": "demo-staff-orgsgmulti@homecare.test"
     },
     {
-      "key": "orgAdmin_orgSgWater",
-      "role": "ORGANIZATION",
-      "orgKey": "orgSgWater",
-      "orgRole": "ORG_ADMIN",
-      "fullName": "Quản Lý Vận Hành orgSgWater",
-      "email": "demo-orgadmin-orgsgwater@homecare.test"
-    },
-    {
-      "key": "staff_orgSgWater",
-      "role": "ORGANIZATION",
-      "orgKey": "orgSgWater",
-      "orgRole": "ORG_STAFF",
-      "fullName": "Điều Phối Viên orgSgWater",
-      "email": "demo-staff-orgsgwater@homecare.test"
-    },
-    {
-      "key": "tech_01",
+      "key": "tech_sg_ac_1",
       "role": "TECHNICIAN",
       "orgKey": "orgSgAc",
       "orgRole": "ORG_TECHNICIAN",
-      "fullName": "Trần Minh Hoàng",
+      "fullName": "KTV SG_AC_1",
       "skills": [
         "AC_CLEANING_MAINTENANCE",
-        "WASHER_CLEANING_REPAIR",
-        "FRIDGE_REPAIR_MAINTENANCE"
+        "AC_REPAIR_INSTALL",
+        "EMERGENCY_HOME_REPAIR"
       ],
-      "email": "demo-tech-01@homecare.test"
+      "email": "tech_sg_ac_1@homecare.test"
     },
     {
-      "key": "tech_02",
-      "role": "TECHNICIAN",
-      "orgKey": "orgSgMulti",
-      "orgRole": "ORG_TECHNICIAN",
-      "fullName": "Nguyễn Quốc Bảo",
-      "skills": [
-        "AC_CLEANING_MAINTENANCE",
-        "WATER_PURIFIER_SERVICE",
-        "AIR_PURIFIER_MAINTENANCE"
-      ],
-      "email": "demo-tech-02@homecare.test"
-    },
-    {
-      "key": "tech_03",
-      "role": "TECHNICIAN",
-      "orgKey": "orgSgWater",
-      "orgRole": "ORG_TECHNICIAN",
-      "fullName": "Lê Văn Dũng",
-      "skills": [
-        "APPLIANCE_REPAIR",
-        "KITCHEN_APPLIANCE_INSTALL",
-        "VACUUM_ROBOT_SERVICE"
-      ],
-      "email": "demo-tech-03@homecare.test"
-    },
-    {
-      "key": "tech_04",
-      "role": "TECHNICIAN",
-      "orgKey": "orgSgKitchen",
-      "orgRole": "ORG_TECHNICIAN",
-      "fullName": "Phạm Thanh Tùng",
-      "skills": [
-        "PLUMBING",
-        "FAN_CEILING_INSTALL",
-        "DRYER_INSTALL_SERVICE",
-        "HOME_SAFETY_INSPECTION"
-      ],
-      "email": "demo-tech-04@homecare.test"
-    },
-    {
-      "key": "tech_05",
-      "role": "TECHNICIAN",
-      "orgKey": "orgHnAc",
-      "orgRole": "ORG_TECHNICIAN",
-      "fullName": "Võ Hữu Phước",
-      "skills": [
-        "AC_CLEANING_MAINTENANCE",
-        "WASHER_CLEANING_REPAIR",
-        "FRIDGE_REPAIR_MAINTENANCE"
-      ],
-      "email": "demo-tech-05@homecare.test"
-    },
-    {
-      "key": "tech_06",
-      "role": "TECHNICIAN",
-      "orgKey": "orgHnService",
-      "orgRole": "ORG_TECHNICIAN",
-      "fullName": "Đặng Văn Khoa",
-      "skills": [
-        "AC_CLEANING_MAINTENANCE",
-        "WATER_PURIFIER_SERVICE",
-        "AIR_PURIFIER_MAINTENANCE"
-      ],
-      "email": "demo-tech-06@homecare.test"
-    },
-    {
-      "key": "tech_07",
-      "role": "TECHNICIAN",
-      "orgKey": "orgDnMulti",
-      "orgRole": "ORG_TECHNICIAN",
-      "fullName": "Bùi Quang Huy",
-      "skills": [
-        "APPLIANCE_REPAIR",
-        "KITCHEN_APPLIANCE_INSTALL",
-        "VACUUM_ROBOT_SERVICE"
-      ],
-      "email": "demo-tech-07@homecare.test"
-    },
-    {
-      "key": "tech_08",
+      "key": "tech_sg_ac_2",
       "role": "TECHNICIAN",
       "orgKey": "orgSgAc",
       "orgRole": "ORG_TECHNICIAN",
-      "fullName": "Đỗ Minh Tuấn",
-      "skills": [
-        "PLUMBING",
-        "FAN_CEILING_INSTALL",
-        "DRYER_INSTALL_SERVICE",
-        "HOME_SAFETY_INSPECTION"
-      ],
-      "email": "demo-tech-08@homecare.test"
-    },
-    {
-      "key": "tech_09",
-      "role": "TECHNICIAN",
-      "orgKey": "orgSgMulti",
-      "orgRole": "ORG_TECHNICIAN",
-      "fullName": "Huỳnh Tấn Phát",
+      "fullName": "KTV SG_AC_2",
       "skills": [
         "AC_CLEANING_MAINTENANCE",
-        "WASHER_CLEANING_REPAIR",
-        "FRIDGE_REPAIR_MAINTENANCE"
+        "AC_REPAIR_INSTALL",
+        "ELECTRICAL_REPAIR"
       ],
-      "email": "demo-tech-09@homecare.test"
+      "email": "tech_sg_ac_2@homecare.test"
     },
     {
-      "key": "tech_10",
-      "role": "TECHNICIAN",
-      "orgKey": "orgSgWater",
-      "orgRole": "ORG_TECHNICIAN",
-      "fullName": "Phan Văn Lộc",
-      "skills": [
-        "AC_CLEANING_MAINTENANCE",
-        "WATER_PURIFIER_SERVICE",
-        "AIR_PURIFIER_MAINTENANCE"
-      ],
-      "email": "demo-tech-10@homecare.test"
-    },
-    {
-      "key": "tech_11",
-      "role": "TECHNICIAN",
-      "orgKey": "orgSgKitchen",
-      "orgRole": "ORG_TECHNICIAN",
-      "fullName": "Ngô Đức Thành",
-      "skills": [
-        "APPLIANCE_REPAIR",
-        "KITCHEN_APPLIANCE_INSTALL",
-        "VACUUM_ROBOT_SERVICE"
-      ],
-      "email": "demo-tech-11@homecare.test"
-    },
-    {
-      "key": "tech_12",
-      "role": "TECHNICIAN",
-      "orgKey": "orgHnAc",
-      "orgRole": "ORG_TECHNICIAN",
-      "fullName": "Trương Văn Nam",
-      "skills": [
-        "PLUMBING",
-        "FAN_CEILING_INSTALL",
-        "DRYER_INSTALL_SERVICE",
-        "HOME_SAFETY_INSPECTION"
-      ],
-      "email": "demo-tech-12@homecare.test"
-    },
-    {
-      "key": "tech_13",
-      "role": "TECHNICIAN",
-      "orgKey": "orgHnService",
-      "orgRole": "ORG_TECHNICIAN",
-      "fullName": "Lý Hoàng Long",
-      "skills": [
-        "AC_CLEANING_MAINTENANCE",
-        "WASHER_CLEANING_REPAIR",
-        "FRIDGE_REPAIR_MAINTENANCE"
-      ],
-      "email": "demo-tech-13@homecare.test"
-    },
-    {
-      "key": "tech_14",
-      "role": "TECHNICIAN",
-      "orgKey": "orgDnMulti",
-      "orgRole": "ORG_TECHNICIAN",
-      "fullName": "Vũ Tiến Đạt",
-      "skills": [
-        "AC_CLEANING_MAINTENANCE",
-        "WATER_PURIFIER_SERVICE",
-        "AIR_PURIFIER_MAINTENANCE"
-      ],
-      "email": "demo-tech-14@homecare.test"
-    },
-    {
-      "key": "tech_15",
+      "key": "tech_sg_ac_3",
       "role": "TECHNICIAN",
       "orgKey": "orgSgAc",
       "orgRole": "ORG_TECHNICIAN",
-      "fullName": "Dương Công Danh",
+      "fullName": "KTV SG_AC_3",
       "skills": [
-        "APPLIANCE_REPAIR",
-        "KITCHEN_APPLIANCE_INSTALL",
-        "VACUUM_ROBOT_SERVICE"
+        "AC_CLEANING_MAINTENANCE",
+        "FRIDGE_REPAIR_MAINTENANCE",
+        "HOME_SAFETY_INSPECTION"
       ],
-      "email": "demo-tech-15@homecare.test"
+      "email": "tech_sg_ac_3@homecare.test"
     },
     {
-      "key": "tech_16",
+      "key": "tech_sg_multi_1",
       "role": "TECHNICIAN",
       "orgKey": "orgSgMulti",
       "orgRole": "ORG_TECHNICIAN",
-      "fullName": "Hoàng Anh Quân",
+      "fullName": "KTV SG_MULTI_1",
       "skills": [
-        "PLUMBING",
-        "FAN_CEILING_INSTALL",
-        "DRYER_INSTALL_SERVICE",
-        "HOME_SAFETY_INSPECTION"
-      ],
-      "email": "demo-tech-16@homecare.test"
-    },
-    {
-      "key": "tech_17",
-      "role": "TECHNICIAN",
-      "orgKey": "orgSgWater",
-      "orgRole": "ORG_TECHNICIAN",
-      "fullName": "Nguyễn Trung Hiếu",
-      "skills": [
-        "AC_CLEANING_MAINTENANCE",
         "WASHER_CLEANING_REPAIR",
-        "FRIDGE_REPAIR_MAINTENANCE"
-      ],
-      "email": "demo-tech-17@homecare.test"
-    },
-    {
-      "key": "tech_18",
-      "role": "TECHNICIAN",
-      "orgKey": "orgSgKitchen",
-      "orgRole": "ORG_TECHNICIAN",
-      "fullName": "Trần Gia Hưng",
-      "skills": [
-        "AC_CLEANING_MAINTENANCE",
-        "WATER_PURIFIER_SERVICE",
-        "AIR_PURIFIER_MAINTENANCE"
-      ],
-      "email": "demo-tech-18@homecare.test"
-    },
-    {
-      "key": "tech_19",
-      "role": "TECHNICIAN",
-      "orgKey": "orgHnAc",
-      "orgRole": "ORG_TECHNICIAN",
-      "fullName": "Lê Nhật Minh",
-      "skills": [
-        "APPLIANCE_REPAIR",
-        "KITCHEN_APPLIANCE_INSTALL",
-        "VACUUM_ROBOT_SERVICE"
-      ],
-      "email": "demo-tech-19@homecare.test"
-    },
-    {
-      "key": "tech_20",
-      "role": "TECHNICIAN",
-      "orgKey": "orgHnService",
-      "orgRole": "ORG_TECHNICIAN",
-      "fullName": "Phạm Quốc Khánh",
-      "skills": [
-        "PLUMBING",
-        "FAN_CEILING_INSTALL",
         "DRYER_INSTALL_SERVICE",
-        "HOME_SAFETY_INSPECTION"
+        "APPLIANCE_REPAIR"
       ],
-      "email": "demo-tech-20@homecare.test"
+      "email": "tech_sg_multi_1@homecare.test"
     },
     {
-      "key": "tech_21",
-      "role": "TECHNICIAN",
-      "orgKey": "orgDnMulti",
-      "orgRole": "ORG_TECHNICIAN",
-      "fullName": "Võ Thành Công",
-      "skills": [
-        "AC_CLEANING_MAINTENANCE",
-        "WASHER_CLEANING_REPAIR",
-        "FRIDGE_REPAIR_MAINTENANCE"
-      ],
-      "email": "demo-tech-21@homecare.test"
-    },
-    {
-      "key": "tech_22",
-      "role": "TECHNICIAN",
-      "orgKey": "orgSgAc",
-      "orgRole": "ORG_TECHNICIAN",
-      "fullName": "Đặng Minh Trí",
-      "skills": [
-        "AC_CLEANING_MAINTENANCE",
-        "WATER_PURIFIER_SERVICE",
-        "AIR_PURIFIER_MAINTENANCE"
-      ],
-      "email": "demo-tech-22@homecare.test"
-    },
-    {
-      "key": "tech_23",
+      "key": "tech_sg_multi_2",
       "role": "TECHNICIAN",
       "orgKey": "orgSgMulti",
       "orgRole": "ORG_TECHNICIAN",
-      "fullName": "Bùi Văn Sơn",
+      "fullName": "KTV SG_MULTI_2",
       "skills": [
-        "APPLIANCE_REPAIR",
         "KITCHEN_APPLIANCE_INSTALL",
-        "VACUUM_ROBOT_SERVICE"
+        "VACUUM_ROBOT_SERVICE",
+        "FAN_CEILING_INSTALL"
       ],
-      "email": "demo-tech-23@homecare.test"
+      "email": "tech_sg_multi_2@homecare.test"
     },
     {
-      "key": "tech_24",
+      "key": "tech_sg_multi_3",
+      "role": "TECHNICIAN",
+      "orgKey": "orgSgMulti",
+      "orgRole": "ORG_TECHNICIAN",
+      "fullName": "KTV SG_MULTI_3",
+      "skills": [
+        "AIR_PURIFIER_MAINTENANCE",
+        "ELECTRICAL_REPAIR",
+        "EMERGENCY_HOME_REPAIR"
+      ],
+      "email": "tech_sg_multi_3@homecare.test"
+    },
+    {
+      "key": "tech_sg_water_1",
       "role": "TECHNICIAN",
       "orgKey": "orgSgWater",
       "orgRole": "ORG_TECHNICIAN",
-      "fullName": "Đỗ Hoàng Phúc",
+      "fullName": "KTV SG_WATER_1",
       "skills": [
+        "WATER_PURIFIER_SERVICE",
+        "WATER_HEATER_GAS",
+        "PLUMBING"
+      ],
+      "email": "tech_sg_water_1@homecare.test"
+    },
+    {
+      "key": "tech_sg_water_2",
+      "role": "TECHNICIAN",
+      "orgKey": "orgSgWater",
+      "orgRole": "ORG_TECHNICIAN",
+      "fullName": "KTV SG_WATER_2",
+      "skills": [
+        "WATER_PURIFIER_SERVICE",
         "PLUMBING",
-        "FAN_CEILING_INSTALL",
-        "DRYER_INSTALL_SERVICE",
         "HOME_SAFETY_INSPECTION"
       ],
-      "email": "demo-tech-24@homecare.test"
+      "email": "tech_sg_water_2@homecare.test"
     },
     {
-      "key": "tech_25",
-      "role": "TECHNICIAN",
-      "orgKey": "orgSgKitchen",
-      "orgRole": "ORG_TECHNICIAN",
-      "fullName": "Huỳnh Văn Tâm",
-      "skills": [
-        "AC_CLEANING_MAINTENANCE",
-        "WASHER_CLEANING_REPAIR",
-        "FRIDGE_REPAIR_MAINTENANCE"
-      ],
-      "email": "demo-tech-25@homecare.test"
-    },
-    {
-      "key": "tech_26",
+      "key": "tech_hn_ac_1",
       "role": "TECHNICIAN",
       "orgKey": "orgHnAc",
       "orgRole": "ORG_TECHNICIAN",
-      "fullName": "Phan Đình Trọng",
+      "fullName": "KTV HN_AC_1",
       "skills": [
         "AC_CLEANING_MAINTENANCE",
-        "WATER_PURIFIER_SERVICE",
-        "AIR_PURIFIER_MAINTENANCE"
+        "AC_REPAIR_INSTALL",
+        "FRIDGE_REPAIR_MAINTENANCE"
       ],
-      "email": "demo-tech-26@homecare.test"
+      "email": "tech_hn_ac_1@homecare.test"
     },
     {
-      "key": "tech_27",
+      "key": "tech_hn_ac_2",
+      "role": "TECHNICIAN",
+      "orgKey": "orgHnAc",
+      "orgRole": "ORG_TECHNICIAN",
+      "fullName": "KTV HN_AC_2",
+      "skills": [
+        "WATER_HEATER_GAS",
+        "ELECTRICAL_REPAIR",
+        "EMERGENCY_HOME_REPAIR"
+      ],
+      "email": "tech_hn_ac_2@homecare.test"
+    },
+    {
+      "key": "tech_hn_srv_1",
       "role": "TECHNICIAN",
       "orgKey": "orgHnService",
       "orgRole": "ORG_TECHNICIAN",
-      "fullName": "Ngô Minh Khang",
+      "fullName": "KTV HN_SRV_1",
       "skills": [
+        "WASHER_CLEANING_REPAIR",
         "APPLIANCE_REPAIR",
-        "KITCHEN_APPLIANCE_INSTALL",
-        "VACUUM_ROBOT_SERVICE"
+        "PLUMBING"
       ],
-      "email": "demo-tech-27@homecare.test"
+      "email": "tech_hn_srv_1@homecare.test"
     },
     {
-      "key": "tech_28",
+      "key": "tech_hn_srv_2",
       "role": "TECHNICIAN",
-      "orgKey": "orgDnMulti",
+      "orgKey": "orgHnService",
       "orgRole": "ORG_TECHNICIAN",
-      "fullName": "Trương Quốc Việt",
+      "fullName": "KTV HN_SRV_2",
       "skills": [
-        "PLUMBING",
-        "FAN_CEILING_INSTALL",
-        "DRYER_INSTALL_SERVICE",
-        "HOME_SAFETY_INSPECTION"
+        "KITCHEN_APPLIANCE_INSTALL",
+        "AIR_PURIFIER_MAINTENANCE",
+        "VACUUM_ROBOT_SERVICE"
       ],
-      "email": "demo-tech-28@homecare.test"
+      "email": "tech_hn_srv_2@homecare.test"
     },
     {
       "key": "cust_01",
       "role": "CUSTOMER",
       "fullName": "Nguyễn Minh Anh",
-      "email": "demo-customer-01@homecare.test"
+      "email": "demo-customer-01@homecare.test",
+      "persona": "Multiple households & multiple similar ACs (AI disambiguation)"
     },
     {
       "key": "cust_02",
       "role": "CUSTOMER",
       "fullName": "Trần Thị Thu Hà",
-      "email": "demo-customer-02@homecare.test"
+      "email": "demo-customer-02@homecare.test",
+      "persona": "Active manufacturer warranty & fixed booking"
     },
     {
       "key": "cust_03",
       "role": "CUSTOMER",
       "fullName": "Lê Hoàng Nam",
-      "email": "demo-customer-03@homecare.test"
+      "email": "demo-customer-03@homecare.test",
+      "persona": "Expired warranty & COD delivered order"
     },
     {
       "key": "cust_04",
       "role": "CUSTOMER",
       "fullName": "Phạm Ngọc Mai",
-      "email": "demo-customer-04@homecare.test"
+      "email": "demo-customer-04@homecare.test",
+      "persona": "Upcoming maintenance schedule & COD delivered order"
     },
     {
       "key": "cust_05",
       "role": "CUSTOMER",
       "fullName": "Võ Thị Kim Liên",
-      "email": "demo-customer-05@homecare.test"
+      "email": "demo-customer-05@homecare.test",
+      "persona": "Overdue maintenance schedule & COD delivered order"
     },
     {
       "key": "cust_06",
       "role": "CUSTOMER",
       "fullName": "Đặng Quốc Cường",
-      "email": "demo-customer-06@homecare.test"
+      "email": "demo-customer-06@homecare.test",
+      "persona": "Pending quotation & repair history"
     },
     {
       "key": "cust_07",
       "role": "CUSTOMER",
       "fullName": "Bùi Thị Lan Anh",
-      "email": "demo-customer-07@homecare.test"
+      "email": "demo-customer-07@homecare.test",
+      "persona": "Active delivery & multiple appliances"
     },
     {
       "key": "cust_08",
       "role": "CUSTOMER",
       "fullName": "Đỗ Văn Hùng",
-      "email": "demo-customer-08@homecare.test"
+      "email": "demo-customer-08@homecare.test",
+      "persona": "Multi-room household (kitchen + laundry)"
     },
     {
       "key": "cust_09",
       "role": "CUSTOMER",
       "fullName": "Huỳnh Ngọc Trâm",
-      "email": "demo-customer-09@homecare.test"
+      "email": "demo-customer-09@homecare.test",
+      "persona": "Water purifier & heater maintenance focus"
     },
     {
       "key": "cust_10",
       "role": "CUSTOMER",
       "fullName": "Phan Minh Quân",
-      "email": "demo-customer-10@homecare.test"
+      "email": "demo-customer-10@homecare.test",
+      "persona": "Failed delivery RESELLABLE return scenario"
     },
     {
       "key": "cust_11",
       "role": "CUSTOMER",
       "fullName": "Ngô Thị Thanh Thảo",
-      "email": "demo-customer-11@homecare.test"
+      "email": "demo-customer-11@homecare.test",
+      "persona": "Failed delivery DAMAGED return scenario"
     },
     {
       "key": "cust_12",
       "role": "CUSTOMER",
       "fullName": "Trương Văn Hải",
-      "email": "demo-customer-12@homecare.test"
+      "email": "demo-customer-12@homecare.test",
+      "persona": "Partial return + manual refund takeover scenario"
     },
     {
       "key": "cust_13",
       "role": "CUSTOMER",
       "fullName": "Lý Thị Mỹ Duyên",
-      "email": "demo-customer-13@homecare.test"
+      "email": "demo-customer-13@homecare.test",
+      "persona": "VNPay Sandbox optional scenario"
     },
     {
       "key": "cust_14",
       "role": "CUSTOMER",
       "fullName": "Vũ Hoàng Sơn",
-      "email": "demo-customer-14@homecare.test"
-    },
-    {
-      "key": "cust_15",
-      "role": "CUSTOMER",
-      "fullName": "Dương Thị Khánh Vy",
-      "email": "demo-customer-15@homecare.test"
-    },
-    {
-      "key": "cust_16",
-      "role": "CUSTOMER",
-      "fullName": "Hoàng Minh Đức",
-      "email": "demo-customer-16@homecare.test"
-    },
-    {
-      "key": "cust_17",
-      "role": "CUSTOMER",
-      "fullName": "Nguyễn Thị Bích Ngọc",
-      "email": "demo-customer-17@homecare.test"
-    },
-    {
-      "key": "cust_18",
-      "role": "CUSTOMER",
-      "fullName": "Trần Quang Vinh",
-      "email": "demo-customer-18@homecare.test"
-    },
-    {
-      "key": "cust_19",
-      "role": "CUSTOMER",
-      "fullName": "Lê Thị Hồng Nhung",
-      "email": "demo-customer-19@homecare.test"
-    },
-    {
-      "key": "cust_20",
-      "role": "CUSTOMER",
-      "fullName": "Phạm Văn Kiên",
-      "email": "demo-customer-20@homecare.test"
-    },
-    {
-      "key": "cust_21",
-      "role": "CUSTOMER",
-      "fullName": "Võ Minh Triết",
-      "email": "demo-customer-21@homecare.test"
-    },
-    {
-      "key": "cust_22",
-      "role": "CUSTOMER",
-      "fullName": "Đặng Thị Phương Thảo",
-      "email": "demo-customer-22@homecare.test"
-    },
-    {
-      "key": "cust_23",
-      "role": "CUSTOMER",
-      "fullName": "Bùi Quốc Thịnh",
-      "email": "demo-customer-23@homecare.test"
-    },
-    {
-      "key": "cust_24",
-      "role": "CUSTOMER",
-      "fullName": "Đỗ Thị Ngọc Hân",
-      "email": "demo-customer-24@homecare.test"
+      "email": "demo-customer-14@homecare.test",
+      "persona": "Brand-new customer with 0 households and 0 devices (empty state)"
     }
   ],
   "serviceOfferings": [
     {
       "key": "off_01",
       "orgKey": "orgSgAc",
-      "name": "Vệ sinh & bảo dưỡng máy lạnh treo tường — TP. Hồ Chí Minh",
+      "name": "Vệ sinh máy lạnh treo tường 1–1.5 HP (Gói tiêu chuẩn)",
       "category": "AC_CLEANING_MAINTENANCE",
       "priceType": "FIXED",
-      "basePrice": 220000,
+      "basePrice": 180000,
       "inspectionFee": 0,
-      "durationMinutes": 90
+      "durationMinutes": 60,
+      "description": "Vệ sinh máy lạnh treo tường 1–1.5 HP (Gói tiêu chuẩn). Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
     },
     {
       "key": "off_02",
-      "orgKey": "orgSgMulti",
-      "name": "Vệ sinh máy lạnh âm trần / tủ đứng — TP. Hồ Chí Minh",
-      "category": "AC_CLEANING_MAINTENANCE",
-      "priceType": "FIXED",
-      "basePrice": 470000,
-      "inspectionFee": 0,
-      "durationMinutes": 120
-    },
-    {
-      "key": "off_03",
-      "orgKey": "orgSgWater",
-      "name": "Vệ sinh lồng giặt máy giặt cửa ngang — TP. Hồ Chí Minh",
-      "category": "WASHER_CLEANING_REPAIR",
-      "priceType": "FIXED",
-      "basePrice": 420000,
-      "inspectionFee": 0,
-      "durationMinutes": 90
-    },
-    {
-      "key": "off_04",
-      "orgKey": "orgSgKitchen",
-      "name": "Kiểm tra & sửa chữa lỗi máy giặt tại nhà — TP. Hồ Chí Minh",
-      "category": "WASHER_CLEANING_REPAIR",
-      "priceType": "QUOTE_REQUIRED",
-      "basePrice": 120000,
-      "inspectionFee": 100000,
-      "durationMinutes": 60
-    },
-    {
-      "key": "off_05",
-      "orgKey": "orgHnAc",
-      "name": "Bảo dưỡng & kiểm tra gas tủ lạnh Inverter — Hà Nội",
-      "category": "FRIDGE_REPAIR_MAINTENANCE",
-      "priceType": "QUOTE_REQUIRED",
-      "basePrice": 170000,
-      "inspectionFee": 100000,
-      "durationMinutes": 60
-    },
-    {
-      "key": "off_06",
-      "orgKey": "orgHnService",
-      "name": "Thay bộ lõi lọc thô 1-2-3 máy lọc nước RO — Hà Nội",
-      "category": "WATER_PURIFIER_SERVICE",
-      "priceType": "FIXED",
-      "basePrice": 220000,
-      "inspectionFee": 0,
-      "durationMinutes": 45
-    },
-    {
-      "key": "off_07",
-      "orgKey": "orgDnMulti",
-      "name": "Vệ sinh cảm biến & thay màng lọc không khí — Đà Nẵng",
-      "category": "AIR_PURIFIER_MAINTENANCE",
-      "priceType": "FIXED",
-      "basePrice": 150000,
-      "inspectionFee": 0,
-      "durationMinutes": 45
-    },
-    {
-      "key": "off_08",
       "orgKey": "orgSgAc",
-      "name": "Lắp đặt bếp từ đôi âm / máy rửa chén — TP. Hồ Chí Minh",
-      "category": "KITCHEN_APPLIANCE_INSTALL",
-      "priceType": "FIXED",
-      "basePrice": 370000,
-      "inspectionFee": 0,
-      "durationMinutes": 90
-    },
-    {
-      "key": "off_09",
-      "orgKey": "orgSgMulti",
-      "name": "Bảo dưỡng & vệ sinh robot hút bụi lau nhà — TP. Hồ Chí Minh",
-      "category": "VACUUM_ROBOT_SERVICE",
-      "priceType": "FIXED",
-      "basePrice": 290000,
-      "inspectionFee": 0,
-      "durationMinutes": 60
-    },
-    {
-      "key": "off_10",
-      "orgKey": "orgSgWater",
-      "name": "Lắp đặt & cân chỉnh quạt trần dân dụng — TP. Hồ Chí Minh",
-      "category": "FAN_CEILING_INSTALL",
-      "priceType": "FIXED",
-      "basePrice": 280000,
-      "inspectionFee": 0,
-      "durationMinutes": 60
-    },
-    {
-      "key": "off_11",
-      "orgKey": "orgSgKitchen",
-      "name": "Lắp đặt & vệ sinh dàn ngưng máy sấy quần áo — TP. Hồ Chí Minh",
-      "category": "DRYER_INSTALL_SERVICE",
-      "priceType": "FIXED",
-      "basePrice": 340000,
-      "inspectionFee": 0,
-      "durationMinutes": 90
-    },
-    {
-      "key": "off_12",
-      "orgKey": "orgHnAc",
-      "name": "Kiểm tra rò rỉ & thay van cấp nước thiết bị — Hà Nội",
-      "category": "PLUMBING",
-      "priceType": "QUOTE_REQUIRED",
-      "basePrice": 140000,
-      "inspectionFee": 100000,
-      "durationMinutes": 60
-    },
-    {
-      "key": "off_13",
-      "orgKey": "orgHnService",
-      "name": "Chẩn đoán & sửa thiết bị gia dụng tại nhà — Hà Nội",
-      "category": "APPLIANCE_REPAIR",
-      "priceType": "QUOTE_REQUIRED",
-      "basePrice": 120000,
-      "inspectionFee": 100000,
-      "durationMinutes": 60
-    },
-    {
-      "key": "off_14",
-      "orgKey": "orgDnMulti",
-      "name": "Kiểm tra tiếp địa & an toàn ổ cắm thiết bị — Đà Nẵng",
-      "category": "HOME_SAFETY_INSPECTION",
-      "priceType": "FIXED",
-      "basePrice": 210000,
-      "inspectionFee": 0,
-      "durationMinutes": 60
-    },
-    {
-      "key": "off_15",
-      "orgKey": "orgSgAc",
-      "name": "Vệ sinh & bảo dưỡng máy lạnh treo tường — TP. Hồ Chí Minh",
+      "name": "Vệ sinh máy lạnh treo tường 2–2.5 HP + khử khuẩn dàn lạnh",
       "category": "AC_CLEANING_MAINTENANCE",
       "priceType": "FIXED",
       "basePrice": 260000,
       "inspectionFee": 0,
-      "durationMinutes": 90
+      "durationMinutes": 90,
+      "description": "Vệ sinh máy lạnh treo tường 2–2.5 HP + khử khuẩn dàn lạnh. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
     },
     {
-      "key": "off_16",
-      "orgKey": "orgSgMulti",
-      "name": "Vệ sinh máy lạnh âm trần / tủ đứng — TP. Hồ Chí Minh",
+      "key": "off_03",
+      "orgKey": "orgSgAc",
+      "name": "Bảo dưỡng máy lạnh âm trần Cassette công suất lớn",
       "category": "AC_CLEANING_MAINTENANCE",
       "priceType": "FIXED",
       "basePrice": 450000,
       "inspectionFee": 0,
-      "durationMinutes": 120
+      "durationMinutes": 120,
+      "description": "Bảo dưỡng máy lạnh âm trần Cassette công suất lớn. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
     },
     {
-      "key": "off_17",
-      "orgKey": "orgSgWater",
-      "name": "Vệ sinh lồng giặt máy giặt cửa ngang — TP. Hồ Chí Minh",
-      "category": "WASHER_CLEANING_REPAIR",
+      "key": "off_04",
+      "orgKey": "orgSgMulti",
+      "name": "Combo vệ sinh 2 máy lạnh gia đình tại nhà",
+      "category": "AC_CLEANING_MAINTENANCE",
       "priceType": "FIXED",
-      "basePrice": 400000,
+      "basePrice": 340000,
       "inspectionFee": 0,
-      "durationMinutes": 90
+      "durationMinutes": 120,
+      "description": "Combo vệ sinh 2 máy lạnh gia đình tại nhà. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
     },
     {
-      "key": "off_18",
-      "orgKey": "orgSgKitchen",
-      "name": "Kiểm tra & sửa chữa lỗi máy giặt tại nhà — TP. Hồ Chí Minh",
-      "category": "WASHER_CLEANING_REPAIR",
-      "priceType": "QUOTE_REQUIRED",
-      "basePrice": 160000,
-      "inspectionFee": 100000,
-      "durationMinutes": 60
-    },
-    {
-      "key": "off_19",
+      "key": "off_05",
       "orgKey": "orgHnAc",
-      "name": "Bảo dưỡng & kiểm tra gas tủ lạnh Inverter — Hà Nội",
-      "category": "FRIDGE_REPAIR_MAINTENANCE",
-      "priceType": "QUOTE_REQUIRED",
-      "basePrice": 150000,
-      "inspectionFee": 100000,
-      "durationMinutes": 60
-    },
-    {
-      "key": "off_20",
-      "orgKey": "orgHnService",
-      "name": "Thay bộ lõi lọc thô 1-2-3 máy lọc nước RO — Hà Nội",
-      "category": "WATER_PURIFIER_SERVICE",
+      "name": "Vệ sinh & bảo dưỡng máy lạnh Inverter định kỳ Hà Nội",
+      "category": "AC_CLEANING_MAINTENANCE",
       "priceType": "FIXED",
       "basePrice": 200000,
       "inspectionFee": 0,
-      "durationMinutes": 45
+      "durationMinutes": 75,
+      "description": "Vệ sinh & bảo dưỡng máy lạnh Inverter định kỳ Hà Nội. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
     },
     {
-      "key": "off_21",
-      "orgKey": "orgDnMulti",
-      "name": "Vệ sinh cảm biến & thay màng lọc không khí — Đà Nẵng",
-      "category": "AIR_PURIFIER_MAINTENANCE",
-      "priceType": "FIXED",
-      "basePrice": 190000,
-      "inspectionFee": 0,
-      "durationMinutes": 45
-    },
-    {
-      "key": "off_22",
-      "orgKey": "orgSgAc",
-      "name": "Lắp đặt bếp từ đôi âm / máy rửa chén — TP. Hồ Chí Minh",
-      "category": "KITCHEN_APPLIANCE_INSTALL",
-      "priceType": "FIXED",
-      "basePrice": 350000,
-      "inspectionFee": 0,
-      "durationMinutes": 90
-    },
-    {
-      "key": "off_23",
-      "orgKey": "orgSgMulti",
-      "name": "Bảo dưỡng & vệ sinh robot hút bụi lau nhà — TP. Hồ Chí Minh",
-      "category": "VACUUM_ROBOT_SERVICE",
-      "priceType": "FIXED",
-      "basePrice": 270000,
-      "inspectionFee": 0,
-      "durationMinutes": 60
-    },
-    {
-      "key": "off_24",
-      "orgKey": "orgSgWater",
-      "name": "Lắp đặt & cân chỉnh quạt trần dân dụng — TP. Hồ Chí Minh",
-      "category": "FAN_CEILING_INSTALL",
-      "priceType": "FIXED",
-      "basePrice": 320000,
-      "inspectionFee": 0,
-      "durationMinutes": 60
-    },
-    {
-      "key": "off_25",
-      "orgKey": "orgSgKitchen",
-      "name": "Lắp đặt & vệ sinh dàn ngưng máy sấy quần áo — TP. Hồ Chí Minh",
-      "category": "DRYER_INSTALL_SERVICE",
-      "priceType": "FIXED",
-      "basePrice": 320000,
-      "inspectionFee": 0,
-      "durationMinutes": 90
-    },
-    {
-      "key": "off_26",
-      "orgKey": "orgHnAc",
-      "name": "Kiểm tra rò rỉ & thay van cấp nước thiết bị — Hà Nội",
-      "category": "PLUMBING",
-      "priceType": "QUOTE_REQUIRED",
-      "basePrice": 120000,
-      "inspectionFee": 100000,
-      "durationMinutes": 60
-    },
-    {
-      "key": "off_27",
+      "key": "off_06",
       "orgKey": "orgHnService",
-      "name": "Chẩn đoán & sửa thiết bị gia dụng tại nhà — Hà Nội",
-      "category": "APPLIANCE_REPAIR",
-      "priceType": "QUOTE_REQUIRED",
-      "basePrice": 160000,
-      "inspectionFee": 100000,
-      "durationMinutes": 60
-    },
-    {
-      "key": "off_28",
-      "orgKey": "orgDnMulti",
-      "name": "Kiểm tra tiếp địa & an toàn ổ cắm thiết bị — Đà Nẵng",
-      "category": "HOME_SAFETY_INSPECTION",
-      "priceType": "FIXED",
-      "basePrice": 190000,
-      "inspectionFee": 0,
-      "durationMinutes": 60
-    },
-    {
-      "key": "off_29",
-      "orgKey": "orgSgAc",
-      "name": "Vệ sinh & bảo dưỡng máy lạnh treo tường — TP. Hồ Chí Minh",
+      "name": "Vệ sinh máy lạnh tủ đứng & kiểm tra thoát nước",
       "category": "AC_CLEANING_MAINTENANCE",
-      "priceType": "FIXED",
-      "basePrice": 240000,
-      "inspectionFee": 0,
-      "durationMinutes": 90
-    },
-    {
-      "key": "off_30",
-      "orgKey": "orgSgMulti",
-      "name": "Vệ sinh máy lạnh âm trần / tủ đứng — TP. Hồ Chí Minh",
-      "category": "AC_CLEANING_MAINTENANCE",
-      "priceType": "FIXED",
-      "basePrice": 490000,
-      "inspectionFee": 0,
-      "durationMinutes": 120
-    },
-    {
-      "key": "off_31",
-      "orgKey": "orgSgWater",
-      "name": "Vệ sinh lồng giặt máy giặt cửa ngang — TP. Hồ Chí Minh",
-      "category": "WASHER_CLEANING_REPAIR",
       "priceType": "FIXED",
       "basePrice": 380000,
       "inspectionFee": 0,
-      "durationMinutes": 90
+      "durationMinutes": 90,
+      "description": "Vệ sinh máy lạnh tủ đứng & kiểm tra thoát nước. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+    },
+    {
+      "key": "off_07",
+      "orgKey": "orgSgAc",
+      "name": "Lắp đặt máy lạnh treo tường mới (đã có ống đồng chờ)",
+      "category": "AC_REPAIR_INSTALL",
+      "priceType": "FIXED",
+      "basePrice": 420000,
+      "inspectionFee": 0,
+      "durationMinutes": 120,
+      "description": "Lắp đặt máy lạnh treo tường mới (đã có ống đồng chờ). Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+    },
+    {
+      "key": "off_08",
+      "orgKey": "orgSgAc",
+      "name": "Khảo sát & sửa bo mạch máy lạnh Inverter báo lỗi",
+      "category": "AC_REPAIR_INSTALL",
+      "priceType": "QUOTE_REQUIRED",
+      "basePrice": 350000,
+      "inspectionFee": 120000,
+      "durationMinutes": 90,
+      "description": "Khảo sát & sửa bo mạch máy lạnh Inverter báo lỗi. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+    },
+    {
+      "key": "off_09",
+      "orgKey": "orgHnAc",
+      "name": "Tháo dỡ & di dời lắp đặt trọn gói máy lạnh 1–2 HP",
+      "category": "AC_REPAIR_INSTALL",
+      "priceType": "FIXED",
+      "basePrice": 580000,
+      "inspectionFee": 0,
+      "durationMinutes": 150,
+      "description": "Tháo dỡ & di dời lắp đặt trọn gói máy lạnh 1–2 HP. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+    },
+    {
+      "key": "off_10",
+      "orgKey": "orgHnAc",
+      "name": "Nạp gas R32/R410A bổ sung & xử lý rò rỉ dàn nóng",
+      "category": "AC_REPAIR_INSTALL",
+      "priceType": "QUOTE_REQUIRED",
+      "basePrice": 400000,
+      "inspectionFee": 100000,
+      "durationMinutes": 90,
+      "description": "Nạp gas R32/R410A bổ sung & xử lý rò rỉ dàn nóng. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+    },
+    {
+      "key": "off_11",
+      "orgKey": "orgSgMulti",
+      "name": "Vệ sinh tháo lồng máy giặt cửa trên 7–10 kg",
+      "category": "WASHER_CLEANING_REPAIR",
+      "priceType": "FIXED",
+      "basePrice": 320000,
+      "inspectionFee": 0,
+      "durationMinutes": 90,
+      "description": "Vệ sinh tháo lồng máy giặt cửa trên 7–10 kg. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+    },
+    {
+      "key": "off_12",
+      "orgKey": "orgSgMulti",
+      "name": "Vệ sinh tháo lồng máy giặt cửa ngang Inverter",
+      "category": "WASHER_CLEANING_REPAIR",
+      "priceType": "FIXED",
+      "basePrice": 520000,
+      "inspectionFee": 0,
+      "durationMinutes": 120,
+      "description": "Vệ sinh tháo lồng máy giặt cửa ngang Inverter. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+    },
+    {
+      "key": "off_13",
+      "orgKey": "orgHnService",
+      "name": "Kiểm tra & sửa máy giặt không vắt / không xả nước",
+      "category": "WASHER_CLEANING_REPAIR",
+      "priceType": "QUOTE_REQUIRED",
+      "basePrice": 280000,
+      "inspectionFee": 100000,
+      "durationMinutes": 90,
+      "description": "Kiểm tra & sửa máy giặt không vắt / không xả nước. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+    },
+    {
+      "key": "off_14",
+      "orgKey": "orgHnService",
+      "name": "Thay gioăng cửa & cân chỉnh giảm xóc máy giặt cửa ngang",
+      "category": "WASHER_CLEANING_REPAIR",
+      "priceType": "QUOTE_REQUIRED",
+      "basePrice": 450000,
+      "inspectionFee": 100000,
+      "durationMinutes": 90,
+      "description": "Thay gioăng cửa & cân chỉnh giảm xóc máy giặt cửa ngang. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+    },
+    {
+      "key": "off_15",
+      "orgKey": "orgSgAc",
+      "name": "Kiểm tra & khắc phục tủ lạnh kém lạnh / đóng tuyết",
+      "category": "FRIDGE_REPAIR_MAINTENANCE",
+      "priceType": "QUOTE_REQUIRED",
+      "basePrice": 300000,
+      "inspectionFee": 100000,
+      "durationMinutes": 90,
+      "description": "Kiểm tra & khắc phục tủ lạnh kém lạnh / đóng tuyết. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+    },
+    {
+      "key": "off_16",
+      "orgKey": "orgHnAc",
+      "name": "Bảo dưỡng dàn ngưng & kiểm tra gas tủ lạnh Side-by-Side",
+      "category": "FRIDGE_REPAIR_MAINTENANCE",
+      "priceType": "FIXED",
+      "basePrice": 360000,
+      "inspectionFee": 0,
+      "durationMinutes": 90,
+      "description": "Bảo dưỡng dàn ngưng & kiểm tra gas tủ lạnh Side-by-Side. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+    },
+    {
+      "key": "off_17",
+      "orgKey": "orgHnAc",
+      "name": "Thay ron cao su cánh tủ lạnh chống thoát hơi lạnh",
+      "category": "FRIDGE_REPAIR_MAINTENANCE",
+      "priceType": "FIXED",
+      "basePrice": 290000,
+      "inspectionFee": 0,
+      "durationMinutes": 60,
+      "description": "Thay ron cao su cánh tủ lạnh chống thoát hơi lạnh. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+    },
+    {
+      "key": "off_18",
+      "orgKey": "orgSgWater",
+      "name": "Thay bộ 3 lõi lọc thô 1-2-3 máy lọc nước RO tại nhà",
+      "category": "WATER_PURIFIER_SERVICE",
+      "priceType": "FIXED",
+      "basePrice": 250000,
+      "inspectionFee": 0,
+      "durationMinutes": 45,
+      "description": "Thay bộ 3 lõi lọc thô 1-2-3 máy lọc nước RO tại nhà. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+    },
+    {
+      "key": "off_19",
+      "orgKey": "orgSgWater",
+      "name": "Thay màng lọc RO & kiểm tra chỉ số TDS nước sau lọc",
+      "category": "WATER_PURIFIER_SERVICE",
+      "priceType": "FIXED",
+      "basePrice": 490000,
+      "inspectionFee": 0,
+      "durationMinutes": 60,
+      "description": "Thay màng lọc RO & kiểm tra chỉ số TDS nước sau lọc. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+    },
+    {
+      "key": "off_20",
+      "orgKey": "orgSgWater",
+      "name": "Sửa máy lọc nước RO không ra nước / kêu tạch tạch",
+      "category": "WATER_PURIFIER_SERVICE",
+      "priceType": "QUOTE_REQUIRED",
+      "basePrice": 220000,
+      "inspectionFee": 80000,
+      "durationMinutes": 60,
+      "description": "Sửa máy lọc nước RO không ra nước / kêu tạch tạch. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+    },
+    {
+      "key": "off_21",
+      "orgKey": "orgHnService",
+      "name": "Vệ sinh bình áp & khử khuẩn đường nước máy lọc RO",
+      "category": "WATER_PURIFIER_SERVICE",
+      "priceType": "FIXED",
+      "basePrice": 240000,
+      "inspectionFee": 0,
+      "durationMinutes": 60,
+      "description": "Vệ sinh bình áp & khử khuẩn đường nước máy lọc RO. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+    },
+    {
+      "key": "off_22",
+      "orgKey": "orgSgWater",
+      "name": "Vệ sinh thanh đốt & thay thanh magie máy nước nóng gián tiếp",
+      "category": "WATER_HEATER_GAS",
+      "priceType": "FIXED",
+      "basePrice": 280000,
+      "inspectionFee": 0,
+      "durationMinutes": 75,
+      "description": "Vệ sinh thanh đốt & thay thanh magie máy nước nóng gián tiếp. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+    },
+    {
+      "key": "off_23",
+      "orgKey": "orgHnAc",
+      "name": "Lắp đặt máy nước nóng trực tiếp có ELCB chống giật",
+      "category": "WATER_HEATER_GAS",
+      "priceType": "FIXED",
+      "basePrice": 350000,
+      "inspectionFee": 0,
+      "durationMinutes": 90,
+      "description": "Lắp đặt máy nước nóng trực tiếp có ELCB chống giật. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+    },
+    {
+      "key": "off_24",
+      "orgKey": "orgHnAc",
+      "name": "Kiểm tra an toàn rò điện & sửa máy nước nóng không nóng",
+      "category": "WATER_HEATER_GAS",
+      "priceType": "QUOTE_REQUIRED",
+      "basePrice": 260000,
+      "inspectionFee": 100000,
+      "durationMinutes": 75,
+      "description": "Kiểm tra an toàn rò điện & sửa máy nước nóng không nóng. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+    },
+    {
+      "key": "off_25",
+      "orgKey": "orgSgMulti",
+      "name": "Vệ sinh cảm biến bụi mịn PM2.5 & thay màng HEPA",
+      "category": "AIR_PURIFIER_MAINTENANCE",
+      "priceType": "FIXED",
+      "basePrice": 190000,
+      "inspectionFee": 0,
+      "durationMinutes": 45,
+      "description": "Vệ sinh cảm biến bụi mịn PM2.5 & thay màng HEPA. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+    },
+    {
+      "key": "off_26",
+      "orgKey": "orgHnService",
+      "name": "Bảo dưỡng quạt gió & vệ sinh màng tạo ẩm máy lọc không khí",
+      "category": "AIR_PURIFIER_MAINTENANCE",
+      "priceType": "FIXED",
+      "basePrice": 230000,
+      "inspectionFee": 0,
+      "durationMinutes": 60,
+      "description": "Bảo dưỡng quạt gió & vệ sinh màng tạo ẩm máy lọc không khí. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+    },
+    {
+      "key": "off_27",
+      "orgKey": "orgSgAc",
+      "name": "Khảo sát sửa lỗi cảm biến & nguồn máy lọc không khí",
+      "category": "AIR_PURIFIER_MAINTENANCE",
+      "priceType": "QUOTE_REQUIRED",
+      "basePrice": 250000,
+      "inspectionFee": 80000,
+      "durationMinutes": 60,
+      "description": "Khảo sát sửa lỗi cảm biến & nguồn máy lọc không khí. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+    },
+    {
+      "key": "off_28",
+      "orgKey": "orgSgMulti",
+      "name": "Lắp đặt & cắt đá âm cho bếp từ đôi gia đình",
+      "category": "KITCHEN_APPLIANCE_INSTALL",
+      "priceType": "FIXED",
+      "basePrice": 450000,
+      "inspectionFee": 0,
+      "durationMinutes": 90,
+      "description": "Lắp đặt & cắt đá âm cho bếp từ đôi gia đình. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+    },
+    {
+      "key": "off_29",
+      "orgKey": "orgSgMulti",
+      "name": "Lắp đặt máy rửa chén độc lập / bán âm kèm đường cấp thoát",
+      "category": "KITCHEN_APPLIANCE_INSTALL",
+      "priceType": "FIXED",
+      "basePrice": 520000,
+      "inspectionFee": 0,
+      "durationMinutes": 120,
+      "description": "Lắp đặt máy rửa chén độc lập / bán âm kèm đường cấp thoát. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+    },
+    {
+      "key": "off_30",
+      "orgKey": "orgHnService",
+      "name": "Lắp đặt & vệ sinh máy hút mùi kính cong nhà bếp",
+      "category": "KITCHEN_APPLIANCE_INSTALL",
+      "priceType": "FIXED",
+      "basePrice": 340000,
+      "inspectionFee": 0,
+      "durationMinutes": 75,
+      "description": "Lắp đặt & vệ sinh máy hút mùi kính cong nhà bếp. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+    },
+    {
+      "key": "off_31",
+      "orgKey": "orgSgMulti",
+      "name": "Bảo dưỡng định kỳ robot hút bụi lau nhà & vệ sinh cảm biến",
+      "category": "VACUUM_ROBOT_SERVICE",
+      "priceType": "FIXED",
+      "basePrice": 220000,
+      "inspectionFee": 0,
+      "durationMinutes": 60,
+      "description": "Bảo dưỡng định kỳ robot hút bụi lau nhà & vệ sinh cảm biến. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
     },
     {
       "key": "off_32",
-      "orgKey": "orgSgKitchen",
-      "name": "Kiểm tra & sửa chữa lỗi máy giặt tại nhà — TP. Hồ Chí Minh",
-      "category": "WASHER_CLEANING_REPAIR",
+      "orgKey": "orgHnService",
+      "name": "Thay pin & kiểm tra lực hút robot hút bụi gia đình",
+      "category": "VACUUM_ROBOT_SERVICE",
       "priceType": "QUOTE_REQUIRED",
-      "basePrice": 140000,
-      "inspectionFee": 100000,
-      "durationMinutes": 60
+      "basePrice": 320000,
+      "inspectionFee": 80000,
+      "durationMinutes": 60,
+      "description": "Thay pin & kiểm tra lực hút robot hút bụi gia đình. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
     },
     {
       "key": "off_33",
-      "orgKey": "orgHnAc",
-      "name": "Bảo dưỡng & kiểm tra gas tủ lạnh Inverter — Hà Nội",
-      "category": "FRIDGE_REPAIR_MAINTENANCE",
+      "orgKey": "orgSgMulti",
+      "name": "Sửa lỗi dock sạc tự giặt giẻ & cảm biến LiDAR robot",
+      "category": "VACUUM_ROBOT_SERVICE",
       "priceType": "QUOTE_REQUIRED",
-      "basePrice": 190000,
+      "basePrice": 380000,
       "inspectionFee": 100000,
-      "durationMinutes": 60
+      "durationMinutes": 90,
+      "description": "Sửa lỗi dock sạc tự giặt giẻ & cảm biến LiDAR robot. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
     },
     {
       "key": "off_34",
-      "orgKey": "orgHnService",
-      "name": "Thay bộ lõi lọc thô 1-2-3 máy lọc nước RO — Hà Nội",
-      "category": "WATER_PURIFIER_SERVICE",
+      "orgKey": "orgSgMulti",
+      "name": "Lắp đặt quạt trần 5 cánh động cơ DC (trần bê tông)",
+      "category": "FAN_CEILING_INSTALL",
       "priceType": "FIXED",
-      "basePrice": 180000,
+      "basePrice": 360000,
       "inspectionFee": 0,
-      "durationMinutes": 45
+      "durationMinutes": 90,
+      "description": "Lắp đặt quạt trần 5 cánh động cơ DC (trần bê tông). Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
     },
     {
       "key": "off_35",
-      "orgKey": "orgDnMulti",
-      "name": "Vệ sinh cảm biến & thay màng lọc không khí — Đà Nẵng",
-      "category": "AIR_PURIFIER_MAINTENANCE",
+      "orgKey": "orgSgMulti",
+      "name": "Cân chỉnh cánh quạt trần rung lắc & thay tụ điện",
+      "category": "FAN_CEILING_INSTALL",
       "priceType": "FIXED",
-      "basePrice": 170000,
+      "basePrice": 210000,
       "inspectionFee": 0,
-      "durationMinutes": 45
+      "durationMinutes": 60,
+      "description": "Cân chỉnh cánh quạt trần rung lắc & thay tụ điện. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
     },
     {
       "key": "off_36",
-      "orgKey": "orgSgAc",
-      "name": "Lắp đặt bếp từ đôi âm / máy rửa chén — TP. Hồ Chí Minh",
-      "category": "KITCHEN_APPLIANCE_INSTALL",
+      "orgKey": "orgHnService",
+      "name": "Lắp đặt quạt treo tường / quạt hút thông gió phòng tắm",
+      "category": "FAN_CEILING_INSTALL",
       "priceType": "FIXED",
-      "basePrice": 390000,
+      "basePrice": 190000,
       "inspectionFee": 0,
-      "durationMinutes": 90
+      "durationMinutes": 60,
+      "description": "Lắp đặt quạt treo tường / quạt hút thông gió phòng tắm. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
     },
     {
       "key": "off_37",
       "orgKey": "orgSgMulti",
-      "name": "Bảo dưỡng & vệ sinh robot hút bụi lau nhà — TP. Hồ Chí Minh",
-      "category": "VACUUM_ROBOT_SERVICE",
+      "name": "Lắp đặt máy sấy quần áo bơm nhiệt Heatpump (đặt chồng máy giặt)",
+      "category": "DRYER_INSTALL_SERVICE",
       "priceType": "FIXED",
-      "basePrice": 250000,
+      "basePrice": 420000,
       "inspectionFee": 0,
-      "durationMinutes": 60
+      "durationMinutes": 90,
+      "description": "Lắp đặt máy sấy quần áo bơm nhiệt Heatpump (đặt chồng máy giặt). Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
     },
     {
       "key": "off_38",
-      "orgKey": "orgSgWater",
-      "name": "Lắp đặt & cân chỉnh quạt trần dân dụng — TP. Hồ Chí Minh",
-      "category": "FAN_CEILING_INSTALL",
+      "orgKey": "orgSgMulti",
+      "name": "Vệ sinh dàn ngưng & bộ lọc xơ vải máy sấy quần áo",
+      "category": "DRYER_INSTALL_SERVICE",
       "priceType": "FIXED",
-      "basePrice": 300000,
+      "basePrice": 310000,
       "inspectionFee": 0,
-      "durationMinutes": 60
+      "durationMinutes": 75,
+      "description": "Vệ sinh dàn ngưng & bộ lọc xơ vải máy sấy quần áo. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
     },
     {
       "key": "off_39",
-      "orgKey": "orgSgKitchen",
-      "name": "Lắp đặt & vệ sinh dàn ngưng máy sấy quần áo — TP. Hồ Chí Minh",
+      "orgKey": "orgHnService",
+      "name": "Kiểm tra & sửa máy sấy quần áo không nóng / báo lỗi cảm biến",
       "category": "DRYER_INSTALL_SERVICE",
-      "priceType": "FIXED",
-      "basePrice": 360000,
-      "inspectionFee": 0,
-      "durationMinutes": 90
+      "priceType": "QUOTE_REQUIRED",
+      "basePrice": 340000,
+      "inspectionFee": 100000,
+      "durationMinutes": 90,
+      "description": "Kiểm tra & sửa máy sấy quần áo không nóng / báo lỗi cảm biến. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
     },
     {
       "key": "off_40",
-      "orgKey": "orgHnAc",
-      "name": "Kiểm tra rò rỉ & thay van cấp nước thiết bị — Hà Nội",
+      "orgKey": "orgSgWater",
+      "name": "Thay vòi nước, dây cấp & van khóa chống rò rỉ",
       "category": "PLUMBING",
-      "priceType": "QUOTE_REQUIRED",
-      "basePrice": 100000,
-      "inspectionFee": 100000,
-      "durationMinutes": 60
+      "priceType": "FIXED",
+      "basePrice": 180000,
+      "inspectionFee": 0,
+      "durationMinutes": 45,
+      "description": "Thay vòi nước, dây cấp & van khóa chống rò rỉ. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
     },
     {
       "key": "off_41",
-      "orgKey": "orgHnService",
-      "name": "Chẩn đoán & sửa thiết bị gia dụng tại nhà — Hà Nội",
-      "category": "APPLIANCE_REPAIR",
-      "priceType": "QUOTE_REQUIRED",
-      "basePrice": 140000,
-      "inspectionFee": 100000,
-      "durationMinutes": 60
+      "orgKey": "orgSgWater",
+      "name": "Thông tắc chậu rửa chén & xử lý mùi hôi xi-phông",
+      "category": "PLUMBING",
+      "priceType": "FIXED",
+      "basePrice": 260000,
+      "inspectionFee": 0,
+      "durationMinutes": 60,
+      "description": "Thông tắc chậu rửa chén & xử lý mùi hôi xi-phông. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
     },
     {
       "key": "off_42",
-      "orgKey": "orgDnMulti",
-      "name": "Kiểm tra tiếp địa & an toàn ổ cắm thiết bị — Đà Nẵng",
-      "category": "HOME_SAFETY_INSPECTION",
-      "priceType": "FIXED",
-      "basePrice": 230000,
-      "inspectionFee": 0,
-      "durationMinutes": 60
+      "orgKey": "orgHnService",
+      "name": "Khảo sát sửa rò rỉ đường ống nước âm tường căn hộ",
+      "category": "PLUMBING",
+      "priceType": "QUOTE_REQUIRED",
+      "basePrice": 380000,
+      "inspectionFee": 100000,
+      "durationMinutes": 90,
+      "description": "Khảo sát sửa rò rỉ đường ống nước âm tường căn hộ. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
     },
     {
       "key": "off_43",
       "orgKey": "orgSgAc",
-      "name": "Vệ sinh & bảo dưỡng máy lạnh treo tường — TP. Hồ Chí Minh",
-      "category": "AC_CLEANING_MAINTENANCE",
+      "name": "Thay aptomat chống giật RCBO & kiểm tra tải ổ cắm bếp từ",
+      "category": "ELECTRICAL_REPAIR",
       "priceType": "FIXED",
-      "basePrice": 220000,
+      "basePrice": 290000,
       "inspectionFee": 0,
-      "durationMinutes": 90
+      "durationMinutes": 60,
+      "description": "Thay aptomat chống giật RCBO & kiểm tra tải ổ cắm bếp từ. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
     },
     {
       "key": "off_44",
       "orgKey": "orgSgMulti",
-      "name": "Vệ sinh máy lạnh âm trần / tủ đứng — TP. Hồ Chí Minh",
-      "category": "AC_CLEANING_MAINTENANCE",
-      "priceType": "FIXED",
-      "basePrice": 470000,
-      "inspectionFee": 0,
-      "durationMinutes": 120
+      "name": "Khảo sát & xử lý chập điện cục bộ, nhảy CB trong nhà",
+      "category": "ELECTRICAL_REPAIR",
+      "priceType": "QUOTE_REQUIRED",
+      "basePrice": 320000,
+      "inspectionFee": 120000,
+      "durationMinutes": 75,
+      "description": "Khảo sát & xử lý chập điện cục bộ, nhảy CB trong nhà. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
     },
     {
       "key": "off_45",
-      "orgKey": "orgSgWater",
-      "name": "Vệ sinh lồng giặt máy giặt cửa ngang — TP. Hồ Chí Minh",
-      "category": "WASHER_CLEANING_REPAIR",
+      "orgKey": "orgHnAc",
+      "name": "Lắp đặt đèn LED âm trần & công tắc thông minh phòng khách",
+      "category": "ELECTRICAL_REPAIR",
       "priceType": "FIXED",
-      "basePrice": 420000,
+      "basePrice": 260000,
       "inspectionFee": 0,
-      "durationMinutes": 90
+      "durationMinutes": 75,
+      "description": "Lắp đặt đèn LED âm trần & công tắc thông minh phòng khách. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
     },
     {
       "key": "off_46",
-      "orgKey": "orgSgKitchen",
-      "name": "Kiểm tra & sửa chữa lỗi máy giặt tại nhà — TP. Hồ Chí Minh",
-      "category": "WASHER_CLEANING_REPAIR",
+      "orgKey": "orgSgMulti",
+      "name": "Chẩn đoán & sửa lò vi sóng / nồi chiên không dầu tại nhà",
+      "category": "APPLIANCE_REPAIR",
       "priceType": "QUOTE_REQUIRED",
-      "basePrice": 120000,
-      "inspectionFee": 100000,
-      "durationMinutes": 60
+      "basePrice": 240000,
+      "inspectionFee": 80000,
+      "durationMinutes": 60,
+      "description": "Chẩn đoán & sửa lò vi sóng / nồi chiên không dầu tại nhà. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
     },
     {
       "key": "off_47",
-      "orgKey": "orgHnAc",
-      "name": "Bảo dưỡng & kiểm tra gas tủ lạnh Inverter — Hà Nội",
-      "category": "FRIDGE_REPAIR_MAINTENANCE",
+      "orgKey": "orgHnService",
+      "name": "Kiểm tra & sửa bếp từ đơn/đôi báo lỗi E0–E9",
+      "category": "APPLIANCE_REPAIR",
       "priceType": "QUOTE_REQUIRED",
-      "basePrice": 170000,
+      "basePrice": 300000,
       "inspectionFee": 100000,
-      "durationMinutes": 60
+      "durationMinutes": 75,
+      "description": "Kiểm tra & sửa bếp từ đơn/đôi báo lỗi E0–E9. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
     },
     {
       "key": "off_48",
-      "orgKey": "orgHnService",
-      "name": "Thay bộ lõi lọc thô 1-2-3 máy lọc nước RO — Hà Nội",
-      "category": "WATER_PURIFIER_SERVICE",
+      "orgKey": "orgSgAc",
+      "name": "Kiểm tra an toàn điện, tiếp địa & chống rò toàn căn hộ",
+      "category": "HOME_SAFETY_INSPECTION",
       "priceType": "FIXED",
-      "basePrice": 220000,
+      "basePrice": 390000,
       "inspectionFee": 0,
-      "durationMinutes": 45
+      "durationMinutes": 90,
+      "description": "Kiểm tra an toàn điện, tiếp địa & chống rò toàn căn hộ. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+    },
+    {
+      "key": "off_49",
+      "orgKey": "orgSgWater",
+      "name": "Kiểm tra tổng thể hệ thống cấp thoát nước & áp lực đường ống",
+      "category": "HOME_SAFETY_INSPECTION",
+      "priceType": "FIXED",
+      "basePrice": 320000,
+      "inspectionFee": 0,
+      "durationMinutes": 75,
+      "description": "Kiểm tra tổng thể hệ thống cấp thoát nước & áp lực đường ống. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+    },
+    {
+      "key": "off_50",
+      "orgKey": "orgSgAc",
+      "name": "Xử lý khẩn cấp máy lạnh chảy nước / chập CB trong 2 giờ",
+      "category": "EMERGENCY_HOME_REPAIR",
+      "priceType": "QUOTE_REQUIRED",
+      "basePrice": 450000,
+      "inspectionFee": 150000,
+      "durationMinutes": 60,
+      "description": "Xử lý khẩn cấp máy lạnh chảy nước / chập CB trong 2 giờ. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+    },
+    {
+      "key": "off_51",
+      "orgKey": "orgSgMulti",
+      "name": "Cứu hộ khẩn cấp sự cố rò điện / mất điện cục bộ gia đình",
+      "category": "EMERGENCY_HOME_REPAIR",
+      "priceType": "QUOTE_REQUIRED",
+      "basePrice": 480000,
+      "inspectionFee": 150000,
+      "durationMinutes": 60,
+      "description": "Cứu hộ khẩn cấp sự cố rò điện / mất điện cục bộ gia đình. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+    },
+    {
+      "key": "off_52",
+      "orgKey": "orgHnAc",
+      "name": "Xử lý khẩn cấp rò rỉ nước nóng / vỡ van cấp nước tại nhà",
+      "category": "EMERGENCY_HOME_REPAIR",
+      "priceType": "QUOTE_REQUIRED",
+      "basePrice": 420000,
+      "inspectionFee": 150000,
+      "durationMinutes": 60,
+      "description": "Xử lý khẩn cấp rò rỉ nước nóng / vỡ van cấp nước tại nhà. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
     }
   ],
   "products": [
@@ -1372,8 +1119,11 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 8,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "ac-daikin-atkc25uavmv"
+      ]
     },
     {
       "key": "prod_app_002",
@@ -1392,8 +1142,11 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 9,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "ac-daikin-ftkz25vvmv"
+      ]
     },
     {
       "key": "prod_app_003",
@@ -1412,12 +1165,15 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 10,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "ac-daikin-fthf35ravmv"
+      ]
     },
     {
       "key": "prod_app_004",
-      "orgKey": "orgSgParts",
+      "orgKey": "orgHnAc",
       "catalogModelKey": "ac-daikin-atkb25zvmv",
       "sku": "DEMO-APP-004",
       "name": "Máy lạnh Daikin Inverter 1 HP ATKB25ZVMV",
@@ -1432,12 +1188,15 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 11,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "ac-daikin-atkb25zvmv"
+      ]
     },
     {
       "key": "prod_app_005",
-      "orgKey": "orgSgKitchen",
+      "orgKey": "orgDnMulti",
       "catalogModelKey": "ac-panasonic-xu9xkh8",
       "sku": "DEMO-APP-005",
       "name": "Máy lạnh Panasonic Inverter 1 HP CU/CS-XU9XKH-8",
@@ -1451,9 +1210,12 @@
       "deviceEligibility": "REQUIRED",
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
-      "initialStock": 12,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "initialStock": 2,
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "ac-panasonic-xu9xkh8"
+      ]
     },
     {
       "key": "prod_app_006",
@@ -1472,8 +1234,11 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 13,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "ac-panasonic-pu9wkh8m"
+      ]
     },
     {
       "key": "prod_app_007",
@@ -1492,12 +1257,15 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 14,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "ac-lg-b10end"
+      ]
     },
     {
       "key": "prod_app_008",
-      "orgKey": "orgDnParts",
+      "orgKey": "orgSgWater",
       "catalogModelKey": "ac-samsung-ar13tyhycwknsv",
       "sku": "DEMO-APP-008",
       "name": "Máy lạnh Samsung Inverter 1.5 HP AR13TYHYCWKNSV",
@@ -1512,8 +1280,11 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 15,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "ac-samsung-ar13tyhycwknsv"
+      ]
     },
     {
       "key": "prod_app_009",
@@ -1532,8 +1303,11 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 16,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "washer-electrolux-ewf1023p5sc"
+      ]
     },
     {
       "key": "prod_app_010",
@@ -1552,8 +1326,11 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 17,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "washer-lg-fb1209s5w"
+      ]
     },
     {
       "key": "prod_app_011",
@@ -1572,12 +1349,15 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 18,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "washer-lg-f2515sntg"
+      ]
     },
     {
       "key": "prod_app_012",
-      "orgKey": "orgSgParts",
+      "orgKey": "orgSgMulti",
       "catalogModelKey": "washer-samsung-ww10dg6u34lbsv",
       "sku": "DEMO-APP-012",
       "name": "Máy giặt Samsung Inverter 10 kg WW10DG6U34LBSV",
@@ -1592,12 +1372,15 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 19,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "washer-samsung-ww10dg6u34lbsv"
+      ]
     },
     {
       "key": "prod_app_013",
-      "orgKey": "orgSgKitchen",
+      "orgKey": "orgSgWater",
       "catalogModelKey": "washer-samsung-wa10t5260bysv",
       "sku": "DEMO-APP-013",
       "name": "Máy giặt Samsung Inverter 10 kg WA10T5260BY/SV",
@@ -1611,9 +1394,12 @@
       "deviceEligibility": "REQUIRED",
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
-      "initialStock": 8,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "initialStock": 0,
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "washer-samsung-wa10t5260bysv"
+      ]
     },
     {
       "key": "prod_app_014",
@@ -1631,9 +1417,12 @@
       "deviceEligibility": "REQUIRED",
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
-      "initialStock": 9,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "initialStock": 2,
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "washer-aqua-aw11bp4657mb"
+      ]
     },
     {
       "key": "prod_app_015",
@@ -1652,12 +1441,15 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 10,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "washer-aqua-awm8316kb"
+      ]
     },
     {
       "key": "prod_app_016",
-      "orgKey": "orgDnParts",
+      "orgKey": "orgSgAc",
       "catalogModelKey": "fridge-samsung-rt20har8dbusv",
       "sku": "DEMO-APP-016",
       "name": "Tủ lạnh Samsung Inverter 208 lít RT20HAR8DBU/SV",
@@ -1672,8 +1464,11 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
       "initialStock": 11,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "fridge-samsung-rt20har8dbusv"
+      ]
     },
     {
       "key": "prod_app_017",
@@ -1692,8 +1487,11 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
       "initialStock": 12,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "fridge-toshiba-grrf611wipgv"
+      ]
     },
     {
       "key": "prod_app_018",
@@ -1712,8 +1510,11 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
       "initialStock": 13,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "fridge-toshiba-grb22vuukg"
+      ]
     },
     {
       "key": "prod_app_019",
@@ -1732,12 +1533,15 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
       "initialStock": 14,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "fridge-panasonic-nry590ymmv"
+      ]
     },
     {
       "key": "prod_app_020",
-      "orgKey": "orgSgParts",
+      "orgKey": "orgDnMulti",
       "catalogModelKey": "fridge-panasonic-nrbl267pkv1",
       "sku": "DEMO-APP-020",
       "name": "Tủ lạnh Panasonic Inverter 234 lít NR-BL267PKV1",
@@ -1752,12 +1556,15 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
       "initialStock": 15,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "fridge-panasonic-nrbl267pkv1"
+      ]
     },
     {
       "key": "prod_app_021",
-      "orgKey": "orgSgKitchen",
+      "orgKey": "orgSgAc",
       "catalogModelKey": "fridge-aqua-aqrt220fafb",
       "sku": "DEMO-APP-021",
       "name": "Tủ lạnh Aqua Inverter 189 lít AQR-T220FA(FB)",
@@ -1772,8 +1579,11 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
       "initialStock": 16,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "fridge-aqua-aqrt220fafb"
+      ]
     },
     {
       "key": "prod_app_022",
@@ -1792,8 +1602,11 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 17,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "wh-ariston-an215rs25fe"
+      ]
     },
     {
       "key": "prod_app_023",
@@ -1811,13 +1624,16 @@
       "deviceEligibility": "REQUIRED",
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
-      "initialStock": 18,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "initialStock": 2,
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "wh-ferroli-divossn"
+      ]
     },
     {
       "key": "prod_app_024",
-      "orgKey": "orgDnParts",
+      "orgKey": "orgHnAc",
       "catalogModelKey": "wh-ferroli-divossp",
       "sku": "DEMO-APP-024",
       "name": "Máy nước nóng trực tiếp có bơm Ferroli 4500W DIVO SSP",
@@ -1832,8 +1648,11 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 19,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "wh-ferroli-divossp"
+      ]
     },
     {
       "key": "prod_app_025",
@@ -1852,8 +1671,11 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 8,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "wh-kangaroo-kg79a2"
+      ]
     },
     {
       "key": "prod_app_026",
@@ -1871,9 +1693,12 @@
       "deviceEligibility": "REQUIRED",
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
-      "initialStock": 9,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "initialStock": 0,
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "wp-kangaroo-kg10a17"
+      ]
     },
     {
       "key": "prod_app_027",
@@ -1892,12 +1717,15 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 10,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "wp-hoaphat-hpn666"
+      ]
     },
     {
       "key": "prod_app_028",
-      "orgKey": "orgSgParts",
+      "orgKey": "orgSgWater",
       "catalogModelKey": "fan-toshiba-flsa10hvn",
       "sku": "DEMO-APP-028",
       "name": "Quạt đứng Toshiba 5 cánh F-LSA10(H)VN",
@@ -1912,12 +1740,15 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
       "initialStock": 11,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "fan-toshiba-flsa10hvn"
+      ]
     },
     {
       "key": "prod_app_029",
-      "orgKey": "orgSgKitchen",
+      "orgKey": "orgHnAc",
       "catalogModelKey": "fan-senko-l1638",
       "sku": "DEMO-APP-029",
       "name": "Quạt đứng Senko 3 cánh L1638",
@@ -1932,8 +1763,11 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
       "initialStock": 12,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "fan-senko-l1638"
+      ]
     },
     {
       "key": "prod_app_030",
@@ -1952,8 +1786,11 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
       "initialStock": 13,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "fan-asia-vy616990"
+      ]
     },
     {
       "key": "prod_app_031",
@@ -1972,12 +1809,15 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
       "initialStock": 14,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "vac-bosch-bgc05aaa2"
+      ]
     },
     {
       "key": "prod_app_032",
-      "orgKey": "orgDnParts",
+      "orgKey": "orgSgMulti",
       "catalogModelKey": "vac-bosch-bbs711w",
       "sku": "DEMO-APP-032",
       "name": "Máy hút bụi không dây Bosch Unlimited 7 BBS711W",
@@ -1991,9 +1831,12 @@
       "deviceEligibility": "REQUIRED",
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
-      "initialStock": 15,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "initialStock": 2,
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "vac-bosch-bbs711w"
+      ]
     },
     {
       "key": "prod_app_033",
@@ -2012,8 +1855,11 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 16,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "dryer-electrolux-edh803j5wc"
+      ]
     },
     {
       "key": "prod_app_034",
@@ -2032,8 +1878,11 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 17,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "dryer-casper-td72vwd"
+      ]
     },
     {
       "key": "prod_app_035",
@@ -2052,12 +1901,15 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 18,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "dryer-midea-md100a70"
+      ]
     },
     {
       "key": "prod_app_036",
-      "orgKey": "orgSgParts",
+      "orgKey": "orgSgAc",
       "catalogModelKey": "ac-daikin-ftkf35xvmv",
       "sku": "DEMO-APP-036",
       "name": "Máy lạnh Daikin Inverter 1.5 HP FTKF35XVMV",
@@ -2072,12 +1924,15 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 19,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "ac-daikin-ftkf35xvmv"
+      ]
     },
     {
       "key": "prod_app_037",
-      "orgKey": "orgSgKitchen",
+      "orgKey": "orgSgMulti",
       "catalogModelKey": "ac-daikin-ftkb50xvmv",
       "sku": "DEMO-APP-037",
       "name": "Máy lạnh Daikin Inverter 2 HP FTKB50XVMV",
@@ -2092,8 +1947,11 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 8,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "ac-daikin-ftkb50xvmv"
+      ]
     },
     {
       "key": "prod_app_038",
@@ -2112,8 +1970,11 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 9,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "ac-panasonic-cucs-pu12zkh-8m"
+      ]
     },
     {
       "key": "prod_app_039",
@@ -2131,13 +1992,16 @@
       "deviceEligibility": "REQUIRED",
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
-      "initialStock": 10,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "initialStock": 0,
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "ac-panasonic-cucs-xu18zkh-8"
+      ]
     },
     {
       "key": "prod_app_040",
-      "orgKey": "orgDnParts",
+      "orgKey": "orgDnMulti",
       "catalogModelKey": "ac-lg-v10win1",
       "sku": "DEMO-APP-040",
       "name": "Máy lạnh LG Dual Inverter 1 HP V10WIN1",
@@ -2152,8 +2016,11 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 11,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "ac-lg-v10win1"
+      ]
     },
     {
       "key": "prod_app_041",
@@ -2171,9 +2038,12 @@
       "deviceEligibility": "REQUIRED",
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
-      "initialStock": 12,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "initialStock": 2,
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "ac-lg-v13win1"
+      ]
     },
     {
       "key": "prod_app_042",
@@ -2192,8 +2062,11 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 13,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "ac-samsung-ar10cyfaawknsv"
+      ]
     },
     {
       "key": "prod_app_043",
@@ -2212,12 +2085,15 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 14,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "ac-toshiba-ras-h10z1kcvg-v"
+      ]
     },
     {
       "key": "prod_app_044",
-      "orgKey": "orgSgParts",
+      "orgKey": "orgHnAc",
       "catalogModelKey": "ac-casper-gc-09is35",
       "sku": "DEMO-APP-044",
       "name": "Máy lạnh Casper Inverter 1 HP GC-09IS35",
@@ -2232,12 +2108,15 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 15,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "ac-casper-gc-09is35"
+      ]
     },
     {
       "key": "prod_app_045",
-      "orgKey": "orgSgKitchen",
+      "orgKey": "orgDnMulti",
       "catalogModelKey": "ac-mitsubishielectric-msy-jy25vf",
       "sku": "DEMO-APP-045",
       "name": "Máy lạnh Mitsubishi Electric Inverter 1 HP MSY-JY25VF",
@@ -2252,8 +2131,11 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 16,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "ac-mitsubishielectric-msy-jy25vf"
+      ]
     },
     {
       "key": "prod_app_046",
@@ -2272,8 +2154,11 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 17,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "ac-sharp-ah-x10zew"
+      ]
     },
     {
       "key": "prod_app_047",
@@ -2292,12 +2177,15 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 18,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "ac-aqua-aqa-rv10qa2"
+      ]
     },
     {
       "key": "prod_app_048",
-      "orgKey": "orgDnParts",
+      "orgKey": "orgSgWater",
       "catalogModelKey": "washer-lg-fv1410s4w1",
       "sku": "DEMO-APP-048",
       "name": "Máy giặt LG AI DD Inverter 10 kg FV1410S4W1",
@@ -2312,8 +2200,11 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 19,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "washer-lg-fv1410s4w1"
+      ]
     },
     {
       "key": "prod_app_049",
@@ -2332,8 +2223,11 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 8,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "washer-lg-t2109vsab"
+      ]
     },
     {
       "key": "prod_app_050",
@@ -2351,9 +2245,12 @@
       "deviceEligibility": "REQUIRED",
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
-      "initialStock": 9,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "initialStock": 2,
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "washer-electrolux-ewf9024p5wb"
+      ]
     },
     {
       "key": "prod_app_051",
@@ -2372,12 +2269,15 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 10,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "washer-electrolux-ewf1142q7wb"
+      ]
     },
     {
       "key": "prod_app_052",
-      "orgKey": "orgSgParts",
+      "orgKey": "orgSgMulti",
       "catalogModelKey": "washer-samsung-ww90t634dlnsv",
       "sku": "DEMO-APP-052",
       "name": "Máy giặt Samsung AI EcoBubble 9 kg WW90T634DLN/SV",
@@ -2391,13 +2291,16 @@
       "deviceEligibility": "REQUIRED",
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
-      "initialStock": 11,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "initialStock": 0,
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "washer-samsung-ww90t634dlnsv"
+      ]
     },
     {
       "key": "prod_app_053",
-      "orgKey": "orgSgKitchen",
+      "orgKey": "orgSgWater",
       "catalogModelKey": "washer-toshiba-tw-bk95g4vww",
       "sku": "DEMO-APP-053",
       "name": "Máy giặt Toshiba Inverter 8.5 kg TW-BK95G4V(WW)",
@@ -2412,8 +2315,11 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 12,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "washer-toshiba-tw-bk95g4vww"
+      ]
     },
     {
       "key": "prod_app_054",
@@ -2432,8 +2338,11 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 13,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "washer-panasonic-na-v95fc1lvt"
+      ]
     },
     {
       "key": "prod_app_055",
@@ -2452,12 +2361,15 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 14,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "washer-sharp-es-fk852ev-w"
+      ]
     },
     {
       "key": "prod_app_056",
-      "orgKey": "orgDnParts",
+      "orgKey": "orgSgAc",
       "catalogModelKey": "washer-casper-wf-85i140bgb",
       "sku": "DEMO-APP-056",
       "name": "Máy giặt Casper Inverter 8.5 kg WF-85I140BGB",
@@ -2472,8 +2384,11 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 15,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "washer-casper-wf-85i140bgb"
+      ]
     },
     {
       "key": "prod_app_057",
@@ -2492,8 +2407,11 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
       "initialStock": 16,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "fridge-samsung-rt31cg5424s9sv"
+      ]
     },
     {
       "key": "prod_app_058",
@@ -2512,8 +2430,11 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
       "initialStock": 17,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "fridge-samsung-rs64r5301b4sv"
+      ]
     },
     {
       "key": "prod_app_059",
@@ -2531,13 +2452,16 @@
       "deviceEligibility": "REQUIRED",
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
-      "initialStock": 18,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "initialStock": 2,
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "fridge-lg-gv-b262wb"
+      ]
     },
     {
       "key": "prod_app_060",
-      "orgKey": "orgSgParts",
+      "orgKey": "orgDnMulti",
       "catalogModelKey": "fridge-lg-gr-d257mc",
       "sku": "DEMO-APP-060",
       "name": "Tủ lạnh LG Side by Side 635 lít GR-D257MC",
@@ -2552,12 +2476,15 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
       "initialStock": 19,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "fridge-lg-gr-d257mc"
+      ]
     },
     {
       "key": "prod_app_061",
-      "orgKey": "orgSgKitchen",
+      "orgKey": "orgSgAc",
       "catalogModelKey": "fridge-panasonic-nr-bx421gpkv",
       "sku": "DEMO-APP-061",
       "name": "Tủ lạnh Panasonic Inverter 377 lít NR-BX421GPKV",
@@ -2572,8 +2499,11 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
       "initialStock": 8,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "fridge-panasonic-nr-bx421gpkv"
+      ]
     },
     {
       "key": "prod_app_062",
@@ -2592,8 +2522,11 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
       "initialStock": 9,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "fridge-sharp-sj-x316e-ds"
+      ]
     },
     {
       "key": "prod_app_063",
@@ -2612,12 +2545,15 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
       "initialStock": 10,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "fridge-sharp-sj-fx630v-st"
+      ]
     },
     {
       "key": "prod_app_064",
-      "orgKey": "orgDnParts",
+      "orgKey": "orgHnAc",
       "catalogModelKey": "fridge-electrolux-etb3440k-a",
       "sku": "DEMO-APP-064",
       "name": "Tủ lạnh Electrolux NutriFresh Inverter 312 lít ETB3440K-A",
@@ -2632,8 +2568,11 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
       "initialStock": 11,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "fridge-electrolux-etb3440k-a"
+      ]
     },
     {
       "key": "prod_app_065",
@@ -2651,9 +2590,12 @@
       "deviceEligibility": "REQUIRED",
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
-      "initialStock": 12,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "initialStock": 0,
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "fridge-mitsubishielectric-mr-cx46ej-brw-v"
+      ]
     },
     {
       "key": "prod_app_066",
@@ -2672,8 +2614,11 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 13,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "water_heater-ariston-sl220r2.5fe"
+      ]
     },
     {
       "key": "prod_app_067",
@@ -2692,12 +2637,15 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 14,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "water_heater-ariston-aurespremium+4.5p"
+      ]
     },
     {
       "key": "prod_app_068",
-      "orgKey": "orgSgParts",
+      "orgKey": "orgSgWater",
       "catalogModelKey": "water_heater-panasonic-dh-4rp1vw",
       "sku": "DEMO-APP-068",
       "name": "Máy nước nóng trực tiếp có bơm Panasonic 4500W DH-4RP1VW",
@@ -2711,13 +2659,16 @@
       "deviceEligibility": "REQUIRED",
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
-      "initialStock": 15,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "initialStock": 2,
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "water_heater-panasonic-dh-4rp1vw"
+      ]
     },
     {
       "key": "prod_app_069",
-      "orgKey": "orgSgKitchen",
+      "orgKey": "orgHnAc",
       "catalogModelKey": "water_heater-panasonic-dh-4us1vw",
       "sku": "DEMO-APP-069",
       "name": "Máy nước nóng trực tiếp Panasonic 4500W DH-4US1VW",
@@ -2732,8 +2683,11 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 16,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "water_heater-panasonic-dh-4us1vw"
+      ]
     },
     {
       "key": "prod_app_070",
@@ -2752,8 +2706,11 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 17,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "water_heater-electrolux-ewe451kb-dwg2"
+      ]
     },
     {
       "key": "prod_app_071",
@@ -2772,12 +2729,15 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 18,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "water_heater-ferroli-qqevo20lme"
+      ]
     },
     {
       "key": "prod_app_072",
-      "orgKey": "orgDnParts",
+      "orgKey": "orgSgMulti",
       "catalogModelKey": "water_purifier-karofi-kad-d66",
       "sku": "DEMO-APP-072",
       "name": "Máy lọc nước RO nóng nguội lạnh Karofi 11 lõi KAD-D66",
@@ -2792,8 +2752,11 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": true,
       "initialStock": 19,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "water_purifier-karofi-kad-d66"
+      ]
     },
     {
       "key": "prod_part_001",
@@ -2812,7 +2775,8 @@
       "installable": false,
       "initialStock": 25,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-ac-filter-pm25"
     },
     {
       "key": "prod_part_002",
@@ -2831,7 +2795,8 @@
       "installable": false,
       "initialStock": 26,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-ac-capacitor-35uf"
     },
     {
       "key": "prod_part_003",
@@ -2850,11 +2815,12 @@
       "installable": false,
       "initialStock": 27,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-ac-cleaner-3m"
     },
     {
       "key": "prod_part_004",
-      "orgKey": "orgSgParts",
+      "orgKey": "orgSgAc",
       "sku": "DEMO-PRT-004",
       "name": "Remote điều khiển máy lạnh đa năng Inverter (Gói #1)",
       "category": "AC",
@@ -2868,12 +2834,16 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
       "initialStock": 28,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "water_purifier-sunhouse-sha8868k"
+      ],
+      "imageRef": "part-ac-remote-lg"
     },
     {
       "key": "prod_part_005",
-      "orgKey": "orgSgKitchen",
+      "orgKey": "orgSgMulti",
       "sku": "DEMO-PRT-005",
       "name": "Áo trùm vệ sinh máy lạnh vải chống thấm (Gói #1)",
       "category": "AC",
@@ -2886,9 +2856,10 @@
       "deviceEligibility": "NONE",
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
-      "initialStock": 29,
+      "initialStock": 2,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-ac-cleaning-cover"
     },
     {
       "key": "prod_part_006",
@@ -2905,9 +2876,11 @@
       "deviceEligibility": "OPTIONAL",
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
-      "initialStock": 30,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "initialStock": 0,
+      "compatibilityStatus": "INCOMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibilityNote": "Không tương thích dòng máy không sử dụng chuẩn kết nối tương ứng.",
+      "imageRef": "part-washer-hose-elx"
     },
     {
       "key": "prod_part_007",
@@ -2926,11 +2899,12 @@
       "installable": false,
       "initialStock": 31,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-washer-inlet-valve"
     },
     {
       "key": "prod_part_008",
-      "orgKey": "orgDnParts",
+      "orgKey": "orgDnMulti",
       "sku": "DEMO-PRT-008",
       "name": "Hộp 12 viên tẩy vệ sinh lồng giặt sinh học (Gói #1)",
       "category": "WASHER",
@@ -2945,7 +2919,8 @@
       "installable": false,
       "initialStock": 32,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-washer-cleaner-elx"
     },
     {
       "key": "prod_part_009",
@@ -2963,8 +2938,12 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
       "initialStock": 33,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "air_purifier-sharp-fp-j40e-w"
+      ],
+      "imageRef": "part-washer-drain-pump"
     },
     {
       "key": "prod_part_010",
@@ -2983,7 +2962,8 @@
       "installable": false,
       "initialStock": 34,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-fridge-door-gasket"
     },
     {
       "key": "prod_part_011",
@@ -3002,11 +2982,12 @@
       "installable": false,
       "initialStock": 35,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-fridge-filter-samsung"
     },
     {
       "key": "prod_part_012",
-      "orgKey": "orgSgParts",
+      "orgKey": "orgHnAc",
       "sku": "DEMO-PRT-012",
       "name": "Quạt dàn lạnh tủ lạnh Inverter 12V (Gói #1)",
       "category": "FRIDGE",
@@ -3021,11 +3002,12 @@
       "installable": false,
       "initialStock": 36,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-fridge-evap-fan"
     },
     {
       "key": "prod_part_013",
-      "orgKey": "orgSgKitchen",
+      "orgKey": "orgDnMulti",
       "sku": "DEMO-PRT-013",
       "name": "Bộ 3 lõi lọc thô PP-UDF-CTO 10 inch (Gói #1)",
       "category": "WATER_PURIFIER",
@@ -3040,7 +3022,8 @@
       "installable": false,
       "initialStock": 37,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-wp-pre-123-karofi"
     },
     {
       "key": "prod_part_014",
@@ -3057,9 +3040,13 @@
       "deviceEligibility": "OPTIONAL",
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
-      "initialStock": 38,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "initialStock": 2,
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "air_purifier-daikin-mc40uvm6-7"
+      ],
+      "imageRef": "part-wp-ro-100gpd-karofi"
     },
     {
       "key": "prod_part_015",
@@ -3078,11 +3065,12 @@
       "installable": false,
       "initialStock": 39,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-wp-pressure-switch"
     },
     {
       "key": "prod_part_016",
-      "orgKey": "orgDnParts",
+      "orgKey": "orgSgWater",
       "sku": "DEMO-PRT-016",
       "name": "Ổ cắm chống giật ELCB 20A cho bình nóng lạnh (Gói #1)",
       "category": "WATER_HEATER",
@@ -3097,7 +3085,8 @@
       "installable": false,
       "initialStock": 40,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-wh-elcb-plug"
     },
     {
       "key": "prod_part_017",
@@ -3116,7 +3105,8 @@
       "installable": false,
       "initialStock": 41,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-wh-magnesium-anode"
     },
     {
       "key": "prod_part_018",
@@ -3135,7 +3125,8 @@
       "installable": false,
       "initialStock": 42,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-air-hepa-sharp"
     },
     {
       "key": "prod_part_019",
@@ -3152,13 +3143,14 @@
       "deviceEligibility": "OPTIONAL",
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
-      "initialStock": 43,
+      "initialStock": 0,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-air-carbon-philips"
     },
     {
       "key": "prod_part_020",
-      "orgKey": "orgSgParts",
+      "orgKey": "orgSgMulti",
       "sku": "DEMO-PRT-020",
       "name": "Bộ chổi cạnh & khăn lau robot hút bụi (Gói #1)",
       "category": "VACUUM",
@@ -3173,11 +3165,12 @@
       "installable": false,
       "initialStock": 44,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-vac-brush-dreame"
     },
     {
       "key": "prod_part_021",
-      "orgKey": "orgSgKitchen",
+      "orgKey": "orgSgWater",
       "sku": "DEMO-PRT-021",
       "name": "Bộ lọc HEPA thay thế máy hút bụi (Gói #1)",
       "category": "VACUUM",
@@ -3192,7 +3185,8 @@
       "installable": false,
       "initialStock": 45,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-vac-hepa-bosch"
     },
     {
       "key": "prod_part_022",
@@ -3211,7 +3205,8 @@
       "installable": false,
       "initialStock": 46,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-kitchen-tabs-bosch"
     },
     {
       "key": "prod_part_023",
@@ -3228,13 +3223,14 @@
       "deviceEligibility": "OPTIONAL",
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
-      "initialStock": 47,
+      "initialStock": 2,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-ac-filter-pm25"
     },
     {
       "key": "prod_part_024",
-      "orgKey": "orgDnParts",
+      "orgKey": "orgSgAc",
       "sku": "DEMO-PRT-024",
       "name": "Tụ khởi động máy nén 35uF chính hãng (Gói #2)",
       "category": "AC",
@@ -3248,8 +3244,12 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
       "initialStock": 48,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "vacuum-philips-fc935001"
+      ],
+      "imageRef": "part-ac-capacitor-35uf"
     },
     {
       "key": "prod_part_025",
@@ -3268,7 +3268,8 @@
       "installable": false,
       "initialStock": 49,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-ac-cleaner-3m"
     },
     {
       "key": "prod_part_026",
@@ -3287,7 +3288,8 @@
       "installable": false,
       "initialStock": 50,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-ac-remote-lg"
     },
     {
       "key": "prod_part_027",
@@ -3306,11 +3308,12 @@
       "installable": false,
       "initialStock": 51,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-ac-cleaning-cover"
     },
     {
       "key": "prod_part_028",
-      "orgKey": "orgSgParts",
+      "orgKey": "orgDnMulti",
       "sku": "DEMO-PRT-028",
       "name": "Ống cấp nước máy giặt chống xoắn 2m (Gói #2)",
       "category": "WASHER",
@@ -3325,11 +3328,12 @@
       "installable": false,
       "initialStock": 52,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-washer-hose-elx"
     },
     {
       "key": "prod_part_029",
-      "orgKey": "orgSgKitchen",
+      "orgKey": "orgSgAc",
       "sku": "DEMO-PRT-029",
       "name": "Van cấp nước điện từ máy giặt cửa ngang (Gói #2)",
       "category": "WASHER",
@@ -3343,8 +3347,12 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
       "initialStock": 53,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "kitchen_appliance-bosch-sms4eci14e"
+      ],
+      "imageRef": "part-washer-inlet-valve"
     },
     {
       "key": "prod_part_030",
@@ -3363,7 +3371,8 @@
       "installable": false,
       "initialStock": 54,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-washer-cleaner-elx"
     },
     {
       "key": "prod_part_031",
@@ -3382,11 +3391,12 @@
       "installable": false,
       "initialStock": 55,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-washer-drain-pump"
     },
     {
       "key": "prod_part_032",
-      "orgKey": "orgDnParts",
+      "orgKey": "orgHnAc",
       "sku": "DEMO-PRT-032",
       "name": "Ron cao su cửa tủ lạnh kháng khuẩn (Gói #2)",
       "category": "FRIDGE",
@@ -3399,9 +3409,10 @@
       "deviceEligibility": "OPTIONAL",
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
-      "initialStock": 56,
+      "initialStock": 0,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-fridge-door-gasket"
     },
     {
       "key": "prod_part_033",
@@ -3420,7 +3431,8 @@
       "installable": false,
       "initialStock": 57,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-fridge-filter-samsung"
     },
     {
       "key": "prod_part_034",
@@ -3438,8 +3450,12 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
       "initialStock": 58,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "kitchen_appliance-panasonic-nn-st34hmyue"
+      ],
+      "imageRef": "part-fridge-evap-fan"
     },
     {
       "key": "prod_part_035",
@@ -3458,11 +3474,12 @@
       "installable": false,
       "initialStock": 59,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-wp-pre-123-karofi"
     },
     {
       "key": "prod_part_036",
-      "orgKey": "orgSgParts",
+      "orgKey": "orgSgWater",
       "sku": "DEMO-PRT-036",
       "name": "Màng lọc RO 100GPD lõi thay thế (Gói #2)",
       "category": "WATER_PURIFIER",
@@ -3477,11 +3494,12 @@
       "installable": false,
       "initialStock": 60,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-wp-ro-100gpd-karofi"
     },
     {
       "key": "prod_part_037",
-      "orgKey": "orgSgKitchen",
+      "orgKey": "orgHnAc",
       "sku": "DEMO-PRT-037",
       "name": "Van áp thấp / áp cao máy lọc nước RO (Gói #2)",
       "category": "WATER_PURIFIER",
@@ -3496,7 +3514,8 @@
       "installable": false,
       "initialStock": 61,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-wp-pressure-switch"
     },
     {
       "key": "prod_part_038",
@@ -3515,7 +3534,8 @@
       "installable": false,
       "initialStock": 62,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-wh-elcb-plug"
     },
     {
       "key": "prod_part_039",
@@ -3533,12 +3553,16 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
       "initialStock": 63,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "other-samsung-dv90ta240aesv"
+      ],
+      "imageRef": "part-wh-magnesium-anode"
     },
     {
       "key": "prod_part_040",
-      "orgKey": "orgDnParts",
+      "orgKey": "orgSgMulti",
       "sku": "DEMO-PRT-040",
       "name": "Màng lọc HEPA H13 thay thế máy lọc không khí (Gói #2)",
       "category": "AIR_PURIFIER",
@@ -3553,7 +3577,8 @@
       "installable": false,
       "initialStock": 64,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-air-hepa-sharp"
     },
     {
       "key": "prod_part_041",
@@ -3570,9 +3595,10 @@
       "deviceEligibility": "OPTIONAL",
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
-      "initialStock": 25,
+      "initialStock": 2,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-air-carbon-philips"
     },
     {
       "key": "prod_part_042",
@@ -3591,7 +3617,8 @@
       "installable": false,
       "initialStock": 26,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-vac-brush-dreame"
     },
     {
       "key": "prod_part_043",
@@ -3610,11 +3637,12 @@
       "installable": false,
       "initialStock": 27,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-vac-hepa-bosch"
     },
     {
       "key": "prod_part_044",
-      "orgKey": "orgSgParts",
+      "orgKey": "orgSgAc",
       "sku": "DEMO-PRT-044",
       "name": "Muối & viên rửa chén chuyên dụng 30 viên (Gói #2)",
       "category": "KITCHEN",
@@ -3629,11 +3657,12 @@
       "installable": false,
       "initialStock": 28,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-kitchen-tabs-bosch"
     },
     {
       "key": "prod_part_045",
-      "orgKey": "orgSgKitchen",
+      "orgKey": "orgSgMulti",
       "sku": "DEMO-PRT-045",
       "name": "Lưới lọc bụi kháng khuẩn PM2.5 máy lạnh (Gói #3)",
       "category": "AC",
@@ -3646,9 +3675,10 @@
       "deviceEligibility": "OPTIONAL",
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
-      "initialStock": 29,
+      "initialStock": 0,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-ac-filter-pm25"
     },
     {
       "key": "prod_part_046",
@@ -3667,7 +3697,8 @@
       "installable": false,
       "initialStock": 30,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-ac-capacitor-35uf"
     },
     {
       "key": "prod_part_047",
@@ -3686,11 +3717,12 @@
       "installable": false,
       "initialStock": 31,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-ac-cleaner-3m"
     },
     {
       "key": "prod_part_048",
-      "orgKey": "orgDnParts",
+      "orgKey": "orgDnMulti",
       "sku": "DEMO-PRT-048",
       "name": "Remote điều khiển máy lạnh đa năng Inverter (Gói #3)",
       "category": "AC",
@@ -3704,8 +3736,10 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
       "initialStock": 32,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "INCOMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibilityNote": "Không tương thích dòng máy không sử dụng chuẩn kết nối tương ứng.",
+      "imageRef": "part-ac-remote-lg"
     },
     {
       "key": "prod_part_049",
@@ -3724,7 +3758,8 @@
       "installable": false,
       "initialStock": 33,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-ac-cleaning-cover"
     },
     {
       "key": "prod_part_050",
@@ -3741,9 +3776,10 @@
       "deviceEligibility": "OPTIONAL",
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
-      "initialStock": 34,
+      "initialStock": 2,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-washer-hose-elx"
     },
     {
       "key": "prod_part_051",
@@ -3762,11 +3798,12 @@
       "installable": false,
       "initialStock": 35,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-washer-inlet-valve"
     },
     {
       "key": "prod_part_052",
-      "orgKey": "orgSgParts",
+      "orgKey": "orgHnAc",
       "sku": "DEMO-PRT-052",
       "name": "Hộp 12 viên tẩy vệ sinh lồng giặt sinh học (Gói #3)",
       "category": "WASHER",
@@ -3781,11 +3818,12 @@
       "installable": false,
       "initialStock": 36,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-washer-cleaner-elx"
     },
     {
       "key": "prod_part_053",
-      "orgKey": "orgSgKitchen",
+      "orgKey": "orgDnMulti",
       "sku": "DEMO-PRT-053",
       "name": "Bơm xả nước máy giặt cửa ngang (Gói #3)",
       "category": "WASHER",
@@ -3800,7 +3838,8 @@
       "installable": false,
       "initialStock": 37,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-washer-drain-pump"
     },
     {
       "key": "prod_part_054",
@@ -3818,8 +3857,12 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
       "initialStock": 38,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "washer-samsung-wa10t5260bysv"
+      ],
+      "imageRef": "part-fridge-door-gasket"
     },
     {
       "key": "prod_part_055",
@@ -3837,12 +3880,14 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
       "initialStock": 39,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "INCOMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibilityNote": "Không tương thích dòng máy không sử dụng chuẩn kết nối tương ứng.",
+      "imageRef": "part-fridge-filter-samsung"
     },
     {
       "key": "prod_part_056",
-      "orgKey": "orgDnParts",
+      "orgKey": "orgSgWater",
       "sku": "DEMO-PRT-056",
       "name": "Quạt dàn lạnh tủ lạnh Inverter 12V (Gói #3)",
       "category": "FRIDGE",
@@ -3857,7 +3902,8 @@
       "installable": false,
       "initialStock": 40,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-fridge-evap-fan"
     },
     {
       "key": "prod_part_057",
@@ -3876,7 +3922,8 @@
       "installable": false,
       "initialStock": 41,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-wp-pre-123-karofi"
     },
     {
       "key": "prod_part_058",
@@ -3893,9 +3940,10 @@
       "deviceEligibility": "OPTIONAL",
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
-      "initialStock": 42,
+      "initialStock": 0,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-wp-ro-100gpd-karofi"
     },
     {
       "key": "prod_part_059",
@@ -3912,13 +3960,17 @@
       "deviceEligibility": "OPTIONAL",
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
-      "initialStock": 43,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "initialStock": 2,
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibleModelKeys": [
+        "fridge-toshiba-grb22vuukg"
+      ],
+      "imageRef": "part-wp-pressure-switch"
     },
     {
       "key": "prod_part_060",
-      "orgKey": "orgSgParts",
+      "orgKey": "orgSgMulti",
       "sku": "DEMO-PRT-060",
       "name": "Ổ cắm chống giật ELCB 20A cho bình nóng lạnh (Gói #3)",
       "category": "WATER_HEATER",
@@ -3933,11 +3985,12 @@
       "installable": false,
       "initialStock": 44,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-wh-elcb-plug"
     },
     {
       "key": "prod_part_061",
-      "orgKey": "orgSgKitchen",
+      "orgKey": "orgSgWater",
       "sku": "DEMO-PRT-061",
       "name": "Thanh Magie chống ăn mòn bình nước nóng (Gói #3)",
       "category": "WATER_HEATER",
@@ -3952,7 +4005,8 @@
       "installable": false,
       "initialStock": 45,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-wh-magnesium-anode"
     },
     {
       "key": "prod_part_062",
@@ -3971,7 +4025,8 @@
       "installable": false,
       "initialStock": 46,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-air-hepa-sharp"
     },
     {
       "key": "prod_part_063",
@@ -3990,11 +4045,12 @@
       "installable": false,
       "initialStock": 47,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-air-carbon-philips"
     },
     {
       "key": "prod_part_064",
-      "orgKey": "orgDnParts",
+      "orgKey": "orgSgAc",
       "sku": "DEMO-PRT-064",
       "name": "Bộ chổi cạnh & khăn lau robot hút bụi (Gói #3)",
       "category": "VACUUM",
@@ -4009,7 +4065,8 @@
       "installable": false,
       "initialStock": 48,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-vac-brush-dreame"
     },
     {
       "key": "prod_part_065",
@@ -4028,7 +4085,8 @@
       "installable": false,
       "initialStock": 49,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-vac-hepa-bosch"
     },
     {
       "key": "prod_part_066",
@@ -4047,7 +4105,8 @@
       "installable": false,
       "initialStock": 50,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-kitchen-tabs-bosch"
     },
     {
       "key": "prod_part_067",
@@ -4066,11 +4125,12 @@
       "installable": false,
       "initialStock": 51,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-ac-filter-pm25"
     },
     {
       "key": "prod_part_068",
-      "orgKey": "orgSgParts",
+      "orgKey": "orgDnMulti",
       "sku": "DEMO-PRT-068",
       "name": "Tụ khởi động máy nén 35uF chính hãng (Gói #4)",
       "category": "AC",
@@ -4083,13 +4143,14 @@
       "deviceEligibility": "OPTIONAL",
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
-      "initialStock": 52,
+      "initialStock": 2,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-ac-capacitor-35uf"
     },
     {
       "key": "prod_part_069",
-      "orgKey": "orgSgKitchen",
+      "orgKey": "orgSgAc",
       "sku": "DEMO-PRT-069",
       "name": "Chai xịt vệ sinh dàn lạnh bọt tuyết 500ml (Gói #4)",
       "category": "AC",
@@ -4104,7 +4165,8 @@
       "installable": false,
       "initialStock": 53,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-ac-cleaner-3m"
     },
     {
       "key": "prod_part_070",
@@ -4123,7 +4185,8 @@
       "installable": false,
       "initialStock": 54,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-ac-remote-lg"
     },
     {
       "key": "prod_part_071",
@@ -4140,13 +4203,14 @@
       "deviceEligibility": "NONE",
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
-      "initialStock": 55,
+      "initialStock": 0,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-ac-cleaning-cover"
     },
     {
       "key": "prod_part_072",
-      "orgKey": "orgDnParts",
+      "orgKey": "orgHnAc",
       "sku": "DEMO-PRT-072",
       "name": "Ống cấp nước máy giặt chống xoắn 2m (Gói #4)",
       "category": "WASHER",
@@ -4161,7 +4225,8 @@
       "installable": false,
       "initialStock": 56,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-washer-hose-elx"
     },
     {
       "key": "prod_part_073",
@@ -4180,7 +4245,8 @@
       "installable": false,
       "initialStock": 57,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-washer-inlet-valve"
     },
     {
       "key": "prod_part_074",
@@ -4199,7 +4265,8 @@
       "installable": false,
       "initialStock": 58,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-washer-cleaner-elx"
     },
     {
       "key": "prod_part_075",
@@ -4218,11 +4285,12 @@
       "installable": false,
       "initialStock": 59,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-washer-drain-pump"
     },
     {
       "key": "prod_part_076",
-      "orgKey": "orgSgParts",
+      "orgKey": "orgSgWater",
       "sku": "DEMO-PRT-076",
       "name": "Ron cao su cửa tủ lạnh kháng khuẩn (Gói #4)",
       "category": "FRIDGE",
@@ -4236,12 +4304,14 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
       "initialStock": 60,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "INCOMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibilityNote": "Không tương thích dòng máy không sử dụng chuẩn kết nối tương ứng.",
+      "imageRef": "part-fridge-door-gasket"
     },
     {
       "key": "prod_part_077",
-      "orgKey": "orgSgKitchen",
+      "orgKey": "orgHnAc",
       "sku": "DEMO-PRT-077",
       "name": "Bộ lọc than hoạt tính khử mùi tủ lạnh (Gói #4)",
       "category": "FRIDGE",
@@ -4254,9 +4324,10 @@
       "deviceEligibility": "OPTIONAL",
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
-      "initialStock": 61,
+      "initialStock": 2,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-fridge-filter-samsung"
     },
     {
       "key": "prod_part_078",
@@ -4275,7 +4346,8 @@
       "installable": false,
       "initialStock": 62,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-fridge-evap-fan"
     },
     {
       "key": "prod_part_079",
@@ -4294,11 +4366,12 @@
       "installable": false,
       "initialStock": 63,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-wp-pre-123-karofi"
     },
     {
       "key": "prod_part_080",
-      "orgKey": "orgDnParts",
+      "orgKey": "orgSgMulti",
       "sku": "DEMO-PRT-080",
       "name": "Màng lọc RO 100GPD lõi thay thế (Gói #4)",
       "category": "WATER_PURIFIER",
@@ -4313,7 +4386,8 @@
       "installable": false,
       "initialStock": 64,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-wp-ro-100gpd-karofi"
     },
     {
       "key": "prod_part_081",
@@ -4332,7 +4406,8 @@
       "installable": false,
       "initialStock": 25,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-wp-pressure-switch"
     },
     {
       "key": "prod_part_082",
@@ -4351,7 +4426,8 @@
       "installable": false,
       "initialStock": 26,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-wh-elcb-plug"
     },
     {
       "key": "prod_part_083",
@@ -4369,12 +4445,14 @@
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
       "initialStock": 27,
-      "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "compatibilityStatus": "INCOMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "compatibilityNote": "Không tương thích dòng máy không sử dụng chuẩn kết nối tương ứng.",
+      "imageRef": "part-wh-magnesium-anode"
     },
     {
       "key": "prod_part_084",
-      "orgKey": "orgSgParts",
+      "orgKey": "orgSgAc",
       "sku": "DEMO-PRT-084",
       "name": "Màng lọc HEPA H13 thay thế máy lọc không khí (Gói #4)",
       "category": "AIR_PURIFIER",
@@ -4387,13 +4465,14 @@
       "deviceEligibility": "OPTIONAL",
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
-      "initialStock": 28,
+      "initialStock": 0,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-air-hepa-sharp"
     },
     {
       "key": "prod_part_085",
-      "orgKey": "orgSgKitchen",
+      "orgKey": "orgSgMulti",
       "sku": "DEMO-PRT-085",
       "name": "Màng lọc than hoạt tính khử mùi phòng ngủ (Gói #4)",
       "category": "AIR_PURIFIER",
@@ -4408,7 +4487,8 @@
       "installable": false,
       "initialStock": 29,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-air-carbon-philips"
     },
     {
       "key": "prod_part_086",
@@ -4425,9 +4505,10 @@
       "deviceEligibility": "OPTIONAL",
       "warrantyStartTrigger": "DELIVERY_DATE",
       "installable": false,
-      "initialStock": 30,
+      "initialStock": 2,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-vac-brush-dreame"
     },
     {
       "key": "prod_part_087",
@@ -4446,11 +4527,12 @@
       "installable": false,
       "initialStock": 31,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-vac-hepa-bosch"
     },
     {
       "key": "prod_part_088",
-      "orgKey": "orgDnParts",
+      "orgKey": "orgDnMulti",
       "sku": "DEMO-PRT-088",
       "name": "Muối & viên rửa chén chuyên dụng 30 viên (Gói #4)",
       "category": "KITCHEN",
@@ -4465,14 +4547,15 @@
       "installable": false,
       "initialStock": 32,
       "compatibilityStatus": "UNKNOWN",
-      "mediaPurpose": "PUBLIC_IMAGE"
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-kitchen-tabs-bosch"
     }
   ],
   "households": [
     {
       "key": "hh_01",
       "ownerKey": "cust_01",
-      "name": "Nhà riêng Nguyễn Minh Anh",
+      "name": "Căn hộ chính (Q.1)",
       "address": {
         "line": "123 Lê Lợi, Quận 1, TP. HCM",
         "provinceCode": "79",
@@ -4486,7 +4569,10 @@
           "deviceType": "AC",
           "brand": "Daikin",
           "model": "ATKC25UAVMV",
-          "serial": "DEMO-SN-01-01"
+          "serial": "DEMO-SN-01-01",
+          "roomLocation": "Phòng khách",
+          "purchaseMonthsAgo": 3,
+          "maintenanceOverdueDays": 0
         },
         {
           "key": "dev_01_2",
@@ -4495,7 +4581,10 @@
           "deviceType": "AC",
           "brand": "Daikin",
           "model": "FTKZ25VVMV",
-          "serial": "DEMO-SN-01-02"
+          "serial": "DEMO-SN-01-02",
+          "roomLocation": "Phòng ngủ chính",
+          "purchaseMonthsAgo": 8,
+          "maintenanceOverdueDays": 0
         },
         {
           "key": "dev_01_3",
@@ -4504,20 +4593,11 @@
           "deviceType": "AC",
           "brand": "Daikin",
           "model": "FTHF35RAVMV",
-          "serial": "DEMO-SN-01-03"
-        }
-      ]
-    },
-    {
-      "key": "hh_02",
-      "ownerKey": "cust_02",
-      "name": "Nhà riêng Trần Thị Thu Hà",
-      "address": {
-        "line": "45 Nguyễn Huệ, Quận 1, TP. HCM",
-        "provinceCode": "79",
-        "wardCode": "26734"
-      },
-      "devices": [
+          "serial": "DEMO-SN-01-03",
+          "roomLocation": "Phòng bếp",
+          "purchaseMonthsAgo": 14,
+          "maintenanceOverdueDays": 0
+        },
         {
           "key": "dev_02_1",
           "catalogModelKey": "ac-daikin-atkb25zvmv",
@@ -4525,8 +4605,23 @@
           "deviceType": "AC",
           "brand": "Daikin",
           "model": "ATKB25ZVMV",
-          "serial": "DEMO-SN-02-01"
-        },
+          "serial": "DEMO-SN-02-01",
+          "roomLocation": "Ban công / Giặt phơi",
+          "purchaseMonthsAgo": 26,
+          "maintenanceOverdueDays": 0
+        }
+      ]
+    },
+    {
+      "key": "hh_02",
+      "ownerKey": "cust_01",
+      "name": "Nhà phố cho thuê (Thủ Đức)",
+      "address": {
+        "line": "45 Nguyễn Huệ, Quận 1, TP. HCM",
+        "provinceCode": "79",
+        "wardCode": "26734"
+      },
+      "devices": [
         {
           "key": "dev_02_2",
           "catalogModelKey": "ac-panasonic-xu9xkh8",
@@ -4534,7 +4629,10 @@
           "deviceType": "AC",
           "brand": "Panasonic",
           "model": "CU/CS-XU9XKH-8",
-          "serial": "DEMO-SN-02-02"
+          "serial": "DEMO-SN-02-02",
+          "roomLocation": "Phòng ngủ chính",
+          "purchaseMonthsAgo": 8,
+          "maintenanceOverdueDays": 0
         },
         {
           "key": "dev_02_3",
@@ -4543,20 +4641,11 @@
           "deviceType": "AC",
           "brand": "Panasonic",
           "model": "CU/CS-PU9WKH-8M",
-          "serial": "DEMO-SN-02-03"
-        }
-      ]
-    },
-    {
-      "key": "hh_03",
-      "ownerKey": "cust_03",
-      "name": "Nhà riêng Lê Hoàng Nam",
-      "address": {
-        "line": "88 Võ Văn Ngân, TP. Thủ Đức, TP. HCM",
-        "provinceCode": "79",
-        "wardCode": "26737"
-      },
-      "devices": [
+          "serial": "DEMO-SN-02-03",
+          "roomLocation": "Phòng bếp",
+          "purchaseMonthsAgo": 14,
+          "maintenanceOverdueDays": 0
+        },
         {
           "key": "dev_03_1",
           "catalogModelKey": "ac-lg-b10end",
@@ -4564,7 +4653,10 @@
           "deviceType": "AC",
           "brand": "LG",
           "model": "B10END",
-          "serial": "DEMO-SN-03-01"
+          "serial": "DEMO-SN-03-01",
+          "roomLocation": "Ban công / Giặt phơi",
+          "purchaseMonthsAgo": 26,
+          "maintenanceOverdueDays": 0
         },
         {
           "key": "dev_03_2",
@@ -4573,8 +4665,23 @@
           "deviceType": "AC",
           "brand": "Samsung",
           "model": "AR13TYHYCWKNSV",
-          "serial": "DEMO-SN-03-02"
-        },
+          "serial": "DEMO-SN-03-02",
+          "roomLocation": "Phòng tắm",
+          "purchaseMonthsAgo": 38,
+          "maintenanceOverdueDays": 0
+        }
+      ]
+    },
+    {
+      "key": "hh_03",
+      "ownerKey": "cust_02",
+      "name": "Gia đình CUST_02 — Nhà #3",
+      "address": {
+        "line": "88 Võ Văn Ngân, TP. Thủ Đức, TP. HCM",
+        "provinceCode": "79",
+        "wardCode": "26737"
+      },
+      "devices": [
         {
           "key": "dev_03_3",
           "catalogModelKey": "washer-electrolux-ewf1023p5sc",
@@ -4582,20 +4689,11 @@
           "deviceType": "WASHER",
           "brand": "Electrolux",
           "model": "EWF1023P5SC",
-          "serial": "DEMO-SN-03-03"
-        }
-      ]
-    },
-    {
-      "key": "hh_04",
-      "ownerKey": "cust_04",
-      "name": "Nhà riêng Phạm Ngọc Mai",
-      "address": {
-        "line": "210 Phan Xích Long, Phú Nhuận, TP. HCM",
-        "provinceCode": "79",
-        "wardCode": "26746"
-      },
-      "devices": [
+          "serial": "DEMO-SN-03-03",
+          "roomLocation": "Phòng bếp",
+          "purchaseMonthsAgo": 14,
+          "maintenanceOverdueDays": 0
+        },
         {
           "key": "dev_04_1",
           "catalogModelKey": "washer-lg-fb1209s5w",
@@ -4603,7 +4701,10 @@
           "deviceType": "WASHER",
           "brand": "LG",
           "model": "FB1209S5W",
-          "serial": "DEMO-SN-04-01"
+          "serial": "DEMO-SN-04-01",
+          "roomLocation": "Ban công / Giặt phơi",
+          "purchaseMonthsAgo": 26,
+          "maintenanceOverdueDays": 0
         },
         {
           "key": "dev_04_2",
@@ -4612,7 +4713,10 @@
           "deviceType": "WASHER",
           "brand": "LG",
           "model": "F2515SNTG",
-          "serial": "DEMO-SN-04-02"
+          "serial": "DEMO-SN-04-02",
+          "roomLocation": "Phòng tắm",
+          "purchaseMonthsAgo": 38,
+          "maintenanceOverdueDays": 0
         },
         {
           "key": "dev_04_3",
@@ -4621,18 +4725,21 @@
           "deviceType": "WASHER",
           "brand": "Samsung",
           "model": "WW10DG6U34LBSV",
-          "serial": "DEMO-SN-04-03"
+          "serial": "DEMO-SN-04-03",
+          "roomLocation": "Phòng khách",
+          "purchaseMonthsAgo": 3,
+          "maintenanceOverdueDays": 0
         }
       ]
     },
     {
-      "key": "hh_05",
-      "ownerKey": "cust_05",
-      "name": "Nhà riêng Võ Thị Kim Liên",
+      "key": "hh_04",
+      "ownerKey": "cust_03",
+      "name": "Gia đình CUST_03 — Nhà #4",
       "address": {
-        "line": "18 Tràng Tiền, Hoàn Kiếm, Hà Nội",
-        "provinceCode": "01",
-        "wardCode": "00004"
+        "line": "210 Phan Xích Long, Phú Nhuận, TP. HCM",
+        "provinceCode": "79",
+        "wardCode": "26746"
       },
       "devices": [
         {
@@ -4642,7 +4749,10 @@
           "deviceType": "WASHER",
           "brand": "Samsung",
           "model": "WA10T5260BY/SV",
-          "serial": "DEMO-SN-05-01"
+          "serial": "DEMO-SN-05-01",
+          "roomLocation": "Ban công / Giặt phơi",
+          "purchaseMonthsAgo": 26,
+          "maintenanceOverdueDays": 0
         },
         {
           "key": "dev_05_2",
@@ -4651,7 +4761,10 @@
           "deviceType": "WASHER",
           "brand": "Aqua",
           "model": "AW11-BP4657M(B)",
-          "serial": "DEMO-SN-05-02"
+          "serial": "DEMO-SN-05-02",
+          "roomLocation": "Phòng tắm",
+          "purchaseMonthsAgo": 38,
+          "maintenanceOverdueDays": 0
         },
         {
           "key": "dev_05_3",
@@ -4660,20 +4773,11 @@
           "deviceType": "WASHER",
           "brand": "Aqua",
           "model": "AWM8-316K(B)",
-          "serial": "DEMO-SN-05-03"
-        }
-      ]
-    },
-    {
-      "key": "hh_06",
-      "ownerKey": "cust_06",
-      "name": "Nhà riêng Đặng Quốc Cường",
-      "address": {
-        "line": "62 Xuân Thủy, Cầu Giấy, Hà Nội",
-        "provinceCode": "01",
-        "wardCode": "00006"
-      },
-      "devices": [
+          "serial": "DEMO-SN-05-03",
+          "roomLocation": "Phòng khách",
+          "purchaseMonthsAgo": 3,
+          "maintenanceOverdueDays": 0
+        },
         {
           "key": "dev_06_1",
           "catalogModelKey": "fridge-samsung-rt20har8dbusv",
@@ -4681,8 +4785,23 @@
           "deviceType": "FRIDGE",
           "brand": "Samsung",
           "model": "RT20HAR8DBU/SV",
-          "serial": "DEMO-SN-06-01"
-        },
+          "serial": "DEMO-SN-06-01",
+          "roomLocation": "Phòng ngủ chính",
+          "purchaseMonthsAgo": 8,
+          "maintenanceOverdueDays": 0
+        }
+      ]
+    },
+    {
+      "key": "hh_05",
+      "ownerKey": "cust_04",
+      "name": "Gia đình CUST_04 — Nhà #5",
+      "address": {
+        "line": "18 Tràng Tiền, Hoàn Kiếm, Hà Nội",
+        "provinceCode": "01",
+        "wardCode": "00004"
+      },
+      "devices": [
         {
           "key": "dev_06_2",
           "catalogModelKey": "fridge-toshiba-grrf611wipgv",
@@ -4690,7 +4809,10 @@
           "deviceType": "FRIDGE",
           "brand": "Toshiba",
           "model": "GR-RF611WI-PGV(22)-XK",
-          "serial": "DEMO-SN-06-02"
+          "serial": "DEMO-SN-06-02",
+          "roomLocation": "Phòng tắm",
+          "purchaseMonthsAgo": 38,
+          "maintenanceOverdueDays": 0
         },
         {
           "key": "dev_06_3",
@@ -4699,20 +4821,11 @@
           "deviceType": "FRIDGE",
           "brand": "Toshiba",
           "model": "GR-B22VU UKG",
-          "serial": "DEMO-SN-06-03"
-        }
-      ]
-    },
-    {
-      "key": "hh_07",
-      "ownerKey": "cust_07",
-      "name": "Nhà riêng Bùi Thị Lan Anh",
-      "address": {
-        "line": "74 Bạch Đằng, Hải Châu, Đà Nẵng",
-        "provinceCode": "48",
-        "wardCode": "20194"
-      },
-      "devices": [
+          "serial": "DEMO-SN-06-03",
+          "roomLocation": "Phòng khách",
+          "purchaseMonthsAgo": 3,
+          "maintenanceOverdueDays": 0
+        },
         {
           "key": "dev_07_1",
           "catalogModelKey": "fridge-panasonic-nry590ymmv",
@@ -4720,7 +4833,10 @@
           "deviceType": "FRIDGE",
           "brand": "Panasonic",
           "model": "NR-YW590YMMV",
-          "serial": "DEMO-SN-07-01"
+          "serial": "DEMO-SN-07-01",
+          "roomLocation": "Phòng ngủ chính",
+          "purchaseMonthsAgo": 8,
+          "maintenanceOverdueDays": 0
         },
         {
           "key": "dev_07_2",
@@ -4729,8 +4845,23 @@
           "deviceType": "FRIDGE",
           "brand": "Panasonic",
           "model": "NR-BL267PKV1",
-          "serial": "DEMO-SN-07-02"
-        },
+          "serial": "DEMO-SN-07-02",
+          "roomLocation": "Phòng bếp",
+          "purchaseMonthsAgo": 14,
+          "maintenanceOverdueDays": 0
+        }
+      ]
+    },
+    {
+      "key": "hh_06",
+      "ownerKey": "cust_05",
+      "name": "Gia đình CUST_05 — Nhà #6",
+      "address": {
+        "line": "62 Xuân Thủy, Cầu Giấy, Hà Nội",
+        "provinceCode": "01",
+        "wardCode": "00006"
+      },
+      "devices": [
         {
           "key": "dev_07_3",
           "catalogModelKey": "fridge-aqua-aqrt220fafb",
@@ -4738,20 +4869,11 @@
           "deviceType": "FRIDGE",
           "brand": "Aqua",
           "model": "AQR-T220FA(FB)",
-          "serial": "DEMO-SN-07-03"
-        }
-      ]
-    },
-    {
-      "key": "hh_08",
-      "ownerKey": "cust_08",
-      "name": "Nhà riêng Đỗ Văn Hùng",
-      "address": {
-        "line": "15 Võ Nguyên Giáp, Sơn Trà, Đà Nẵng",
-        "provinceCode": "48",
-        "wardCode": "20195"
-      },
-      "devices": [
+          "serial": "DEMO-SN-07-03",
+          "roomLocation": "Phòng khách",
+          "purchaseMonthsAgo": 3,
+          "maintenanceOverdueDays": 18
+        },
         {
           "key": "dev_08_1",
           "catalogModelKey": "wh-ariston-an215rs25fe",
@@ -4759,7 +4881,10 @@
           "deviceType": "WATER_HEATER",
           "brand": "Ariston",
           "model": "AN2 15 RS 2.5 FE",
-          "serial": "DEMO-SN-08-01"
+          "serial": "DEMO-SN-08-01",
+          "roomLocation": "Phòng ngủ chính",
+          "purchaseMonthsAgo": 8,
+          "maintenanceOverdueDays": 0
         },
         {
           "key": "dev_08_2",
@@ -4768,7 +4893,10 @@
           "deviceType": "WATER_HEATER",
           "brand": "Ferroli",
           "model": "DIVO SSN",
-          "serial": "DEMO-SN-08-02"
+          "serial": "DEMO-SN-08-02",
+          "roomLocation": "Phòng bếp",
+          "purchaseMonthsAgo": 14,
+          "maintenanceOverdueDays": 0
         },
         {
           "key": "dev_08_3",
@@ -4777,18 +4905,21 @@
           "deviceType": "WATER_HEATER",
           "brand": "Ferroli",
           "model": "DIVO SSP",
-          "serial": "DEMO-SN-08-03"
+          "serial": "DEMO-SN-08-03",
+          "roomLocation": "Ban công / Giặt phơi",
+          "purchaseMonthsAgo": 26,
+          "maintenanceOverdueDays": 0
         }
       ]
     },
     {
-      "key": "hh_09",
-      "ownerKey": "cust_09",
-      "name": "Nhà riêng Huỳnh Ngọc Trâm",
+      "key": "hh_07",
+      "ownerKey": "cust_06",
+      "name": "Gia đình CUST_06 — Nhà #7",
       "address": {
-        "line": "123 Lê Lợi, Quận 1, TP. HCM",
-        "provinceCode": "79",
-        "wardCode": "26734"
+        "line": "74 Bạch Đằng, Hải Châu, Đà Nẵng",
+        "provinceCode": "48",
+        "wardCode": "20194"
       },
       "devices": [
         {
@@ -4798,7 +4929,10 @@
           "deviceType": "WATER_HEATER",
           "brand": "Kangaroo",
           "model": "KG79A2",
-          "serial": "DEMO-SN-09-01"
+          "serial": "DEMO-SN-09-01",
+          "roomLocation": "Phòng ngủ chính",
+          "purchaseMonthsAgo": 8,
+          "maintenanceOverdueDays": 0
         },
         {
           "key": "dev_09_2",
@@ -4807,7 +4941,10 @@
           "deviceType": "WATER_PURIFIER",
           "brand": "Kangaroo",
           "model": "KG10A17",
-          "serial": "DEMO-SN-09-02"
+          "serial": "DEMO-SN-09-02",
+          "roomLocation": "Phòng bếp",
+          "purchaseMonthsAgo": 14,
+          "maintenanceOverdueDays": 0
         },
         {
           "key": "dev_09_3",
@@ -4816,20 +4953,11 @@
           "deviceType": "WATER_PURIFIER",
           "brand": "Hòa Phát",
           "model": "HPN666",
-          "serial": "DEMO-SN-09-03"
-        }
-      ]
-    },
-    {
-      "key": "hh_10",
-      "ownerKey": "cust_10",
-      "name": "Nhà riêng Phan Minh Quân",
-      "address": {
-        "line": "45 Nguyễn Huệ, Quận 1, TP. HCM",
-        "provinceCode": "79",
-        "wardCode": "26734"
-      },
-      "devices": [
+          "serial": "DEMO-SN-09-03",
+          "roomLocation": "Ban công / Giặt phơi",
+          "purchaseMonthsAgo": 26,
+          "maintenanceOverdueDays": 0
+        },
         {
           "key": "dev_10_1",
           "catalogModelKey": "fan-toshiba-flsa10hvn",
@@ -4837,8 +4965,23 @@
           "deviceType": "FAN",
           "brand": "Toshiba",
           "model": "F-LSA10(H)VN",
-          "serial": "DEMO-SN-10-01"
-        },
+          "serial": "DEMO-SN-10-01",
+          "roomLocation": "Phòng tắm",
+          "purchaseMonthsAgo": 38,
+          "maintenanceOverdueDays": 0
+        }
+      ]
+    },
+    {
+      "key": "hh_08",
+      "ownerKey": "cust_07",
+      "name": "Gia đình CUST_07 — Nhà #8",
+      "address": {
+        "line": "15 Võ Nguyên Giáp, Sơn Trà, Đà Nẵng",
+        "provinceCode": "48",
+        "wardCode": "20195"
+      },
+      "devices": [
         {
           "key": "dev_10_2",
           "catalogModelKey": "fan-senko-l1638",
@@ -4846,7 +4989,10 @@
           "deviceType": "FAN",
           "brand": "Senko",
           "model": "L1638",
-          "serial": "DEMO-SN-10-02"
+          "serial": "DEMO-SN-10-02",
+          "roomLocation": "Phòng bếp",
+          "purchaseMonthsAgo": 14,
+          "maintenanceOverdueDays": 0
         },
         {
           "key": "dev_10_3",
@@ -4855,20 +5001,11 @@
           "deviceType": "FAN",
           "brand": "Asia",
           "model": "VY616990",
-          "serial": "DEMO-SN-10-03"
-        }
-      ]
-    },
-    {
-      "key": "hh_11",
-      "ownerKey": "cust_11",
-      "name": "Nhà riêng Ngô Thị Thanh Thảo",
-      "address": {
-        "line": "88 Võ Văn Ngân, TP. Thủ Đức, TP. HCM",
-        "provinceCode": "79",
-        "wardCode": "26737"
-      },
-      "devices": [
+          "serial": "DEMO-SN-10-03",
+          "roomLocation": "Ban công / Giặt phơi",
+          "purchaseMonthsAgo": 26,
+          "maintenanceOverdueDays": 0
+        },
         {
           "key": "dev_11_1",
           "catalogModelKey": "vac-bosch-bgc05aaa2",
@@ -4876,7 +5013,10 @@
           "deviceType": "VACUUM",
           "brand": "Bosch",
           "model": "BGC05AAA2",
-          "serial": "DEMO-SN-11-01"
+          "serial": "DEMO-SN-11-01",
+          "roomLocation": "Phòng tắm",
+          "purchaseMonthsAgo": 38,
+          "maintenanceOverdueDays": 0
         },
         {
           "key": "dev_11_2",
@@ -4885,8 +5025,23 @@
           "deviceType": "VACUUM",
           "brand": "Bosch",
           "model": "BBS711W",
-          "serial": "DEMO-SN-11-02"
-        },
+          "serial": "DEMO-SN-11-02",
+          "roomLocation": "Phòng khách",
+          "purchaseMonthsAgo": 3,
+          "maintenanceOverdueDays": 0
+        }
+      ]
+    },
+    {
+      "key": "hh_09",
+      "ownerKey": "cust_08",
+      "name": "Gia đình CUST_08 — Nhà #9",
+      "address": {
+        "line": "123 Lê Lợi, Quận 1, TP. HCM",
+        "provinceCode": "79",
+        "wardCode": "26734"
+      },
+      "devices": [
         {
           "key": "dev_11_3",
           "catalogModelKey": "dryer-electrolux-edh803j5wc",
@@ -4894,20 +5049,11 @@
           "deviceType": "OTHER",
           "brand": "Electrolux",
           "model": "EDH803J5WC",
-          "serial": "DEMO-SN-11-03"
-        }
-      ]
-    },
-    {
-      "key": "hh_12",
-      "ownerKey": "cust_12",
-      "name": "Nhà riêng Trương Văn Hải",
-      "address": {
-        "line": "210 Phan Xích Long, Phú Nhuận, TP. HCM",
-        "provinceCode": "79",
-        "wardCode": "26746"
-      },
-      "devices": [
+          "serial": "DEMO-SN-11-03",
+          "roomLocation": "Ban công / Giặt phơi",
+          "purchaseMonthsAgo": 26,
+          "maintenanceOverdueDays": 0
+        },
         {
           "key": "dev_12_1",
           "catalogModelKey": "dryer-casper-td72vwd",
@@ -4915,7 +5061,10 @@
           "deviceType": "OTHER",
           "brand": "Casper",
           "model": "TD-72VWD",
-          "serial": "DEMO-SN-12-01"
+          "serial": "DEMO-SN-12-01",
+          "roomLocation": "Phòng tắm",
+          "purchaseMonthsAgo": 38,
+          "maintenanceOverdueDays": 0
         },
         {
           "key": "dev_12_2",
@@ -4924,7 +5073,10 @@
           "deviceType": "OTHER",
           "brand": "Midea",
           "model": "MD100A70",
-          "serial": "DEMO-SN-12-02"
+          "serial": "DEMO-SN-12-02",
+          "roomLocation": "Phòng khách",
+          "purchaseMonthsAgo": 3,
+          "maintenanceOverdueDays": 0
         },
         {
           "key": "dev_12_3",
@@ -4933,18 +5085,21 @@
           "deviceType": "AC",
           "brand": "Daikin",
           "model": "FTKF35XVMV",
-          "serial": "DEMO-SN-12-03"
+          "serial": "DEMO-SN-12-03",
+          "roomLocation": "Phòng ngủ chính",
+          "purchaseMonthsAgo": 8,
+          "maintenanceOverdueDays": 0
         }
       ]
     },
     {
-      "key": "hh_13",
-      "ownerKey": "cust_13",
-      "name": "Nhà riêng Lý Thị Mỹ Duyên",
+      "key": "hh_10",
+      "ownerKey": "cust_09",
+      "name": "Gia đình CUST_09 — Nhà #10",
       "address": {
-        "line": "18 Tràng Tiền, Hoàn Kiếm, Hà Nội",
-        "provinceCode": "01",
-        "wardCode": "00004"
+        "line": "45 Nguyễn Huệ, Quận 1, TP. HCM",
+        "provinceCode": "79",
+        "wardCode": "26734"
       },
       "devices": [
         {
@@ -4954,7 +5109,10 @@
           "deviceType": "AC",
           "brand": "Daikin",
           "model": "FTKB50XVMV",
-          "serial": "DEMO-SN-13-01"
+          "serial": "DEMO-SN-13-01",
+          "roomLocation": "Phòng tắm",
+          "purchaseMonthsAgo": 38,
+          "maintenanceOverdueDays": 0
         },
         {
           "key": "dev_13_2",
@@ -4963,7 +5121,10 @@
           "deviceType": "AC",
           "brand": "Panasonic",
           "model": "CU/CS-PU12ZKH-8M",
-          "serial": "DEMO-SN-13-02"
+          "serial": "DEMO-SN-13-02",
+          "roomLocation": "Phòng khách",
+          "purchaseMonthsAgo": 3,
+          "maintenanceOverdueDays": 0
         },
         {
           "key": "dev_13_3",
@@ -4972,20 +5133,11 @@
           "deviceType": "AC",
           "brand": "Panasonic",
           "model": "CU/CS-XU18ZKH-8",
-          "serial": "DEMO-SN-13-03"
-        }
-      ]
-    },
-    {
-      "key": "hh_14",
-      "ownerKey": "cust_14",
-      "name": "Nhà riêng Vũ Hoàng Sơn",
-      "address": {
-        "line": "62 Xuân Thủy, Cầu Giấy, Hà Nội",
-        "provinceCode": "01",
-        "wardCode": "00006"
-      },
-      "devices": [
+          "serial": "DEMO-SN-13-03",
+          "roomLocation": "Phòng ngủ chính",
+          "purchaseMonthsAgo": 8,
+          "maintenanceOverdueDays": 0
+        },
         {
           "key": "dev_14_1",
           "catalogModelKey": "ac-lg-v10win1",
@@ -4993,8 +5145,23 @@
           "deviceType": "AC",
           "brand": "LG",
           "model": "V10WIN1",
-          "serial": "DEMO-SN-14-01"
-        },
+          "serial": "DEMO-SN-14-01",
+          "roomLocation": "Phòng bếp",
+          "purchaseMonthsAgo": 14,
+          "maintenanceOverdueDays": 0
+        }
+      ]
+    },
+    {
+      "key": "hh_11",
+      "ownerKey": "cust_10",
+      "name": "Gia đình CUST_10 — Nhà #11",
+      "address": {
+        "line": "88 Võ Văn Ngân, TP. Thủ Đức, TP. HCM",
+        "provinceCode": "79",
+        "wardCode": "26737"
+      },
+      "devices": [
         {
           "key": "dev_14_2",
           "catalogModelKey": "ac-lg-v13win1",
@@ -5002,7 +5169,10 @@
           "deviceType": "AC",
           "brand": "LG",
           "model": "V13WIN1",
-          "serial": "DEMO-SN-14-02"
+          "serial": "DEMO-SN-14-02",
+          "roomLocation": "Phòng khách",
+          "purchaseMonthsAgo": 3,
+          "maintenanceOverdueDays": 0
         },
         {
           "key": "dev_14_3",
@@ -5011,20 +5181,11 @@
           "deviceType": "AC",
           "brand": "Samsung",
           "model": "AR10CYFAAWKNSV",
-          "serial": "DEMO-SN-14-03"
-        }
-      ]
-    },
-    {
-      "key": "hh_15",
-      "ownerKey": "cust_15",
-      "name": "Nhà riêng Dương Thị Khánh Vy",
-      "address": {
-        "line": "74 Bạch Đằng, Hải Châu, Đà Nẵng",
-        "provinceCode": "48",
-        "wardCode": "20194"
-      },
-      "devices": [
+          "serial": "DEMO-SN-14-03",
+          "roomLocation": "Phòng ngủ chính",
+          "purchaseMonthsAgo": 8,
+          "maintenanceOverdueDays": 0
+        },
         {
           "key": "dev_15_1",
           "catalogModelKey": "ac-toshiba-ras-h10z1kcvg-v",
@@ -5032,7 +5193,10 @@
           "deviceType": "AC",
           "brand": "Toshiba",
           "model": "RAS-H10Z1KCVG-V",
-          "serial": "DEMO-SN-15-01"
+          "serial": "DEMO-SN-15-01",
+          "roomLocation": "Phòng bếp",
+          "purchaseMonthsAgo": 14,
+          "maintenanceOverdueDays": 0
         },
         {
           "key": "dev_15_2",
@@ -5041,8 +5205,23 @@
           "deviceType": "AC",
           "brand": "Casper",
           "model": "GC-09IS35",
-          "serial": "DEMO-SN-15-02"
-        },
+          "serial": "DEMO-SN-15-02",
+          "roomLocation": "Ban công / Giặt phơi",
+          "purchaseMonthsAgo": 26,
+          "maintenanceOverdueDays": 0
+        }
+      ]
+    },
+    {
+      "key": "hh_12",
+      "ownerKey": "cust_11",
+      "name": "Gia đình CUST_11 — Nhà #12",
+      "address": {
+        "line": "210 Phan Xích Long, Phú Nhuận, TP. HCM",
+        "provinceCode": "79",
+        "wardCode": "26746"
+      },
+      "devices": [
         {
           "key": "dev_15_3",
           "catalogModelKey": "ac-mitsubishielectric-msy-jy25vf",
@@ -5050,20 +5229,11 @@
           "deviceType": "AC",
           "brand": "Mitsubishi Electric",
           "model": "MSY-JY25VF",
-          "serial": "DEMO-SN-15-03"
-        }
-      ]
-    },
-    {
-      "key": "hh_16",
-      "ownerKey": "cust_16",
-      "name": "Nhà riêng Hoàng Minh Đức",
-      "address": {
-        "line": "15 Võ Nguyên Giáp, Sơn Trà, Đà Nẵng",
-        "provinceCode": "48",
-        "wardCode": "20195"
-      },
-      "devices": [
+          "serial": "DEMO-SN-15-03",
+          "roomLocation": "Phòng ngủ chính",
+          "purchaseMonthsAgo": 8,
+          "maintenanceOverdueDays": 0
+        },
         {
           "key": "dev_16_1",
           "catalogModelKey": "ac-sharp-ah-x10zew",
@@ -5071,7 +5241,10 @@
           "deviceType": "AC",
           "brand": "Sharp",
           "model": "AH-X10ZEW",
-          "serial": "DEMO-SN-16-01"
+          "serial": "DEMO-SN-16-01",
+          "roomLocation": "Phòng bếp",
+          "purchaseMonthsAgo": 14,
+          "maintenanceOverdueDays": 0
         },
         {
           "key": "dev_16_2",
@@ -5080,7 +5253,10 @@
           "deviceType": "AC",
           "brand": "Aqua",
           "model": "AQA-RV10QA2",
-          "serial": "DEMO-SN-16-02"
+          "serial": "DEMO-SN-16-02",
+          "roomLocation": "Ban công / Giặt phơi",
+          "purchaseMonthsAgo": 26,
+          "maintenanceOverdueDays": 0
         },
         {
           "key": "dev_16_3",
@@ -5089,18 +5265,21 @@
           "deviceType": "WASHER",
           "brand": "LG",
           "model": "FV1410S4W1",
-          "serial": "DEMO-SN-16-03"
+          "serial": "DEMO-SN-16-03",
+          "roomLocation": "Phòng tắm",
+          "purchaseMonthsAgo": 38,
+          "maintenanceOverdueDays": 0
         }
       ]
     },
     {
-      "key": "hh_17",
-      "ownerKey": "cust_17",
-      "name": "Nhà riêng Nguyễn Thị Bích Ngọc",
+      "key": "hh_13",
+      "ownerKey": "cust_12",
+      "name": "Gia đình CUST_12 — Nhà #13",
       "address": {
-        "line": "123 Lê Lợi, Quận 1, TP. HCM",
-        "provinceCode": "79",
-        "wardCode": "26734"
+        "line": "18 Tràng Tiền, Hoàn Kiếm, Hà Nội",
+        "provinceCode": "01",
+        "wardCode": "00004"
       },
       "devices": [
         {
@@ -5110,7 +5289,10 @@
           "deviceType": "WASHER",
           "brand": "LG",
           "model": "T2109VSAB",
-          "serial": "DEMO-SN-17-01"
+          "serial": "DEMO-SN-17-01",
+          "roomLocation": "Phòng bếp",
+          "purchaseMonthsAgo": 14,
+          "maintenanceOverdueDays": 0
         },
         {
           "key": "dev_17_2",
@@ -5119,7 +5301,10 @@
           "deviceType": "WASHER",
           "brand": "Electrolux",
           "model": "EWF9024P5WB",
-          "serial": "DEMO-SN-17-02"
+          "serial": "DEMO-SN-17-02",
+          "roomLocation": "Ban công / Giặt phơi",
+          "purchaseMonthsAgo": 26,
+          "maintenanceOverdueDays": 0
         },
         {
           "key": "dev_17_3",
@@ -5128,20 +5313,11 @@
           "deviceType": "WASHER",
           "brand": "Electrolux",
           "model": "EWF1142Q7WB",
-          "serial": "DEMO-SN-17-03"
-        }
-      ]
-    },
-    {
-      "key": "hh_18",
-      "ownerKey": "cust_18",
-      "name": "Nhà riêng Trần Quang Vinh",
-      "address": {
-        "line": "45 Nguyễn Huệ, Quận 1, TP. HCM",
-        "provinceCode": "79",
-        "wardCode": "26734"
-      },
-      "devices": [
+          "serial": "DEMO-SN-17-03",
+          "roomLocation": "Phòng tắm",
+          "purchaseMonthsAgo": 38,
+          "maintenanceOverdueDays": 0
+        },
         {
           "key": "dev_18_1",
           "catalogModelKey": "washer-samsung-ww90t634dlnsv",
@@ -5149,8 +5325,23 @@
           "deviceType": "WASHER",
           "brand": "Samsung",
           "model": "WW90T634DLN/SV",
-          "serial": "DEMO-SN-18-01"
-        },
+          "serial": "DEMO-SN-18-01",
+          "roomLocation": "Phòng khách",
+          "purchaseMonthsAgo": 3,
+          "maintenanceOverdueDays": 0
+        }
+      ]
+    },
+    {
+      "key": "hh_14",
+      "ownerKey": "cust_13",
+      "name": "Gia đình CUST_13 — Nhà #14",
+      "address": {
+        "line": "62 Xuân Thủy, Cầu Giấy, Hà Nội",
+        "provinceCode": "01",
+        "wardCode": "00006"
+      },
+      "devices": [
         {
           "key": "dev_18_2",
           "catalogModelKey": "washer-toshiba-tw-bk95g4vww",
@@ -5158,7 +5349,10 @@
           "deviceType": "WASHER",
           "brand": "Toshiba",
           "model": "TW-BK95G4V(WW)",
-          "serial": "DEMO-SN-18-02"
+          "serial": "DEMO-SN-18-02",
+          "roomLocation": "Ban công / Giặt phơi",
+          "purchaseMonthsAgo": 26,
+          "maintenanceOverdueDays": 0
         },
         {
           "key": "dev_18_3",
@@ -5167,20 +5361,11 @@
           "deviceType": "WASHER",
           "brand": "Panasonic",
           "model": "NA-V95FC1LVT",
-          "serial": "DEMO-SN-18-03"
-        }
-      ]
-    },
-    {
-      "key": "hh_19",
-      "ownerKey": "cust_19",
-      "name": "Nhà riêng Lê Thị Hồng Nhung",
-      "address": {
-        "line": "88 Võ Văn Ngân, TP. Thủ Đức, TP. HCM",
-        "provinceCode": "79",
-        "wardCode": "26737"
-      },
-      "devices": [
+          "serial": "DEMO-SN-18-03",
+          "roomLocation": "Phòng tắm",
+          "purchaseMonthsAgo": 38,
+          "maintenanceOverdueDays": 0
+        },
         {
           "key": "dev_19_1",
           "catalogModelKey": "washer-sharp-es-fk852ev-w",
@@ -5188,7 +5373,10 @@
           "deviceType": "WASHER",
           "brand": "Sharp",
           "model": "ES-FK852EV-W",
-          "serial": "DEMO-SN-19-01"
+          "serial": "DEMO-SN-19-01",
+          "roomLocation": "Phòng khách",
+          "purchaseMonthsAgo": 3,
+          "maintenanceOverdueDays": 0
         },
         {
           "key": "dev_19_2",
@@ -5197,8 +5385,23 @@
           "deviceType": "WASHER",
           "brand": "Casper",
           "model": "WF-85I140BGB",
-          "serial": "DEMO-SN-19-02"
-        },
+          "serial": "DEMO-SN-19-02",
+          "roomLocation": "Phòng ngủ chính",
+          "purchaseMonthsAgo": 8,
+          "maintenanceOverdueDays": 0
+        }
+      ]
+    },
+    {
+      "key": "hh_15",
+      "ownerKey": "cust_02",
+      "name": "Gia đình CUST_02 — Nhà #15",
+      "address": {
+        "line": "74 Bạch Đằng, Hải Châu, Đà Nẵng",
+        "provinceCode": "48",
+        "wardCode": "20194"
+      },
+      "devices": [
         {
           "key": "dev_19_3",
           "catalogModelKey": "fridge-samsung-rt31cg5424s9sv",
@@ -5206,20 +5409,11 @@
           "deviceType": "FRIDGE",
           "brand": "Samsung",
           "model": "RT31CG5424S9/SV",
-          "serial": "DEMO-SN-19-03"
-        }
-      ]
-    },
-    {
-      "key": "hh_20",
-      "ownerKey": "cust_20",
-      "name": "Nhà riêng Phạm Văn Kiên",
-      "address": {
-        "line": "210 Phan Xích Long, Phú Nhuận, TP. HCM",
-        "provinceCode": "79",
-        "wardCode": "26746"
-      },
-      "devices": [
+          "serial": "DEMO-SN-19-03",
+          "roomLocation": "Phòng tắm",
+          "purchaseMonthsAgo": 38,
+          "maintenanceOverdueDays": 0
+        },
         {
           "key": "dev_20_1",
           "catalogModelKey": "fridge-samsung-rs64r5301b4sv",
@@ -5227,7 +5421,10 @@
           "deviceType": "FRIDGE",
           "brand": "Samsung",
           "model": "RS64R5301B4/SV",
-          "serial": "DEMO-SN-20-01"
+          "serial": "DEMO-SN-20-01",
+          "roomLocation": "Phòng khách",
+          "purchaseMonthsAgo": 3,
+          "maintenanceOverdueDays": 0
         },
         {
           "key": "dev_20_2",
@@ -5236,7 +5433,10 @@
           "deviceType": "FRIDGE",
           "brand": "LG",
           "model": "GV-B262WB",
-          "serial": "DEMO-SN-20-02"
+          "serial": "DEMO-SN-20-02",
+          "roomLocation": "Phòng ngủ chính",
+          "purchaseMonthsAgo": 8,
+          "maintenanceOverdueDays": 0
         },
         {
           "key": "dev_20_3",
@@ -5245,18 +5445,21 @@
           "deviceType": "FRIDGE",
           "brand": "LG",
           "model": "GR-D257MC",
-          "serial": "DEMO-SN-20-03"
+          "serial": "DEMO-SN-20-03",
+          "roomLocation": "Phòng bếp",
+          "purchaseMonthsAgo": 14,
+          "maintenanceOverdueDays": 0
         }
       ]
     },
     {
-      "key": "hh_21",
-      "ownerKey": "cust_21",
-      "name": "Nhà riêng Võ Minh Triết",
+      "key": "hh_16",
+      "ownerKey": "cust_04",
+      "name": "Gia đình CUST_04 — Nhà #16",
       "address": {
-        "line": "18 Tràng Tiền, Hoàn Kiếm, Hà Nội",
-        "provinceCode": "01",
-        "wardCode": "00004"
+        "line": "15 Võ Nguyên Giáp, Sơn Trà, Đà Nẵng",
+        "provinceCode": "48",
+        "wardCode": "20195"
       },
       "devices": [
         {
@@ -5266,7 +5469,10 @@
           "deviceType": "FRIDGE",
           "brand": "Panasonic",
           "model": "NR-BX421GPKV",
-          "serial": "DEMO-SN-21-01"
+          "serial": "DEMO-SN-21-01",
+          "roomLocation": "Phòng khách",
+          "purchaseMonthsAgo": 3,
+          "maintenanceOverdueDays": 0
         },
         {
           "key": "dev_21_2",
@@ -5275,7 +5481,10 @@
           "deviceType": "FRIDGE",
           "brand": "Sharp",
           "model": "SJ-X316E-DS",
-          "serial": "DEMO-SN-21-02"
+          "serial": "DEMO-SN-21-02",
+          "roomLocation": "Phòng ngủ chính",
+          "purchaseMonthsAgo": 8,
+          "maintenanceOverdueDays": 0
         },
         {
           "key": "dev_21_3",
@@ -5284,20 +5493,11 @@
           "deviceType": "FRIDGE",
           "brand": "Sharp",
           "model": "SJ-FX630V-ST",
-          "serial": "DEMO-SN-21-03"
-        }
-      ]
-    },
-    {
-      "key": "hh_22",
-      "ownerKey": "cust_22",
-      "name": "Nhà riêng Đặng Thị Phương Thảo",
-      "address": {
-        "line": "62 Xuân Thủy, Cầu Giấy, Hà Nội",
-        "provinceCode": "01",
-        "wardCode": "00006"
-      },
-      "devices": [
+          "serial": "DEMO-SN-21-03",
+          "roomLocation": "Phòng bếp",
+          "purchaseMonthsAgo": 14,
+          "maintenanceOverdueDays": 0
+        },
         {
           "key": "dev_22_1",
           "catalogModelKey": "fridge-electrolux-etb3440k-a",
@@ -5305,8 +5505,23 @@
           "deviceType": "FRIDGE",
           "brand": "Electrolux",
           "model": "ETB3440K-A",
-          "serial": "DEMO-SN-22-01"
-        },
+          "serial": "DEMO-SN-22-01",
+          "roomLocation": "Ban công / Giặt phơi",
+          "purchaseMonthsAgo": 26,
+          "maintenanceOverdueDays": 0
+        }
+      ]
+    },
+    {
+      "key": "hh_17",
+      "ownerKey": "cust_07",
+      "name": "Gia đình CUST_07 — Nhà #17",
+      "address": {
+        "line": "123 Lê Lợi, Quận 1, TP. HCM",
+        "provinceCode": "79",
+        "wardCode": "26734"
+      },
+      "devices": [
         {
           "key": "dev_22_2",
           "catalogModelKey": "fridge-mitsubishielectric-mr-cx46ej-brw-v",
@@ -5314,7 +5529,10 @@
           "deviceType": "FRIDGE",
           "brand": "Mitsubishi Electric",
           "model": "MR-CX46EJ-BRW-V",
-          "serial": "DEMO-SN-22-02"
+          "serial": "DEMO-SN-22-02",
+          "roomLocation": "Phòng ngủ chính",
+          "purchaseMonthsAgo": 8,
+          "maintenanceOverdueDays": 0
         },
         {
           "key": "dev_22_3",
@@ -5323,20 +5541,11 @@
           "deviceType": "WATER_HEATER",
           "brand": "Ariston",
           "model": "SL2 20 R 2.5 FE",
-          "serial": "DEMO-SN-22-03"
-        }
-      ]
-    },
-    {
-      "key": "hh_23",
-      "ownerKey": "cust_23",
-      "name": "Nhà riêng Bùi Quốc Thịnh",
-      "address": {
-        "line": "74 Bạch Đằng, Hải Châu, Đà Nẵng",
-        "provinceCode": "48",
-        "wardCode": "20194"
-      },
-      "devices": [
+          "serial": "DEMO-SN-22-03",
+          "roomLocation": "Phòng bếp",
+          "purchaseMonthsAgo": 14,
+          "maintenanceOverdueDays": 0
+        },
         {
           "key": "dev_23_1",
           "catalogModelKey": "water_heater-ariston-aurespremium+4.5p",
@@ -5344,7 +5553,10 @@
           "deviceType": "WATER_HEATER",
           "brand": "Ariston",
           "model": "AURES PREMIUM+ 4.5P",
-          "serial": "DEMO-SN-23-01"
+          "serial": "DEMO-SN-23-01",
+          "roomLocation": "Ban công / Giặt phơi",
+          "purchaseMonthsAgo": 26,
+          "maintenanceOverdueDays": 0
         },
         {
           "key": "dev_23_2",
@@ -5353,57 +5565,73 @@
           "deviceType": "WATER_HEATER",
           "brand": "Panasonic",
           "model": "DH-4RP1VW",
-          "serial": "DEMO-SN-23-02"
-        },
-        {
-          "key": "dev_23_3",
-          "catalogModelKey": "water_heater-panasonic-dh-4us1vw",
-          "name": "Máy nước nóng trực tiếp Panasonic 4500W DH-4US1VW (Phòng 3)",
-          "deviceType": "WATER_HEATER",
-          "brand": "Panasonic",
-          "model": "DH-4US1VW",
-          "serial": "DEMO-SN-23-03"
+          "serial": "DEMO-SN-23-02",
+          "roomLocation": "Phòng tắm",
+          "purchaseMonthsAgo": 38,
+          "maintenanceOverdueDays": 0
         }
       ]
     },
     {
-      "key": "hh_24",
-      "ownerKey": "cust_24",
-      "name": "Nhà riêng Đỗ Thị Ngọc Hân",
+      "key": "hh_18",
+      "ownerKey": "cust_08",
+      "name": "Gia đình CUST_08 — Nhà #18",
       "address": {
-        "line": "15 Võ Nguyên Giáp, Sơn Trà, Đà Nẵng",
-        "provinceCode": "48",
-        "wardCode": "20195"
+        "line": "45 Nguyễn Huệ, Quận 1, TP. HCM",
+        "provinceCode": "79",
+        "wardCode": "26734"
       },
-      "devices": [
-        {
-          "key": "dev_24_1",
-          "catalogModelKey": "water_heater-electrolux-ewe451kb-dwg2",
-          "name": "Máy nước nóng trực tiếp Electrolux 4500W EWE451KB-DWG2 (Phòng 1)",
-          "deviceType": "WATER_HEATER",
-          "brand": "Electrolux",
-          "model": "EWE451KB-DWG2",
-          "serial": "DEMO-SN-24-01"
-        },
-        {
-          "key": "dev_24_2",
-          "catalogModelKey": "water_heater-ferroli-qqevo20lme",
-          "name": "Máy nước nóng gián tiếp Ferroli 20 lít QQ EVO 20L ME (Phòng 2)",
-          "deviceType": "WATER_HEATER",
-          "brand": "Ferroli",
-          "model": "QQ EVO 20L ME",
-          "serial": "DEMO-SN-24-02"
-        },
-        {
-          "key": "dev_24_3",
-          "catalogModelKey": "water_purifier-karofi-kad-d66",
-          "name": "Máy lọc nước RO nóng nguội lạnh Karofi 11 lõi KAD-D66 (Phòng 3)",
-          "deviceType": "WATER_PURIFIER",
-          "brand": "Karofi",
-          "model": "KAD-D66",
-          "serial": "DEMO-SN-24-03"
-        }
-      ]
+      "devices": []
     }
-  ]
+  ],
+  "reviewTemplates": {
+    "provider": [
+      {
+        "rating": 5,
+        "comment": "Kỹ thuật viên đến đúng giờ, vệ sinh máy lạnh sạch sẽ và kiểm tra áp suất gas rất kỹ."
+      },
+      {
+        "rating": 4,
+        "comment": "Làm việc gọn gàng, báo giá rõ ràng trước khi sửa. Hơi trễ 10 phút nhưng có gọi báo trước."
+      },
+      {
+        "rating": 5,
+        "comment": "Thợ nhiệt tình, hướng dẫn cách vệ sinh lưới lọc định kỳ rất dễ hiểu."
+      },
+      {
+        "rating": 3,
+        "comment": "Sửa xong máy chạy ổn định nhưng thời gian chờ linh kiện lâu hơn dự kiến."
+      },
+      {
+        "rating": 4,
+        "comment": "Dịch vụ chuyên nghiệp, có biên bản nghiệm thu và bảo hành rõ ràng trên ứng dụng."
+      },
+      {
+        "rating": 2,
+        "comment": "Kỹ thuật viên xử lý ổn nhưng dọn dẹp khu vực xung quanh chưa thật sự sạch."
+      }
+    ],
+    "product": [
+      {
+        "rating": 5,
+        "comment": "Linh kiện đúng mô tả, đóng gói chắc chắn, lắp vừa khít thiết bị ở nhà."
+      },
+      {
+        "rating": 4,
+        "comment": "Giao hàng nhanh, thanh toán COD tiện lợi, chất lượng tốt so với tầm giá."
+      },
+      {
+        "rating": 5,
+        "comment": "Lõi lọc chính hãng, nước sau khi thay đo chỉ số TDS giảm rõ rệt."
+      },
+      {
+        "rating": 3,
+        "comment": "Hàng dùng được nhưng hộp bên ngoài hơi móp nhẹ khi vận chuyển."
+      },
+      {
+        "rating": 4,
+        "comment": "Shop xác nhận đơn nhanh, hỗ trợ tư vấn tương thích rõ ràng."
+      }
+    ]
+  }
 }

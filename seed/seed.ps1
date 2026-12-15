@@ -10,13 +10,16 @@ Never commits secrets, never runs automatically at startup, and never touches TE
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true, Position = 0)]
-    [ValidateSet("validate", "provision", "journeys", "status", "backup", "backups", "restore")]
+    [ValidateSet("validate", "provision", "journeys", "status", "verify", "backup", "backups", "restore", "reset", "rebuild", "media-audit", "media-cleanup")]
     [string]$Command,
 
     [string]$Name = "",
     [string]$EnvFile = "",
     [switch]$Force,
-    [switch]$ConfirmDevRestore
+    [switch]$Clean,
+    [switch]$ConfirmDevRestore,
+    [switch]$ConfirmDevReset,
+    [switch]$DryRun
 )
 
 Set-StrictMode -Version Latest
@@ -96,10 +99,39 @@ switch ($Command) {
     }
     "restore" {
         if ([string]::IsNullOrWhiteSpace($Name)) {
-            throw "Command 'restore' requires -Name <backup-name> (e.g. -Name baseline-v1)."
+            throw "Command 'restore' requires -Name <backup-name> (e.g. -Name baseline-v2)."
         }
         $argsList = @($pyPrefix + @((Join-Path $scriptsDir "dev_backup_restore.py"), "restore", "--name", $Name))
         if ($ConfirmDevRestore) { $argsList += "--confirm-dev-restore" }
+        & $pythonExe @argsList
+        exit $LASTEXITCODE
+    }
+    "verify" {
+        & $pythonExe @pyPrefix (Join-Path $scriptsDir "dev_backup_restore.py") verify
+        exit $LASTEXITCODE
+    }
+    "reset" {
+        $argsList = @($pyPrefix + @((Join-Path $scriptsDir "dev_backup_restore.py"), "reset"))
+        if (-not [string]::IsNullOrWhiteSpace($Name)) { $argsList += @("--name", $Name) }
+        if ($Clean) { $argsList += "--clean" }
+        if ($ConfirmDevReset) { $argsList += "--confirm-dev-reset" }
+        & $pythonExe @argsList
+        exit $LASTEXITCODE
+    }
+    "rebuild" {
+        $argsList = @($pyPrefix + @((Join-Path $scriptsDir "dev_backup_restore.py"), "rebuild"))
+        if (-not [string]::IsNullOrWhiteSpace($Name)) { $argsList += @("--name", $Name) }
+        if ($ConfirmDevReset) { $argsList += "--confirm-dev-reset" }
+        & $pythonExe @argsList
+        exit $LASTEXITCODE
+    }
+    "media-audit" {
+        & $pythonExe @pyPrefix (Join-Path $scriptsDir "dev_backup_restore.py") media-audit
+        exit $LASTEXITCODE
+    }
+    "media-cleanup" {
+        $argsList = @($pyPrefix + @((Join-Path $scriptsDir "dev_backup_restore.py"), "media-cleanup"))
+        if ($DryRun -or $true) { $argsList += "--dry-run" }
         & $pythonExe @argsList
         exit $LASTEXITCODE
     }

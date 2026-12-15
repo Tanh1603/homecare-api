@@ -4,11 +4,165 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import ipaddress
 import json
+import socket
+import ssl
 import sys
+import urllib.request
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
+
+ALLOWED_IMAGE_USAGE_RIGHTS = {
+    "ORIGINAL_PROJECT_ASSET",
+    "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+    "MANUFACTURER_PERMITTED",
+    "LICENSED_STOCK",
+    "UNVERIFIED_DO_NOT_REPUBLISH",
+}
+PERMITTED_EXTERNAL_IMAGE_RIGHTS = {
+    "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+    "MANUFACTURER_PERMITTED",
+    "LICENSED_STOCK",
+}
+ALLOWED_IMAGE_VERIFICATION = {
+    "VERIFIED_EXACT_MODEL",
+    "VERIFIED_EXACT_PART",
+    "VERIFIED_REPRESENTATIVE",
+    "CATEGORY_ILLUSTRATION",
+    "CATEGORY_FALLBACK",
+    "UNAVAILABLE",
+}
+EXTERNAL_VERIFIED_STATUSES = {
+    "VERIFIED_EXACT_MODEL",
+    "VERIFIED_EXACT_PART",
+    "VERIFIED_REPRESENTATIVE",
+    "CATEGORY_ILLUSTRATION",
+}
+MAX_PRODUCT_IMAGE_URL_LEN = 255
+_FORBIDDEN_SIGNED_PARAMS = {
+    "x-amz-signature",
+    "x-amz-credential",
+    "x-amz-expires",
+    "x-goog-signature",
+    "signature",
+    "expires",
+    "sig",
+    "token",
+    "policy",
+    "key-pair-id",
+}
+_FORBIDDEN_TRACKING_TOKENS = (
+    "doubleclick.net",
+    "googlesyndication.com",
+    "googleadservices.com",
+    "adservice.google.",
+    "facebook.com/tr",
+    "zetacx.net",
+    "/pixel",
+    "tracking",
+)
+
+
+def validate_external_image_url(url: str) -> list[str]:
+    """Validate an external product image URL against HomeCare ProductInput and SSRF/rights rules."""
+    errs: list[str] = []
+    if not isinstance(url, str) or not url.strip():
+        return ["external imageUrl must be a non-empty string"]
+    if any(ch.isspace() for ch in url):
+        errs.append("external imageUrl must not contain whitespace")
+    if len(url) > MAX_PRODUCT_IMAGE_URL_LEN:
+        errs.append(f"external imageUrl exceeds ProductInput max length {MAX_PRODUCT_IMAGE_URL_LEN} (got {len(url)})")
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or not parsed.hostname:
+        errs.append(f"external imageUrl must use https:// with a valid host (got '{url}')")
+        return errs
+    host = parsed.hostname.lower()
+    if host in ("localhost", "localhost.localdomain") or host.endswith((".local", ".internal", ".localhost")):
+        errs.append(f"external imageUrl must not target localhost or internal host '{host}'")
+    try:
+        ip = ipaddress.ip_address(host)
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved:
+            errs.append(f"external imageUrl must not target private/reserved IP '{host}'")
+    except ValueError:
+        pass
+    lower_url = url.lower()
+    for token in _FORBIDDEN_TRACKING_TOKENS:
+        if token in lower_url:
+            errs.append(f"external imageUrl matches forbidden tracking/ad pattern '{token}'")
+            break
+    qs = {k.lower() for k in parse_qs(parsed.query).keys()}
+    signed_hits = sorted(qs & _FORBIDDEN_SIGNED_PARAMS)
+    if signed_hits:
+        errs.append(f"external imageUrl appears to be a signed/expiring URL ({', '.join(signed_hits)})")
+    return errs
+
+
+def is_public_resolved_host(hostname: str) -> bool:
+    """Resolve DNS (IPv4 + IPv6) and reject any private, loopback, link-local, multicast, or reserved IP."""
+    try:
+        infos = socket.getaddrinfo(hostname, 443, type=socket.SOCK_STREAM)
+    except OSError:
+        return False
+    if not infos:
+        return False
+    for info in infos:
+        raw_ip = info[4][0].split("%")[0]
+        ip = ipaddress.ip_address(raw_ip)
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
+            return False
+    return True
+
+
+def verify_external_image_url_live(url: str, timeout: int = 12) -> tuple[bool, str]:
+    """Perform live SSRF-safe HTTPS fetch, redirect validation, and magic-byte verification."""
+    static_errs = validate_external_image_url(url)
+    if static_errs:
+        return False, "; ".join(static_errs)
+    parsed = urlparse(url)
+    assert parsed.hostname
+    if not is_public_resolved_host(parsed.hostname):
+        return False, f"DNS resolved to non-public or unresolvable host '{parsed.hostname}'"
+
+    class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> Any:
+            target = urlparse(newurl)
+            if target.scheme != "https" or not target.hostname or not is_public_resolved_host(target.hostname):
+                raise urllib.error.URLError(f"Blocked unsafe redirect target: {newurl}")
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+    opener = urllib.request.build_opener(_SafeRedirectHandler, urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": "Mozilla/5.0 (compatible; HomeCareCatalogVerifier/2.1)",
+            "Accept": "image/webp,image/png,image/jpeg,image/*;q=0.8",
+        },
+        method="GET",
+    )
+    try:
+        with opener.open(req, timeout=timeout) as resp:
+            final_parsed = urlparse(resp.geturl())
+            if final_parsed.scheme != "https" or not final_parsed.hostname or not is_public_resolved_host(final_parsed.hostname):
+                return False, f"Unsafe final URL: {resp.geturl()}"
+            ctype = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            head = resp.read(32)
+            if resp.status != 200 or not ctype.startswith("image/") or not _is_valid_image_bytes(head):
+                return False, f"Invalid image response status={resp.status} contentType={ctype}"
+            return True, f"200 {ctype}"
+    except Exception as exc:
+        return False, str(exc)
+
+
+def _is_valid_image_bytes(data: bytes) -> bool:
+    if len(data) < 16:
+        return False
+    # PNG, JPEG, or WebP magic headers (reject HTML/JSON disguised as images)
+    return (
+        data.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")) or data.startswith(b"RIFF") and data[8:12] == b"WEBP"
+    )
 
 ALLOWED_DEVICE_TYPES = {
     "AC",
@@ -94,6 +248,7 @@ def validate_catalog_snapshot(snapshot: dict[str, Any]) -> list[str]:
 
     seen_keys: set[str] = set()
     seen_brand_model: set[tuple[str, str]] = set()
+    seen_model_image_urls: dict[str, str] = {}
     for idx, m in enumerate(models):
         prefix = f"models[{idx}]"
         key = str(m.get("key", "")).strip()
@@ -137,6 +292,102 @@ def validate_catalog_snapshot(snapshot: dict[str, Any]) -> list[str]:
                 )
         if not prov.get("collectedAtUtc"):
             errors.append(f"{prefix}: missing provenance.collectedAtUtc")
+
+        ext_img_url = m.get("imageUrl")
+        ext_src_page = m.get("imageSourcePageUrl")
+        ext_vstatus = m.get("imageVerificationStatus")
+        ext_rights = m.get("imageUsageRights")
+        if ext_vstatus is not None and ext_vstatus not in ALLOWED_IMAGE_VERIFICATION:
+            errors.append(f"{prefix}: invalid imageVerificationStatus '{ext_vstatus}'")
+        if ext_rights is not None and ext_rights not in ALLOWED_IMAGE_USAGE_RIGHTS:
+            errors.append(f"{prefix}: invalid imageUsageRights '{ext_rights}'")
+        if ext_img_url is not None:
+            for e in validate_external_image_url(str(ext_img_url)):
+                errors.append(f"{prefix}: {e}")
+            src_str = str(ext_src_page or "").strip()
+            src_parsed = urlparse(src_str)
+            if not src_str.startswith("https://") or src_parsed.path in ("", "/"):
+                errors.append(
+                    f"{prefix}: imageUrl requires a non-homepage https imageSourcePageUrl (got '{src_str}')"
+                )
+            if ext_vstatus not in EXTERNAL_VERIFIED_STATUSES:
+                errors.append(
+                    f"{prefix}: external imageUrl requires imageVerificationStatus in {sorted(EXTERNAL_VERIFIED_STATUSES)} (got '{ext_vstatus}')"
+                )
+            if ext_rights not in PERMITTED_EXTERNAL_IMAGE_RIGHTS:
+                errors.append(
+                    f"{prefix}: external imageUrl requires permitted imageUsageRights (got '{ext_rights}')"
+                )
+            norm_img = str(ext_img_url).strip()
+            if norm_img in seen_model_image_urls:
+                errors.append(
+                    f"{prefix}: duplicate external imageUrl '{norm_img}' already assigned to model '{seen_model_image_urls[norm_img]}'"
+                )
+            else:
+                seen_model_image_urls[norm_img] = key
+        elif ext_vstatus in EXTERNAL_VERIFIED_STATUSES:
+            errors.append(f"{prefix}: imageVerificationStatus='{ext_vstatus}' requires imageUrl")
+
+        images = m.get("images")
+        if images is not None:
+            if not isinstance(images, list):
+                errors.append(f"{prefix}: images must be a list")
+            else:
+                seed_dir = Path(__file__).resolve().parent.parent
+                for img_idx, img in enumerate(images):
+                    ip = f"{prefix}.images[{img_idx}]"
+                    if not isinstance(img, dict):
+                        errors.append(f"{ip}: image entry must be an object")
+                        continue
+                    rights = img.get("usageRights")
+                    if rights not in ALLOWED_IMAGE_USAGE_RIGHTS:
+                        errors.append(f"{ip}: invalid usageRights '{rights}'")
+                    vstatus = img.get("verificationStatus")
+                    if vstatus not in ALLOWED_IMAGE_VERIFICATION:
+                        errors.append(f"{ip}: invalid verificationStatus '{vstatus}'")
+                    local_path = img.get("localPath")
+                    if local_path:
+                        resolved = (seed_dir / str(local_path)).resolve()
+                        if not resolved.exists():
+                            errors.append(f"{ip}: localPath not found '{local_path}'")
+                        else:
+                            raw_bytes = resolved.read_bytes()
+                            if not _is_valid_image_bytes(raw_bytes):
+                                errors.append(f"{ip}: localPath is not valid PNG/JPEG/WebP bytes '{local_path}'")
+                            expected_sha = str(img.get("sha256") or "").strip().lower()
+                            if expected_sha:
+                                actual_sha = hashlib.sha256(raw_bytes).hexdigest()
+                                if actual_sha != expected_sha:
+                                    errors.append(f"{ip}: sha256 mismatch for '{local_path}'")
+
+    part_images = snapshot.get("partImages")
+    if part_images is not None:
+        if not isinstance(part_images, dict):
+            errors.append("catalog-snapshot: partImages must be an object keyed by imageRef")
+        else:
+            seen_part_urls: dict[str, str] = {}
+            for ref, entry in part_images.items():
+                rp = f"partImages[{ref}]"
+                if not isinstance(entry, dict):
+                    errors.append(f"{rp}: entry must be an object")
+                    continue
+                img_u = str(entry.get("imageUrl") or "")
+                for e in validate_external_image_url(img_u):
+                    errors.append(f"{rp}: {e}")
+                if img_u in seen_part_urls:
+                    errors.append(f"{rp}: duplicate part imageUrl '{img_u}' already used by '{seen_part_urls[img_u]}'")
+                else:
+                    seen_part_urls[img_u] = str(ref)
+                src_str = str(entry.get("imageSourcePageUrl") or "").strip()
+                src_parsed = urlparse(src_str)
+                if not src_str.startswith("https://") or src_parsed.path in ("", "/"):
+                    errors.append(f"{rp}: requires non-homepage https imageSourcePageUrl")
+                if entry.get("imageVerificationStatus") not in EXTERNAL_VERIFIED_STATUSES:
+                    errors.append(f"{rp}: requires imageVerificationStatus in {sorted(EXTERNAL_VERIFIED_STATUSES)}")
+                if entry.get("imageUsageRights") not in PERMITTED_EXTERNAL_IMAGE_RIGHTS:
+                    errors.append(f"{rp}: requires permitted imageUsageRights")
+                if not entry.get("collectedAtUtc"):
+                    errors.append(f"{rp}: missing collectedAtUtc")
     return errors
 
 
@@ -153,6 +404,7 @@ def validate_business_seed(
         errors.append("demo-business-seed: syntheticOnly must be true")
 
     model_keys = {m["key"] for m in snapshot.get("models", []) if "key" in m}
+    part_image_refs = set((snapshot.get("partImages") or {}).keys())
     service_cat_codes = {c["code"] for c in biz.get("serviceCategories", []) if "code" in c}
     org_keys: set[str] = set()
 
@@ -181,6 +433,7 @@ def validate_business_seed(
 
     # Identities
     ident_keys: set[str] = set()
+    seen_emails: set[str] = set()
     owner_count_by_org: dict[str, int] = {}
     for idx, ident in enumerate(biz.get("identities", [])):
         p = f"identities[{idx}]"
@@ -188,9 +441,12 @@ def validate_business_seed(
         if not key or key in ident_keys:
             errors.append(f"{p}: missing or duplicate identity key '{key}'")
         ident_keys.add(key)
-        email = str(ident.get("email", ""))
+        email = str(ident.get("email", "")).strip().lower()
         if not email.endswith(".test"):
             errors.append(f"{p}: synthetic identity email must end with .test (got '{email}')")
+        if email in seen_emails:
+            errors.append(f"{p}: duplicate identity email '{email}'")
+        seen_emails.add(email)
         org_key = ident.get("orgKey")
         org_role = ident.get("orgRole")
         if org_key:
@@ -209,22 +465,45 @@ def validate_business_seed(
 
     # Service Offerings
     off_keys: set[str] = set()
+    seen_org_offering_names: dict[tuple[str, str], str] = {}
+    covered_service_cats: set[str] = set()
     for idx, off in enumerate(biz.get("serviceOfferings", [])):
         p = f"serviceOfferings[{idx}]"
         key = off.get("key", "")
         if not key or key in off_keys:
             errors.append(f"{p}: missing or duplicate offering key '{key}'")
         off_keys.add(key)
-        if off.get("orgKey") not in org_keys:
-            errors.append(f"{p}: unknown orgKey '{off.get('orgKey')}'")
-        if service_cat_codes and off.get("category") not in service_cat_codes:
-            errors.append(f"{p}: unknown service category '{off.get('category')}'")
+        org_key = str(off.get("orgKey") or "")
+        if org_key not in org_keys:
+            errors.append(f"{p}: unknown orgKey '{org_key}'")
+        name_norm = str(off.get("name") or "").strip().lower()
+        if not name_norm:
+            errors.append(f"{p}: missing offering name")
+        else:
+            logical_id = (org_key, name_norm)
+            if logical_id in seen_org_offering_names:
+                errors.append(
+                    f"{p}: duplicate logical offering ({org_key}, '{off.get('name')}') "
+                    f"already defined by '{seen_org_offering_names[logical_id]}'"
+                )
+            else:
+                seen_org_offering_names[logical_id] = key
+        cat_code = str(off.get("category") or "")
+        if service_cat_codes and cat_code not in service_cat_codes:
+            errors.append(f"{p}: unknown service category '{cat_code}'")
+        elif cat_code:
+            covered_service_cats.add(cat_code)
         if off.get("priceType") not in ALLOWED_SERVICE_PRICE_TYPES:
             errors.append(f"{p}: invalid priceType '{off.get('priceType')}'")
         if not isinstance(off.get("basePrice"), int) or off["basePrice"] <= 0:
             errors.append(f"{p}: invalid basePrice '{off.get('basePrice')}'")
         if not isinstance(off.get("durationMinutes"), int) or off["durationMinutes"] <= 0:
             errors.append(f"{p}: invalid durationMinutes '{off.get('durationMinutes')}'")
+    uncovered_cats = sorted(service_cat_codes - covered_service_cats)
+    if uncovered_cats:
+        errors.append(
+            f"serviceCategories: uncovered categories with zero offerings: {', '.join(uncovered_cats)}"
+        )
 
     # Products
     seen_skus: set[str] = set()
@@ -260,6 +539,11 @@ def validate_business_seed(
         mk = prod.get("catalogModelKey")
         if mk and mk not in model_keys:
             errors.append(f"{p}: unknown catalogModelKey '{mk}'")
+        if prod.get("imageUrl") is not None:
+            errors.append(f"{p}: do not duplicate raw imageUrl in demo-business-seed.json; resolve via catalogModelKey or imageRef")
+        img_ref = prod.get("imageRef")
+        if img_ref and img_ref not in part_image_refs:
+            errors.append(f"{p}: unknown imageRef '{img_ref}' (not in catalog-snapshot partImages)")
         compat = prod.get("compatibilityStatus")
         if compat and compat not in ALLOWED_COMPAT_STATUSES:
             errors.append(f"{p}: invalid compatibilityStatus '{compat}'")
@@ -295,6 +579,7 @@ def main() -> int:
     parser.add_argument("--snapshot", default=str(seed_dir / "catalog" / "catalog-snapshot.json"))
     parser.add_argument("--business", default=str(seed_dir / "fixtures" / "demo-business-seed.json"))
     parser.add_argument("--snapshot-only", action="store_true")
+    parser.add_argument("--live-images", action="store_true", help="Also live-verify all frozen external image URLs via HTTPS + DNS + magic bytes")
     args = parser.parse_args()
 
     snap_path = Path(args.snapshot)
@@ -313,6 +598,19 @@ def main() -> int:
             provinces, wards = _load_valid_locations(api_root)
             errors.extend(validate_business_seed(biz, snapshot, provinces, wards))
 
+    if args.live_images and not errors:
+        urls_to_check: list[tuple[str, str]] = []
+        for m in snapshot.get("models", []) or []:
+            if m.get("imageUrl"):
+                urls_to_check.append((f"model:{m['key']}", str(m["imageUrl"])))
+        for ref, entry in (snapshot.get("partImages") or {}).items():
+            if isinstance(entry, dict) and entry.get("imageUrl"):
+                urls_to_check.append((f"part:{ref}", str(entry["imageUrl"])))
+        for label, u in urls_to_check:
+            ok, detail = verify_external_image_url_live(u)
+            if not ok:
+                errors.append(f"live-image[{label}]: {detail}")
+
     if errors:
         for err in errors:
             print(f"[INVALID] {err}", file=sys.stderr)
@@ -326,10 +624,12 @@ def main() -> int:
     if not args.snapshot_only:
         biz = json.loads(Path(args.business).read_text(encoding="utf-8"))
         dev_count = sum(len(h.get("devices", [])) for h in biz.get("households", []))
+        unique_offs = len({(o.get("orgKey"), str(o.get("name") or "").strip().lower()) for o in biz.get("serviceOfferings", [])})
         msg += (
             f" | BUSINESS SEED OK: orgs={len(biz.get('organizations', []))} "
             f"identities={len(biz.get('identities', []))} serviceCategories={len(biz.get('serviceCategories', []))} "
-            f"offerings={len(biz.get('serviceOfferings', []))} products={len(biz.get('products', []))} "
+            f"offerings={len(biz.get('serviceOfferings', []))} (unique={unique_offs}) "
+            f"products={len(biz.get('products', []))} "
             f"households={len(biz.get('households', []))} devices={dev_count}"
         )
     print(msg)
