@@ -5,14 +5,19 @@ import com.homecare.review.dto.ReviewDtos.UpdateReviewRequest;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeast;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.times;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.Mockito.when;
 
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import com.homecare.common.error.DomainException;
 import com.homecare.common.event.DomainEventContracts;
 import com.homecare.review.client.EvidenceVerificationClient;
@@ -21,8 +26,6 @@ import com.homecare.review.client.EvidenceVerificationClient.OrderLineEligibilit
 import com.homecare.review.dto.ReviewDtos.CreateProductReviewRequest;
 import com.homecare.review.dto.ReviewDtos.CreateServiceReviewRequest;
 import com.homecare.review.dto.ReviewDtos.ReviewResponse;
-import java.util.UUID;
-import org.junit.jupiter.api.Test;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -42,14 +45,13 @@ class ReviewDomainServiceTest {
     @MockitoBean
     private RabbitTemplate broker;
 
-    @org.junit.jupiter.api.BeforeEach
+    @BeforeEach
     void stubBrokerConfirm() {
-        org.mockito.Mockito.doAnswer(invocation -> {
+        doAnswer(invocation -> {
             CorrelationData cd = invocation.getArgument(3);
             cd.getFuture().complete(new CorrelationData.Confirm(true, null));
             return null;
-        }).when(broker).convertAndSend(anyString(), anyString(), anyString(),
-                org.mockito.ArgumentMatchers.any(CorrelationData.class));
+        }).when(broker).convertAndSend(anyString(), anyString(), anyString(), any(CorrelationData.class));
     }
 
     @Test
@@ -66,18 +68,19 @@ class ReviewDomainServiceTest {
                 .when(broker).convertAndSend(anyString(),
                         eq(DomainEventContracts.REVIEW_RATING_UPDATED),
                         anyString(),
-                        org.mockito.ArgumentMatchers.any(CorrelationData.class));
+                        any(CorrelationData.class));
         var first = publisher.resyncProviderRatings(providerId).getFirst();
+        relayWorker.relayPendingEvents();
         var replay = publisher.resyncProviderRatings(providerId).getFirst();
         relayWorker.relayPendingEvents();
         assertThat(replay.reviewCount()).isEqualTo(first.reviewCount());
         assertThat(replay.ratingRevision()).isGreaterThan(first.ratingRevision());
         assertThat(replay.calculatedAt()).isAfter(first.calculatedAt());
-        verify(broker, org.mockito.Mockito.atLeast(2))
+        verify(broker, atLeast(2))
                 .convertAndSend(anyString(),
                         eq(DomainEventContracts.REVIEW_RATING_UPDATED),
                         contains(providerId.toString()),
-                        org.mockito.ArgumentMatchers.any(CorrelationData.class));
+                        any(CorrelationData.class));
     }
 
     @Autowired WebApplicationContext webContext;

@@ -2,7 +2,9 @@ package com.homecare.review.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 
@@ -18,6 +20,7 @@ import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.amqp.AmqpConnectException;
+import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -29,19 +32,24 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import com.homecare.common.domain.EntityStatus;
 import com.homecare.common.error.DomainException;
 import com.homecare.common.web.EtagSupport;
 import com.homecare.review.client.EvidenceVerificationClient;
 import com.homecare.review.client.EvidenceVerificationClient.BookingEligibility;
 import com.homecare.review.dto.ReviewDtos.CreateServiceReviewRequest;
 import com.homecare.review.dto.ReviewDtos.UpdateReviewRequest;
+import com.homecare.review.entity.ReviewRatingAggregateEntity.AggregateKey;
+import com.homecare.review.repository.ReviewOutboxEventRepository;
+import com.homecare.review.repository.ReviewRatingAggregateRepository;
 
 @SpringBootTest
 @Testcontainers
 @TestPropertySource(properties = {
         "spring.flyway.enabled=true",
         "spring.flyway.baseline-on-migrate=true",
-        "spring.jpa.hibernate.ddl-auto=validate"
+        "spring.jpa.hibernate.ddl-auto=validate",
+        "homecare.outbox.relay-interval-ms=600000"
 })
 class ReviewLifecycleAndSyncPostgresIT {
 
@@ -50,7 +58,9 @@ class ReviewLifecycleAndSyncPostgresIT {
     static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:16-alpine");
 
     @Autowired ReviewDomainService service;
-    @Autowired ReviewRatingEventPublisher ratingEventPublisher;
+    @Autowired ReviewRatingAggregateRepository aggregateRepository;
+    @Autowired ReviewOutboxEventRepository outboxRepository;
+    @Autowired ReviewOutboxRelayWorker relayWorker;
     @Autowired JdbcTemplate jdbcTemplate;
 
     @MockitoBean EvidenceVerificationClient verificationClient;
@@ -110,15 +120,19 @@ class ReviewLifecycleAndSyncPostgresIT {
             pool.shutdownNow();
         }
 
-        var snapTwo = ratingEventPublisher.computeCommittedSnapshot(providerId);
-        assertThat(snapTwo.ratingAvg()).isEqualTo(4.0);
-        assertThat(snapTwo.reviewCount()).isEqualTo(2);
+        var aggTwo = aggregateRepository.findById(
+                new AggregateKey(ReviewRatingEventPublisher.TARGET_SERVICE, providerId)).orElseThrow();
+        assertThat(aggTwo.getRatingAvg()).isEqualTo(4.0);
+        assertThat(aggTwo.getReviewCount()).isEqualTo(2);
+        assertThat(aggTwo.getRevision()).isEqualTo(2L);
+        assertThat(outboxRepository.countByStatus(EntityStatus.PENDING.name())).isGreaterThanOrEqualTo(2L);
 
         // 3. Admin Hide excludes from public list & updates aggregate; hiding all -> 0.0 / 0; Restore restores
         var publicList = service.providerReviewsPage(providerId, 1, 10).items();
         assertThat(publicList).hasSize(2);
-        var threeStar = publicList.stream().filter(r -> r.rating() == 3).findFirst().orElseThrow();
-        var fiveStar = publicList.stream().filter(r -> r.rating() == 5).findFirst().orElseThrow();
+        var adminList = service.adminListServiceReviews(null, providerId, null, null, 1, 10).items();
+        var threeStar = adminList.stream().filter(r -> r.rating() == 3).findFirst().orElseThrow();
+        var fiveStar = adminList.stream().filter(r -> r.rating() == 5).findFirst().orElseThrow();
         Instant threeStarCreatedAt = jdbcTemplate.queryForObject(
                 "SELECT created_at FROM reviews WHERE id = ?", Timestamp.class, threeStar.id()).toInstant();
         assertThat(threeStar.createdAt().plusNanos(500).truncatedTo(ChronoUnit.MICROS)).isEqualTo(threeStarCreatedAt);
@@ -138,22 +152,24 @@ class ReviewLifecycleAndSyncPostgresIT {
                 jdbcTemplate.queryForObject("SELECT hidden_at FROM reviews WHERE id = ?",
                         Timestamp.class, threeStar.id()).toInstant());
         assertThat(service.providerReviewsPage(providerId, 1, 10).items()).hasSize(1);
-        var snapOne = ratingEventPublisher.computeCommittedSnapshot(providerId);
-        assertThat(snapOne.ratingAvg()).isEqualTo(5.0);
-        assertThat(snapOne.reviewCount()).isEqualTo(1);
+        var aggOne = aggregateRepository.findById(
+                new AggregateKey(ReviewRatingEventPublisher.TARGET_SERVICE, providerId)).orElseThrow();
+        assertThat(aggOne.getRatingAvg()).isEqualTo(5.0);
+        assertThat(aggOne.getReviewCount()).isEqualTo(1);
 
         var hidden5 = service.adminHideServiceReview(
                 "admin-1", fiveStar.id(), EtagSupport.format(fiveStar.version()), "Tam an kiem tra");
-        var snapZero = ratingEventPublisher.computeCommittedSnapshot(providerId);
-        assertThat(snapZero.ratingAvg()).isEqualTo(0.0);
-        assertThat(snapZero.reviewCount()).isEqualTo(0);
+        var aggZero = aggregateRepository.findById(
+                new AggregateKey(ReviewRatingEventPublisher.TARGET_SERVICE, providerId)).orElseThrow();
+        assertThat(aggZero.getRatingAvg()).isEqualTo(0.0);
+        assertThat(aggZero.getReviewCount()).isEqualTo(0);
 
         service.adminRestoreServiceReview("admin-1", hidden5.id(), EtagSupport.format(hidden5.version()), "Hop le");
-        assertThat(ratingEventPublisher.computeCommittedSnapshot(providerId).reviewCount()).isEqualTo(1);
+        assertThat(service.providerRatingSummary(providerId).reviewCount()).isEqualTo(1);
 
-        // 4. Broker outage on after-commit publish MUST NOT roll back committed review, and Resync heals
+        // 4. Broker outage during relay keeps outbox PENDING without rolling back review; recovers once broker is up
         doThrow(new AmqpConnectException(new RuntimeException("Rabbit down")))
-                .when(rabbitTemplate).convertAndSend(anyString(), anyString(), anyString());
+                .when(rabbitTemplate).convertAndSend(anyString(), anyString(), anyString(), any(CorrelationData.class));
 
         UUID b3 = UUID.randomUUID();
         when(verificationClient.verifyBookingEligible(b3, "cust-c"))
@@ -161,11 +177,19 @@ class ReviewLifecycleAndSyncPostgresIT {
         var committedDespiteBrokerFailure = service.createServiceReview(
                 "cust-c", new CreateServiceReviewRequest(b3, providerId, 4, "Rat tot"));
         assertThat(service.getServiceReviewByBooking("cust-c", b3).rating()).isEqualTo(4);
+        relayWorker.relayPendingEvents();
+        assertThat(outboxRepository.countByStatus(EntityStatus.PENDING.name())).isGreaterThanOrEqualTo(1L);
 
+        doAnswer(inv -> {
+            CorrelationData cd = inv.getArgument(3);
+            cd.getFuture().complete(new CorrelationData.Confirm(true, null));
+            return null;
+        }).when(rabbitTemplate).convertAndSend(anyString(), anyString(), anyString(), any(CorrelationData.class));
         var resync = service.adminResyncRatings(providerId);
         assertThat(resync.resyncedProviders()).isEqualTo(1);
         assertThat(resync.snapshots().getFirst().ratingAvg()).isEqualTo(4.5);
         assertThat(resync.snapshots().getFirst().reviewCount()).isEqualTo(2);
+        relayWorker.relayPendingEvents();
 
         // 5. Post-7-day edit window & permanent delete
         jdbcTemplate.update(

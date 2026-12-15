@@ -122,6 +122,7 @@ message VerifyOrganizationProductOwnershipResponse {
 message ListOrganizationProductIdsRequest {
   string organization_id = 1;
   int32 limit = 2;
+  int32 page = 3;
 }
 
 message ListOrganizationProductIdsResponse {

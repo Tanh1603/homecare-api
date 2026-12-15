@@ -3,7 +3,6 @@ package com.homecare.commerce.repository;
 import com.homecare.commerce.entity.ProductEntity;
 
 import java.time.Instant;
-import java.util.List;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -39,7 +38,7 @@ public interface ProductRepository extends JpaRepository<ProductEntity, UUID> {
     boolean existsByIdAndMerchantId(UUID id, UUID merchantId);
 
     @Query("select p.id from ProductEntity p where p.merchantId = :merchantId order by p.createdAt desc, p.id asc")
-    List<UUID> findIdsByMerchantId(@Param("merchantId") UUID merchantId, Pageable pageable);
+    Page<UUID> findIdsByMerchantIdPage(@Param("merchantId") UUID merchantId, Pageable pageable);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(value = """

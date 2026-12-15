@@ -110,23 +110,36 @@ public class OrgOwnershipResolverClient {
         }
     }
 
-    public List<UUID> listOwnProductIds(UUID organizationId, int limit) {
+    public List<UUID> listOwnProductIds(UUID organizationId, int pageSize) {
         if (organizationId == null) {
             return List.of();
         }
-        int boundedLimit = Math.max(1, Math.min(limit > 0 ? limit : DEFAULT_PRODUCT_IDS_LIMIT, DEFAULT_PRODUCT_IDS_LIMIT));
+        int boundedPageSize = Math.max(1, Math.min(pageSize > 0 ? pageSize : DEFAULT_PRODUCT_IDS_LIMIT, DEFAULT_PRODUCT_IDS_LIMIT));
+        int maxPages = 25;
+        List<UUID> ids = new ArrayList<>();
         try {
-            ListOrganizationProductIdsResponse response = withInternalMetadata(commerceStub)
-                    .withDeadlineAfter(DEADLINE_SECONDS, TimeUnit.SECONDS)
-                    .listOrganizationProductIds(ListOrganizationProductIdsRequest.newBuilder()
-                            .setOrganizationId(organizationId.toString())
-                            .setLimit(boundedLimit)
-                            .build());
-            List<UUID> ids = new ArrayList<>(response.getProductIdsCount());
-            for (String raw : response.getProductIdsList()) {
-                if (raw != null && !raw.isBlank()) {
-                    ids.add(UUID.fromString(raw));
+            int page = 1;
+            boolean hasMore;
+            do {
+                ListOrganizationProductIdsResponse response = withInternalMetadata(commerceStub)
+                        .withDeadlineAfter(DEADLINE_SECONDS, TimeUnit.SECONDS)
+                        .listOrganizationProductIds(ListOrganizationProductIdsRequest.newBuilder()
+                                .setOrganizationId(organizationId.toString())
+                                .setLimit(boundedPageSize)
+                                .setPage(page)
+                                .build());
+                for (String raw : response.getProductIdsList()) {
+                    if (raw != null && !raw.isBlank()) {
+                        ids.add(UUID.fromString(raw));
+                    }
                 }
+                hasMore = response.getTruncated();
+                page++;
+            } while (hasMore && page <= maxPages);
+
+            if (hasMore) {
+                throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                        "Organization product catalog exceeds aggregate limit; please filter by a specific product.");
             }
             return ids;
         } catch (StatusRuntimeException ex) {
