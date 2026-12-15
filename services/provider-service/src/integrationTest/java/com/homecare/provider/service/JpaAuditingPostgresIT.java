@@ -380,9 +380,11 @@ class JpaAuditingPostgresIT {
                 .name("Native Prov").phone("0905556667").city("Đà Nẵng")
                 .status(EntityStatus.ACTIVE.name()).ratingAvg(4.0).reviewCount(0).createdAt(t1).build());
         Integer updatedRows = new TransactionTemplate(transactionManager).execute(status ->
-                providerRepository.updateRatingIfNewer(provId, 4.9, 5, t2));
+                providerRepository.updateRatingIfNewer(provId, 4.9, 5, 1L, t2));
         assertThat(updatedRows).isEqualTo(1);
-        assertThat(providerRepository.findById(provId).orElseThrow().getRatingAvg()).isEqualTo(4.9);
+        ProviderEntity updatedProv = providerRepository.findById(provId).orElseThrow();
+        assertThat(updatedProv.getRatingAvg()).isEqualTo(4.9);
+        assertThat(updatedProv.getRatingRevision()).isEqualTo(1L);
 
         // Joining an outer transaction (PROPAGATION_REQUIRED) must NOT attribute prior caller changes to SYSTEM
         UUID pendingCatId = UUID.randomUUID();
