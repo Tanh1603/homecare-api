@@ -224,18 +224,16 @@ def provision(base_seed_path: Path, gateway_url: str, jwks_url: str) -> dict[str
 
     # 4. Provision Technicians + Weekly Schedules (idempotent by profileId + PUT weekly-schedules)
     technicians: dict[str, dict[str, Any]] = {}
-    shift = seed["schedules"]["defaultShift"]
-    weekly_rules = [
-        {
-            "dayOfWeek": day,
-            "working": True,
-            "startTime": shift["startTime"],
-            "endTime": shift["endTime"],
-            "breakStartTime": shift["breakStart"],
-            "breakEndTime": shift["breakEnd"],
-        }
-        for day in range(1, 8)
-    ]
+    days_of_week = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"]
+    weekly_intervals = []
+    for dow in days_of_week:
+        weekly_intervals.append({"dayOfWeek": dow, "startTime": "08:00:00", "endTime": "12:00:00"})
+        weekly_intervals.append({"dayOfWeek": dow, "startTime": "13:00:00", "endTime": "18:00:00"})
+    schedule_payload = {
+        "timezone": "Asia/Ho_Chi_Minh",
+        "effectiveFrom": date.today().isoformat(),
+        "intervals": weekly_intervals,
+    }
     for ident in seed["identities"]:
         if ident["role"] != "TECHNICIAN":
             continue
@@ -280,16 +278,13 @@ def provision(base_seed_path: Path, gateway_url: str, jwks_url: str) -> dict[str
             )["data"]
         tech_id = tech["id"]
         # Idempotent PUT weekly schedule
-        try:
-            client.request(
-                "PUT",
-                f"/api/v1/technicians/{tech_id}/weekly-schedules",
-                owner_tok,
-                org_id=org_id,
-                body={"rules": weekly_rules},
-            )
-        except GatewayHttpError:
-            pass  # Best-effort if endpoint schema differs; tracked in manifest
+        client.request(
+            "PUT",
+            f"/api/v1/technicians/{tech_id}/weekly-schedules",
+            owner_tok,
+            org_id=org_id,
+            body=schedule_payload,
+        )
         technicians[tech_key] = {
             "id": tech_id,
             "profileId": sub,
