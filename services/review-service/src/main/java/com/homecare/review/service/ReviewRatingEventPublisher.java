@@ -8,18 +8,14 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.homecare.common.domain.EntityStatus;
@@ -28,6 +24,7 @@ import com.homecare.review.dto.ReviewDtos.ProductRatingSnapshot;
 import com.homecare.review.dto.ReviewDtos.ProviderRatingSnapshot;
 import com.homecare.review.entity.ReviewOutboxEventEntity;
 import com.homecare.review.entity.ReviewRatingAggregateEntity;
+import com.homecare.review.entity.ReviewRatingAggregateEntity.AggregateKey;
 import com.homecare.review.repository.ReviewOutboxEventRepository;
 import com.homecare.review.repository.ReviewRatingAggregateRepository;
 import com.homecare.review.repository.ReviewRepository;
@@ -37,18 +34,17 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * Serializes per-target rating aggregate calculation under a DB row lock and enqueues durable
  * transactional outbox events in the same transaction as review mutations (D-31).
+ * Delivery to RabbitMQ is performed asynchronously by {@link ReviewOutboxRelayWorker}.
  */
 @Service
 public class ReviewRatingEventPublisher {
 
-    private static final Logger log = LoggerFactory.getLogger(ReviewRatingEventPublisher.class);
     public static final String TARGET_SERVICE = "SERVICE_BOOKING";
     public static final String TARGET_PRODUCT = "PRODUCT_ORDER_LINE";
 
     private final ReviewRepository reviewRepository;
     private final ReviewRatingAggregateRepository aggregateRepository;
     private final ReviewOutboxEventRepository outboxRepository;
-    private final ObjectProvider<ReviewOutboxRelayWorker> relayWorkerProvider;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate transactionTemplate;
     private final TransactionTemplate requiresNewTx;
@@ -57,24 +53,15 @@ public class ReviewRatingEventPublisher {
             ReviewRepository reviewRepository,
             ReviewRatingAggregateRepository aggregateRepository,
             ReviewOutboxEventRepository outboxRepository,
-            ObjectProvider<ReviewOutboxRelayWorker> relayWorkerProvider,
             ObjectMapper objectMapper,
             PlatformTransactionManager transactionManager) {
         this.reviewRepository = reviewRepository;
         this.aggregateRepository = aggregateRepository;
         this.outboxRepository = outboxRepository;
-        this.relayWorkerProvider = relayWorkerProvider;
         this.objectMapper = objectMapper;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.requiresNewTx = new TransactionTemplate(transactionManager);
         this.requiresNewTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-    }
-
-    /**
-     * Backward-compatible entry point invoked inside an active review write transaction.
-     */
-    public void scheduleAfterCommitPublish(UUID providerId) {
-        enqueueProviderRatingUpdate(providerId);
     }
 
     public ProviderRatingSnapshot enqueueProviderRatingUpdate(UUID providerId) {
@@ -87,7 +74,6 @@ public class ReviewRatingEventPublisher {
                 "PROVIDER",
                 DomainEventContracts.REVIEW_RATING_UPDATED,
                 "providerId");
-        triggerRelayAfterCommit();
         return new ProviderRatingSnapshot(
                 providerId, result.ratingAvg(), result.reviewCount(), result.revision(), result.calculatedAt());
     }
@@ -102,7 +88,6 @@ public class ReviewRatingEventPublisher {
                 "PRODUCT",
                 DomainEventContracts.REVIEW_PRODUCT_RATING_UPDATED,
                 "productId");
-        triggerRelayAfterCommit();
         return new ProductRatingSnapshot(
                 productId, result.ratingAvg(), result.reviewCount(), result.revision(), result.calculatedAt());
     }
@@ -117,7 +102,7 @@ public class ReviewRatingEventPublisher {
             targets.add(providerId);
         }
         if (providerIds != null) {
-            providerIds.stream().filter(id -> id != null).forEach(targets::add);
+            providerIds.stream().filter(Objects::nonNull).forEach(targets::add);
         }
         if (targets.isEmpty()) {
             targets.addAll(reviewRepository.findDistinctServiceProviderIds());
@@ -129,7 +114,6 @@ public class ReviewRatingEventPublisher {
                 snapshots.add(snap);
             }
         }
-        nudgeRelayBestEffort();
         return snapshots;
     }
 
@@ -139,7 +123,7 @@ public class ReviewRatingEventPublisher {
             targets.add(productId);
         }
         if (productIds != null) {
-            productIds.stream().filter(id -> id != null).forEach(targets::add);
+            productIds.stream().filter(Objects::nonNull).forEach(targets::add);
         }
         if (targets.isEmpty()) {
             targets.addAll(reviewRepository.findDistinctProductIds());
@@ -151,7 +135,6 @@ public class ReviewRatingEventPublisher {
                 snapshots.add(snap);
             }
         }
-        nudgeRelayBestEffort();
         return snapshots;
     }
 
@@ -182,12 +165,11 @@ public class ReviewRatingEventPublisher {
         Instant calculatedAt = (prevCalc != null && !now.isAfter(prevCalc))
                 ? prevCalc.plusNanos(1_000)
                 : now;
-        long nextRevision = aggregate.getRevision() + 1L;
-        aggregate.setRevision(nextRevision);
-        aggregate.setRatingAvg(roundedAvg);
-        aggregate.setReviewCount((int) count);
-        aggregate.setCalculatedAt(calculatedAt);
-        aggregateRepository.saveAndFlush(aggregate);
+        aggregateRepository.incrementAndUpdate(targetType, targetId, roundedAvg, (int) count, calculatedAt);
+        ReviewRatingAggregateEntity updated = aggregateRepository.findById(new AggregateKey(targetType, targetId))
+                .orElseThrow(() -> new IllegalStateException(
+                        "Missing review_rating_aggregates row after update for " + targetType + ":" + targetId));
+        long nextRevision = updated.getRevision();
 
         String payloadJson = buildEnvelopeJson(
                 routingKey, targetIdField, targetId, roundedAvg, (int) count, nextRevision, calculatedAt);
@@ -232,29 +214,6 @@ public class ReviewRatingEventPublisher {
         return objectMapper.writeValueAsString(envelope);
     }
 
-    private void triggerRelayAfterCommit() {
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    nudgeRelayBestEffort();
-                }
-            });
-        }
-    }
-
-    private void nudgeRelayBestEffort() {
-        ReviewOutboxRelayWorker worker = relayWorkerProvider.getIfAvailable();
-        if (worker == null) {
-            return;
-        }
-        try {
-            worker.relayPendingEvents();
-        } catch (Exception ex) {
-            log.debug("Fast-path review outbox relay deferred to scheduled worker: {}", ex.getMessage());
-        }
-    }
-
     private ReviewRatingAggregateEntity lockOrCreateAggregate(String targetType, UUID targetId, Instant now) {
         var existing = aggregateRepository.findForUpdate(targetType, targetId);
         if (existing.isPresent()) {
@@ -262,7 +221,7 @@ public class ReviewRatingEventPublisher {
         }
         try {
             requiresNewTx.executeWithoutResult(status -> {
-                var key = new ReviewRatingAggregateEntity.AggregateKey(targetType, targetId);
+                var key = new AggregateKey(targetType, targetId);
                 if (!aggregateRepository.existsById(key)) {
                     aggregateRepository.saveAndFlush(ReviewRatingAggregateEntity.builder()
                             .id(key)

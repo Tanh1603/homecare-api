@@ -12,7 +12,6 @@ import java.util.UUID;
 
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
@@ -156,7 +155,7 @@ public class ReviewDomainService {
                         .createdAt(txNow)
                         .build();
                 ReviewEntity saved = reviewRepository.saveAndFlush(review);
-                ratingEventPublisher.scheduleAfterCommitPublish(providerId);
+                ratingEventPublisher.enqueueProviderRatingUpdate(providerId);
                 return toResponse(saved);
             });
         } catch (DataIntegrityViolationException ex) {
@@ -283,7 +282,7 @@ public class ReviewDomainService {
         r.setEditCount(r.getEditCount() + 1);
         r.setEditedAt(now);
         ReviewEntity saved = reviewRepository.saveAndFlush(r);
-        ratingEventPublisher.scheduleAfterCommitPublish(saved.getTargetId());
+        ratingEventPublisher.enqueueProviderRatingUpdate(saved.getTargetId());
         return toResponse(saved);
     }
 
@@ -293,7 +292,7 @@ public class ReviewDomainService {
         EtagSupport.verifyIfMatch(ifMatch, r.getVersion());
         r.setStatus("DELETED");
         ReviewEntity saved = reviewRepository.saveAndFlush(r);
-        ratingEventPublisher.scheduleAfterCommitPublish(saved.getTargetId());
+        ratingEventPublisher.enqueueProviderRatingUpdate(saved.getTargetId());
     }
 
     @Transactional(readOnly = true)
@@ -510,7 +509,7 @@ public class ReviewDomainService {
         r.setHiddenBy(adminProfileId);
         r.setHiddenAt(now);
         ReviewEntity saved = reviewRepository.saveAndFlush(r);
-        ratingEventPublisher.scheduleAfterCommitPublish(saved.getTargetId());
+        ratingEventPublisher.enqueueProviderRatingUpdate(saved.getTargetId());
         return toAdminResponse(saved);
     }
 
@@ -534,7 +533,7 @@ public class ReviewDomainService {
         r.setRestoredAt(now);
         r.setRestoreNote(note != null && !note.isBlank() ? note.trim() : null);
         ReviewEntity saved = reviewRepository.saveAndFlush(r);
-        ratingEventPublisher.scheduleAfterCommitPublish(saved.getTargetId());
+        ratingEventPublisher.enqueueProviderRatingUpdate(saved.getTargetId());
         return toAdminResponse(saved);
     }
 

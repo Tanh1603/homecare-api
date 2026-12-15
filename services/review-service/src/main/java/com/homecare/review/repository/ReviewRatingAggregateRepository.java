@@ -1,10 +1,12 @@
 package com.homecare.review.repository;
 
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -24,4 +26,21 @@ public interface ReviewRatingAggregateRepository extends JpaRepository<ReviewRat
     Optional<ReviewRatingAggregateEntity> findForUpdate(
             @Param("targetType") String targetType,
             @Param("targetId") UUID targetId);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = """
+            UPDATE review_rating_aggregates
+            SET revision = revision + 1,
+                rating_avg = :ratingAvg,
+                review_count = :reviewCount,
+                calculated_at = :calculatedAt
+            WHERE target_type = :targetType
+              AND target_id = :targetId
+            """, nativeQuery = true)
+    int incrementAndUpdate(
+            @Param("targetType") String targetType,
+            @Param("targetId") UUID targetId,
+            @Param("ratingAvg") double ratingAvg,
+            @Param("reviewCount") int reviewCount,
+            @Param("calculatedAt") Instant calculatedAt);
 }

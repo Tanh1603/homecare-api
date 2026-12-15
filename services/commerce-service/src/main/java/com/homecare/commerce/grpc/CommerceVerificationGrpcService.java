@@ -224,7 +224,8 @@ public class CommerceVerificationGrpcService extends CommerceVerificationService
             ListOrganizationProductIdsRequest request,
             StreamObserver<ListOrganizationProductIdsResponse> responseObserver) {
         UUID orgId = parseUuidOrNull(request.getOrganizationId());
-        var result = domainService.listProductIdsForOrganization(orgId, request.getLimit());
+        int page = request.getPage() > 0 ? request.getPage() : 1;
+        var result = domainService.listProductIdsForOrganization(orgId, page, request.getLimit());
         ListOrganizationProductIdsResponse.Builder builder = ListOrganizationProductIdsResponse.newBuilder()
                 .setTruncated(result.truncated());
         for (UUID id : result.productIds()) {

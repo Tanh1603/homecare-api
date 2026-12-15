@@ -2811,21 +2811,23 @@ public class CommerceDomainService {
     }
 
     @Transactional(readOnly = true)
-    public OrganizationProductIdsResult listProductIdsForOrganization(UUID organizationId, int requestedLimit) {
+    public OrganizationProductIdsResult listProductIdsForOrganization(
+            UUID organizationId, int requestedPage, int requestedLimit) {
         if (organizationId == null) {
             return new OrganizationProductIdsResult(List.of(), false);
         }
+        int effectivePage = Math.max(1, requestedPage);
         int effectiveLimit = Math.max(1, Math.min(requestedLimit > 0 ? requestedLimit : 200, 200));
         var merchantOpt = merchantRepository.findByOrganizationId(organizationId);
         if (merchantOpt.isEmpty()) {
             return new OrganizationProductIdsResult(List.of(), false);
         }
-        List<UUID> fetched = productRepository.findIdsByMerchantId(
+        int offset = (effectivePage - 1) * effectiveLimit;
+        var page = productRepository.findIdsByMerchantIdPage(
                 merchantOpt.get().getId(),
-                PageRequest.of(0, effectiveLimit + 1));
-        boolean truncated = fetched.size() > effectiveLimit;
-        List<UUID> bounded = truncated ? fetched.subList(0, effectiveLimit) : fetched;
-        return new OrganizationProductIdsResult(bounded, truncated);
+                PageRequest.of(effectivePage - 1, effectiveLimit));
+        boolean hasMore = (long) offset + page.getNumberOfElements() < page.getTotalElements();
+        return new OrganizationProductIdsResult(page.getContent(), hasMore);
     }
 
     private static boolean isCountedReturnStatus(String status) {
