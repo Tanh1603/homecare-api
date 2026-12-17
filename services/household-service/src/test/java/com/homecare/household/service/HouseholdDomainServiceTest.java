@@ -122,6 +122,33 @@ class HouseholdDomainServiceTest {
         assertThat(schedules.findByDeviceIdOrderByDueOnAsc(device.id())).isEmpty();
     }
 
+    @Test
+    void createScheduleIdempotencyReplaysSamePayloadAndRejectsDifferentPayload() {
+        String owner = "idem-owner-" + UUID.randomUUID();
+        var household = service.createHousehold(owner, new CreateHouseholdRequest("Home", "Address", null));
+        var device = service.createDevice(owner, CreateDeviceRequest.builder()
+                .householdId(household.id())
+                .name("AC")
+                .deviceType("AIR_CONDITIONER")
+                .brand("Daikin")
+                .model("FTKB25")
+                .purchaseDate(LocalDate.now())
+                .build());
+        LocalDate due = LocalDate.now().plusDays(30);
+        var req = new CreateMaintenanceScheduleRequest("Vệ sinh định kỳ", 3, due, true, 7);
+
+        var first = service.createSchedule(owner, device.id(), req, "ai-maint-key-1");
+        var replay = service.createSchedule(owner, device.id(), req, "ai-maint-key-1");
+        assertThat(replay.id()).isEqualTo(first.id());
+        assertThat(schedules.findByDeviceIdOrderByDueOnAsc(device.id())).hasSize(1);
+
+        var different = new CreateMaintenanceScheduleRequest("Thay gas", 6, due, true, 7);
+        assertThatThrownBy(() -> service.createSchedule(owner, device.id(), different, "ai-maint-key-1"))
+                .isInstanceOf(DomainException.class)
+                .extracting("errorCode")
+                .isEqualTo("IDEMPOTENCY_KEY_REUSED");
+    }
+
     @Autowired
     private HouseholdDomainService service;
 

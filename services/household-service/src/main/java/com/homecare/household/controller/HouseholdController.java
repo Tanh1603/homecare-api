@@ -342,13 +342,15 @@ public class HouseholdController {
     public ResponseEntity<ApiResponse<MaintenanceScheduleResponse>> createSchedule(
             @AuthenticationPrincipal Jwt jwt,
             @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @PathVariable UUID deviceId,
             @Valid @RequestBody CreateMaintenanceScheduleRequest request,
             HttpServletRequest httpRequest) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(responseFactory.created(
                         ApiMessages.CREATED,
-                        service.createSchedule(resolvePersonal(jwt, rawOrgId).userId(), deviceId, request),
+                        service.createSchedule(
+                                resolvePersonal(jwt, rawOrgId).userId(), deviceId, request, idempotencyKey),
                         httpRequest));
     }
 
