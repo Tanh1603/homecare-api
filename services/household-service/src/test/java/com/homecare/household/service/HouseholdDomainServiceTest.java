@@ -147,6 +147,33 @@ class HouseholdDomainServiceTest {
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")
                 .isEqualTo("IDEMPOTENCY_KEY_REUSED");
+
+        // Concurrent same-key/same-payload submissions must create exactly one row
+        String concurrentKey = "ai-maint-concurrent-" + UUID.randomUUID();
+        var concurrentReq = new CreateMaintenanceScheduleRequest("Kiểm tra gas", 6, due.plusDays(10), true, 7);
+        int threads = 4;
+        var startGate = new java.util.concurrent.CountDownLatch(1);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(threads);
+        try {
+            var futures = new java.util.ArrayList<java.util.concurrent.Future<MaintenanceScheduleResponse>>();
+            for (int i = 0; i < threads; i++) {
+                futures.add(pool.submit(() -> {
+                    startGate.await();
+                    return service.createSchedule(owner, device.id(), concurrentReq, concurrentKey);
+                }));
+            }
+            startGate.countDown();
+            var ids = new java.util.HashSet<UUID>();
+            for (var f : futures) {
+                ids.add(f.get(10, java.util.concurrent.TimeUnit.SECONDS).id());
+            }
+            assertThat(ids).hasSize(1);
+            assertThat(schedules.findByDeviceIdOrderByDueOnAsc(device.id())).hasSize(2);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     @Autowired

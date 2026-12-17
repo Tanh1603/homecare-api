@@ -85,8 +85,12 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import com.homecare.household.client.HouseholdMediaAdapter;
 
 @Service
@@ -115,6 +119,7 @@ public class HouseholdDomainService {
     private final HouseholdMediaAdapter householdMediaAdapter;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    private final PlatformTransactionManager transactionManager;
 
     @Transactional
     public HouseholdResponse createHousehold(String ownerProfileId, CreateHouseholdRequest request) {
@@ -1200,7 +1205,6 @@ public class HouseholdDomainService {
         return w;
     }
 
-    @Transactional
     public MaintenanceScheduleResponse createSchedule(
             String ownerProfileId,
             UUID deviceId,
@@ -1208,14 +1212,17 @@ public class HouseholdDomainService {
         return createSchedule(ownerProfileId, deviceId, request, null);
     }
 
-    @Transactional
+    /**
+     * Creates a maintenance schedule with optional durable {@code Idempotency-Key}.
+     * Intentionally NOT annotated with {@code @Transactional} on the outer method so a
+     * PostgreSQL unique-constraint violation in the inner {@code REQUIRES_NEW} transaction
+     * rolls back cleanly before reading the winning row in a fresh transaction.
+     */
     public MaintenanceScheduleResponse createSchedule(
             String ownerProfileId,
             UUID deviceId,
             CreateMaintenanceScheduleRequest request,
             String rawIdempotencyKey) {
-        Device device = requireOwnedDevice(ownerProfileId, deviceId);
-        requireActiveDevice(device);
         String trimmedTitle = request.title().trim();
         int cadence = request.cadenceMonths() == null ? 6 : request.cadenceMonths();
         validateCadenceMonths(cadence);
@@ -1225,57 +1232,70 @@ public class HouseholdDomainService {
         String idempotencyKey = (rawIdempotencyKey == null || rawIdempotencyKey.isBlank())
                 ? null
                 : rawIdempotencyKey.trim();
-        String fingerprint = null;
-        if (idempotencyKey != null) {
-            if (idempotencyKey.length() > 128) {
-                throw new DomainException(
-                        CommonErrorCode.VALIDATION_FAILED, "Idempotency-Key must be at most 128 characters.");
-            }
-            fingerprint = IdempotencyService.sha256Hex(
-                    trimmedTitle + "|" + cadence + "|" + request.dueOn() + "|" + enabled + "|" + leadDays);
-            MaintenanceSchedule existing = scheduleRepository
-                    .findByOwnerProfileIdAndDeviceIdAndIdempotencyKey(ownerProfileId, device.getId(), idempotencyKey)
-                    .orElse(null);
-            if (existing != null) {
-                if (!fingerprint.equals(existing.getRequestFingerprint())) {
-                    throw new DomainException(
-                            CommonErrorCode.IDEMPOTENCY_KEY_REUSED,
-                            "Idempotency-Key was already used with a different maintenance schedule payload.");
-                }
-                return toScheduleResponse(existing);
-            }
+        if (idempotencyKey != null && idempotencyKey.length() > 128) {
+            throw new DomainException(
+                    CommonErrorCode.VALIDATION_FAILED, "Idempotency-Key must be at most 128 characters.");
         }
+        String fingerprint = idempotencyKey == null
+                ? null
+                : IdempotencyService.sha256Hex(
+                        trimmedTitle + "|" + cadence + "|" + request.dueOn() + "|" + enabled + "|" + leadDays);
 
-        try {
-            MaintenanceSchedule saved = scheduleRepository.saveAndFlush(MaintenanceSchedule.builder()
-                    .id(UUID.randomUUID())
-                    .deviceId(device.getId())
-                    .ownerProfileId(ownerProfileId)
-                    .title(trimmedTitle)
-                    .cadenceMonths(cadence)
-                    .dueOn(request.dueOn())
-                    .status("SCHEDULED")
-                    .reminderEnabled(enabled)
-                    .reminderLeadTimeDays(leadDays)
-                    .idempotencyKey(idempotencyKey)
-                    .requestFingerprint(fingerprint)
-                    .build());
-            return toScheduleResponse(saved);
-        } catch (org.springframework.dao.DataIntegrityViolationException ex) {
-            if (idempotencyKey != null) {
-                MaintenanceSchedule existing = scheduleRepository
-                        .findByOwnerProfileIdAndDeviceIdAndIdempotencyKey(
-                                ownerProfileId, device.getId(), idempotencyKey)
-                        .orElseThrow(() -> ex);
-                if (!fingerprint.equals(existing.getRequestFingerprint())) {
-                    throw new DomainException(
-                            CommonErrorCode.IDEMPOTENCY_KEY_REUSED,
-                            "Idempotency-Key was already used with a different maintenance schedule payload.");
-                }
-                return toScheduleResponse(existing);
-            }
-            throw ex;
+        TransactionTemplate writeTx = new TransactionTemplate(transactionManager);
+        if (idempotencyKey != null) {
+            writeTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         }
+        try {
+            return writeTx.execute(status -> {
+                Device device = requireOwnedDevice(ownerProfileId, deviceId);
+                requireActiveDevice(device);
+                if (idempotencyKey != null) {
+                    MaintenanceSchedule existing = scheduleRepository
+                            .findByOwnerProfileIdAndDeviceIdAndIdempotencyKey(
+                                    ownerProfileId, device.getId(), idempotencyKey)
+                            .orElse(null);
+                    if (existing != null) {
+                        return replayOrThrowConflict(existing, fingerprint);
+                    }
+                }
+                MaintenanceSchedule saved = scheduleRepository.saveAndFlush(MaintenanceSchedule.builder()
+                        .id(UUID.randomUUID())
+                        .deviceId(device.getId())
+                        .ownerProfileId(ownerProfileId)
+                        .title(trimmedTitle)
+                        .cadenceMonths(cadence)
+                        .dueOn(request.dueOn())
+                        .status("SCHEDULED")
+                        .reminderEnabled(enabled)
+                        .reminderLeadTimeDays(leadDays)
+                        .idempotencyKey(idempotencyKey)
+                        .requestFingerprint(fingerprint)
+                        .build());
+                return toScheduleResponse(saved);
+            });
+        } catch (DataIntegrityViolationException ex) {
+            if (idempotencyKey == null) {
+                throw ex;
+            }
+            TransactionTemplate readTx = new TransactionTemplate(transactionManager);
+            readTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            readTx.setReadOnly(true);
+            return readTx.execute(status -> {
+                MaintenanceSchedule existing = scheduleRepository
+                        .findByOwnerProfileIdAndDeviceIdAndIdempotencyKey(ownerProfileId, deviceId, idempotencyKey)
+                        .orElseThrow(() -> ex);
+                return replayOrThrowConflict(existing, fingerprint);
+            });
+        }
+    }
+
+    private MaintenanceScheduleResponse replayOrThrowConflict(MaintenanceSchedule existing, String fingerprint) {
+        if (!Objects.equals(fingerprint, existing.getRequestFingerprint())) {
+            throw new DomainException(
+                    CommonErrorCode.IDEMPOTENCY_KEY_REUSED,
+                    "Idempotency-Key was already used with a different maintenance schedule payload.");
+        }
+        return toScheduleResponse(existing);
     }
 
     @Transactional(readOnly = true)
