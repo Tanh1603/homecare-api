@@ -3,7 +3,6 @@ package com.homecare.review.client;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.AfterEach;

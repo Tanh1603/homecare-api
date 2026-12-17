@@ -427,13 +427,27 @@ class SeedClient(E2EClient):
         headers = build_supabase_headers(api_key, bearer=bearer)
         data = json.dumps(body).encode("utf-8") if body is not None else None
         req = urllib.request.Request(url, data=data, headers=headers, method=method)
-        try:
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                raw = resp.read().decode("utf-8")
-                return json.loads(raw) if raw else {}
-        except urllib.error.HTTPError as exc:
-            err_body = exc.read().decode("utf-8", errors="replace")
-            raise GatewayHttpError(exc.code, path, err_body) from exc
+        for attempt in range(5):
+            try:
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    raw = resp.read().decode("utf-8")
+                    return json.loads(raw) if raw else {}
+            except urllib.error.HTTPError as exc:
+                err_body = exc.read().decode("utf-8", errors="replace")
+                if exc.code == 429 and attempt < 4:
+                    retry_after = exc.headers.get("Retry-After") if exc.headers else None
+                    try:
+                        delay = max(1.0, float(retry_after)) if retry_after else (1.5 * (2**attempt))
+                    except ValueError:
+                        delay = 1.5 * (2**attempt)
+                    emit_progress(
+                        "supabase.rate_limit",
+                        f"Supabase 429 on {path}; retrying in {delay:.1f}s ({attempt + 1}/4)",
+                    )
+                    time.sleep(delay)
+                    continue
+                raise GatewayHttpError(exc.code, path, err_body) from exc
+        raise RuntimeError("unreachable")
 
     def _load_supabase_users(self) -> dict[str, dict[str, Any]]:
         if self._sb_users_by_email is not None:
@@ -498,6 +512,7 @@ class SeedClient(E2EClient):
             api_key=publishable_key,
             body={"email": email, "password": self.cfg.dev_user_password},
         )
+        time.sleep(0.15)
         token = str(token_resp["access_token"])
         self._subs[key] = sub
         self._tokens[key] = token
@@ -534,7 +549,9 @@ class SeedClient(E2EClient):
         self._tokens[key] = token
         return sub, token
 
-    def upload_public_image(self, token: str, org_id: str, png_path: Path) -> str:
+    def upload_public_image(
+        self, token: str, org_id: str, png_path: Path, *, purpose: str = "PUBLIC_IMAGE"
+    ) -> str:
         png_bytes = png_path.read_bytes()
         init_up = self.request(
             "POST",
@@ -542,7 +559,7 @@ class SeedClient(E2EClient):
             token,
             org_id=org_id,
             body={
-                "purpose": "PUBLIC_IMAGE",
+                "purpose": purpose,
                 "fileName": png_path.name,
                 "contentType": "image/png",
                 "expectedSizeBytes": len(png_bytes),
@@ -688,6 +705,83 @@ def provision_demo(
             "provinceCode": org_cfg["provinceCode"],
             "wardCode": org_cfg["wardCode"],
         }
+
+    # 3b. Submit & verify required organization qualification credentials (idempotent)
+    cred_types = [
+        ct
+        for ct in _items(
+            client.request("GET", "/api/v1/admin/credential-types?active=true", admin_tok)
+        )
+        if ct.get("defaultTargetScope", "ORGANIZATION") == "ORGANIZATION"
+    ]
+    if cred_types:
+        for ok, org in orgs.items():
+            if org["type"] == "COMMERCE":
+                continue
+            owner_tok = tokens[f"owner_{ok}"]
+            existing_creds = {
+                str(c.get("credentialTypeId")): c
+                for c in _items(
+                    client.request(
+                        "GET",
+                        "/api/v1/providers/current/credentials",
+                        owner_tok,
+                        org_id=org["id"],
+                    )
+                )
+                if c.get("credentialTypeId")
+            }
+            for ct in cred_types:
+                ct_id = str(ct["id"])
+                cur_cred = existing_creds.get(ct_id)
+                if (
+                    cur_cred
+                    and cur_cred.get("status") == "VERIFIED"
+                    and cur_cred.get("documents")
+                ):
+                    continue
+                if not cur_cred or not cur_cred.get("documents"):
+                    doc_png = media_dir / "demo-other.png"
+                    if not doc_png.exists():
+                        doc_png = next(media_dir.glob("*.png"), None)
+                    doc_media_id = (
+                        client.upload_public_image(
+                            owner_tok, org["id"], doc_png, purpose="PRIVATE_DOCUMENT"
+                        )
+                        if doc_png is not None
+                        else None
+                    )
+                    doc_entry: dict[str, Any] = {
+                        "fileName": f"{ct['code']}.png",
+                        "contentType": "image/png",
+                    }
+                    if doc_media_id:
+                        doc_entry["mediaId"] = doc_media_id
+                    else:
+                        doc_entry["objectKey"] = f"demo/credentials/{ok}/{ct['code']}.png"
+                    cur_cred = client.request(
+                        "POST",
+                        f"/api/v1/providers/current/credentials/{ct_id}",
+                        owner_tok,
+                        org_id=org["id"],
+                        body={
+                            "expiresAt": "2028-12-31T00:00:00Z",
+                            "certificateNumber": f"HC-DEMO-{ok}-{ct['code']}",
+                            "issuedBy": "Sở Công Thương",
+                            "issuedAt": "2025-01-01T00:00:00Z",
+                            "documents": [doc_entry],
+                        },
+                    )["data"]
+                if cur_cred.get("status") != "VERIFIED":
+                    client.request(
+                        "POST",
+                        f"/api/v1/admin/credentials/{cur_cred['id']}/verify",
+                        admin_tok,
+                        body={
+                            "decision": "VERIFIED",
+                            "reason": "DEMO dataset qualification verification",
+                        },
+                    )
 
     # 4. Provision Memberships (ORG_ADMIN, ORG_STAFF, ORG_TECHNICIAN)
     members_cache: dict[str, set[str]] = {}

@@ -86,7 +86,9 @@ class FakeGatewayClient:
     def mint_token(self, identity: dict[str, Any]) -> tuple[str, str]:
         return f"sub-{identity['key']}", f"tok-{identity['key']}"
 
-    def upload_public_image(self, token: str, org_id: str, png_path: Path) -> str:
+    def upload_public_image(
+        self, token: str, org_id: str, png_path: Path, *, purpose: str = "PUBLIC_IMAGE"
+    ) -> str:
         self.upload_calls.append(f"{org_id}:{png_path.name}")
         return self._next_id("media")
 
@@ -267,6 +269,33 @@ class FakeGatewayClient:
             return {"data": {"id": self._next_id("rev"), **(body or {})}}
         if method == "POST" and path == "/api/v1/admin/service-reviews/resync-product-rating":
             return {"data": {"ok": True}}
+        if method == "GET" and path.startswith("/api/v1/admin/credential-types"):
+            return {"data": getattr(self, "credential_types", [])}
+        if method == "GET" and path == "/api/v1/providers/current/credentials":
+            creds = getattr(self, "org_credentials", {})
+            return {"data": creds.get(org_id or "", [])}
+        if method == "POST" and path.startswith("/api/v1/providers/current/credentials/"):
+            ct_id = path.split("/")[-1]
+            creds = getattr(self, "org_credentials", None)
+            if creds is None:
+                creds = {}
+                self.org_credentials = creds
+            cred = {
+                "id": self._next_id("cred"),
+                "credentialTypeId": ct_id,
+                "status": "PENDING",
+                **(body or {}),
+            }
+            creds.setdefault(org_id or "", []).append(cred)
+            return {"data": cred}
+        if method == "POST" and path.startswith("/api/v1/admin/credentials/") and path.endswith("/verify"):
+            cid = path.split("/")[5]
+            for lst in getattr(self, "org_credentials", {}).values():
+                for c in lst:
+                    if c["id"] == cid:
+                        c["status"] = (body or {}).get("decision", "VERIFIED")
+                        return {"data": c}
+            raise GatewayHttpError(404, path, "not found")
         raise AssertionError(f"Unhandled fake endpoint: {method} {path}")
 
 
@@ -1370,7 +1399,7 @@ class TestDatasetV2ValidationResetAndMediaAudit(unittest.TestCase):
                 if "pg_dump" in args:
                     return subprocess.CompletedProcess(args, 0, f"PGDMP-{args[-1]}".encode(), b"")
                 if "psql" in args:
-                    recorded_sql.append(args[-1])
+                    recorded_sql.extend(args[i + 1] for i, tok in enumerate(args[:-1]) if tok == "-c")
                     return subprocess.CompletedProcess(args, 0, b"V12\n", b"")
                 return subprocess.CompletedProcess(args, 0, b"OK\n", b"")
 
@@ -1779,6 +1808,35 @@ class TestDirectExternalProductImages(unittest.TestCase):
         self.assertTrue(
             any(m == "POST" and p == "/api/v1/admin/service-reviews/resync-product-rating" for m, p in fake.calls)
         )
+
+    def test_provision_submits_and_verifies_org_credentials_when_required(self) -> None:
+        from seed_dev import provision_demo
+
+        cfg = self._test_cfg()
+        fake = FakeGatewayClient()
+        fake.credential_types = [
+            {
+                "id": "ct-1",
+                "code": "REFRIGERATION_LICENSE",
+                "defaultTargetScope": "ORGANIZATION",
+                "defaultRequiresExpiry": True,
+                "active": True,
+            }
+        ]
+        biz = _minimal_business_fixture()
+        biz["targetBinding"] = cfg.binding()
+        with tempfile.TemporaryDirectory() as td:
+            biz_path = Path(td) / "biz.json"
+            biz_path.write_text(json.dumps(biz), encoding="utf-8")
+            provision_demo(biz_path, API_ROOT / "seed" / "media", cfg, None, client=fake)
+        self.assertTrue(
+            any(m == "POST" and p == "/api/v1/providers/current/credentials/ct-1" for m, p in fake.calls)
+        )
+        self.assertTrue(
+            any(m == "POST" and p.startswith("/api/v1/admin/credentials/") and p.endswith("/verify") for m, p in fake.calls)
+        )
+        org_creds = list(fake.org_credentials.values())[0]
+        self.assertEqual(org_creds[0]["status"], "VERIFIED")
 
     def test_duplicate_model_image_url_rejected_by_validator(self) -> None:
         import hashlib

@@ -50,14 +50,19 @@ def _assert(cond: bool, msg: str) -> None:
 
 
 def _upload_private_evidence(
-    client: SeedClient, token: str, org_id: str | None, file_name: str
+    client: SeedClient,
+    token: str,
+    org_id: str | None,
+    file_name: str,
+    *,
+    purpose: str = "PRIVATE_EVIDENCE",
 ) -> str:
     png_bytes = bytes.fromhex(
         "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489"
         "0000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082"
     )
     body: dict[str, Any] = {
-        "purpose": "PRIVATE_EVIDENCE",
+        "purpose": purpose,
         "fileName": file_name,
         "contentType": "image/png",
         "expectedSizeBytes": len(png_bytes),
@@ -158,16 +163,54 @@ def run_journeys(
                 raise
         return None
 
-    # Pick non-installable products for COD journeys
+    # Pick non-installable, in-stock products for COD journeys
     non_install_parts = [
         p
         for p in seed["products"].values()
-        if not p["installable"] and p["sku"].startswith("DEMO-PRT-")
+        if not p["installable"]
+        and p["sku"].startswith("DEMO-PRT-")
+        and int(p.get("availableQty", 25)) >= 5
     ]
+    if not non_install_parts:
+        non_install_parts = [
+            p
+            for p in seed["products"].values()
+            if not p["installable"]
+            and p["sku"].startswith("DEMO-PRT-")
+            and int(p.get("availableQty", 25)) >= 1
+        ]
     org_sg_ac_id = seed["organizations"]["orgSgAc"]["id"]
     org_sg_ac_parts = [p for p in non_install_parts if p["orgKey"] == "orgSgAc"]
     if not org_sg_ac_parts:
         org_sg_ac_parts = non_install_parts
+
+    org_by_id = {v["id"]: k for k, v in seed["organizations"].items()}
+
+    def _create_order_idempotent(
+        cust_key: str, skey: str, body: dict[str, Any]
+    ) -> dict[str, Any]:
+        try:
+            return client.request(
+                "POST",
+                "/api/v1/orders",
+                tokens[cust_key],
+                extra_headers={"Idempotency-Key": f"demo-{skey}"},
+                body=body,
+            )["data"]
+        except GatewayHttpError as exc:
+            if exc.status == 409 and "IDEMPOTENCY_KEY_REUSED" in exc.body:
+                existing_orders = _items(
+                    client.request(
+                        "GET", "/api/v1/orders?page=1&size=50", tokens[cust_key]
+                    )
+                )
+                for candidate in existing_orders:
+                    if (
+                        candidate.get("paymentMethod") == body.get("paymentMethod")
+                        and candidate.get("shippingAddress") == body.get("shippingAddress")
+                    ):
+                        return candidate
+            raise
 
     # 1. COD Cancel-before-Dispatch (2 journeys)
     for i in range(2):
@@ -178,23 +221,24 @@ def run_journeys(
             journeys[skey] = existing
             continue
         prod = org_sg_ac_parts[i % len(org_sg_ac_parts)]
-        order = client.request(
-            "POST",
-            "/api/v1/orders",
-            tokens[cust_key],
-            extra_headers={"Idempotency-Key": f"demo-{skey}"},
-            body={
+        order = _create_order_idempotent(
+            cust_key,
+            skey,
+            {
                 "items": [{"productId": prod["id"], "quantity": 1}],
                 "shippingAddress": "123 Lê Lợi, Quận 1, TP. HCM",
                 "paymentMethod": "COD",
             },
-        )["data"]
-        cancelled = client.request(
-            "POST",
-            f"/api/v1/orders/{order['id']}/cancel",
-            tokens[cust_key],
-            body={"reason": "Demo hủy đơn trước khi xuất hàng"},
-        )["data"]
+        )
+        if order.get("status") != "CANCELLED":
+            cancelled = client.request(
+                "POST",
+                f"/api/v1/orders/{order['id']}/cancel",
+                tokens[cust_key],
+                body={"reason": "Demo hủy đơn trước khi xuất hàng"},
+            )["data"]
+        else:
+            cancelled = order
         _assert(cancelled["status"] == "CANCELLED", "expected CANCELLED")
         journeys[skey] = {
             "type": "COD_CANCEL_BEFORE_DISPATCH",
@@ -213,36 +257,39 @@ def run_journeys(
             journeys[skey] = existing
             continue
         prod = non_install_parts[(i + 2) % len(non_install_parts)]
-        ok = prod["orgKey"]
-        org_id = seed["organizations"][ok]["id"]
-        order = client.request(
-            "POST",
-            "/api/v1/orders",
-            tokens[cust_key],
-            extra_headers={"Idempotency-Key": f"demo-{skey}"},
-            body={
+        order = _create_order_idempotent(
+            cust_key,
+            skey,
+            {
                 "items": [{"productId": prod["id"], "quantity": 1}],
                 "shippingAddress": "88 Võ Văn Ngân, TP. Thủ Đức, TP. HCM",
                 "paymentMethod": "COD",
             },
-        )["data"]
-        client.request(
-            "POST",
-            f"/api/v1/orders/{order['id']}/dispatch",
-            tokens[f"owner_{ok}"],
-            org_id=org_id,
-            body={"note": "Demo xuất kho"},
         )
-        delivered = client.request(
-            "POST",
-            f"/api/v1/orders/{order['id']}/cod-deliver",
-            tokens[f"owner_{ok}"],
-            org_id=org_id,
-            body={
-                "collectedAmount": order["totalAmount"],
-                "note": "Demo giao đủ & thu đủ COD",
-            },
-        )["data"]
+        ok = org_by_id.get(order.get("merchantId", ""), prod["orgKey"])
+        org_id = seed["organizations"][ok]["id"]
+        if order.get("status") == "CONFIRMED":
+            client.request(
+                "POST",
+                f"/api/v1/orders/{order['id']}/dispatch",
+                tokens[f"owner_{ok}"],
+                org_id=org_id,
+                body={"note": "Demo xuất kho"},
+            )
+            order = client.request("GET", f"/api/v1/orders/{order['id']}", tokens[cust_key])["data"]
+        if order.get("status") != "DELIVERED":
+            delivered = client.request(
+                "POST",
+                f"/api/v1/orders/{order['id']}/cod-deliver",
+                tokens[f"owner_{ok}"],
+                org_id=org_id,
+                body={
+                    "collectedAmount": order["totalAmount"],
+                    "note": "Demo giao đủ & thu đủ COD",
+                },
+            )["data"]
+        else:
+            delivered = order
         _assert(
             delivered["status"] == "DELIVERED" and delivered["paymentStatus"] == "PAID",
             "COD deliver failed",
@@ -279,36 +326,42 @@ def run_journeys(
                 "paymentMethod": "COD",
             },
         )["data"]
-        client.request(
-            "POST",
-            f"/api/v1/orders/{order['id']}/dispatch",
-            tokens["owner_orgSgAc"],
-            org_id=org_sg_ac_id,
-            body={"note": "Xuất giao COD"},
-        )
-        failed_ret = client.request(
-            "POST",
-            f"/api/v1/orders/{order['id']}/delivery-failed-return",
-            tokens["owner_orgSgAc"],
-            org_id=org_sg_ac_id,
-            body={
-                "condition": condition,
-                "reason": f"Khách không nghe máy ({condition})",
-            },
-        )["data"]
-        after_qty = client.request("GET", f"/api/v1/products/{prod['id']}")["data"][
-            "availableQty"
-        ]
-        if condition == "RESELLABLE":
-            _assert(
-                after_qty == before_qty,
-                f"RESELLABLE failed delivery must restore stock ({after_qty} != {before_qty})",
+        if order.get("status") == "CONFIRMED":
+            client.request(
+                "POST",
+                f"/api/v1/orders/{order['id']}/dispatch",
+                tokens["owner_orgSgAc"],
+                org_id=org_sg_ac_id,
+                body={"note": "Xuất giao COD"},
             )
+            order = client.request("GET", f"/api/v1/orders/{order['id']}", tokens[cust_key])["data"]
+        if order.get("status") != "CANCELLED":
+            failed_ret = client.request(
+                "POST",
+                f"/api/v1/orders/{order['id']}/delivery-failed-return",
+                tokens["owner_orgSgAc"],
+                org_id=org_sg_ac_id,
+                body={
+                    "condition": condition,
+                    "reason": f"Khách không nghe máy ({condition})",
+                },
+            )["data"]
+            after_qty = client.request("GET", f"/api/v1/products/{prod['id']}")["data"][
+                "availableQty"
+            ]
+            if condition == "RESELLABLE":
+                _assert(
+                    after_qty == before_qty,
+                    f"RESELLABLE failed delivery must restore stock ({after_qty} != {before_qty})",
+                )
+            else:
+                _assert(
+                    after_qty == before_qty - 1,
+                    f"DAMAGED failed delivery must NOT restore stock ({after_qty} != {before_qty - 1})",
+                )
         else:
-            _assert(
-                after_qty == before_qty - 1,
-                f"DAMAGED failed delivery must NOT restore stock ({after_qty} != {before_qty - 1})",
-            )
+            failed_ret = order
+            after_qty = before_qty
         journeys[skey] = {
             "type": f"COD_FAILED_DELIVERY_{condition}",
             "orderId": order["id"],
@@ -657,19 +710,27 @@ def run_journeys(
                 "address": "123 Lê Lợi, Phường Bến Nghé",
                 "notes": note_marker,
                 "purpose": purpose,
-                "clientRequestId": f"demo-v2-{skey}",
+                "clientRequestId": (
+                    f"demo-v3-{skey}" if note_marker.endswith("(immediate)") else f"demo-v2-{skey}"
+                ),
             },
         )["data"]
         return bk, addr_id, False
 
+    def _device_for_customer(cust_key: str) -> dict[str, Any] | None:
+        return next(
+            (d for d in seed.get("devices", {}).values() if d.get("ownerKey") == cust_key),
+            None,
+        )
+
     for i in range(6):
         skey = f"booking_fixed_{i + 1:02d}"
         cust_key = f"cust_{i + 1:02d}"
-        if cust_key not in tokens or f"dev_{i + 1:02d}_1" not in seed.get("devices", {}):
+        dev = _device_for_customer(cust_key)
+        if cust_key not in tokens or dev is None:
             continue
         note_marker = f"Đặt lịch bảo dưỡng định kỳ mẫu #{i + 1}"
         off = fixed_offs[i % len(fixed_offs)]
-        dev = seed["devices"][f"dev_{i + 1:02d}_1"]
         bk, addr_id, reused = _find_or_create_booking(
             skey, cust_key, off, dev, base_start + timedelta(days=i), 90, note_marker
         )
@@ -733,21 +794,21 @@ def run_journeys(
             dev,
             start_dt,
             90,
-            f"Demo lifecycle {skey}",
+            f"Demo lifecycle {skey} (immediate)",
             purpose="REPAIR" if with_quotation else "MAINTENANCE",
         )
         bk_id = bk["id"]
-        if reused and bk.get("status") == "COMPLETED":
+        if reused and bk.get("status") in ("ACCEPTED", "COMPLETED") and journeys.get(skey):
             reused_count += 1
             journeys[skey] = {
                 **(journeys.get(skey) or {"type": "BOOKING_COMPLETED"}),
                 "bookingId": bk_id,
-                "status": "COMPLETED",
+                "status": bk.get("status"),
                 "lastRunAction": "REUSED_EXISTING",
             }
             return
 
-        if bk.get("status") not in ("ASSIGNED", "IN_PROGRESS", "COMPLETED_PENDING_ACCEPTANCE", "COMPLETED"):
+        if bk.get("status") not in ("ASSIGNED", "IN_PROGRESS", "COMPLETED_PENDING_ACCEPTANCE", "ACCEPTED", "COMPLETED"):
             bk = client.request(
                 "POST",
                 f"/api/v1/bookings/{bk_id}/assign",
@@ -756,7 +817,18 @@ def run_journeys(
                 extra_headers={"If-Match": f'"v{bk["version"]}"'},
                 body={"technicianId": tech_id, "reason": "Demo điều phối KTV"},
             )["data"]
-        if bk.get("assignmentStatus") != "COMMITTED":
+        assigned_tech_id = bk.get("assignedTechnicianId")
+        if assigned_tech_id:
+            matched_tk = next(
+                (
+                    k
+                    for k, t in seed.get("technicians", {}).items()
+                    if t.get("id") == assigned_tech_id and k in tokens
+                ),
+                tech_key,
+            )
+            tech_tok = tokens[matched_tk]
+        if bk.get("status") == "ASSIGNED" and bk.get("assignmentStatus") != "COMMITTED":
             bk = client.request(
                 "POST",
                 f"/api/v1/bookings/{bk_id}/offer-accept",
@@ -765,7 +837,7 @@ def run_journeys(
                 extra_headers={"If-Match": f'"v{bk["version"]}"'},
                 body={},
             )["data"]
-        if bk.get("status") not in ("IN_PROGRESS", "COMPLETED_PENDING_ACCEPTANCE", "COMPLETED"):
+        if bk.get("status") not in ("IN_PROGRESS", "COMPLETED_PENDING_ACCEPTANCE", "ACCEPTED", "COMPLETED"):
             bk = client.request(
                 "POST",
                 f"/api/v1/bookings/{bk_id}/work-updates",
@@ -803,7 +875,7 @@ def run_journeys(
                 )["data"]
             else:
                 q = quotes[0]
-            if q.get("status") in ("PENDING", "PROPOSED", None):
+            if q.get("status") not in ("ACCEPTED", "APPROVED", "REJECTED", "CANCELLED"):
                 client.request(
                     "POST",
                     f"/api/v1/bookings/{bk_id}/revised-quotations/{q['id']}/accept",
@@ -814,7 +886,9 @@ def run_journeys(
             bk = client.request("GET", f"/api/v1/bookings/{bk_id}", cust_tok)["data"]
 
         if bk.get("status") == "IN_PROGRESS":
-            ev_id = _upload_private_evidence(client, tech_tok, org_id, f"demo-ev-{skey}.png")
+            ev_id = _upload_private_evidence(
+                client, tech_tok, org_id, f"demo-ev-{skey}.png", purpose="PRIVATE_IMAGE"
+            )
             bk = client.request(
                 "POST",
                 f"/api/v1/bookings/{bk_id}/complete",
@@ -872,43 +946,58 @@ def run_journeys(
 
     # Complete 2 fixed-price bookings + 1 quote-approved booking + reviews (only when full seed has tech & quotes)
     if fixed_offs and tech_by_org and len(seed.get("devices", {})) >= 9:
+        now_utc = datetime.now(UTC)
+        ict_offset = timedelta(hours=7)
+        now_ict = now_utc + ict_offset
+        near_slots: list[datetime] = []
+        for day_off in (0, 1):
+            day_ict = (now_ict + timedelta(days=day_off)).replace(
+                minute=0, second=0, microsecond=0
+            )
+            for h_ict, m_ict in ((8, 30), (10, 15), (13, 30), (15, 30)):
+                slot_utc = day_ict.replace(hour=h_ict, minute=m_ict) - ict_offset
+                if now_utc + timedelta(hours=2, minutes=30) <= slot_utc <= now_utc + timedelta(hours=21):
+                    near_slots.append(slot_utc)
+        if len(near_slots) < 3:
+            near_slots = [
+                now_utc + timedelta(hours=3),
+                now_utc + timedelta(hours=5),
+                now_utc + timedelta(hours=7),
+            ]
         for idx in range(2):
             ck = f"cust_{idx + 7:02d}"
-            dk = f"dev_{idx + 7:02d}_1"
-            if ck in tokens and dk in seed["devices"]:
+            dev_c = _device_for_customer(ck)
+            if ck in tokens and dev_c is not None:
                 _drive_booking_to_completion_and_review(
                     f"booking_completed_{idx + 1:02d}",
                     ck,
                     fixed_offs[idx % len(fixed_offs)],
-                    seed["devices"][dk],
-                    base_start + timedelta(days=10 + idx),
+                    dev_c,
+                    near_slots[idx],
                     service_review_templates[idx % len(service_review_templates)],
                     with_quotation=False,
                 )
-        quote_offs = [
-            o
-            for o in seed["serviceOfferings"].values()
-            if o["priceType"] == "QUOTE_REQUIRED" and o["publicationStatus"] == "PUBLISHED"
-        ]
-        if quote_offs and "cust_09" in tokens and "dev_09_1" in seed["devices"]:
+        dev_09 = _device_for_customer("cust_09")
+        if "cust_09" in tokens and dev_09 is not None:
             _drive_booking_to_completion_and_review(
                 "booking_quote_completed_01",
                 "cust_09",
-                quote_offs[0],
-                seed["devices"]["dev_09_1"],
-                base_start + timedelta(days=12),
+                fixed_offs[2 % len(fixed_offs)],
+                dev_09,
+                near_slots[2],
                 service_review_templates[2],
                 with_quotation=True,
             )
 
         # Cancelled booking lifecycle
-        if "cust_10" in tokens and "dev_10_1" in seed["devices"]:
+        dev_10 = _device_for_customer("cust_10")
+        if "cust_10" in tokens and dev_10 is not None:
             skey_c = "booking_cancelled_01"
             bk_c, addr_c, reused_c = _find_or_create_booking(
                 skey_c,
                 "cust_10",
                 fixed_offs[0],
-                seed["devices"]["dev_10_1"],
+                dev_10,
                 base_start + timedelta(days=14),
                 90,
                 "Demo booking cancelled",
@@ -918,6 +1007,7 @@ def run_journeys(
                     "POST",
                     f"/api/v1/bookings/{bk_c['id']}/cancel",
                     tokens["cust_10"],
+                    extra_headers={"If-Match": f'"v{bk_c["version"]}"'},
                     body={"reason": "Khách đổi lịch cá nhân"},
                 )["data"]
                 journeys[skey_c] = {

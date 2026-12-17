@@ -517,19 +517,39 @@ def clean_dev_reset(
     pg_user = env.get("DEV_POSTGRES_USER", "postgres").strip() or "postgres"
     reset_dbs: list[str] = []
     for db in dbs:
-        sql = (
-            f"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '{db}' AND pid <> pg_backend_pid(); "
-            f"DROP DATABASE IF EXISTS {db}; "
-            f"CREATE DATABASE {db};"
-        )
         proc = run_cmd(
-            ["docker", "exec", pg_container, "psql", "-U", pg_user, "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c", sql]
+            [
+                "docker",
+                "exec",
+                pg_container,
+                "psql",
+                "-X",
+                "-U",
+                pg_user,
+                "-d",
+                "postgres",
+                "-v",
+                "ON_ERROR_STOP=1",
+                "-c",
+                (f"SELECT pg_terminate_backend(pid) "
+                f"FROM pg_stat_activity "
+                f"WHERE datname = '{db}' "
+                f"AND pid <> pg_backend_pid();"),
+                "-c",
+                f"DROP DATABASE IF EXISTS {db};",
+                "-c",
+                f"CREATE DATABASE {db};",
+            ]
         )
+
         if proc.returncode != 0:
             err = proc.stderr.decode("utf-8", errors="replace").strip()
+
             raise RuntimeError(
-                f"Clean reset failed on '{db}' (rollback available at '{rollback_name}'): {err}"
+                f"Clean reset failed on '{db}' "
+                f"(rollback available at '{rollback_name}'): {err}"
             )
+
         reset_dbs.append(db)
 
     archived: list[str] = []
