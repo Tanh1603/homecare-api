@@ -21,6 +21,8 @@ public interface MaintenanceScheduleRepository extends JpaRepository<Maintenance
     List<MaintenanceSchedule> findByDeviceIdOrderByDueOnAsc(UUID deviceId);
     Page<MaintenanceSchedule> findByDeviceIdOrderByDueOnAsc(UUID deviceId, Pageable pageable);
     boolean existsByDeviceIdAndPolicyVersion(UUID deviceId, Integer policyVersion);
+    Optional<MaintenanceSchedule> findByOwnerProfileIdAndDeviceIdAndIdempotencyKey(
+            String ownerProfileId, UUID deviceId, String idempotencyKey);
 
     @Lock(PESSIMISTIC_WRITE)
     @Query("select s from MaintenanceSchedule s where s.id = :id")

@@ -11,6 +11,7 @@ import com.homecare.common.security.AccessMode;
 import com.homecare.common.security.ActorContext;
 import com.homecare.household.security.HouseholdAccessPolicy;
 import com.homecare.common.event.DomainEventContracts;
+import com.homecare.common.idempotency.IdempotencyService;
 import com.homecare.common.web.EtagSupport;
 import com.homecare.common.web.PageResponse;
 import com.homecare.household.client.BookingUsageGrpcClient;
@@ -1204,22 +1205,77 @@ public class HouseholdDomainService {
             String ownerProfileId,
             UUID deviceId,
             CreateMaintenanceScheduleRequest request) {
+        return createSchedule(ownerProfileId, deviceId, request, null);
+    }
+
+    @Transactional
+    public MaintenanceScheduleResponse createSchedule(
+            String ownerProfileId,
+            UUID deviceId,
+            CreateMaintenanceScheduleRequest request,
+            String rawIdempotencyKey) {
         Device device = requireOwnedDevice(ownerProfileId, deviceId);
         requireActiveDevice(device);
+        String trimmedTitle = request.title().trim();
         int cadence = request.cadenceMonths() == null ? 6 : request.cadenceMonths();
         validateCadenceMonths(cadence);
-        MaintenanceSchedule saved = scheduleRepository.saveAndFlush(MaintenanceSchedule.builder()
-                .id(UUID.randomUUID())
-                .deviceId(device.getId())
-                .ownerProfileId(ownerProfileId)
-                .title(request.title().trim())
-                .cadenceMonths(cadence)
-                .dueOn(request.dueOn())
-                .status("SCHEDULED")
-                .reminderEnabled(request.reminderEnabled() == null || request.reminderEnabled())
-                .reminderLeadTimeDays(validatedReminderLeadTime(request.reminderLeadTimeDays()))
-                .build());
-        return toScheduleResponse(saved);
+        boolean enabled = request.reminderEnabled() == null || request.reminderEnabled();
+        short leadDays = validatedReminderLeadTime(request.reminderLeadTimeDays());
+
+        String idempotencyKey = (rawIdempotencyKey == null || rawIdempotencyKey.isBlank())
+                ? null
+                : rawIdempotencyKey.trim();
+        String fingerprint = null;
+        if (idempotencyKey != null) {
+            if (idempotencyKey.length() > 128) {
+                throw new DomainException(
+                        CommonErrorCode.VALIDATION_FAILED, "Idempotency-Key must be at most 128 characters.");
+            }
+            fingerprint = IdempotencyService.sha256Hex(
+                    trimmedTitle + "|" + cadence + "|" + request.dueOn() + "|" + enabled + "|" + leadDays);
+            MaintenanceSchedule existing = scheduleRepository
+                    .findByOwnerProfileIdAndDeviceIdAndIdempotencyKey(ownerProfileId, device.getId(), idempotencyKey)
+                    .orElse(null);
+            if (existing != null) {
+                if (!fingerprint.equals(existing.getRequestFingerprint())) {
+                    throw new DomainException(
+                            CommonErrorCode.IDEMPOTENCY_KEY_REUSED,
+                            "Idempotency-Key was already used with a different maintenance schedule payload.");
+                }
+                return toScheduleResponse(existing);
+            }
+        }
+
+        try {
+            MaintenanceSchedule saved = scheduleRepository.saveAndFlush(MaintenanceSchedule.builder()
+                    .id(UUID.randomUUID())
+                    .deviceId(device.getId())
+                    .ownerProfileId(ownerProfileId)
+                    .title(trimmedTitle)
+                    .cadenceMonths(cadence)
+                    .dueOn(request.dueOn())
+                    .status("SCHEDULED")
+                    .reminderEnabled(enabled)
+                    .reminderLeadTimeDays(leadDays)
+                    .idempotencyKey(idempotencyKey)
+                    .requestFingerprint(fingerprint)
+                    .build());
+            return toScheduleResponse(saved);
+        } catch (org.springframework.dao.DataIntegrityViolationException ex) {
+            if (idempotencyKey != null) {
+                MaintenanceSchedule existing = scheduleRepository
+                        .findByOwnerProfileIdAndDeviceIdAndIdempotencyKey(
+                                ownerProfileId, device.getId(), idempotencyKey)
+                        .orElseThrow(() -> ex);
+                if (!fingerprint.equals(existing.getRequestFingerprint())) {
+                    throw new DomainException(
+                            CommonErrorCode.IDEMPOTENCY_KEY_REUSED,
+                            "Idempotency-Key was already used with a different maintenance schedule payload.");
+                }
+                return toScheduleResponse(existing);
+            }
+            throw ex;
+        }
     }
 
     @Transactional(readOnly = true)

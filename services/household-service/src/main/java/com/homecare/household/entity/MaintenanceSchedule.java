@@ -9,6 +9,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EntityListeners;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -19,7 +20,13 @@ import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 @Entity
 @EntityListeners(AuditingEntityListener.class)
-@Table(name = "maintenance_schedules")
+@Table(
+        name = "maintenance_schedules",
+        uniqueConstraints = @UniqueConstraint(
+                name = "uq_maintenance_schedules_owner_device_idem",
+                columnNames = {"owner_profile_id", "device_id", "idempotency_key"}
+        )
+)
 @Getter
 @Setter
 @Builder
@@ -77,4 +84,10 @@ public class MaintenanceSchedule {
     @CreatedDate
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
+
+    @Column(name = "idempotency_key", length = 128)
+    private String idempotencyKey;
+
+    @Column(name = "request_fingerprint", length = 64)
+    private String requestFingerprint;
 }
