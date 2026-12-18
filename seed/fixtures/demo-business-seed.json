@@ -11,112 +11,128 @@
       "name": "Vệ sinh & Bảo dưỡng máy lạnh",
       "riskLevel": "LOW",
       "requiresQualification": false,
-      "defaultWorkmanshipDays": 14
+      "defaultWorkmanshipDays": 14,
+      "iconKey": "wind"
     },
     {
       "code": "AC_REPAIR_INSTALL",
       "name": "Sửa chữa & Lắp đặt máy lạnh",
       "riskLevel": "HIGH",
       "requiresQualification": true,
-      "defaultWorkmanshipDays": 30
+      "defaultWorkmanshipDays": 30,
+      "iconKey": "wrench"
     },
     {
       "code": "ELECTRICAL_REPAIR",
       "name": "Sửa chữa điện dân dụng",
       "riskLevel": "HIGH",
       "requiresQualification": true,
-      "defaultWorkmanshipDays": 30
+      "defaultWorkmanshipDays": 30,
+      "iconKey": "zap"
     },
     {
       "code": "PLUMBING",
       "name": "Sửa chữa ống nước & cấp thoát",
       "riskLevel": "LOW",
       "requiresQualification": false,
-      "defaultWorkmanshipDays": 14
+      "defaultWorkmanshipDays": 14,
+      "iconKey": "droplets"
     },
     {
       "code": "APPLIANCE_REPAIR",
       "name": "Sửa chữa thiết bị gia dụng",
       "riskLevel": "LOW",
       "requiresQualification": false,
-      "defaultWorkmanshipDays": 30
+      "defaultWorkmanshipDays": 30,
+      "iconKey": "refrigerator"
     },
     {
       "code": "WATER_HEATER_GAS",
       "name": "Máy nước nóng & Thiết bị gas",
       "riskLevel": "HIGH",
       "requiresQualification": true,
-      "defaultWorkmanshipDays": 30
+      "defaultWorkmanshipDays": 30,
+      "iconKey": "flame"
     },
     {
       "code": "WASHER_CLEANING_REPAIR",
       "name": "Vệ sinh & Sửa máy giặt",
       "riskLevel": "LOW",
       "requiresQualification": false,
-      "defaultWorkmanshipDays": 30
+      "defaultWorkmanshipDays": 30,
+      "iconKey": "sparkles"
     },
     {
       "code": "FRIDGE_REPAIR_MAINTENANCE",
       "name": "Bảo dưỡng & Sửa tủ lạnh",
       "riskLevel": "LOW",
       "requiresQualification": false,
-      "defaultWorkmanshipDays": 30
+      "defaultWorkmanshipDays": 30,
+      "iconKey": "refrigerator"
     },
     {
       "code": "WATER_PURIFIER_SERVICE",
       "name": "Thay lõi & Bảo trì máy lọc nước",
       "riskLevel": "LOW",
       "requiresQualification": false,
-      "defaultWorkmanshipDays": 14
+      "defaultWorkmanshipDays": 14,
+      "iconKey": "droplets"
     },
     {
       "code": "AIR_PURIFIER_MAINTENANCE",
       "name": "Vệ sinh & Thay màng lọc không khí",
       "riskLevel": "LOW",
       "requiresQualification": false,
-      "defaultWorkmanshipDays": 14
+      "defaultWorkmanshipDays": 14,
+      "iconKey": "wind"
     },
     {
       "code": "KITCHEN_APPLIANCE_INSTALL",
       "name": "Lắp đặt & Sửa bếp từ, máy rửa chén",
       "riskLevel": "LOW",
       "requiresQualification": false,
-      "defaultWorkmanshipDays": 30
+      "defaultWorkmanshipDays": 30,
+      "iconKey": "flame"
     },
     {
       "code": "VACUUM_ROBOT_SERVICE",
       "name": "Bảo dưỡng máy hút bụi & robot lau nhà",
       "riskLevel": "LOW",
       "requiresQualification": false,
-      "defaultWorkmanshipDays": 14
+      "defaultWorkmanshipDays": 14,
+      "iconKey": "sparkles"
     },
     {
       "code": "FAN_CEILING_INSTALL",
       "name": "Lắp đặt & Sửa quạt trần, quạt điều hòa",
       "riskLevel": "LOW",
       "requiresQualification": false,
-      "defaultWorkmanshipDays": 14
+      "defaultWorkmanshipDays": 14,
+      "iconKey": "wind"
     },
     {
       "code": "DRYER_INSTALL_SERVICE",
       "name": "Lắp đặt & Bảo trì máy sấy quần áo",
       "riskLevel": "LOW",
       "requiresQualification": false,
-      "defaultWorkmanshipDays": 30
+      "defaultWorkmanshipDays": 30,
+      "iconKey": "settings"
     },
     {
       "code": "HOME_SAFETY_INSPECTION",
       "name": "Kiểm tra an toàn điện nước định kỳ",
       "riskLevel": "LOW",
       "requiresQualification": false,
-      "defaultWorkmanshipDays": 14
+      "defaultWorkmanshipDays": 14,
+      "iconKey": "shield"
     },
     {
       "code": "EMERGENCY_HOME_REPAIR",
       "name": "Xử lý sự cố thiết bị khẩn cấp tại nhà",
       "riskLevel": "LOW",
       "requiresQualification": false,
-      "defaultWorkmanshipDays": 14
+      "defaultWorkmanshipDays": 14,
+      "iconKey": "zap"
     }
   ],
   "organizations": [
