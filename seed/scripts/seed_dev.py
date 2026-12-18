@@ -642,7 +642,7 @@ def provision_demo(
                 "code": code,
                 "name": cat["name"],
                 "description": f"Danh mục dịch vụ {cat['name']} (HomeCare Demo)",
-                "iconName": "wrench",
+                "iconName": cat.get("iconKey") or cat.get("iconName") or "wrench",
                 "displayOrder": 10 + idx,
                 "active": True,
                 "requiresQualification": bool(cat.get("requiresQualification", False)),
