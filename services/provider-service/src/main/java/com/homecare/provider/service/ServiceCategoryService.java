@@ -1,5 +1,7 @@
 package com.homecare.provider.service;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.homecare.common.error.CommonErrorCode;
 import com.homecare.common.error.DomainException;
 import com.homecare.common.storage.MediaPurpose;
@@ -104,6 +106,11 @@ public class ServiceCategoryService {
             int policyVersion,
             List<CategoryRequirementResponse> requirements) {
 
+        @JsonProperty("iconKey")
+        public String iconKey() {
+            return iconName;
+        }
+
         public static ServiceCategoryResponse from(
                 ServiceCategoryEntity e, List<CategoryRequirementResponse> requirements) {
             List<CategoryRequirementResponse> safeReqs = requirements != null ? requirements : List.of();
@@ -152,6 +159,11 @@ public class ServiceCategoryService {
             Instant createdAt,
             Instant updatedAt) {
 
+        @JsonProperty("iconKey")
+        public String iconKey() {
+            return iconName;
+        }
+
         public static AdminServiceCategoryResponse from(
                 ServiceCategoryEntity e,
                 long offeringCount,
@@ -191,7 +203,7 @@ public class ServiceCategoryService {
             String description,
             UUID thumbnailMediaId,
             String thumbnailUrl,
-            String iconName,
+            @JsonAlias("iconKey") String iconName,
             Integer displayOrder,
             Boolean active,
             Boolean requiresQualification,
@@ -208,7 +220,7 @@ public class ServiceCategoryService {
             String description,
             UUID thumbnailMediaId,
             String thumbnailUrl,
-            String iconName,
+            @JsonAlias("iconKey") String iconName,
             Integer displayOrder,
             Boolean requiresQualification,
             Integer minWorkmanshipDays,
