@@ -43,6 +43,10 @@ def _expect_status(fn, allowed: set[int], label: str) -> int:
     )
 
 
+DEFAULT_DEVICE = object()
+OMIT_DEVICE = object()
+
+
 class ScenarioRunner:
     def __init__(
         self, resolved: dict[str, Any], gateway_url: str, jwks_url: str, ai_url: str
@@ -743,8 +747,8 @@ class ScenarioRunner:
             time.sleep(interval_sec)
         return last_val
 
-    def _ensure_customer_a_address(self) -> str:
-        tok = self.tokens["customerA"]
+    def _ensure_customer_a_address(self, actor="customerA") -> str:
+        tok = self.tokens[actor]
         wards = _items(self.client.request("GET", "/api/v1/locations/79/wards", tok))
         ward_code = next(
             (
@@ -848,13 +852,9 @@ class ScenarioRunner:
             parsed = json.loads(resp.read().decode("utf-8"))
         return str(parsed["data"]["id"])
 
-    def _create_fixed_booking(
-        self, day_offset: int, note: str, *, hour_utc: int = 2
-    ) -> dict[str, Any]:
-        tok_a = self.tokens["customerA"]
-        addr_id = self._ensure_customer_a_address()
+    def _fixed_payload(self, day_offset, note, addr_id, hour_utc, device_id):
         off = self.resolved["serviceOfferings"]["acCleaningFixed"]
-        dev = self.resolved["devices"]["deviceAcA1"]
+        dev = self.resolved["devices"]["deviceAcA1"] if device_id is DEFAULT_DEVICE else {}
         start_dt = (datetime.now(UTC) + timedelta(days=day_offset)).replace(
             hour=hour_utc, minute=0, second=0, microsecond=0
         )
@@ -864,7 +864,6 @@ class ScenarioRunner:
         req_id = f"e2e-bk-{uuid.uuid4().hex}"
         payload = {
             "serviceId": off["id"],
-            "deviceId": dev["id"],
             "deviceType": dev.get("deviceType", "AC"),
             "serviceAddressId": addr_id,
             "preferredStart": start_dt.isoformat().replace("+00:00", "Z"),
@@ -874,20 +873,68 @@ class ScenarioRunner:
             "purpose": "MAINTENANCE",
             "clientRequestId": req_id,
         }
+        if device_id is not OMIT_DEVICE:
+            payload["deviceId"] = dev["id"] if device_id is DEFAULT_DEVICE else device_id
+        return payload
+
+    def _create_fixed_booking(
+        self, day_offset: int, note: str, *, hour_utc: int = 2, device_id=DEFAULT_DEVICE,
+        actor="customerA", retry=True
+    ) -> dict[str, Any]:
+        tok_a = self.tokens[actor]
+        addr_id = self._ensure_customer_a_address(actor)
+        payload = self._fixed_payload(day_offset, note, addr_id, hour_utc, device_id)
         bk1 = self.client.request("POST", "/api/v1/bookings", tok_a, body=payload)[
             "data"
         ]
-        # Verify clientRequestId idempotency returns same booking
-        bk2 = self.client.request("POST", "/api/v1/bookings", tok_a, body=payload)[
-            "data"
-        ]
-        _assert(
-            bk1["id"] == bk2["id"],
-            f"clientRequestId idempotency failed: {bk1['id']} != {bk2['id']}",
-        )
+        if retry:
+            # Verify clientRequestId idempotency returns same booking
+            bk2 = self.client.request("POST", "/api/v1/bookings", tok_a, body=payload)[
+                "data"
+            ]
+            _assert(
+                bk1["id"] == bk2["id"],
+                f"clientRequestId idempotency failed: {bk1['id']} != {bk2['id']}",
+            )
+        if device_id is not DEFAULT_DEVICE:
+            saved = self.client.request("GET", f"/api/v1/bookings/{bk1['id']}", tok_a)["data"]
+            expected = None if device_id is OMIT_DEVICE else device_id
+            _assert(saved["id"] == bk1["id"] and saved.get("deviceId") == expected,
+                    "QA48: persisted device mismatch")
         return bk1
 
-    def _booking_fixed_full_lifecycle(self) -> str:
+    def _pages(self, path, token):
+        for page in range(1, 101):
+            response = self.client.request("GET", f"{path}?page={page}&size=50", token)
+            data = response["data"]
+            rows = data if isinstance(data, list) else data["items"]
+            yield from rows
+            total = data.get("pagination", {}).get("totalPages") if isinstance(data, dict) else None
+            if (page >= total if total is not None else len(rows) < 50):
+                return
+        raise AssertionError("Pagination exceeded 100 pages")
+
+    def check_qa56(self, booking_id, foreign_device_id):
+        owner, other = self.tokens["customerA"], self.tokens["customerB"]
+        path = f"/api/v1/bookings/{booking_id}"
+        history = f"/api/v1/devices/{foreign_device_id}/care-history"
+        before = self.client.request("GET", path, owner)["data"]
+        _assert(before["status"] == "ACCEPTED" and not before.get("deviceId"), "QA56 fixture")
+        records = {row["id"] for row in self._pages(history, other)}
+        try:
+            self.client.request("POST", path + "/link-device", owner, body={"deviceId": foreign_device_id})
+        except GatewayHttpError as exc:
+            _assert(exc.status == 409 and "DEVICE_REFERENCE_INVALID" in exc.body
+                    and foreign_device_id not in exc.body, "QA56 unexpected error")
+        else:
+            raise AssertionError("QA56 foreign link accepted")
+        after = self.client.request("GET", path, owner)["data"]
+        _assert(after["version"] == before["version"] and not after.get("deviceId")
+                and after["status"] == "ACCEPTED", "QA56 booking changed")
+        _assert(records == {row["id"] for row in self._pages(history, other)}, "QA56 care changed")
+
+
+    def _booking_fixed_full_lifecycle(self, *, unlinked_hour=None) -> str:
         tok_a = self.tokens["customerA"]
         tok_b = self.tokens["customerB"]
         tok_owner = self.tokens["ownerA"]
@@ -908,7 +955,8 @@ class ScenarioRunner:
         )
 
         bk = self._create_fixed_booking(
-            day_offset=0, hour_utc=9, note="E2E B1 Full Lifecycle"
+            day_offset=0, hour_utc=unlinked_hour if unlinked_hour is not None else 9,
+            note="E2E B1 Full Lifecycle", device_id=OMIT_DEVICE if unlinked_hour is not None else DEFAULT_DEVICE
         )
         bk_id = bk["id"]
 
@@ -1008,47 +1056,28 @@ class ScenarioRunner:
 
         # Customer accepts completion -> COMPLETED
         if bk.get("status") != "COMPLETED":
-            bk = self.client.request(
-                "POST",
-                f"/api/v1/bookings/{bk_id}/accept",
-                tok_a,
-                extra_headers={
-                    "If-Match": f'"v{bk["version"]}"',
-                    "Idempotency-Key": f"e2e-acc-{uuid.uuid4().hex}",
-                },
-                body={"note": "Khach hang nghiem thu hai long"},
-            )["data"]
+            headers = {"If-Match": f'"v{bk["version"]}"', "Idempotency-Key": f"e2e-acc-{uuid.uuid4().hex}"}
+            for _ in range(2):
+                bk = self.client.request("POST", f"/api/v1/bookings/{bk_id}/accept", tok_a,
+                                         extra_headers=headers, body={"note": "Khach hang nghiem thu hai long"})["data"]
+                _assert(bk["id"] == bk_id and bk["status"] in ("ACCEPTED", "COMPLETED"), "Acceptance retry mismatch")
         _assert(
             bk.get("status") in ("ACCEPTED", "COMPLETED"),
             f"expected ACCEPTED/COMPLETED, got {bk.get('status')}",
         )
 
+        if unlinked_hour is not None:
+            _assert(bk["status"] == "ACCEPTED" and not bk.get("deviceId"), "Expected unlinked ACCEPTED")
+            return bk_id
+
         # Downstream 1: Bounded poll for Household CareRecord
-        care_after = self._poll_until(
-            lambda: (
-                len(
-                    _items(
-                        self.client.request(
-                            "GET",
-                            f"/api/v1/devices/{dev_id}/care-history?page=1&size=50",
-                            tok_a,
-                        )
-                    )
-                )
-                if len(
-                    _items(
-                        self.client.request(
-                            "GET",
-                            f"/api/v1/devices/{dev_id}/care-history?page=1&size=50",
-                            tok_a,
-                        )
-                    )
-                )
-                > care_before
-                else None
-            ),
-            timeout_sec=10.0,
-        )
+        def linked_care():
+            return [row for row in self._pages(f"/api/v1/devices/{dev_id}/care-history", tok_a)
+                    if row.get("bookingId") == bk_id and row.get("deviceId") == dev_id]
+
+        matches = self._poll_until(linked_care, timeout_sec=10.0)
+        _assert(len(matches or []) == 1, "FS-15 missing or duplicate care after 10s")
+        care_after = len(matches)
 
         # Downstream 2: Review eligibility + create + duplicate 409 + cross-customer 403
         post_elig = self.client.request(
@@ -1101,18 +1130,14 @@ class ScenarioRunner:
         )
 
         # Downstream 3: Notification inbox + mark read + cross-customer isolation
-        notifs = self._poll_until(
-            lambda: (
-                _items(
-                    self.client.request(
-                        "GET", "/api/v1/notifications?page=1&size=20", tok_a
-                    )
-                )
-                or None
-            ),
-            timeout_sec=10.0,
-        )
-        notif_count = len(notifs or [])
+        def related_notifications():
+            return [row for row in self._pages("/api/v1/notifications", tok_a)
+                    if bk_id in (row.get("deeplink") or "")]
+
+        notifs = self._poll_until(related_notifications, timeout_sec=10.0)
+        _assert(bool(notifs), "FS-15 no booking deeplink after 10s")
+        _assert([r["id"] for r in linked_care()] == [matches[0]["id"]], "FS-15 care changed")
+        notif_count = len(notifs)
         if notifs:
             first_nid = notifs[0]["id"]
             self.client.request(
@@ -1127,14 +1152,24 @@ class ScenarioRunner:
             )
 
         return (
-            f"booking={bk_id} status=COMPLETED careBefore={care_before} careAfter={care_after} "
+            f"booking={bk_id} status=COMPLETED careBefore={care_before} matchingCare={care_after} "
             f"review={rev['id']} notifs={notif_count}"
         )
 
     def _booking_cancel_and_isolation(self) -> str:
         tok_a = self.tokens["customerA"]
         tok_b = self.tokens["customerB"]
-        bk = self._create_fixed_booking(day_offset=4, note="E2E B2 Cancel Test")
+        address = self._ensure_customer_a_address()
+        for day in range(4, 18):
+            payload = self._fixed_payload(day, "E2E B2 Cancel Test", address, 2, DEFAULT_DEVICE)
+            preview = self.client.request("POST", "/api/v1/bookings/availability-preview", tok_a,
+                body={k: payload[k] for k in ("serviceId", "serviceAddressId", "deviceId",
+                                              "preferredStart", "preferredEnd")})["data"]
+            if preview["status"] == "AVAILABLE":
+                bk = self._create_fixed_booking(day_offset=day, note="E2E B2 Cancel Test")
+                break
+        else:
+            raise RuntimeError("BLOCKED: no available cancellation fixture")
         bk_id = bk["id"]
         _expect_status(
             lambda: self.client.request(

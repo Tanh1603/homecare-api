@@ -3,6 +3,8 @@
   "dataset": "E2E_BASE_SEED",
   "syntheticOnly": true,
   "identities": [
+    { "key": "customerA0", "role": "CUSTOMER", "email": "e2e-a0@homecare.test" },
+    { "key": "customerA1", "role": "CUSTOMER", "email": "e2e-a1@homecare.test" },
     { "key": "admin", "role": "ADMIN", "email": "e2e-admin@homecare.test" },
     { "key": "customerA", "role": "CUSTOMER", "email": "e2e-customer-a@homecare.test" },
     { "key": "customerB", "role": "CUSTOMER", "email": "e2e-customer-b@homecare.test" },
@@ -41,6 +43,12 @@
     ]
   },
   "households": [
+    {
+      "key": "householdA0",
+      "ownerKey": "customerA0",
+      "address": { "line": "123 Le Loi, Q1", "provinceCode": "79", "wardCode": "26734" },
+      "devices": []
+    },
     {
       "key": "householdA",
       "ownerKey": "customerA",
