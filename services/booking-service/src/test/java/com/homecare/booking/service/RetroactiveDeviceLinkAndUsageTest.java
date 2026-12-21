@@ -83,6 +83,20 @@ class RetroactiveDeviceLinkAndUsageTest {
                 .extracting("errorCode")
                 .isEqualTo("RESOURCE_FORBIDDEN");
 
+        // QA56: the caller owns the booking, but Household rejects the device.
+        UUID foreignDevice = UUID.randomUUID();
+        when(householdVerificationClient.verifyDeviceOrFallback(eq(foreignDevice), eq(owner), any()))
+                .thenThrow(new DomainException(BookingErrorCode.DEVICE_REFERENCE_INVALID));
+        for (int attempt = 0; attempt < 2; attempt++) {
+            assertThatThrownBy(() -> bookingService.linkDeviceToAcceptedBooking(
+                    personalActor(owner), unlinkedAccepted.getId(), foreignDevice))
+                    .isInstanceOf(DomainException.class)
+                    .extracting("errorCode").isEqualTo("DEVICE_REFERENCE_INVALID");
+            assertThat(bookingRepository.findById(unlinkedAccepted.getId()).orElseThrow().getDeviceId()).isNull();
+            assertThat(outboxRepository.findAll()).noneMatch(event ->
+                    unlinkedAccepted.getId().equals(event.getAggregateId()));
+        }
+
         // ARCHIVED device rejected (409 DEVICE_ARCHIVED)
         when(householdVerificationClient.verifyDeviceOrFallback(eq(archivedDevice), eq(owner), any()))
                 .thenThrow(new DomainException(BookingErrorCode.DEVICE_ARCHIVED));
