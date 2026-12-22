@@ -17,9 +17,11 @@ Guarantees:
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -90,6 +92,29 @@ def load_verified_catalog_image_urls(catalog_snapshot_path: Path | None) -> dict
     """Load strictly verified, permitted, <=255-char HTTPS external image URLs keyed by catalogModelKey."""
     model_urls, _, _ = load_verified_catalog_bundle(catalog_snapshot_path)
     return model_urls
+
+
+def load_verified_service_image_urls(catalog_snapshot_path: Path | None) -> dict[str, str]:
+    """Load verified, permitted external HTTPS image URLs keyed by service category code."""
+    if catalog_snapshot_path is None or not catalog_snapshot_path.exists():
+        return {}
+    snap = json.loads(catalog_snapshot_path.read_text(encoding="utf-8"))
+    service_urls: dict[str, str] = {}
+    for code, entry in (snap.get("serviceImages") or {}).items():
+        if not isinstance(entry, dict):
+            continue
+        url = entry.get("imageUrl") or entry.get("sourceImageUrl")
+        rights = entry.get("usageRights") or entry.get("imageUsageRights")
+        status = entry.get("verificationStatus") or entry.get("imageVerificationStatus")
+        if (
+            isinstance(url, str)
+            and url.strip()
+            and status in EXTERNAL_VERIFIED_STATUSES
+            and rights in PERMITTED_EXTERNAL_IMAGE_RIGHTS
+            and not validate_external_image_url(url.strip())
+        ):
+            service_urls[str(code)] = url.strip()
+    return service_urls
 
 DEMO_NAMESPACE = uuid.UUID("c19a7e40-8b2d-4f6a-9d1e-5a3c7b9f2e40")
 APPROVED_LOOPBACK_HOSTS = {"127.0.0.1", "localhost"}
@@ -610,6 +635,7 @@ def provision_demo(
     verified_catalog_images, verified_part_images, catalog_models = load_verified_catalog_bundle(
         resolved_catalog_path
     )
+    verified_service_images = load_verified_service_image_urls(resolved_catalog_path)
     client = client or SeedClient(cfg)
     prev_media = dict((existing_manifest or {}).get("uploadedMedia", {}))
     prev_products = dict((existing_manifest or {}).get("products", {}))
@@ -631,26 +657,42 @@ def provision_demo(
     service_categories: dict[str, str] = {}
     for idx, cat in enumerate(biz["serviceCategories"]):
         code = cat["code"]
+        direct_cat_url = verified_service_images.get(code)
         if code in existing_cats:
-            service_categories[code] = existing_cats[code]["id"]
+            existing_cat = existing_cats[code]
+            if (
+                direct_cat_url
+                and not existing_cat.get("thumbnailMediaId")
+                and existing_cat.get("thumbnailUrl") != direct_cat_url
+            ):
+                client.request(
+                    "PATCH",
+                    f"/api/v1/admin/service-categories/{existing_cat['id']}",
+                    admin_tok,
+                    body={"thumbnailUrl": direct_cat_url},
+                )
+            service_categories[code] = existing_cat["id"]
             continue
+        cat_body: dict[str, Any] = {
+            "code": code,
+            "name": cat["name"],
+            "description": f"Danh mục dịch vụ {cat['name']} (HomeCare Demo)",
+            "iconName": cat.get("iconKey") or cat.get("iconName") or "wrench",
+            "displayOrder": 10 + idx,
+            "active": True,
+            "requiresQualification": bool(cat.get("requiresQualification", False)),
+            "riskLevel": cat.get("riskLevel", "LOW"),
+            "minWorkmanshipDays": 0,
+            "maxWorkmanshipDays": 90,
+            "defaultWorkmanshipDays": cat.get("defaultWorkmanshipDays", 14),
+        }
+        if direct_cat_url:
+            cat_body["thumbnailUrl"] = direct_cat_url
         created = client.request(
             "POST",
             "/api/v1/admin/service-categories",
             admin_tok,
-            body={
-                "code": code,
-                "name": cat["name"],
-                "description": f"Danh mục dịch vụ {cat['name']} (HomeCare Demo)",
-                "iconName": cat.get("iconKey") or cat.get("iconName") or "wrench",
-                "displayOrder": 10 + idx,
-                "active": True,
-                "requiresQualification": bool(cat.get("requiresQualification", False)),
-                "riskLevel": cat.get("riskLevel", "LOW"),
-                "minWorkmanshipDays": 0,
-                "maxWorkmanshipDays": 90,
-                "defaultWorkmanshipDays": cat.get("defaultWorkmanshipDays", 14),
-            },
+            body=cat_body,
         )["data"]
         service_categories[code] = created["id"]
 
@@ -742,15 +784,23 @@ def provision_demo(
                     continue
                 if not cur_cred or not cur_cred.get("documents"):
                     doc_png = media_dir / "demo-other.png"
-                    if not doc_png.exists():
+                    if not doc_png.exists() and media_dir.exists():
                         doc_png = next(media_dir.glob("*.png"), None)
-                    doc_media_id = (
-                        client.upload_public_image(
+                    if doc_png is not None and doc_png.exists():
+                        doc_media_id = client.upload_public_image(
                             owner_tok, org["id"], doc_png, purpose="PRIVATE_DOCUMENT"
                         )
-                        if doc_png is not None
-                        else None
-                    )
+                    else:
+                        with tempfile.TemporaryDirectory() as tmp_doc_dir:
+                            tmp_png = Path(tmp_doc_dir) / f"{ct['code']}.png"
+                            tmp_png.write_bytes(
+                                base64.b64decode(
+                                    "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAG0lEQVR4nGPQztnwnxLMMGrAqAGjBvwfJgYAABlDRh85zjoJAAAAAElFTkSuQmCC"
+                                )
+                            )
+                            doc_media_id = client.upload_public_image(
+                                owner_tok, org["id"], tmp_png, purpose="PRIVATE_DOCUMENT"
+                            )
                     doc_entry: dict[str, Any] = {
                         "fileName": f"{ct['code']}.png",
                         "contentType": "image/png",
@@ -970,33 +1020,56 @@ def provision_demo(
         org = orgs[ok]
         owner_tok = tokens[f"owner_{ok}"]
         existing = off_cache[ok].get(off_cfg["name"])
+        direct_svc_url = off_cfg.get("imageUrl") or verified_service_images.get(off_cfg["category"])
         if existing is None:
-            created = _create_with_stale_media_recovery(
-                f"off:{off_cfg['key']}",
-                ok,
-                "AC" if "AC" in off_cfg["category"] else "OTHER",
-                lambda thumb_id: client.request(
+            base_service_body: dict[str, Any] = {
+                "providerId": org["id"],
+                "name": off_cfg["name"],
+                "category": off_cfg["category"],
+                "description": f"Dịch vụ {off_cfg['name']} do {org['name']} thực hiện theo quy chuẩn HomeCare.",
+                "shortDescription": off_cfg["name"],
+                "basePrice": off_cfg["basePrice"],
+                "estimatedDurationMinutes": off_cfg["durationMinutes"],
+                "active": False,
+                "priceType": off_cfg["priceType"],
+                "inspectionFee": off_cfg["inspectionFee"],
+                "workmanshipDurationDays": 14,
+            }
+            if direct_svc_url:
+                created = client.request(
                     "POST",
                     "/api/v1/services",
                     owner_tok,
                     org_id=org["id"],
-                    body={
-                        "providerId": org["id"],
-                        "name": off_cfg["name"],
-                        "category": off_cfg["category"],
-                        "description": f"Dịch vụ {off_cfg['name']} do {org['name']} thực hiện theo quy chuẩn HomeCare.",
-                        "shortDescription": off_cfg["name"],
-                        "basePrice": off_cfg["basePrice"],
-                        "estimatedDurationMinutes": off_cfg["durationMinutes"],
-                        "active": False,
-                        "priceType": off_cfg["priceType"],
-                        "inspectionFee": off_cfg["inspectionFee"],
-                        "workmanshipDurationDays": 14,
-                        "thumbnailMediaId": thumb_id,
-                    },
-                )["data"],
-            )
+                    body={**base_service_body, "thumbnailUrl": direct_svc_url},
+                )["data"]
+            else:
+                created = _create_with_stale_media_recovery(
+                    f"off:{off_cfg['key']}",
+                    ok,
+                    "AC" if "AC" in off_cfg["category"] else "OTHER",
+                    lambda thumb_id: client.request(
+                        "POST",
+                        "/api/v1/services",
+                        owner_tok,
+                        org_id=org["id"],
+                        body={**base_service_body, "thumbnailMediaId": thumb_id},
+                    )["data"],
+                )
             existing = created
+            off_cache[ok][existing["name"]] = existing
+        elif (
+            direct_svc_url
+            and not existing.get("thumbnailMediaId")
+            and existing.get("thumbnailUrl") != direct_svc_url
+        ):
+            existing = client.request(
+                "PATCH",
+                f"/api/v1/services/{existing['id']}",
+                owner_tok,
+                org_id=org["id"],
+                body={"thumbnailUrl": direct_svc_url},
+            )["data"]
             off_cache[ok][existing["name"]] = existing
         # Crash-safe recovery: always ensure coverage, publish, and active on unpublished/inactive offerings
         if existing.get("publicationStatus") != "PUBLISHED":

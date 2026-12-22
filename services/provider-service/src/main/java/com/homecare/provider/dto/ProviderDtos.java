@@ -70,6 +70,7 @@ public final class ProviderDtos {
             @Size(max = 4000) String excludedWork,
             @Size(max = 2000) String preparationNotes,
             UUID thumbnailMediaId,
+            @Size(max = 1024) String thumbnailUrl,
             Boolean clearThumbnail,
             List<UUID> galleryMediaIds,
             Map<String, Object> attributes,

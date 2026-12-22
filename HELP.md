@@ -74,3 +74,23 @@
 | -f         | --follow            | Theo dõi log realtime     |
 | -n         | --lines             | Số dòng log              |
 | -h         | --help              | Hướng dẫn               |
+
+# 12. Build & chạy Docker nhanh với `Dockerfile.fast`
+
+`compose.app.yml` mặc định build bằng `Dockerfile` (chạy Gradle bên trong container nên chậm). Khi chỉ sửa vài service hoặc đã có Gradle cache trên máy, build JAR ở local rồi đóng gói bằng `Dockerfile.fast` để không phải chờ:
+
+```powershell
+# 1. Build JAR trên máy (cả repo hoặc riêng 1 service)
+Set-Location c:\Projects\homecare\homecare-api
+.\gradlew.bat bootJar --no-daemon
+# Hoặc chỉ 1 service:
+.\gradlew.bat :services:provider-service:bootJar --no-daemon
+
+# 2. Build image nhanh từ JAR đã có (ví dụ: provider-service)
+docker build -f Dockerfile.fast --build-arg SERVICE=provider-service -t homecare/provider-service:dev .
+
+# 3. Chạy container không build lại qua compose
+docker compose -f compose.app.yml up -d --no-build provider-service
+```
+
+> Nếu build nhiều service cùng lúc, lặp bước `docker build` cho từng `SERVICE` (`discovery-service`, `household-service`, `provider-service`, `booking-service`, `commerce-service`, `review-service`, `notification-service`, `media-service`, `gateway`) rồi chạy `docker compose -f compose.app.yml up -d --no-build`.

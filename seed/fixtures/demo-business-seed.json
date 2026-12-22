@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0.0",
-  "datasetVersion": "2.0.0",
+  "datasetVersion": "2.1.0",
   "dataset": "HOMECARE_REALISTIC_DEMO",
   "syntheticOnly": true,
   "isolatedFromE2E": true,
@@ -372,11 +372,7 @@
       "orgKey": "orgSgWater",
       "orgRole": "ORG_TECHNICIAN",
       "fullName": "KTV SG_WATER_1",
-      "skills": [
-        "WATER_PURIFIER_SERVICE",
-        "WATER_HEATER_GAS",
-        "PLUMBING"
-      ],
+      "skills": ["WATER_PURIFIER_SERVICE", "WATER_HEATER_GAS", "PLUMBING"],
       "email": "tech_sg_water_1@homecare.test"
     },
     {
@@ -424,11 +420,7 @@
       "orgKey": "orgHnService",
       "orgRole": "ORG_TECHNICIAN",
       "fullName": "KTV HN_SRV_1",
-      "skills": [
-        "WASHER_CLEANING_REPAIR",
-        "APPLIANCE_REPAIR",
-        "PLUMBING"
-      ],
+      "skills": ["WASHER_CLEANING_REPAIR", "APPLIANCE_REPAIR", "PLUMBING"],
       "email": "tech_hn_srv_1@homecare.test"
     },
     {
@@ -553,7 +545,9 @@
       "basePrice": 180000,
       "inspectionFee": 0,
       "durationMinutes": 60,
-      "description": "Vệ sinh máy lạnh treo tường 1–1.5 HP (Gói tiêu chuẩn). Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Vệ sinh máy lạnh treo tường 1–1.5 HP (Gói tiêu chuẩn). Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-01",
+      "imageRef": "AC_CLEANING_MAINTENANCE"
     },
     {
       "key": "off_02",
@@ -564,7 +558,9 @@
       "basePrice": 260000,
       "inspectionFee": 0,
       "durationMinutes": 90,
-      "description": "Vệ sinh máy lạnh treo tường 2–2.5 HP + khử khuẩn dàn lạnh. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Vệ sinh máy lạnh treo tường 2–2.5 HP + khử khuẩn dàn lạnh. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-02",
+      "imageRef": "AC_CLEANING_MAINTENANCE"
     },
     {
       "key": "off_03",
@@ -575,7 +571,9 @@
       "basePrice": 450000,
       "inspectionFee": 0,
       "durationMinutes": 120,
-      "description": "Bảo dưỡng máy lạnh âm trần Cassette công suất lớn. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Bảo dưỡng máy lạnh âm trần Cassette công suất lớn. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-03",
+      "imageRef": "AC_CLEANING_MAINTENANCE"
     },
     {
       "key": "off_04",
@@ -586,7 +584,9 @@
       "basePrice": 340000,
       "inspectionFee": 0,
       "durationMinutes": 120,
-      "description": "Combo vệ sinh 2 máy lạnh gia đình tại nhà. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Combo vệ sinh 2 máy lạnh gia đình tại nhà. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-04",
+      "imageRef": "AC_CLEANING_MAINTENANCE"
     },
     {
       "key": "off_05",
@@ -597,7 +597,9 @@
       "basePrice": 200000,
       "inspectionFee": 0,
       "durationMinutes": 75,
-      "description": "Vệ sinh & bảo dưỡng máy lạnh Inverter định kỳ Hà Nội. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Vệ sinh & bảo dưỡng máy lạnh Inverter định kỳ Hà Nội. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-05",
+      "imageRef": "AC_CLEANING_MAINTENANCE"
     },
     {
       "key": "off_06",
@@ -608,7 +610,9 @@
       "basePrice": 380000,
       "inspectionFee": 0,
       "durationMinutes": 90,
-      "description": "Vệ sinh máy lạnh tủ đứng & kiểm tra thoát nước. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Vệ sinh máy lạnh tủ đứng & kiểm tra thoát nước. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-06",
+      "imageRef": "AC_CLEANING_MAINTENANCE"
     },
     {
       "key": "off_07",
@@ -619,7 +623,9 @@
       "basePrice": 420000,
       "inspectionFee": 0,
       "durationMinutes": 120,
-      "description": "Lắp đặt máy lạnh treo tường mới (đã có ống đồng chờ). Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Lắp đặt máy lạnh treo tường mới (đã có ống đồng chờ). Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-07",
+      "imageRef": "AC_REPAIR_INSTALL"
     },
     {
       "key": "off_08",
@@ -630,7 +636,9 @@
       "basePrice": 350000,
       "inspectionFee": 120000,
       "durationMinutes": 90,
-      "description": "Khảo sát & sửa bo mạch máy lạnh Inverter báo lỗi. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Khảo sát & sửa bo mạch máy lạnh Inverter báo lỗi. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-08",
+      "imageRef": "AC_REPAIR_INSTALL"
     },
     {
       "key": "off_09",
@@ -641,7 +649,9 @@
       "basePrice": 580000,
       "inspectionFee": 0,
       "durationMinutes": 150,
-      "description": "Tháo dỡ & di dời lắp đặt trọn gói máy lạnh 1–2 HP. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Tháo dỡ & di dời lắp đặt trọn gói máy lạnh 1–2 HP. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-09",
+      "imageRef": "AC_REPAIR_INSTALL"
     },
     {
       "key": "off_10",
@@ -652,7 +662,9 @@
       "basePrice": 400000,
       "inspectionFee": 100000,
       "durationMinutes": 90,
-      "description": "Nạp gas R32/R410A bổ sung & xử lý rò rỉ dàn nóng. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Nạp gas R32/R410A bổ sung & xử lý rò rỉ dàn nóng. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-10",
+      "imageRef": "AC_REPAIR_INSTALL"
     },
     {
       "key": "off_11",
@@ -663,7 +675,9 @@
       "basePrice": 320000,
       "inspectionFee": 0,
       "durationMinutes": 90,
-      "description": "Vệ sinh tháo lồng máy giặt cửa trên 7–10 kg. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Vệ sinh tháo lồng máy giặt cửa trên 7–10 kg. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-11",
+      "imageRef": "WASHER_CLEANING_REPAIR"
     },
     {
       "key": "off_12",
@@ -674,7 +688,9 @@
       "basePrice": 520000,
       "inspectionFee": 0,
       "durationMinutes": 120,
-      "description": "Vệ sinh tháo lồng máy giặt cửa ngang Inverter. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Vệ sinh tháo lồng máy giặt cửa ngang Inverter. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-12",
+      "imageRef": "WASHER_CLEANING_REPAIR"
     },
     {
       "key": "off_13",
@@ -685,7 +701,9 @@
       "basePrice": 280000,
       "inspectionFee": 100000,
       "durationMinutes": 90,
-      "description": "Kiểm tra & sửa máy giặt không vắt / không xả nước. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Kiểm tra & sửa máy giặt không vắt / không xả nước. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-13",
+      "imageRef": "WASHER_CLEANING_REPAIR"
     },
     {
       "key": "off_14",
@@ -696,7 +714,9 @@
       "basePrice": 450000,
       "inspectionFee": 100000,
       "durationMinutes": 90,
-      "description": "Thay gioăng cửa & cân chỉnh giảm xóc máy giặt cửa ngang. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Thay gioăng cửa & cân chỉnh giảm xóc máy giặt cửa ngang. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-14",
+      "imageRef": "WASHER_CLEANING_REPAIR"
     },
     {
       "key": "off_15",
@@ -707,7 +727,9 @@
       "basePrice": 300000,
       "inspectionFee": 100000,
       "durationMinutes": 90,
-      "description": "Kiểm tra & khắc phục tủ lạnh kém lạnh / đóng tuyết. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Kiểm tra & khắc phục tủ lạnh kém lạnh / đóng tuyết. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-15",
+      "imageRef": "FRIDGE_REPAIR_MAINTENANCE"
     },
     {
       "key": "off_16",
@@ -718,7 +740,9 @@
       "basePrice": 360000,
       "inspectionFee": 0,
       "durationMinutes": 90,
-      "description": "Bảo dưỡng dàn ngưng & kiểm tra gas tủ lạnh Side-by-Side. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Bảo dưỡng dàn ngưng & kiểm tra gas tủ lạnh Side-by-Side. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-16",
+      "imageRef": "FRIDGE_REPAIR_MAINTENANCE"
     },
     {
       "key": "off_17",
@@ -729,7 +753,9 @@
       "basePrice": 290000,
       "inspectionFee": 0,
       "durationMinutes": 60,
-      "description": "Thay ron cao su cánh tủ lạnh chống thoát hơi lạnh. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Thay ron cao su cánh tủ lạnh chống thoát hơi lạnh. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-17",
+      "imageRef": "FRIDGE_REPAIR_MAINTENANCE"
     },
     {
       "key": "off_18",
@@ -740,7 +766,9 @@
       "basePrice": 250000,
       "inspectionFee": 0,
       "durationMinutes": 45,
-      "description": "Thay bộ 3 lõi lọc thô 1-2-3 máy lọc nước RO tại nhà. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Thay bộ 3 lõi lọc thô 1-2-3 máy lọc nước RO tại nhà. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-18",
+      "imageRef": "WATER_PURIFIER_SERVICE"
     },
     {
       "key": "off_19",
@@ -751,7 +779,9 @@
       "basePrice": 490000,
       "inspectionFee": 0,
       "durationMinutes": 60,
-      "description": "Thay màng lọc RO & kiểm tra chỉ số TDS nước sau lọc. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Thay màng lọc RO & kiểm tra chỉ số TDS nước sau lọc. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-19",
+      "imageRef": "WATER_PURIFIER_SERVICE"
     },
     {
       "key": "off_20",
@@ -762,7 +792,9 @@
       "basePrice": 220000,
       "inspectionFee": 80000,
       "durationMinutes": 60,
-      "description": "Sửa máy lọc nước RO không ra nước / kêu tạch tạch. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Sửa máy lọc nước RO không ra nước / kêu tạch tạch. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-20",
+      "imageRef": "WATER_PURIFIER_SERVICE"
     },
     {
       "key": "off_21",
@@ -773,7 +805,9 @@
       "basePrice": 240000,
       "inspectionFee": 0,
       "durationMinutes": 60,
-      "description": "Vệ sinh bình áp & khử khuẩn đường nước máy lọc RO. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Vệ sinh bình áp & khử khuẩn đường nước máy lọc RO. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-21",
+      "imageRef": "WATER_PURIFIER_SERVICE"
     },
     {
       "key": "off_22",
@@ -784,7 +818,9 @@
       "basePrice": 280000,
       "inspectionFee": 0,
       "durationMinutes": 75,
-      "description": "Vệ sinh thanh đốt & thay thanh magie máy nước nóng gián tiếp. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Vệ sinh thanh đốt & thay thanh magie máy nước nóng gián tiếp. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-22",
+      "imageRef": "WATER_HEATER_GAS"
     },
     {
       "key": "off_23",
@@ -795,7 +831,9 @@
       "basePrice": 350000,
       "inspectionFee": 0,
       "durationMinutes": 90,
-      "description": "Lắp đặt máy nước nóng trực tiếp có ELCB chống giật. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Lắp đặt máy nước nóng trực tiếp có ELCB chống giật. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-23",
+      "imageRef": "WATER_HEATER_GAS"
     },
     {
       "key": "off_24",
@@ -806,7 +844,9 @@
       "basePrice": 260000,
       "inspectionFee": 100000,
       "durationMinutes": 75,
-      "description": "Kiểm tra an toàn rò điện & sửa máy nước nóng không nóng. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Kiểm tra an toàn rò điện & sửa máy nước nóng không nóng. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-24",
+      "imageRef": "WATER_HEATER_GAS"
     },
     {
       "key": "off_25",
@@ -817,7 +857,9 @@
       "basePrice": 190000,
       "inspectionFee": 0,
       "durationMinutes": 45,
-      "description": "Vệ sinh cảm biến bụi mịn PM2.5 & thay màng HEPA. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Vệ sinh cảm biến bụi mịn PM2.5 & thay màng HEPA. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-25",
+      "imageRef": "AIR_PURIFIER_MAINTENANCE"
     },
     {
       "key": "off_26",
@@ -828,7 +870,9 @@
       "basePrice": 230000,
       "inspectionFee": 0,
       "durationMinutes": 60,
-      "description": "Bảo dưỡng quạt gió & vệ sinh màng tạo ẩm máy lọc không khí. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Bảo dưỡng quạt gió & vệ sinh màng tạo ẩm máy lọc không khí. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-26",
+      "imageRef": "AIR_PURIFIER_MAINTENANCE"
     },
     {
       "key": "off_27",
@@ -839,7 +883,9 @@
       "basePrice": 250000,
       "inspectionFee": 80000,
       "durationMinutes": 60,
-      "description": "Khảo sát sửa lỗi cảm biến & nguồn máy lọc không khí. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Khảo sát sửa lỗi cảm biến & nguồn máy lọc không khí. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-27",
+      "imageRef": "AIR_PURIFIER_MAINTENANCE"
     },
     {
       "key": "off_28",
@@ -850,7 +896,9 @@
       "basePrice": 450000,
       "inspectionFee": 0,
       "durationMinutes": 90,
-      "description": "Lắp đặt & cắt đá âm cho bếp từ đôi gia đình. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Lắp đặt & cắt đá âm cho bếp từ đôi gia đình. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-28",
+      "imageRef": "KITCHEN_APPLIANCE_INSTALL"
     },
     {
       "key": "off_29",
@@ -861,7 +909,9 @@
       "basePrice": 520000,
       "inspectionFee": 0,
       "durationMinutes": 120,
-      "description": "Lắp đặt máy rửa chén độc lập / bán âm kèm đường cấp thoát. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Lắp đặt máy rửa chén độc lập / bán âm kèm đường cấp thoát. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-29",
+      "imageRef": "KITCHEN_APPLIANCE_INSTALL"
     },
     {
       "key": "off_30",
@@ -872,7 +922,9 @@
       "basePrice": 340000,
       "inspectionFee": 0,
       "durationMinutes": 75,
-      "description": "Lắp đặt & vệ sinh máy hút mùi kính cong nhà bếp. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Lắp đặt & vệ sinh máy hút mùi kính cong nhà bếp. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-30",
+      "imageRef": "KITCHEN_APPLIANCE_INSTALL"
     },
     {
       "key": "off_31",
@@ -883,7 +935,9 @@
       "basePrice": 220000,
       "inspectionFee": 0,
       "durationMinutes": 60,
-      "description": "Bảo dưỡng định kỳ robot hút bụi lau nhà & vệ sinh cảm biến. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Bảo dưỡng định kỳ robot hút bụi lau nhà & vệ sinh cảm biến. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-31",
+      "imageRef": "VACUUM_ROBOT_SERVICE"
     },
     {
       "key": "off_32",
@@ -894,7 +948,9 @@
       "basePrice": 320000,
       "inspectionFee": 80000,
       "durationMinutes": 60,
-      "description": "Thay pin & kiểm tra lực hút robot hút bụi gia đình. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Thay pin & kiểm tra lực hút robot hút bụi gia đình. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-32",
+      "imageRef": "VACUUM_ROBOT_SERVICE"
     },
     {
       "key": "off_33",
@@ -905,7 +961,9 @@
       "basePrice": 380000,
       "inspectionFee": 100000,
       "durationMinutes": 90,
-      "description": "Sửa lỗi dock sạc tự giặt giẻ & cảm biến LiDAR robot. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Sửa lỗi dock sạc tự giặt giẻ & cảm biến LiDAR robot. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-33",
+      "imageRef": "VACUUM_ROBOT_SERVICE"
     },
     {
       "key": "off_34",
@@ -916,7 +974,9 @@
       "basePrice": 360000,
       "inspectionFee": 0,
       "durationMinutes": 90,
-      "description": "Lắp đặt quạt trần 5 cánh động cơ DC (trần bê tông). Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Lắp đặt quạt trần 5 cánh động cơ DC (trần bê tông). Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-34",
+      "imageRef": "FAN_CEILING_INSTALL"
     },
     {
       "key": "off_35",
@@ -927,7 +987,9 @@
       "basePrice": 210000,
       "inspectionFee": 0,
       "durationMinutes": 60,
-      "description": "Cân chỉnh cánh quạt trần rung lắc & thay tụ điện. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Cân chỉnh cánh quạt trần rung lắc & thay tụ điện. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-35",
+      "imageRef": "FAN_CEILING_INSTALL"
     },
     {
       "key": "off_36",
@@ -938,7 +1000,9 @@
       "basePrice": 190000,
       "inspectionFee": 0,
       "durationMinutes": 60,
-      "description": "Lắp đặt quạt treo tường / quạt hút thông gió phòng tắm. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Lắp đặt quạt treo tường / quạt hút thông gió phòng tắm. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-36",
+      "imageRef": "FAN_CEILING_INSTALL"
     },
     {
       "key": "off_37",
@@ -949,7 +1013,9 @@
       "basePrice": 420000,
       "inspectionFee": 0,
       "durationMinutes": 90,
-      "description": "Lắp đặt máy sấy quần áo bơm nhiệt Heatpump (đặt chồng máy giặt). Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Lắp đặt máy sấy quần áo bơm nhiệt Heatpump (đặt chồng máy giặt). Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-37",
+      "imageRef": "DRYER_INSTALL_SERVICE"
     },
     {
       "key": "off_38",
@@ -960,7 +1026,9 @@
       "basePrice": 310000,
       "inspectionFee": 0,
       "durationMinutes": 75,
-      "description": "Vệ sinh dàn ngưng & bộ lọc xơ vải máy sấy quần áo. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Vệ sinh dàn ngưng & bộ lọc xơ vải máy sấy quần áo. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-38",
+      "imageRef": "DRYER_INSTALL_SERVICE"
     },
     {
       "key": "off_39",
@@ -971,7 +1039,9 @@
       "basePrice": 340000,
       "inspectionFee": 100000,
       "durationMinutes": 90,
-      "description": "Kiểm tra & sửa máy sấy quần áo không nóng / báo lỗi cảm biến. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Kiểm tra & sửa máy sấy quần áo không nóng / báo lỗi cảm biến. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-39",
+      "imageRef": "DRYER_INSTALL_SERVICE"
     },
     {
       "key": "off_40",
@@ -982,7 +1052,9 @@
       "basePrice": 180000,
       "inspectionFee": 0,
       "durationMinutes": 45,
-      "description": "Thay vòi nước, dây cấp & van khóa chống rò rỉ. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Thay vòi nước, dây cấp & van khóa chống rò rỉ. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-40",
+      "imageRef": "PLUMBING"
     },
     {
       "key": "off_41",
@@ -993,7 +1065,9 @@
       "basePrice": 260000,
       "inspectionFee": 0,
       "durationMinutes": 60,
-      "description": "Thông tắc chậu rửa chén & xử lý mùi hôi xi-phông. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Thông tắc chậu rửa chén & xử lý mùi hôi xi-phông. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-41",
+      "imageRef": "PLUMBING"
     },
     {
       "key": "off_42",
@@ -1004,7 +1078,9 @@
       "basePrice": 380000,
       "inspectionFee": 100000,
       "durationMinutes": 90,
-      "description": "Khảo sát sửa rò rỉ đường ống nước âm tường căn hộ. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Khảo sát sửa rò rỉ đường ống nước âm tường căn hộ. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-42",
+      "imageRef": "PLUMBING"
     },
     {
       "key": "off_43",
@@ -1015,7 +1091,9 @@
       "basePrice": 290000,
       "inspectionFee": 0,
       "durationMinutes": 60,
-      "description": "Thay aptomat chống giật RCBO & kiểm tra tải ổ cắm bếp từ. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Thay aptomat chống giật RCBO & kiểm tra tải ổ cắm bếp từ. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-43",
+      "imageRef": "ELECTRICAL_REPAIR"
     },
     {
       "key": "off_44",
@@ -1026,7 +1104,9 @@
       "basePrice": 320000,
       "inspectionFee": 120000,
       "durationMinutes": 75,
-      "description": "Khảo sát & xử lý chập điện cục bộ, nhảy CB trong nhà. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Khảo sát & xử lý chập điện cục bộ, nhảy CB trong nhà. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-44",
+      "imageRef": "ELECTRICAL_REPAIR"
     },
     {
       "key": "off_45",
@@ -1037,7 +1117,9 @@
       "basePrice": 260000,
       "inspectionFee": 0,
       "durationMinutes": 75,
-      "description": "Lắp đặt đèn LED âm trần & công tắc thông minh phòng khách. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Lắp đặt đèn LED âm trần & công tắc thông minh phòng khách. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-45",
+      "imageRef": "ELECTRICAL_REPAIR"
     },
     {
       "key": "off_46",
@@ -1048,7 +1130,9 @@
       "basePrice": 240000,
       "inspectionFee": 80000,
       "durationMinutes": 60,
-      "description": "Chẩn đoán & sửa lò vi sóng / nồi chiên không dầu tại nhà. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Chẩn đoán & sửa lò vi sóng / nồi chiên không dầu tại nhà. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-46",
+      "imageRef": "APPLIANCE_REPAIR"
     },
     {
       "key": "off_47",
@@ -1059,7 +1143,9 @@
       "basePrice": 300000,
       "inspectionFee": 100000,
       "durationMinutes": 75,
-      "description": "Kiểm tra & sửa bếp từ đơn/đôi báo lỗi E0–E9. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Kiểm tra & sửa bếp từ đơn/đôi báo lỗi E0–E9. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-47",
+      "imageRef": "APPLIANCE_REPAIR"
     },
     {
       "key": "off_48",
@@ -1070,7 +1156,9 @@
       "basePrice": 390000,
       "inspectionFee": 0,
       "durationMinutes": 90,
-      "description": "Kiểm tra an toàn điện, tiếp địa & chống rò toàn căn hộ. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Kiểm tra an toàn điện, tiếp địa & chống rò toàn căn hộ. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-48",
+      "imageRef": "HOME_SAFETY_INSPECTION"
     },
     {
       "key": "off_49",
@@ -1081,7 +1169,9 @@
       "basePrice": 320000,
       "inspectionFee": 0,
       "durationMinutes": 75,
-      "description": "Kiểm tra tổng thể hệ thống cấp thoát nước & áp lực đường ống. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Kiểm tra tổng thể hệ thống cấp thoát nước & áp lực đường ống. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-49",
+      "imageRef": "HOME_SAFETY_INSPECTION"
     },
     {
       "key": "off_50",
@@ -1092,7 +1182,9 @@
       "basePrice": 450000,
       "inspectionFee": 150000,
       "durationMinutes": 60,
-      "description": "Xử lý khẩn cấp máy lạnh chảy nước / chập CB trong 2 giờ. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Xử lý khẩn cấp máy lạnh chảy nước / chập CB trong 2 giờ. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-50",
+      "imageRef": "EMERGENCY_HOME_REPAIR"
     },
     {
       "key": "off_51",
@@ -1103,7 +1195,9 @@
       "basePrice": 480000,
       "inspectionFee": 150000,
       "durationMinutes": 60,
-      "description": "Cứu hộ khẩn cấp sự cố rò điện / mất điện cục bộ gia đình. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Cứu hộ khẩn cấp sự cố rò điện / mất điện cục bộ gia đình. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-51",
+      "imageRef": "EMERGENCY_HOME_REPAIR"
     },
     {
       "key": "off_52",
@@ -1114,7 +1208,9 @@
       "basePrice": 420000,
       "inspectionFee": 150000,
       "durationMinutes": 60,
-      "description": "Xử lý khẩn cấp rò rỉ nước nóng / vỡ van cấp nước tại nhà. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao."
+      "description": "Xử lý khẩn cấp rò rỉ nước nóng / vỡ van cấp nước tại nhà. Kỹ thuật viên được chứng nhận thực hiện theo quy trình an toàn HomeCare, kiểm tra nghiệm thu trước khi bàn giao.",
+      "serviceRef": "svc-52",
+      "imageRef": "EMERGENCY_HOME_REPAIR"
     }
   ],
   "products": [
@@ -1137,9 +1233,7 @@
       "initialStock": 8,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "ac-daikin-atkc25uavmv"
-      ]
+      "compatibleModelKeys": ["ac-daikin-atkc25uavmv"]
     },
     {
       "key": "prod_app_002",
@@ -1160,9 +1254,7 @@
       "initialStock": 9,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "ac-daikin-ftkz25vvmv"
-      ]
+      "compatibleModelKeys": ["ac-daikin-ftkz25vvmv"]
     },
     {
       "key": "prod_app_003",
@@ -1183,9 +1275,7 @@
       "initialStock": 10,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "ac-daikin-fthf35ravmv"
-      ]
+      "compatibleModelKeys": ["ac-daikin-fthf35ravmv"]
     },
     {
       "key": "prod_app_004",
@@ -1206,9 +1296,7 @@
       "initialStock": 11,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "ac-daikin-atkb25zvmv"
-      ]
+      "compatibleModelKeys": ["ac-daikin-atkb25zvmv"]
     },
     {
       "key": "prod_app_005",
@@ -1229,9 +1317,7 @@
       "initialStock": 2,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "ac-panasonic-xu9xkh8"
-      ]
+      "compatibleModelKeys": ["ac-panasonic-xu9xkh8"]
     },
     {
       "key": "prod_app_006",
@@ -1252,9 +1338,7 @@
       "initialStock": 13,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "ac-panasonic-pu9wkh8m"
-      ]
+      "compatibleModelKeys": ["ac-panasonic-pu9wkh8m"]
     },
     {
       "key": "prod_app_007",
@@ -1275,9 +1359,7 @@
       "initialStock": 14,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "ac-lg-b10end"
-      ]
+      "compatibleModelKeys": ["ac-lg-b10end"]
     },
     {
       "key": "prod_app_008",
@@ -1298,9 +1380,7 @@
       "initialStock": 15,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "ac-samsung-ar13tyhycwknsv"
-      ]
+      "compatibleModelKeys": ["ac-samsung-ar13tyhycwknsv"]
     },
     {
       "key": "prod_app_009",
@@ -1321,9 +1401,7 @@
       "initialStock": 16,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "washer-electrolux-ewf1023p5sc"
-      ]
+      "compatibleModelKeys": ["washer-electrolux-ewf1023p5sc"]
     },
     {
       "key": "prod_app_010",
@@ -1344,9 +1422,7 @@
       "initialStock": 17,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "washer-lg-fb1209s5w"
-      ]
+      "compatibleModelKeys": ["washer-lg-fb1209s5w"]
     },
     {
       "key": "prod_app_011",
@@ -1367,9 +1443,7 @@
       "initialStock": 18,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "washer-lg-f2515sntg"
-      ]
+      "compatibleModelKeys": ["washer-lg-f2515sntg"]
     },
     {
       "key": "prod_app_012",
@@ -1390,9 +1464,7 @@
       "initialStock": 19,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "washer-samsung-ww10dg6u34lbsv"
-      ]
+      "compatibleModelKeys": ["washer-samsung-ww10dg6u34lbsv"]
     },
     {
       "key": "prod_app_013",
@@ -1413,9 +1485,7 @@
       "initialStock": 0,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "washer-samsung-wa10t5260bysv"
-      ]
+      "compatibleModelKeys": ["washer-samsung-wa10t5260bysv"]
     },
     {
       "key": "prod_app_014",
@@ -1436,9 +1506,7 @@
       "initialStock": 2,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "washer-aqua-aw11bp4657mb"
-      ]
+      "compatibleModelKeys": ["washer-aqua-aw11bp4657mb"]
     },
     {
       "key": "prod_app_015",
@@ -1459,9 +1527,7 @@
       "initialStock": 10,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "washer-aqua-awm8316kb"
-      ]
+      "compatibleModelKeys": ["washer-aqua-awm8316kb"]
     },
     {
       "key": "prod_app_016",
@@ -1482,9 +1548,7 @@
       "initialStock": 11,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "fridge-samsung-rt20har8dbusv"
-      ]
+      "compatibleModelKeys": ["fridge-samsung-rt20har8dbusv"]
     },
     {
       "key": "prod_app_017",
@@ -1505,9 +1569,7 @@
       "initialStock": 12,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "fridge-toshiba-grrf611wipgv"
-      ]
+      "compatibleModelKeys": ["fridge-toshiba-grrf611wipgv"]
     },
     {
       "key": "prod_app_018",
@@ -1528,9 +1590,7 @@
       "initialStock": 13,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "fridge-toshiba-grb22vuukg"
-      ]
+      "compatibleModelKeys": ["fridge-toshiba-grb22vuukg"]
     },
     {
       "key": "prod_app_019",
@@ -1551,9 +1611,7 @@
       "initialStock": 14,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "fridge-panasonic-nry590ymmv"
-      ]
+      "compatibleModelKeys": ["fridge-panasonic-nry590ymmv"]
     },
     {
       "key": "prod_app_020",
@@ -1574,9 +1632,7 @@
       "initialStock": 15,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "fridge-panasonic-nrbl267pkv1"
-      ]
+      "compatibleModelKeys": ["fridge-panasonic-nrbl267pkv1"]
     },
     {
       "key": "prod_app_021",
@@ -1597,9 +1653,7 @@
       "initialStock": 16,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "fridge-aqua-aqrt220fafb"
-      ]
+      "compatibleModelKeys": ["fridge-aqua-aqrt220fafb"]
     },
     {
       "key": "prod_app_022",
@@ -1620,9 +1674,7 @@
       "initialStock": 17,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "wh-ariston-an215rs25fe"
-      ]
+      "compatibleModelKeys": ["wh-ariston-an215rs25fe"]
     },
     {
       "key": "prod_app_023",
@@ -1643,9 +1695,7 @@
       "initialStock": 2,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "wh-ferroli-divossn"
-      ]
+      "compatibleModelKeys": ["wh-ferroli-divossn"]
     },
     {
       "key": "prod_app_024",
@@ -1666,9 +1716,7 @@
       "initialStock": 19,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "wh-ferroli-divossp"
-      ]
+      "compatibleModelKeys": ["wh-ferroli-divossp"]
     },
     {
       "key": "prod_app_025",
@@ -1689,9 +1737,7 @@
       "initialStock": 8,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "wh-kangaroo-kg79a2"
-      ]
+      "compatibleModelKeys": ["wh-kangaroo-kg79a2"]
     },
     {
       "key": "prod_app_026",
@@ -1712,9 +1758,7 @@
       "initialStock": 0,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "wp-kangaroo-kg10a17"
-      ]
+      "compatibleModelKeys": ["wp-kangaroo-kg10a17"]
     },
     {
       "key": "prod_app_027",
@@ -1735,9 +1779,7 @@
       "initialStock": 10,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "wp-hoaphat-hpn666"
-      ]
+      "compatibleModelKeys": ["wp-hoaphat-hpn666"]
     },
     {
       "key": "prod_app_028",
@@ -1758,9 +1800,7 @@
       "initialStock": 11,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "fan-toshiba-flsa10hvn"
-      ]
+      "compatibleModelKeys": ["fan-toshiba-flsa10hvn"]
     },
     {
       "key": "prod_app_029",
@@ -1781,9 +1821,7 @@
       "initialStock": 12,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "fan-senko-l1638"
-      ]
+      "compatibleModelKeys": ["fan-senko-l1638"]
     },
     {
       "key": "prod_app_030",
@@ -1804,9 +1842,7 @@
       "initialStock": 13,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "fan-asia-vy616990"
-      ]
+      "compatibleModelKeys": ["fan-asia-vy616990"]
     },
     {
       "key": "prod_app_031",
@@ -1827,9 +1863,7 @@
       "initialStock": 14,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "vac-bosch-bgc05aaa2"
-      ]
+      "compatibleModelKeys": ["vac-bosch-bgc05aaa2"]
     },
     {
       "key": "prod_app_032",
@@ -1850,9 +1884,7 @@
       "initialStock": 2,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "vac-bosch-bbs711w"
-      ]
+      "compatibleModelKeys": ["vac-bosch-bbs711w"]
     },
     {
       "key": "prod_app_033",
@@ -1873,9 +1905,7 @@
       "initialStock": 16,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "dryer-electrolux-edh803j5wc"
-      ]
+      "compatibleModelKeys": ["dryer-electrolux-edh803j5wc"]
     },
     {
       "key": "prod_app_034",
@@ -1896,9 +1926,7 @@
       "initialStock": 17,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "dryer-casper-td72vwd"
-      ]
+      "compatibleModelKeys": ["dryer-casper-td72vwd"]
     },
     {
       "key": "prod_app_035",
@@ -1919,9 +1947,7 @@
       "initialStock": 18,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "dryer-midea-md100a70"
-      ]
+      "compatibleModelKeys": ["dryer-midea-md100a70"]
     },
     {
       "key": "prod_app_036",
@@ -1942,9 +1968,7 @@
       "initialStock": 19,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "ac-daikin-ftkf35xvmv"
-      ]
+      "compatibleModelKeys": ["ac-daikin-ftkf35xvmv"]
     },
     {
       "key": "prod_app_037",
@@ -1965,9 +1989,7 @@
       "initialStock": 8,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "ac-daikin-ftkb50xvmv"
-      ]
+      "compatibleModelKeys": ["ac-daikin-ftkb50xvmv"]
     },
     {
       "key": "prod_app_038",
@@ -1988,9 +2010,7 @@
       "initialStock": 9,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "ac-panasonic-cucs-pu12zkh-8m"
-      ]
+      "compatibleModelKeys": ["ac-panasonic-cucs-pu12zkh-8m"]
     },
     {
       "key": "prod_app_039",
@@ -2011,9 +2031,7 @@
       "initialStock": 0,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "ac-panasonic-cucs-xu18zkh-8"
-      ]
+      "compatibleModelKeys": ["ac-panasonic-cucs-xu18zkh-8"]
     },
     {
       "key": "prod_app_040",
@@ -2034,9 +2052,7 @@
       "initialStock": 11,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "ac-lg-v10win1"
-      ]
+      "compatibleModelKeys": ["ac-lg-v10win1"]
     },
     {
       "key": "prod_app_041",
@@ -2057,9 +2073,7 @@
       "initialStock": 2,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "ac-lg-v13win1"
-      ]
+      "compatibleModelKeys": ["ac-lg-v13win1"]
     },
     {
       "key": "prod_app_042",
@@ -2080,9 +2094,7 @@
       "initialStock": 13,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "ac-samsung-ar10cyfaawknsv"
-      ]
+      "compatibleModelKeys": ["ac-samsung-ar10cyfaawknsv"]
     },
     {
       "key": "prod_app_043",
@@ -2103,9 +2115,7 @@
       "initialStock": 14,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "ac-toshiba-ras-h10z1kcvg-v"
-      ]
+      "compatibleModelKeys": ["ac-toshiba-ras-h10z1kcvg-v"]
     },
     {
       "key": "prod_app_044",
@@ -2126,9 +2136,7 @@
       "initialStock": 15,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "ac-casper-gc-09is35"
-      ]
+      "compatibleModelKeys": ["ac-casper-gc-09is35"]
     },
     {
       "key": "prod_app_045",
@@ -2149,9 +2157,7 @@
       "initialStock": 16,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "ac-mitsubishielectric-msy-jy25vf"
-      ]
+      "compatibleModelKeys": ["ac-mitsubishielectric-msy-jy25vf"]
     },
     {
       "key": "prod_app_046",
@@ -2172,9 +2178,7 @@
       "initialStock": 17,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "ac-sharp-ah-x10zew"
-      ]
+      "compatibleModelKeys": ["ac-sharp-ah-x10zew"]
     },
     {
       "key": "prod_app_047",
@@ -2195,9 +2199,7 @@
       "initialStock": 18,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "ac-aqua-aqa-rv10qa2"
-      ]
+      "compatibleModelKeys": ["ac-aqua-aqa-rv10qa2"]
     },
     {
       "key": "prod_app_048",
@@ -2218,9 +2220,7 @@
       "initialStock": 19,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "washer-lg-fv1410s4w1"
-      ]
+      "compatibleModelKeys": ["washer-lg-fv1410s4w1"]
     },
     {
       "key": "prod_app_049",
@@ -2241,9 +2241,7 @@
       "initialStock": 8,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "washer-lg-t2109vsab"
-      ]
+      "compatibleModelKeys": ["washer-lg-t2109vsab"]
     },
     {
       "key": "prod_app_050",
@@ -2264,9 +2262,7 @@
       "initialStock": 2,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "washer-electrolux-ewf9024p5wb"
-      ]
+      "compatibleModelKeys": ["washer-electrolux-ewf9024p5wb"]
     },
     {
       "key": "prod_app_051",
@@ -2287,9 +2283,7 @@
       "initialStock": 10,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "washer-electrolux-ewf1142q7wb"
-      ]
+      "compatibleModelKeys": ["washer-electrolux-ewf1142q7wb"]
     },
     {
       "key": "prod_app_052",
@@ -2310,9 +2304,7 @@
       "initialStock": 0,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "washer-samsung-ww90t634dlnsv"
-      ]
+      "compatibleModelKeys": ["washer-samsung-ww90t634dlnsv"]
     },
     {
       "key": "prod_app_053",
@@ -2333,9 +2325,7 @@
       "initialStock": 12,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "washer-toshiba-tw-bk95g4vww"
-      ]
+      "compatibleModelKeys": ["washer-toshiba-tw-bk95g4vww"]
     },
     {
       "key": "prod_app_054",
@@ -2356,9 +2346,7 @@
       "initialStock": 13,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "washer-panasonic-na-v95fc1lvt"
-      ]
+      "compatibleModelKeys": ["washer-panasonic-na-v95fc1lvt"]
     },
     {
       "key": "prod_app_055",
@@ -2379,9 +2367,7 @@
       "initialStock": 14,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "washer-sharp-es-fk852ev-w"
-      ]
+      "compatibleModelKeys": ["washer-sharp-es-fk852ev-w"]
     },
     {
       "key": "prod_app_056",
@@ -2402,9 +2388,7 @@
       "initialStock": 15,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "washer-casper-wf-85i140bgb"
-      ]
+      "compatibleModelKeys": ["washer-casper-wf-85i140bgb"]
     },
     {
       "key": "prod_app_057",
@@ -2425,9 +2409,7 @@
       "initialStock": 16,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "fridge-samsung-rt31cg5424s9sv"
-      ]
+      "compatibleModelKeys": ["fridge-samsung-rt31cg5424s9sv"]
     },
     {
       "key": "prod_app_058",
@@ -2448,9 +2430,7 @@
       "initialStock": 17,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "fridge-samsung-rs64r5301b4sv"
-      ]
+      "compatibleModelKeys": ["fridge-samsung-rs64r5301b4sv"]
     },
     {
       "key": "prod_app_059",
@@ -2471,9 +2451,7 @@
       "initialStock": 2,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "fridge-lg-gv-b262wb"
-      ]
+      "compatibleModelKeys": ["fridge-lg-gv-b262wb"]
     },
     {
       "key": "prod_app_060",
@@ -2494,9 +2472,7 @@
       "initialStock": 19,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "fridge-lg-gr-d257mc"
-      ]
+      "compatibleModelKeys": ["fridge-lg-gr-d257mc"]
     },
     {
       "key": "prod_app_061",
@@ -2517,9 +2493,7 @@
       "initialStock": 8,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "fridge-panasonic-nr-bx421gpkv"
-      ]
+      "compatibleModelKeys": ["fridge-panasonic-nr-bx421gpkv"]
     },
     {
       "key": "prod_app_062",
@@ -2540,9 +2514,7 @@
       "initialStock": 9,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "fridge-sharp-sj-x316e-ds"
-      ]
+      "compatibleModelKeys": ["fridge-sharp-sj-x316e-ds"]
     },
     {
       "key": "prod_app_063",
@@ -2563,9 +2535,7 @@
       "initialStock": 10,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "fridge-sharp-sj-fx630v-st"
-      ]
+      "compatibleModelKeys": ["fridge-sharp-sj-fx630v-st"]
     },
     {
       "key": "prod_app_064",
@@ -2586,9 +2556,7 @@
       "initialStock": 11,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "fridge-electrolux-etb3440k-a"
-      ]
+      "compatibleModelKeys": ["fridge-electrolux-etb3440k-a"]
     },
     {
       "key": "prod_app_065",
@@ -2609,9 +2577,7 @@
       "initialStock": 0,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "fridge-mitsubishielectric-mr-cx46ej-brw-v"
-      ]
+      "compatibleModelKeys": ["fridge-mitsubishielectric-mr-cx46ej-brw-v"]
     },
     {
       "key": "prod_app_066",
@@ -2632,9 +2598,7 @@
       "initialStock": 13,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "water_heater-ariston-sl220r2.5fe"
-      ]
+      "compatibleModelKeys": ["water_heater-ariston-sl220r2.5fe"]
     },
     {
       "key": "prod_app_067",
@@ -2655,9 +2619,7 @@
       "initialStock": 14,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "water_heater-ariston-aurespremium+4.5p"
-      ]
+      "compatibleModelKeys": ["water_heater-ariston-aurespremium+4.5p"]
     },
     {
       "key": "prod_app_068",
@@ -2678,9 +2640,7 @@
       "initialStock": 2,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "water_heater-panasonic-dh-4rp1vw"
-      ]
+      "compatibleModelKeys": ["water_heater-panasonic-dh-4rp1vw"]
     },
     {
       "key": "prod_app_069",
@@ -2701,9 +2661,7 @@
       "initialStock": 16,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "water_heater-panasonic-dh-4us1vw"
-      ]
+      "compatibleModelKeys": ["water_heater-panasonic-dh-4us1vw"]
     },
     {
       "key": "prod_app_070",
@@ -2724,9 +2682,7 @@
       "initialStock": 17,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "water_heater-electrolux-ewe451kb-dwg2"
-      ]
+      "compatibleModelKeys": ["water_heater-electrolux-ewe451kb-dwg2"]
     },
     {
       "key": "prod_app_071",
@@ -2747,9 +2703,7 @@
       "initialStock": 18,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "water_heater-ferroli-qqevo20lme"
-      ]
+      "compatibleModelKeys": ["water_heater-ferroli-qqevo20lme"]
     },
     {
       "key": "prod_app_072",
@@ -2770,9 +2724,7 @@
       "initialStock": 19,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "water_purifier-karofi-kad-d66"
-      ]
+      "compatibleModelKeys": ["water_purifier-karofi-kad-d66"]
     },
     {
       "key": "prod_part_001",
@@ -2852,9 +2804,7 @@
       "initialStock": 28,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "water_purifier-sunhouse-sha8868k"
-      ],
+      "compatibleModelKeys": ["water_purifier-sunhouse-sha8868k"],
       "imageRef": "part-ac-remote-lg"
     },
     {
@@ -2956,9 +2906,7 @@
       "initialStock": 33,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "air_purifier-sharp-fp-j40e-w"
-      ],
+      "compatibleModelKeys": ["air_purifier-sharp-fp-j40e-w"],
       "imageRef": "part-washer-drain-pump"
     },
     {
@@ -3059,9 +3007,7 @@
       "initialStock": 2,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "air_purifier-daikin-mc40uvm6-7"
-      ],
+      "compatibleModelKeys": ["air_purifier-daikin-mc40uvm6-7"],
       "imageRef": "part-wp-ro-100gpd-karofi"
     },
     {
@@ -3262,9 +3208,7 @@
       "initialStock": 48,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "vacuum-philips-fc935001"
-      ],
+      "compatibleModelKeys": ["vacuum-philips-fc935001"],
       "imageRef": "part-ac-capacitor-35uf"
     },
     {
@@ -3365,9 +3309,7 @@
       "initialStock": 53,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "kitchen_appliance-bosch-sms4eci14e"
-      ],
+      "compatibleModelKeys": ["kitchen_appliance-bosch-sms4eci14e"],
       "imageRef": "part-washer-inlet-valve"
     },
     {
@@ -3468,9 +3410,7 @@
       "initialStock": 58,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "kitchen_appliance-panasonic-nn-st34hmyue"
-      ],
+      "compatibleModelKeys": ["kitchen_appliance-panasonic-nn-st34hmyue"],
       "imageRef": "part-fridge-evap-fan"
     },
     {
@@ -3571,9 +3511,7 @@
       "initialStock": 63,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "other-samsung-dv90ta240aesv"
-      ],
+      "compatibleModelKeys": ["other-samsung-dv90ta240aesv"],
       "imageRef": "part-wh-magnesium-anode"
     },
     {
@@ -3875,9 +3813,7 @@
       "initialStock": 38,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "washer-samsung-wa10t5260bysv"
-      ],
+      "compatibleModelKeys": ["washer-samsung-wa10t5260bysv"],
       "imageRef": "part-fridge-door-gasket"
     },
     {
@@ -3979,9 +3915,7 @@
       "initialStock": 2,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": [
-        "fridge-toshiba-grb22vuukg"
-      ],
+      "compatibleModelKeys": ["fridge-toshiba-grb22vuukg"],
       "imageRef": "part-wp-pressure-switch"
     },
     {

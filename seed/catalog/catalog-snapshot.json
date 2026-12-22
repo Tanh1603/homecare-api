@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0.0",
-  "datasetVersion": "2.1.0",
+  "datasetVersion": "2.2.0",
   "collectedAtUtc": "2026-12-15T00:00:00Z",
   "verifiedCount": 35,
   "syntheticExpandedCount": 78,
@@ -2712,7 +2712,17 @@
       "imageUrl": null,
       "imageSourcePageUrl": null,
       "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET",
+      "imageCandidates": [
+        {
+          "url": "https://product.hstatic.net/1000238589/product/may_loc_nuoc_karofi_-_e8ro__loai_o3b__6f204cbd2a48421898c0157d4aa173a7_grande.jpg",
+          "sourcePageUrl": "https://trungtambaohanh.com/products/may-loc-nuoc-karofi-e8ro-loai-o3b",
+          "title": "Máy Lọc Nước Karofi - E8ro (loại O3b) - Trungtambaohanh.com",
+          "usageRights": "UNVERIFIED_DO_NOT_REPUBLISH",
+          "verificationStatus": "UNAVAILABLE",
+          "note": "Discovered public source, not approved for automatic publishing; image bytes or rights not verified."
+        }
+      ]
     },
     {
       "key": "water_purifier-kangaroo-kg10a4vtu",
@@ -2748,7 +2758,17 @@
       "imageUrl": null,
       "imageSourcePageUrl": null,
       "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET",
+      "imageCandidates": [
+        {
+          "url": "https://bomgiare.com/Product/u6svJJzfr/10242.jpg",
+          "sourcePageUrl": "https://bomgiare.com/may-loc-nuoc-hydrogen-kangaroo-kg10a4vtu",
+          "title": "Máy lọc nước uống trực tiếp Hydrogen Kangaroo KG10A4VTU 10 lõi có 2 vòi nóng lạnh",
+          "usageRights": "UNVERIFIED_DO_NOT_REPUBLISH",
+          "verificationStatus": "UNAVAILABLE",
+          "note": "Discovered public source, not approved for automatic publishing; image bytes or rights not verified."
+        }
+      ]
     },
     {
       "key": "water_purifier-sunhouse-sha76210kl",
@@ -2781,10 +2801,21 @@
           "collectedAtUtc": "2026-12-15T00:00:00Z"
         }
       ],
-      "imageUrl": null,
-      "imageSourcePageUrl": null,
-      "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUrl": "https://sunhouse.com.vn/pic/product/500x600(176).jpg",
+      "imageSourcePageUrl": "https://sunhouse.com.vn/dien-tu-dien-lanh/may-loc-nuoc/may-loc-nuoc-r-o-ultrapure-sunhouse-10-loi-sha76210kl.html",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "imageCollectedAtUtc": "2026-12-22T05:12:57Z",
+      "imageEvidence": {
+        "httpStatus": 200,
+        "mimeType": "image/jpeg",
+        "sizeBytes": 31052,
+        "width": 501,
+        "height": 600,
+        "sha256": "27fd713eca0ce1ee8e5c695a85b502b7a2358b92aec2e129791f4b66e5c5fa33",
+        "source": "Firecrawl + HTTP image byte validation",
+        "notice": "Public manufacturer catalog reference. Public visibility is not a license to redistribute. Other model facts remain synthetic demo."
+      }
     },
     {
       "key": "water_purifier-sunhouse-sha8868k",
@@ -2817,10 +2848,21 @@
           "collectedAtUtc": "2026-12-15T00:00:00Z"
         }
       ],
-      "imageUrl": null,
-      "imageSourcePageUrl": null,
-      "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUrl": "https://sunhouse.com.vn/pic/product/500x600(3).jpg",
+      "imageSourcePageUrl": "https://sunhouse.com.vn/dien-tu-dien-lanh/may-loc-nuoc/may-loc-nuoc-r-o-7-loi-sunhouse-sha8868k.html",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "imageCollectedAtUtc": "2026-12-22T05:12:57Z",
+      "imageEvidence": {
+        "httpStatus": 200,
+        "mimeType": "image/jpeg",
+        "sizeBytes": 19892,
+        "width": 500,
+        "height": 600,
+        "sha256": "a7a21eccdca7f5dda0b402d0bc60ba6c953b1ddc1a2e1a9c40be5f7f05b39220",
+        "source": "Firecrawl + HTTP image byte validation",
+        "notice": "Public manufacturer catalog reference. Public visibility is not a license to redistribute. Other model facts remain synthetic demo."
+      }
     },
     {
       "key": "water_purifier-panasonic-tk-as45",
@@ -2853,10 +2895,21 @@
           "collectedAtUtc": "2026-12-15T00:00:00Z"
         }
       ],
-      "imageUrl": null,
-      "imageSourcePageUrl": null,
-      "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUrl": "https://panasonic.scene7.com/is/image/Panasonic/ast-1240035?fmt=jpeg&wid=644&hei=644",
+      "imageSourcePageUrl": "https://www.panasonic.com/vn/consumer/beauty/alkaline-ionizer/tk-as45.html",
+      "imageVerificationStatus": "VERIFIED_REPRESENTATIVE",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "imageCollectedAtUtc": "2026-12-22T05:12:57Z",
+      "imageEvidence": {
+        "httpStatus": 200,
+        "mimeType": "image/webp",
+        "sizeBytes": 13630,
+        "width": 644,
+        "height": 644,
+        "sha256": "c5ecf09f30bf111629e4ef3a727abbeec6de01aae4239c6aeff221281640e91b",
+        "source": "Firecrawl + HTTP image byte validation",
+        "notice": "Public manufacturer catalog reference. Public visibility is not a license to redistribute. Other model facts remain synthetic demo."
+      }
     },
     {
       "key": "water_purifier-toshiba-twp-w1643svw",
@@ -2889,10 +2942,21 @@
           "collectedAtUtc": "2026-12-15T00:00:00Z"
         }
       ],
-      "imageUrl": null,
-      "imageSourcePageUrl": null,
-      "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUrl": "https://www.toshiba-lifestyle.com/content/dam/toshiba-aem/vn/vn-new/pdp/living-appliances/water-care/twp-w1643sv/1.png",
+      "imageSourcePageUrl": "https://www.toshiba-lifestyle.com/vn/living-appliances/water-care/water-purifiers/toshiba-pure-ro-water-purifier-twp-w1643svn-w",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "imageCollectedAtUtc": "2026-12-22T05:12:57Z",
+      "imageEvidence": {
+        "httpStatus": 200,
+        "mimeType": "image/png",
+        "sizeBytes": 1179326,
+        "width": 3000,
+        "height": 3000,
+        "sha256": "b663b224c116858a80383cf3d4c52579608b27a2a203e5cd48567072f9454e0a",
+        "source": "Firecrawl + HTTP image byte validation",
+        "notice": "Public manufacturer catalog reference. Public visibility is not a license to redistribute. Other model facts remain synthetic demo."
+      }
     },
     {
       "key": "water_purifier-aosmith-a1",
@@ -2925,10 +2989,21 @@
           "collectedAtUtc": "2026-12-15T00:00:00Z"
         }
       ],
-      "imageUrl": null,
-      "imageSourcePageUrl": null,
-      "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUrl": "https://product.hstatic.net/1000286959/product/water_purifier___right_view___background_subtraction_a1_b9ad43c3baa84272b438c905a1997d55_grande.png",
+      "imageSourcePageUrl": "https://www.aosmith.com.vn/products/may-loc-nuoc-ro-side-stream-a-o-smith-a1",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "imageCollectedAtUtc": "2026-12-22T05:12:57Z",
+      "imageEvidence": {
+        "httpStatus": 200,
+        "mimeType": "image/webp",
+        "sizeBytes": 29206,
+        "width": 600,
+        "height": 600,
+        "sha256": "ff426f2cf12eba2372c0501496bca108a65a706fb464663569bc9258472c7b5c",
+        "source": "Firecrawl + HTTP image byte validation",
+        "notice": "Public manufacturer catalog reference. Public visibility is not a license to redistribute. Other model facts remain synthetic demo."
+      }
     },
     {
       "key": "air_purifier-sharp-fp-j30e-a",
@@ -2962,10 +3037,21 @@
           "collectedAtUtc": "2026-12-15T00:00:00Z"
         }
       ],
-      "imageUrl": null,
-      "imageSourcePageUrl": null,
-      "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUrl": "https://vn.sharp/sites/default/files/uploads/products/FP_J30E_A/FP-J30E-A-1.jpg",
+      "imageSourcePageUrl": "https://vn.sharp/may-loc-khi/fp-j30e",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "imageCollectedAtUtc": "2026-12-22T05:12:57Z",
+      "imageEvidence": {
+        "httpStatus": 200,
+        "mimeType": "image/jpeg",
+        "sizeBytes": 15515,
+        "width": 745,
+        "height": 445,
+        "sha256": "6abb65911dd61a4966c2e4343ea7165a162551dcb827c340590878d5ad2bd72b",
+        "source": "Firecrawl + HTTP image byte validation",
+        "notice": "Public manufacturer catalog reference. Public visibility is not a license to redistribute. Other model facts remain synthetic demo."
+      }
     },
     {
       "key": "air_purifier-sharp-fp-j40e-w",
@@ -2999,10 +3085,21 @@
           "collectedAtUtc": "2026-12-15T00:00:00Z"
         }
       ],
-      "imageUrl": null,
-      "imageSourcePageUrl": null,
-      "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUrl": "https://vn.sharp/sites/default/files/2019-06/FP-J40E-W_0.jpg",
+      "imageSourcePageUrl": "https://vn.sharp/may-loc-khi/fp-j40e-w",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "imageCollectedAtUtc": "2026-12-22T05:12:57Z",
+      "imageEvidence": {
+        "httpStatus": 200,
+        "mimeType": "image/jpeg",
+        "sizeBytes": 38313,
+        "width": 580,
+        "height": 350,
+        "sha256": "272f71536b56e8d3dbf3ee2fab3b0d592371cf8e88178ab15cc4e4a96ade10c8",
+        "source": "Firecrawl + HTTP image byte validation",
+        "notice": "Public manufacturer catalog reference. Public visibility is not a license to redistribute. Other model facts remain synthetic demo."
+      }
     },
     {
       "key": "air_purifier-lg-as65gdwh0",
@@ -3038,7 +3135,17 @@
       "imageUrl": null,
       "imageSourcePageUrl": null,
       "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET",
+      "imageCandidates": [
+        {
+          "url": "https://www.lg.com/content/dam/channel/wcms/vn/images/puricare/gallery/450_new.jpg",
+          "sourcePageUrl": "https://www.lg.com/vn/cham-soc-khong-khi/may-loc-khong-khi/as65gdwh0/",
+          "title": "Máy lọc khí PuriCare 360 màu trắng AS65GDWH0",
+          "usageRights": "UNVERIFIED_DO_NOT_REPUBLISH",
+          "verificationStatus": "UNAVAILABLE",
+          "note": "Discovered public source, not approved for automatic publishing; image bytes or rights not verified."
+        }
+      ]
     },
     {
       "key": "air_purifier-philips-ac082010",
@@ -3071,10 +3178,21 @@
           "collectedAtUtc": "2026-12-15T00:00:00Z"
         }
       ],
-      "imageUrl": null,
-      "imageSourcePageUrl": null,
-      "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUrl": "https://images.philips.com/is/image/philipsconsumer/vrs_abd28e5a_b314_4b99_98fa0414f8e0592a?$png$&wid=1200&hei=630",
+      "imageSourcePageUrl": "https://www.philips.com.vn/c-p/AC0820_10/800-series-air-purifier",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "imageCollectedAtUtc": "2026-12-22T05:12:57Z",
+      "imageEvidence": {
+        "httpStatus": 200,
+        "mimeType": "image/webp",
+        "sizeBytes": 98816,
+        "width": 1200,
+        "height": 630,
+        "sha256": "84fa3d168759d264675dd8403a0f59f241eb5b153baf386339035528785252ac",
+        "source": "Firecrawl + HTTP image byte validation",
+        "notice": "Public manufacturer catalog reference. Public visibility is not a license to redistribute. Other model facts remain synthetic demo."
+      }
     },
     {
       "key": "air_purifier-philips-ac171520",
@@ -3108,10 +3226,21 @@
           "collectedAtUtc": "2026-12-15T00:00:00Z"
         }
       ],
-      "imageUrl": null,
-      "imageSourcePageUrl": null,
-      "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUrl": "https://images.philips.com/is/image/philipsconsumer/vrs_ccf928df_7327_4912_91ae469f3fe42d0c?$png$&wid=1200&hei=630",
+      "imageSourcePageUrl": "https://www.philips.com.vn/c-p/AC1715_20/1000i-series-air-purifier-for-medium-rooms",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "imageCollectedAtUtc": "2026-12-22T05:12:57Z",
+      "imageEvidence": {
+        "httpStatus": 200,
+        "mimeType": "image/webp",
+        "sizeBytes": 143378,
+        "width": 1200,
+        "height": 630,
+        "sha256": "90bd611b9838a13277a3fdb765843f116e04ea03291f652f5c472ba0029add61",
+        "source": "Firecrawl + HTTP image byte validation",
+        "notice": "Public manufacturer catalog reference. Public visibility is not a license to redistribute. Other model facts remain synthetic demo."
+      }
     },
     {
       "key": "air_purifier-xiaomi-ac-m16-sc",
@@ -3145,10 +3274,21 @@
           "collectedAtUtc": "2026-12-15T00:00:00Z"
         }
       ],
-      "imageUrl": null,
-      "imageSourcePageUrl": null,
-      "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUrl": "https://i01.appmifile.com/v1/MI_18455B3E4DA706226CF7535A58E875F0267/pms_1666839178.92683243.png",
+      "imageSourcePageUrl": "https://mobile.mi.com/us/product/xiaomi-smart-air-purifier-4/specs/",
+      "imageVerificationStatus": "VERIFIED_REPRESENTATIVE",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "imageCollectedAtUtc": "2026-12-22T05:12:57Z",
+      "imageEvidence": {
+        "httpStatus": 200,
+        "mimeType": "image/png",
+        "sizeBytes": 237839,
+        "width": 800,
+        "height": 800,
+        "sha256": "3251fb35bac538e4f3b9d4181df472be15ec13c99b508d93654fd0454ff8b1c2",
+        "source": "Firecrawl + HTTP image byte validation",
+        "notice": "Public manufacturer catalog reference. Public visibility is not a license to redistribute. Other model facts remain synthetic demo."
+      }
     },
     {
       "key": "air_purifier-daikin-mc40uvm6-7",
@@ -3181,10 +3321,21 @@
           "collectedAtUtc": "2026-12-15T00:00:00Z"
         }
       ],
-      "imageUrl": null,
-      "imageSourcePageUrl": null,
-      "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUrl": "https://www.daikin.com.vn/media/catalog/product/cache/6517c62f5899ad6aa0ba23ceb3eeff97/m/c/mc40uvm6_2_1.png",
+      "imageSourcePageUrl": "https://www.daikin.com.vn/shop/san-pham/may-loc-khong-khi/mc40uvm6-7",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "imageCollectedAtUtc": "2026-12-22T05:12:57Z",
+      "imageEvidence": {
+        "httpStatus": 200,
+        "mimeType": "image/png",
+        "sizeBytes": 11662,
+        "width": 265,
+        "height": 265,
+        "sha256": "8445667d3e0082e35547d5e855e85db6ded34a837d40ef9dea36b5478a680ae6",
+        "source": "Firecrawl + HTTP image byte validation",
+        "notice": "Public manufacturer catalog reference. Public visibility is not a license to redistribute. Other model facts remain synthetic demo."
+      }
     },
     {
       "key": "air_purifier-samsung-ax34r3020wwsv",
@@ -3217,10 +3368,21 @@
           "collectedAtUtc": "2026-12-15T00:00:00Z"
         }
       ],
-      "imageUrl": null,
-      "imageSourcePageUrl": null,
-      "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUrl": "https://images.samsung.com/is/image/samsung/vn-air-purifier-ax34r3020ww-ax34r3020ww-sv-frontwhite-thumb-189151175",
+      "imageSourcePageUrl": "https://www.samsung.com/vn/business/air-care/air-purifier/air-purifier-ax34r3020ww-sv/",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "imageCollectedAtUtc": "2026-12-22T05:12:57Z",
+      "imageEvidence": {
+        "httpStatus": 200,
+        "mimeType": "image/webp",
+        "sizeBytes": 17606,
+        "width": 330,
+        "height": 330,
+        "sha256": "8b4c503899720634c8055015a3664cb1cf1cb92d22209705e9db756c78ccd141",
+        "source": "Firecrawl + HTTP image byte validation",
+        "notice": "Public manufacturer catalog reference. Public visibility is not a license to redistribute. Other model facts remain synthetic demo."
+      }
     },
     {
       "key": "fan-mitsubishielectric-lv16-ra-cy-gy",
@@ -3253,10 +3415,21 @@
           "collectedAtUtc": "2026-12-15T00:00:00Z"
         }
       ],
-      "imageUrl": null,
-      "imageSourcePageUrl": null,
-      "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUrl": "https://cms.mitsubishielectric.co.id/storage/product/images/01K7R3EGXY6PV2T1WNQEBXJ833.webp",
+      "imageSourcePageUrl": "https://www.mitsubishielectric.co.id/en/product/living-environment/fan-ventilation-system/electric-fan/electric-fan/standing-fan-lv16",
+      "imageVerificationStatus": "VERIFIED_REPRESENTATIVE",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "imageCollectedAtUtc": "2026-12-22T05:12:57Z",
+      "imageEvidence": {
+        "httpStatus": 200,
+        "mimeType": "image/webp",
+        "sizeBytes": 122406,
+        "width": 1140,
+        "height": 960,
+        "sha256": "1f0254693cf9b6f531a4c0d3bb2169e86cd84e2ecc1da95c33df829d68c22622",
+        "source": "Firecrawl + HTTP image byte validation",
+        "notice": "Public manufacturer catalog reference. Public visibility is not a license to redistribute. Other model facts remain synthetic demo."
+      }
     },
     {
       "key": "fan-panasonic-f-409kbe",
@@ -3292,7 +3465,17 @@
       "imageUrl": null,
       "imageSourcePageUrl": null,
       "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET",
+      "imageCandidates": [
+        {
+          "url": "https://panano.vn/img/p/quat-dung-panasonic-f-409kbe-p1905.jpg",
+          "sourcePageUrl": "https://panano.vn/quat-cay/quat-dung-panasonic-f-409kbe.html",
+          "title": "Quạt đứng panasonic F-409KBE làm mát hiệu quả - Panano.vn",
+          "usageRights": "UNVERIFIED_DO_NOT_REPUBLISH",
+          "verificationStatus": "UNAVAILABLE",
+          "note": "Discovered public source, not approved for automatic publishing; image bytes or rights not verified."
+        }
+      ]
     },
     {
       "key": "fan-panasonic-f-60mz2",
@@ -3325,10 +3508,21 @@
           "collectedAtUtc": "2026-12-15T00:00:00Z"
         }
       ],
-      "imageUrl": null,
-      "imageSourcePageUrl": null,
-      "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUrl": "https://panasonic.scene7.com/is/image/Panasonic/ast-2304566?fmt=jpeg&wid=644&hei=644",
+      "imageSourcePageUrl": "https://www.panasonic.com/vn/air-solutions/products/fan-ventilating-fan/ceiling-fan/regulator/f-60mz2.html",
+      "imageVerificationStatus": "VERIFIED_REPRESENTATIVE",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "imageCollectedAtUtc": "2026-12-22T05:12:57Z",
+      "imageEvidence": {
+        "httpStatus": 200,
+        "mimeType": "image/webp",
+        "sizeBytes": 20134,
+        "width": 644,
+        "height": 644,
+        "sha256": "43ecd8b82e2d00aab0de0f2f4b2f0bc7d966d73213b4a638a58b3dcacd457209",
+        "source": "Firecrawl + HTTP image byte validation",
+        "notice": "Public manufacturer catalog reference. Public visibility is not a license to redistribute. Other model facts remain synthetic demo."
+      }
     },
     {
       "key": "fan-sunhouse-shd7727",
@@ -3361,10 +3555,21 @@
           "collectedAtUtc": "2026-12-15T00:00:00Z"
         }
       ],
-      "imageUrl": null,
-      "imageSourcePageUrl": null,
-      "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUrl": "https://sunhouse.com.vn/pic/product/quat-dieu-hoa-sunhouse-shd7727_002.png",
+      "imageSourcePageUrl": "https://sunhouse.com.vn/dien-tu-dien-lanh/may-lam-mat-khong-khi/sunhouse-shd7727.html",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "imageCollectedAtUtc": "2026-12-22T05:12:57Z",
+      "imageEvidence": {
+        "httpStatus": 200,
+        "mimeType": "image/png",
+        "sizeBytes": 101039,
+        "width": 480,
+        "height": 575,
+        "sha256": "a6d11485543b58487362b558256ecfa975142985e4b1badcd8e0467ee2af7598",
+        "source": "Firecrawl + HTTP image byte validation",
+        "notice": "Public manufacturer catalog reference. Public visibility is not a license to redistribute. Other model facts remain synthetic demo."
+      }
     },
     {
       "key": "fan-kangaroo-kg50f62",
@@ -3397,10 +3602,21 @@
           "collectedAtUtc": "2026-12-15T00:00:00Z"
         }
       ],
-      "imageUrl": null,
-      "imageSourcePageUrl": null,
-      "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUrl": "https://kangaroo.vn/wp-content/uploads/KG50F62-500x500.jpg",
+      "imageSourcePageUrl": "https://kangaroo.vn/san-pham/may-lam-mat-khong-khi-kangaroo-kg50f62",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "imageCollectedAtUtc": "2026-12-22T05:12:57Z",
+      "imageEvidence": {
+        "httpStatus": 200,
+        "mimeType": "image/jpeg",
+        "sizeBytes": 24095,
+        "width": 500,
+        "height": 500,
+        "sha256": "173b74c14ca970ec30e57cc2cb318f15d614babca1ed2496ef59dfc8665a6748",
+        "source": "Firecrawl + HTTP image byte validation",
+        "notice": "Public manufacturer catalog reference. Public visibility is not a license to redistribute. Other model facts remain synthetic demo."
+      }
     },
     {
       "key": "fan-xiaomi-bplds07dm",
@@ -3433,10 +3649,21 @@
           "collectedAtUtc": "2026-12-15T00:00:00Z"
         }
       ],
-      "imageUrl": null,
-      "imageSourcePageUrl": null,
-      "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUrl": "https://i01.appmifile.com/v1/MI_18455B3E4DA706226CF7535A58E875F0267/pms_1666840370.08762595.png",
+      "imageSourcePageUrl": "https://www.mi.com/global/product/xiaomi-smart-standing-fan-2-pro/",
+      "imageVerificationStatus": "VERIFIED_REPRESENTATIVE",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "imageCollectedAtUtc": "2026-12-22T05:12:57Z",
+      "imageEvidence": {
+        "httpStatus": 200,
+        "mimeType": "image/png",
+        "sizeBytes": 116686,
+        "width": 800,
+        "height": 800,
+        "sha256": "25e9d782e1783dcfa2166abf5927c8857a6244c1ba69322f8a25fa4683ababc7",
+        "source": "Firecrawl + HTTP image byte validation",
+        "notice": "Public manufacturer catalog reference. Public visibility is not a license to redistribute. Other model facts remain synthetic demo."
+      }
     },
     {
       "key": "vacuum-dreame-l10s-ultra",
@@ -3470,10 +3697,21 @@
           "collectedAtUtc": "2026-12-15T00:00:00Z"
         }
       ],
-      "imageUrl": null,
-      "imageSourcePageUrl": null,
-      "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUrl": "https://www.dreametech.com/cdn/shop/files/L10s_Ultra_540b7594-451e-4bbc-aacc-7e037f69b419_1200x1200.jpg?v=1763974647",
+      "imageSourcePageUrl": "https://www.dreametech.com/products/dreamebot-l10s-ultra",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "imageCollectedAtUtc": "2026-12-22T05:12:57Z",
+      "imageEvidence": {
+        "httpStatus": 200,
+        "mimeType": "image/webp",
+        "sizeBytes": 22472,
+        "width": 1200,
+        "height": 1200,
+        "sha256": "0733b7d9a40bedb9950071e00a087c5a85f51149aaa8052239b13546cc0109f5",
+        "source": "Firecrawl + HTTP image byte validation",
+        "notice": "Public manufacturer catalog reference. Public visibility is not a license to redistribute. Other model facts remain synthetic demo."
+      }
     },
     {
       "key": "vacuum-roborock-q-revo",
@@ -3507,10 +3745,21 @@
           "collectedAtUtc": "2026-12-15T00:00:00Z"
         }
       ],
-      "imageUrl": null,
-      "imageSourcePageUrl": null,
-      "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUrl": "https://roborock.vn/wp-content/uploads/2024/03/roborock_q_revo_b_4223.jpg",
+      "imageSourcePageUrl": "https://roborock.vn/roborock-q-revo",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "imageCollectedAtUtc": "2026-12-22T05:12:57Z",
+      "imageEvidence": {
+        "httpStatus": 200,
+        "mimeType": "image/jpeg",
+        "sizeBytes": 71930,
+        "width": 1280,
+        "height": 1280,
+        "sha256": "ca3ebe87d6ade83343e25ffef7b4afc97409df7a8275291b5964b53df0330337",
+        "source": "Firecrawl + HTTP image byte validation",
+        "notice": "Public manufacturer catalog reference. Public visibility is not a license to redistribute. Other model facts remain synthetic demo."
+      }
     },
     {
       "key": "vacuum-philips-fc935001",
@@ -3543,10 +3792,21 @@
           "collectedAtUtc": "2026-12-15T00:00:00Z"
         }
       ],
-      "imageUrl": null,
-      "imageSourcePageUrl": null,
-      "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUrl": "https://images.philips.com/is/image/philipsconsumer/vrs_f733918e_095b_49f3_b5cc3c442d6ac913?$png$&wid=1200&hei=630",
+      "imageSourcePageUrl": "https://www.philips.com.vn/c-p/FC9350_01/3000-series-bagless-vacuum-cleaner",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "imageCollectedAtUtc": "2026-12-22T05:12:57Z",
+      "imageEvidence": {
+        "httpStatus": 200,
+        "mimeType": "image/webp",
+        "sizeBytes": 163356,
+        "width": 1200,
+        "height": 630,
+        "sha256": "b193c306af7983e9e39cf67d5005d8b4902c5a9dc9efb894f7d159f116551427",
+        "source": "Firecrawl + HTTP image byte validation",
+        "notice": "Public manufacturer catalog reference. Public visibility is not a license to redistribute. Other model facts remain synthetic demo."
+      }
     },
     {
       "key": "vacuum-electrolux-ec41-2db",
@@ -3579,10 +3839,21 @@
           "collectedAtUtc": "2026-12-15T00:00:00Z"
         }
       ],
-      "imageUrl": null,
-      "imageSourcePageUrl": null,
-      "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUrl": "https://www.electrolux.vn/globalassets/importimageproduct/d80555-christmas-vi/ec41-2db-img-vn.jpg?width=1200&height=630",
+      "imageSourcePageUrl": "https://www.electrolux.vn/thiet-bi/may-hut-bui/ec41-2db/",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "imageCollectedAtUtc": "2026-12-22T05:12:57Z",
+      "imageEvidence": {
+        "httpStatus": 200,
+        "mimeType": "image/webp",
+        "sizeBytes": 41974,
+        "width": 630,
+        "height": 630,
+        "sha256": "de7a17b0148e96a2a82a5e24c49b30c4957891a5f08d44056b40e8cbbd9d1d89",
+        "source": "Firecrawl + HTTP image byte validation",
+        "notice": "Public manufacturer catalog reference. Public visibility is not a license to redistribute. Other model facts remain synthetic demo."
+      }
     },
     {
       "key": "vacuum-samsung-vc18m2120sbsv",
@@ -3614,10 +3885,21 @@
           "collectedAtUtc": "2026-12-15T00:00:00Z"
         }
       ],
-      "imageUrl": null,
-      "imageSourcePageUrl": null,
-      "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUrl": "https://images.samsung.com/is/image/samsung/vn-canister-sc18m2120sb-vc18m2120sb-sv-frontvitalityblue-thumb-69752114",
+      "imageSourcePageUrl": "https://www.samsung.com/vn/business/vacuum-cleaners/canister/canister-vc18m2120sb-sv/",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "imageCollectedAtUtc": "2026-12-22T05:12:57Z",
+      "imageEvidence": {
+        "httpStatus": 200,
+        "mimeType": "image/webp",
+        "sizeBytes": 8320,
+        "width": 330,
+        "height": 330,
+        "sha256": "48f2d6470f02016cec523e8db42b131160a7c77e77bab77786cc5eb45abbb0e8",
+        "source": "Firecrawl + HTTP image byte validation",
+        "notice": "Public manufacturer catalog reference. Public visibility is not a license to redistribute. Other model facts remain synthetic demo."
+      }
     },
     {
       "key": "vacuum-xiaomi-bhr6783eu",
@@ -3650,10 +3932,21 @@
           "collectedAtUtc": "2026-12-15T00:00:00Z"
         }
       ],
-      "imageUrl": null,
-      "imageSourcePageUrl": null,
-      "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUrl": "https://i01.appmifile.com/v1/MI_18455B3E4DA706226CF7535A58E875F0267/pms_1677487368.78352609.png",
+      "imageSourcePageUrl": "https://www.mi.com/global/product/xiaomi-robot-vacuum-s10-plus/",
+      "imageVerificationStatus": "VERIFIED_REPRESENTATIVE",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "imageCollectedAtUtc": "2026-12-22T05:12:57Z",
+      "imageEvidence": {
+        "httpStatus": 200,
+        "mimeType": "image/png",
+        "sizeBytes": 332719,
+        "width": 1600,
+        "height": 1600,
+        "sha256": "f81beed44196d5ba2830787e4df6ec87777767c7c16b0d6168b8165c16ccb20c",
+        "source": "Firecrawl + HTTP image byte validation",
+        "notice": "Public manufacturer catalog reference. Public visibility is not a license to redistribute. Other model facts remain synthetic demo."
+      }
     },
     {
       "key": "kitchen_appliance-bosch-ppi82560ms",
@@ -3687,10 +3980,21 @@
           "collectedAtUtc": "2026-12-15T00:00:00Z"
         }
       ],
-      "imageUrl": null,
-      "imageSourcePageUrl": null,
-      "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUrl": "https://media3.bsh-group.com/Product_Shots/MCSA01857737_PPI82560TW_PPI82560MS_ElectricHob_Bosch_PGA3_def.webp",
+      "imageSourcePageUrl": "https://www.bosch-home.com.vn/vi/mkt-product/cookingandbaking/hobs/induction-hobs-d/PPI82560MS",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "imageCollectedAtUtc": "2026-12-22T05:12:57Z",
+      "imageEvidence": {
+        "httpStatus": 200,
+        "mimeType": "image/webp",
+        "sizeBytes": 70218,
+        "width": 3840,
+        "height": 2160,
+        "sha256": "11fcc8f864a66d901a92145a3c1edd56c88b7d704d67a805697de3366ee88c6f",
+        "source": "Firecrawl + HTTP image byte validation",
+        "notice": "Public manufacturer catalog reference. Public visibility is not a license to redistribute. Other model facts remain synthetic demo."
+      }
     },
     {
       "key": "kitchen_appliance-bosch-sms4eci14e",
@@ -3723,10 +4027,21 @@
           "collectedAtUtc": "2026-12-15T00:00:00Z"
         }
       ],
-      "imageUrl": null,
-      "imageSourcePageUrl": null,
-      "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUrl": "https://media3.bsh-group.com/Product_Shots/5120x/22516326_SMS4ECI14E_STP_def.webp",
+      "imageSourcePageUrl": "https://www.bosch-home.com.vn/vi/mkt-product/SMS4ECI14E",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "imageCollectedAtUtc": "2026-12-22T05:12:57Z",
+      "imageEvidence": {
+        "httpStatus": 200,
+        "mimeType": "image/webp",
+        "sizeBytes": 621322,
+        "width": 2440,
+        "height": 3481,
+        "sha256": "17a0131795fdc77de6697975e97d9d952b6c9f37b503081db00203bc8d877c3b",
+        "source": "Firecrawl + HTTP image byte validation",
+        "notice": "Public manufacturer catalog reference. Public visibility is not a license to redistribute. Other model facts remain synthetic demo."
+      }
     },
     {
       "key": "kitchen_appliance-electrolux-ehi7280ba",
@@ -3760,10 +4075,21 @@
           "collectedAtUtc": "2026-12-15T00:00:00Z"
         }
       ],
-      "imageUrl": null,
-      "imageSourcePageUrl": null,
-      "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUrl": "https://www.electrolux.vn/globalassets/d2c-vn/hobs/vn-d2c-ehi7280ba-tp-1500x1500.png?width=1200&height=630",
+      "imageSourcePageUrl": "https://www.electrolux.vn/thiet-bi/bep/ehi7280ba/",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "imageCollectedAtUtc": "2026-12-22T05:12:57Z",
+      "imageEvidence": {
+        "httpStatus": 200,
+        "mimeType": "image/webp",
+        "sizeBytes": 3958,
+        "width": 630,
+        "height": 630,
+        "sha256": "e1f99c264d16f16b84fa5a4907111c161d55b76a1006dd3e26882012af60f6f1",
+        "source": "Firecrawl + HTTP image byte validation",
+        "notice": "Public manufacturer catalog reference. Public visibility is not a license to redistribute. Other model facts remain synthetic demo."
+      }
     },
     {
       "key": "kitchen_appliance-electrolux-esf5512lox",
@@ -3795,10 +4121,21 @@
           "collectedAtUtc": "2026-12-15T00:00:00Z"
         }
       ],
-      "imageUrl": null,
-      "imageSourcePageUrl": null,
-      "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUrl": "https://www.electrolux.vn/globalassets/importimageproduct/original-first-image/esf5512lox-img-fr-1500x1500.png?width=1200&height=630",
+      "imageSourcePageUrl": "https://www.electrolux.vn/thiet-bi/may-rua-bat/esf5512lox/",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "imageCollectedAtUtc": "2026-12-22T05:12:57Z",
+      "imageEvidence": {
+        "httpStatus": 200,
+        "mimeType": "image/webp",
+        "sizeBytes": 11098,
+        "width": 630,
+        "height": 630,
+        "sha256": "20d17fb52ac36327cf521633014c571ae22e9bb840128ff4bcb7db7afc0f63b5",
+        "source": "Firecrawl + HTTP image byte validation",
+        "notice": "Public manufacturer catalog reference. Public visibility is not a license to redistribute. Other model facts remain synthetic demo."
+      }
     },
     {
       "key": "kitchen_appliance-sunhouse-shb9101",
@@ -3832,10 +4169,21 @@
           "collectedAtUtc": "2026-12-15T00:00:00Z"
         }
       ],
-      "imageUrl": null,
-      "imageSourcePageUrl": null,
-      "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUrl": "https://sunhouse.com.vn/pic/product/bep-doi-dien-tu-sunhouse-shb9101_005.png",
+      "imageSourcePageUrl": "https://sunhouse.com.vn/thiet-bi-nha-bep/bep-tu-doi/sunhouse-shb9101.html",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "imageCollectedAtUtc": "2026-12-22T05:12:57Z",
+      "imageEvidence": {
+        "httpStatus": 200,
+        "mimeType": "image/png",
+        "sizeBytes": 6466,
+        "width": 480,
+        "height": 575,
+        "sha256": "9f1bbedb78b1c9a1e1d98547b8fcead9a6b7cbba1187763944dd33163993dda8",
+        "source": "Firecrawl + HTTP image byte validation",
+        "notice": "Public manufacturer catalog reference. Public visibility is not a license to redistribute. Other model facts remain synthetic demo."
+      }
     },
     {
       "key": "kitchen_appliance-sunhouse-shb6626",
@@ -3868,10 +4216,21 @@
           "collectedAtUtc": "2026-12-15T00:00:00Z"
         }
       ],
-      "imageUrl": null,
-      "imageSourcePageUrl": null,
-      "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUrl": "https://sunhouse.com.vn/pic/product/447_may_hut_mui_sunhouse_shb6626_8_org.jpg",
+      "imageSourcePageUrl": "https://sunhouse.com.vn/thiet-bi-nha-bep/may-hut-mui/sunhouse-shb6626.html",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "imageCollectedAtUtc": "2026-12-22T05:12:57Z",
+      "imageEvidence": {
+        "httpStatus": 200,
+        "mimeType": "image/jpeg",
+        "sizeBytes": 15404,
+        "width": 684,
+        "height": 822,
+        "sha256": "a39f4e59df4481e2562c81ab5ec0a6385763007b5f67ca24b4590e7c75c4f44e",
+        "source": "Firecrawl + HTTP image byte validation",
+        "notice": "Public manufacturer catalog reference. Public visibility is not a license to redistribute. Other model facts remain synthetic demo."
+      }
     },
     {
       "key": "kitchen_appliance-panasonic-nn-st34hmyue",
@@ -3904,10 +4263,21 @@
           "collectedAtUtc": "2026-12-15T00:00:00Z"
         }
       ],
-      "imageUrl": null,
-      "imageSourcePageUrl": null,
-      "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUrl": "https://panasonic.scene7.com/is/image/Panasonic/ast-712795?fmt=jpeg&wid=644&hei=644",
+      "imageSourcePageUrl": "https://www.panasonic.com/mea/en/consumer/cooking/microwave-ovens/nn-st34.html",
+      "imageVerificationStatus": "VERIFIED_REPRESENTATIVE",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "imageCollectedAtUtc": "2026-12-22T05:12:57Z",
+      "imageEvidence": {
+        "httpStatus": 200,
+        "mimeType": "image/webp",
+        "sizeBytes": 10332,
+        "width": 644,
+        "height": 644,
+        "sha256": "5f07bf4542a2c5665159d1fb25a782d33b0e1a2e3422f1a82396ca456753714a",
+        "source": "Firecrawl + HTTP image byte validation",
+        "notice": "Public manufacturer catalog reference. Public visibility is not a license to redistribute. Other model facts remain synthetic demo."
+      }
     },
     {
       "key": "kitchen_appliance-sharp-r-g222vn-s",
@@ -3940,10 +4310,21 @@
           "collectedAtUtc": "2026-12-15T00:00:00Z"
         }
       ],
-      "imageUrl": null,
-      "imageSourcePageUrl": null,
-      "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUrl": "https://vn.sharp/sites/default/files/styles/resize_640x640/public/uploads/products/R_G222VN_S/R-G222VN-S.jpg?itok=NzunNxCw",
+      "imageSourcePageUrl": "https://vn.sharp/lo-vi-song/r-g222vn-s",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "imageCollectedAtUtc": "2026-12-22T05:12:57Z",
+      "imageEvidence": {
+        "httpStatus": 200,
+        "mimeType": "image/jpeg",
+        "sizeBytes": 20600,
+        "width": 580,
+        "height": 350,
+        "sha256": "a9be3cb9b67b313e61e4af52ac85e01e436095bd7381e8d1a74d4fc191b58839",
+        "source": "Firecrawl + HTTP image byte validation",
+        "notice": "Public manufacturer catalog reference. Public visibility is not a license to redistribute. Other model facts remain synthetic demo."
+      }
     },
     {
       "key": "kitchen_appliance-toshiba-er-sm20w1vn",
@@ -3975,10 +4356,21 @@
           "collectedAtUtc": "2026-12-15T00:00:00Z"
         }
       ],
-      "imageUrl": null,
-      "imageSourcePageUrl": null,
-      "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUrl": "https://web-res.midea.com/content/dam/toshiba-aem/vn/vn-new/pdp/kitchen-appliances/cooking-appliances/er-sm20(w1)vn/pdp-er-sm20(w1)vn-pdp-er-sm20(w1)vn-er-sm20(w1)vn-er-sm20(w1)vn-4-500x500-500x500-500x500-500x500.png",
+      "imageSourcePageUrl": "https://www.toshiba-lifestyle.com/vn/kitchen-appliances/cooking-appliances/microwave/toshiba-microwave-er-sm20-w1-vn",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "imageCollectedAtUtc": "2026-12-22T05:12:57Z",
+      "imageEvidence": {
+        "httpStatus": 200,
+        "mimeType": "image/png",
+        "sizeBytes": 73760,
+        "width": 500,
+        "height": 500,
+        "sha256": "c604cc7daea8e7c5281957bf05a1bbd18e7cfc3405534e0f3faa5425182696ec",
+        "source": "Firecrawl + HTTP image byte validation",
+        "notice": "Public manufacturer catalog reference. Public visibility is not a license to redistribute. Other model facts remain synthetic demo."
+      }
     },
     {
       "key": "kitchen_appliance-philips-hd927090",
@@ -4011,10 +4403,21 @@
           "collectedAtUtc": "2026-12-15T00:00:00Z"
         }
       ],
-      "imageUrl": null,
-      "imageSourcePageUrl": null,
-      "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUrl": "https://images.philips.com/is/image/philipsconsumer/vrs_708fcd35_9dce_4860_832ac44dabdf2f21?$png$&wid=1200&hei=630",
+      "imageSourcePageUrl": "https://www.philips.com.vn/c-p/HD9270_90/essential-airfryer-xl",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "imageCollectedAtUtc": "2026-12-22T05:12:57Z",
+      "imageEvidence": {
+        "httpStatus": 200,
+        "mimeType": "image/webp",
+        "sizeBytes": 63278,
+        "width": 1200,
+        "height": 630,
+        "sha256": "aa1edc84eb704673f3214cbe168fafc213a863b9c8da599883d9b2f837fe8a9a",
+        "source": "Firecrawl + HTTP image byte validation",
+        "notice": "Public manufacturer catalog reference. Public visibility is not a license to redistribute. Other model facts remain synthetic demo."
+      }
     },
     {
       "key": "other-lg-dvhp09b",
@@ -4051,7 +4454,17 @@
       "imageUrl": null,
       "imageSourcePageUrl": null,
       "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUsageRights": "ORIGINAL_PROJECT_ASSET",
+      "imageCandidates": [
+        {
+          "url": "https://www.lg.com/content/dam/channel/wcms/vn/images/may-giat/dvhp09b_bblpevn_eavh_vn_c/gallery/450-new.jpg",
+          "sourcePageUrl": "https://www.lg.com/vn/giat-say/may-say-quan-ao/dvhp09b/",
+          "title": "Máy sấy DUAL Inverter Heat Pump™ 9kg DVHP50P",
+          "usageRights": "UNVERIFIED_DO_NOT_REPUBLISH",
+          "verificationStatus": "UNAVAILABLE",
+          "note": "Discovered public source, not approved for automatic publishing; image bytes or rights not verified."
+        }
+      ]
     },
     {
       "key": "other-samsung-dv90ta240aesv",
@@ -4084,10 +4497,21 @@
           "collectedAtUtc": "2026-12-15T00:00:00Z"
         }
       ],
-      "imageUrl": null,
-      "imageSourcePageUrl": null,
-      "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUrl": "https://images.samsung.com/is/image/samsung/p6pim/vn/dv90ta240ae-sv/gallery/vn-dryer-dv90ta240aeet-dv90ta240ae-sv-407767984?$Q90_1368_1094_F_JPG$",
+      "imageSourcePageUrl": "https://www.samsung.com/vn/washers-and-dryers/dryers/dv5000t-front-loading-reversible-door-wrinkle-prevent-optimaldry-9kg-white-dv90ta240ae-sv/",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "imageCollectedAtUtc": "2026-12-22T05:12:57Z",
+      "imageEvidence": {
+        "httpStatus": 200,
+        "mimeType": "image/jpeg",
+        "sizeBytes": 133218,
+        "width": 1368,
+        "height": 1094,
+        "sha256": "86b12c555899daa8cdeef5579bf6538dcc8b9cf870aae44d14ad36fb735f73f5",
+        "source": "Firecrawl + HTTP image byte validation",
+        "notice": "Public manufacturer catalog reference. Public visibility is not a license to redistribute. Other model facts remain synthetic demo."
+      }
     },
     {
       "key": "other-toshiba-td-k90mevsk",
@@ -4120,10 +4544,21 @@
           "collectedAtUtc": "2026-12-15T00:00:00Z"
         }
       ],
-      "imageUrl": null,
-      "imageSourcePageUrl": null,
-      "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUrl": "https://web-res.midea.com/content/dam/toshiba-aem/vn/vn-new/pdp/laundry/dryer/td-k90mev(sk)/pdp-laundry-dryer-td-k90mev(sk)-TD-K90MEV-SK-1-1200x1200.png/jcr:content/renditions/pdp-laundry-dryer-td-k90mev(sk)-TD-K90MEV-SK-1-1200x1200.webp",
+      "imageSourcePageUrl": "https://www.toshiba-lifestyle.com/vn/laundry/dryer/condenser/toshiba-condenser-dryer-td-k90mev-sk",
+      "imageVerificationStatus": "VERIFIED_EXACT_MODEL",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "imageCollectedAtUtc": "2026-12-22T05:12:57Z",
+      "imageEvidence": {
+        "httpStatus": 200,
+        "mimeType": "image/webp",
+        "sizeBytes": 25482,
+        "width": 1200,
+        "height": 1200,
+        "sha256": "ec97820a66fedb40d8358e376bb1dc4efbaec6c18a1dda64b8674e78c18a9d19",
+        "source": "Firecrawl + HTTP image byte validation",
+        "notice": "Public manufacturer catalog reference. Public visibility is not a license to redistribute. Other model facts remain synthetic demo."
+      }
     },
     {
       "key": "other-aqua-aqh-h900g.ps",
@@ -4156,10 +4591,21 @@
           "collectedAtUtc": "2026-12-15T00:00:00Z"
         }
       ],
-      "imageUrl": null,
-      "imageSourcePageUrl": null,
-      "imageVerificationStatus": "CATEGORY_FALLBACK",
-      "imageUsageRights": "ORIGINAL_PROJECT_ASSET"
+      "imageUrl": "https://aquavietnam.com.vn/wp-content/uploads/2021/10/REVIEW-TREN-TAY-MAY-SAY-BOM-NHIET-AQUA-AQH-H900G.png",
+      "imageSourcePageUrl": "https://aquavietnam.com.vn/11934-2/",
+      "imageVerificationStatus": "VERIFIED_REPRESENTATIVE",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "imageCollectedAtUtc": "2026-12-22T05:12:57Z",
+      "imageEvidence": {
+        "httpStatus": 200,
+        "mimeType": "image/png",
+        "sizeBytes": 103087,
+        "width": 710,
+        "height": 330,
+        "sha256": "5123d35af597a94ade1f75683f497fc015d02b343d8d45794a282b5a1bfd96b6",
+        "source": "Firecrawl + HTTP image byte validation",
+        "notice": "Public manufacturer catalog reference. Public visibility is not a license to redistribute. Other model facts remain synthetic demo."
+      }
     }
   ],
   "partImages": {
@@ -4339,5 +4785,1211 @@
       "collectedAtUtc": "2026-12-15T12:00:00Z",
       "label": "Water Heater Magnesium Anode Rod"
     }
-  }
+  },
+  "enrichmentCollectedAtUtc": "2026-12-22T05:12:57Z",
+  "serviceSources": {
+    "btaskee-ac": {
+      "url": "https://www.btaskee.com/vi-VN/ve-sinh-may-lanh/",
+      "publisher": "bTaskee",
+      "scope": "Vệ sinh dàn nóng, dàn lạnh, lưới lọc, máng nước; giá theo công suất và kiểu máy.",
+      "priceReferences": [
+        {
+          "work": "Máy treo tường dưới 2 HP",
+          "fromVnd": 240000,
+          "unit": "máy"
+        },
+        {
+          "work": "Máy treo tường từ 2 HP",
+          "fromVnd": 270000,
+          "unit": "máy"
+        },
+        {
+          "work": "Máy tủ đứng",
+          "fromVnd": 400000,
+          "unit": "máy"
+        },
+        {
+          "work": "Máy âm trần dưới 3 HP",
+          "fromVnd": 480000,
+          "unit": "máy"
+        }
+      ],
+      "collectedAtUtc": "2026-12-22T05:12:57Z",
+      "factOrigin": "PUBLIC_SERVICE_REFERENCE",
+      "note": "Thông tin tham khảo theo đơn vị công bố; không phải giá hoặc cam kết của tổ chức HomeCare Demo."
+    },
+    "antam": {
+      "url": "https://dienlanhantam.com/",
+      "publisher": "Điện Lạnh An Tâm",
+      "scope": "Sửa chữa máy lạnh, tủ lạnh, máy giặt, bếp từ, máy sấy và bình nóng lạnh; chẩn đoán và báo giá trước.",
+      "priceReferences": [
+        {
+          "work": "Vệ sinh máy lạnh",
+          "minVnd": 250000,
+          "maxVnd": 450000
+        },
+        {
+          "work": "Nạp gas R32/R410A",
+          "minVnd": 400000,
+          "maxVnd": 900000
+        },
+        {
+          "work": "Sửa bo mạch điều hòa",
+          "minVnd": 500000,
+          "maxVnd": 1500000
+        },
+        {
+          "work": "Thay gioăng cửa tủ lạnh",
+          "minVnd": 250000,
+          "maxVnd": 600000
+        },
+        {
+          "work": "Vệ sinh dàn tủ lạnh",
+          "minVnd": 200000,
+          "maxVnd": 400000
+        },
+        {
+          "work": "Thông tắc van cấp hoặc bơm xả máy giặt",
+          "minVnd": 150000,
+          "maxVnd": 350000
+        }
+      ],
+      "collectedAtUtc": "2026-12-22T05:12:57Z",
+      "factOrigin": "PUBLIC_SERVICE_REFERENCE",
+      "note": "Thông tin tham khảo theo đơn vị công bố; không phải giá hoặc cam kết của tổ chức HomeCare Demo."
+    },
+    "karofi-service": {
+      "url": "https://karofivietnam.vn/dich-vu",
+      "publisher": "Karofi Việt Nam - Hệ thống Ngọc Thạch",
+      "scope": "Thay lõi lọc, lắp đặt, bảo dưỡng, kiểm tra nước và rò rỉ; khảo sát lỗi nước yếu hoặc không ra nước.",
+      "collectedAtUtc": "2026-12-22T05:12:57Z",
+      "factOrigin": "PUBLIC_SERVICE_REFERENCE",
+      "note": "Thông tin tham khảo theo đơn vị công bố; không phải giá hoặc cam kết của tổ chức HomeCare Demo."
+    },
+    "ihome": {
+      "url": "https://ihomestore.vn/category/dich-vu-sua-chua/",
+      "publisher": "iHome Store",
+      "scope": "Sửa robot hút bụi và máy lọc không khí, motor, cảm biến bụi, bo nguồn và màng HEPA.",
+      "collectedAtUtc": "2026-12-22T05:12:57Z",
+      "factOrigin": "PUBLIC_SERVICE_REFERENCE",
+      "note": "Thông tin tham khảo theo đơn vị công bố; không phải giá hoặc cam kết của tổ chức HomeCare Demo."
+    },
+    "vacuum-hadong": {
+      "url": "https://suadienlanhhadong.com/sua-may-hut-bui-tai-ha-dong/to-hieu-ha-dong-gia-re/",
+      "publisher": "Điện lạnh Hà Đông",
+      "scope": "Chẩn đoán, sửa các dòng máy hút bụi dân dụng; xác định lỗi và linh kiện cần thay.",
+      "collectedAtUtc": "2026-12-22T05:12:57Z",
+      "factOrigin": "PUBLIC_SERVICE_REFERENCE",
+      "note": "Thông tin tham khảo theo đơn vị công bố; không phải giá hoặc cam kết của tổ chức HomeCare Demo."
+    },
+    "hungthinh": {
+      "url": "https://diennuochungthinh.com/tho-sua-dien-nuoc-tai-nha/",
+      "publisher": "Điện nước Hưng Thịnh",
+      "scope": "Sửa điện nước, lắp đèn, ổ điện, quạt trần, quạt hút, thiết bị vệ sinh và phát hiện rò rỉ.",
+      "collectedAtUtc": "2026-12-22T05:12:57Z",
+      "factOrigin": "PUBLIC_SERVICE_REFERENCE",
+      "note": "Thông tin tham khảo theo đơn vị công bố; không phải giá hoặc cam kết của tổ chức HomeCare Demo."
+    },
+    "ythuanphat": {
+      "url": "https://suanhatrongoigiare.com/tho-sua-dien-tai-ha-noi/",
+      "publisher": "Ý Thuận Phát",
+      "scope": "Kiểm tra và xử lý chập điện; lắp đèn, ổ cắm.",
+      "priceReferences": [
+        {
+          "work": "Dò chập điện đơn giản",
+          "minVnd": 150000,
+          "maxVnd": 300000
+        },
+        {
+          "work": "Dò chập điện tổng quan",
+          "minVnd": 300000,
+          "maxVnd": 800000
+        },
+        {
+          "work": "Lắp mới ổ cắm",
+          "minVnd": 50000,
+          "maxVnd": 150000
+        }
+      ],
+      "collectedAtUtc": "2026-12-22T05:12:57Z",
+      "factOrigin": "PUBLIC_SERVICE_REFERENCE",
+      "note": "Thông tin tham khảo theo đơn vị công bố; không phải giá hoặc cam kết của tổ chức HomeCare Demo."
+    },
+    "bepthaison": {
+      "url": "https://bepthaison.vn/dich-vu-lap-dat",
+      "publisher": "Bếp Thái Sơn",
+      "scope": "Lắp đặt thiết bị bếp, bếp từ, máy hút mùi; kiểm tra vị trí, đấu nối và bàn giao.",
+      "collectedAtUtc": "2026-12-22T05:12:57Z",
+      "factOrigin": "PUBLIC_SERVICE_REFERENCE",
+      "note": "Thông tin tham khảo theo đơn vị công bố; không phải giá hoặc cam kết của tổ chức HomeCare Demo."
+    },
+    "eustrong": {
+      "url": "https://baohanheu.com/dich-vu-lap-dat-thiet-bi-nha-bep/",
+      "publisher": "Trung tâm Bảo hành EU",
+      "scope": "Lắp đặt thiết bị nhà bếp, khảo sát, báo giá, lắp đặt và hướng dẫn sử dụng.",
+      "collectedAtUtc": "2026-12-22T05:12:57Z",
+      "factOrigin": "PUBLIC_SERVICE_REFERENCE",
+      "note": "Thông tin tham khảo theo đơn vị công bố; không phải giá hoặc cam kết của tổ chức HomeCare Demo."
+    }
+  },
+  "serviceCategories": [
+    {
+      "code": "AC_CLEANING_MAINTENANCE",
+      "name": "Vệ sinh & Bảo dưỡng máy lạnh",
+      "riskLevel": "LOW",
+      "requiresQualification": false,
+      "defaultWorkmanshipDays": 14,
+      "iconKey": "wind"
+    },
+    {
+      "code": "AC_REPAIR_INSTALL",
+      "name": "Sửa chữa & Lắp đặt máy lạnh",
+      "riskLevel": "HIGH",
+      "requiresQualification": true,
+      "defaultWorkmanshipDays": 30,
+      "iconKey": "wrench"
+    },
+    {
+      "code": "ELECTRICAL_REPAIR",
+      "name": "Sửa chữa điện dân dụng",
+      "riskLevel": "HIGH",
+      "requiresQualification": true,
+      "defaultWorkmanshipDays": 30,
+      "iconKey": "zap"
+    },
+    {
+      "code": "PLUMBING",
+      "name": "Sửa chữa ống nước & cấp thoát",
+      "riskLevel": "LOW",
+      "requiresQualification": false,
+      "defaultWorkmanshipDays": 14,
+      "iconKey": "droplets"
+    },
+    {
+      "code": "APPLIANCE_REPAIR",
+      "name": "Sửa chữa thiết bị gia dụng",
+      "riskLevel": "LOW",
+      "requiresQualification": false,
+      "defaultWorkmanshipDays": 30,
+      "iconKey": "refrigerator"
+    },
+    {
+      "code": "WATER_HEATER_GAS",
+      "name": "Máy nước nóng & Thiết bị gas",
+      "riskLevel": "HIGH",
+      "requiresQualification": true,
+      "defaultWorkmanshipDays": 30,
+      "iconKey": "flame"
+    },
+    {
+      "code": "WASHER_CLEANING_REPAIR",
+      "name": "Vệ sinh & Sửa máy giặt",
+      "riskLevel": "LOW",
+      "requiresQualification": false,
+      "defaultWorkmanshipDays": 30,
+      "iconKey": "sparkles"
+    },
+    {
+      "code": "FRIDGE_REPAIR_MAINTENANCE",
+      "name": "Bảo dưỡng & Sửa tủ lạnh",
+      "riskLevel": "LOW",
+      "requiresQualification": false,
+      "defaultWorkmanshipDays": 30,
+      "iconKey": "refrigerator"
+    },
+    {
+      "code": "WATER_PURIFIER_SERVICE",
+      "name": "Thay lõi & Bảo trì máy lọc nước",
+      "riskLevel": "LOW",
+      "requiresQualification": false,
+      "defaultWorkmanshipDays": 14,
+      "iconKey": "droplets"
+    },
+    {
+      "code": "AIR_PURIFIER_MAINTENANCE",
+      "name": "Vệ sinh & Thay màng lọc không khí",
+      "riskLevel": "LOW",
+      "requiresQualification": false,
+      "defaultWorkmanshipDays": 14,
+      "iconKey": "wind"
+    },
+    {
+      "code": "KITCHEN_APPLIANCE_INSTALL",
+      "name": "Lắp đặt & Sửa bếp từ, máy rửa chén",
+      "riskLevel": "LOW",
+      "requiresQualification": false,
+      "defaultWorkmanshipDays": 30,
+      "iconKey": "flame"
+    },
+    {
+      "code": "VACUUM_ROBOT_SERVICE",
+      "name": "Bảo dưỡng máy hút bụi & robot lau nhà",
+      "riskLevel": "LOW",
+      "requiresQualification": false,
+      "defaultWorkmanshipDays": 14,
+      "iconKey": "sparkles"
+    },
+    {
+      "code": "FAN_CEILING_INSTALL",
+      "name": "Lắp đặt & Sửa quạt trần, quạt điều hòa",
+      "riskLevel": "LOW",
+      "requiresQualification": false,
+      "defaultWorkmanshipDays": 14,
+      "iconKey": "wind"
+    },
+    {
+      "code": "DRYER_INSTALL_SERVICE",
+      "name": "Lắp đặt & Bảo trì máy sấy quần áo",
+      "riskLevel": "LOW",
+      "requiresQualification": false,
+      "defaultWorkmanshipDays": 30,
+      "iconKey": "settings"
+    },
+    {
+      "code": "HOME_SAFETY_INSPECTION",
+      "name": "Kiểm tra an toàn điện nước định kỳ",
+      "riskLevel": "LOW",
+      "requiresQualification": false,
+      "defaultWorkmanshipDays": 14,
+      "iconKey": "shield"
+    },
+    {
+      "code": "EMERGENCY_HOME_REPAIR",
+      "name": "Xử lý sự cố thiết bị khẩn cấp tại nhà",
+      "riskLevel": "LOW",
+      "requiresQualification": false,
+      "defaultWorkmanshipDays": 14,
+      "iconKey": "zap"
+    }
+  ],
+  "serviceImages": {
+    "AC_CLEANING_MAINTENANCE": {
+      "sourcePageUrl": "https://www.flickr.com/photos/114894243@N04/13240863044",
+      "sourceImageUrl": "https://live.staticflickr.com/3817/13240863044_9666771630_b.jpg",
+      "license": "by",
+      "licenseUrl": "https://creativecommons.org/licenses/by/2.0/",
+      "creator": "=Nahemoth=",
+      "title": "Quality air conditionning installation",
+      "usageRights": "LICENSED_STOCK",
+      "verificationStatus": "CATEGORY_ILLUSTRATION",
+      "note": "Ảnh minh họa theo nhóm dịch vụ; không phải ảnh của tổ chức demo. Resized and converted to PNG.",
+      "localPath": "media/demo-svc-ac_cleaning_maintenance.png",
+      "sha256": "0624a1549ab9a43de9d122b5e32c0b4e6bfae3fb79280206920c2ce2519f4e92",
+      "sizeBytes": 1048181,
+      "mimeType": "image/png",
+      "collectedAtUtc": "2026-12-22T05:12:57Z"
+    },
+    "AC_REPAIR_INSTALL": {
+      "sourcePageUrl": "https://www.flickr.com/photos/52467670@N04/9100874628",
+      "sourceImageUrl": "https://live.staticflickr.com/3751/9100874628_be36f54da8.jpg",
+      "license": "by-sa",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0/",
+      "creator": "jackiebese",
+      "title": "Air conditioning installation",
+      "usageRights": "LICENSED_STOCK",
+      "verificationStatus": "CATEGORY_ILLUSTRATION",
+      "note": "Ảnh minh họa theo nhóm dịch vụ; không phải ảnh của tổ chức demo. Resized and converted to PNG.",
+      "localPath": "media/demo-svc-ac_repair_install.png",
+      "sha256": "0207ad913d3f5b4eba68e015b185b0fda07555561afba5d2077ed61bf64fc09f",
+      "sizeBytes": 347493,
+      "mimeType": "image/png",
+      "collectedAtUtc": "2026-12-22T05:12:57Z"
+    },
+    "ELECTRICAL_REPAIR": {
+      "sourcePageUrl": "https://commons.wikimedia.org/wiki/File:Electrician_Working.jpg",
+      "sourceImageUrl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/37/Electrician_Working.jpg/960px-Electrician_Working.jpg",
+      "license": "CC BY 2.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/2.0",
+      "creator": "photo taken by flickr user editor B",
+      "title": "File:Electrician Working.jpg",
+      "usageRights": "LICENSED_STOCK",
+      "verificationStatus": "CATEGORY_ILLUSTRATION",
+      "note": "Ảnh minh họa theo nhóm dịch vụ; không phải ảnh của tổ chức demo. Resized and converted to PNG.",
+      "localPath": "media/demo-svc-electrical_repair.png",
+      "sha256": "2df86c80eeb5b273e4068a8bf9d68a69ff8e94691682c892d68f906bfb6bb34d",
+      "sizeBytes": 1254075,
+      "mimeType": "image/png",
+      "collectedAtUtc": "2026-12-22T05:12:57Z"
+    },
+    "PLUMBING": {
+      "sourcePageUrl": "https://www.flickr.com/photos/34673186@N03/5306295850",
+      "sourceImageUrl": "https://live.staticflickr.com/5004/5306295850_298b1f3630_b.jpg",
+      "license": "by",
+      "licenseUrl": "https://creativecommons.org/licenses/by/2.0/",
+      "creator": "Keith Williamson",
+      "title": "Keith the plumber Project 365(2) Day 329",
+      "usageRights": "LICENSED_STOCK",
+      "verificationStatus": "CATEGORY_ILLUSTRATION",
+      "note": "Ảnh minh họa theo nhóm dịch vụ; không phải ảnh của tổ chức demo. Resized and converted to PNG.",
+      "localPath": "media/demo-svc-plumbing.png",
+      "sha256": "1ebbd9d1c0875d642b879236107eb1f27e287209aa41d1658d9e80fc2fe381ea",
+      "sizeBytes": 753709,
+      "mimeType": "image/png",
+      "collectedAtUtc": "2026-12-22T05:12:57Z"
+    },
+    "APPLIANCE_REPAIR": {
+      "sourcePageUrl": "https://www.flickr.com/photos/70251312@N00/8819186100",
+      "sourceImageUrl": "https://live.staticflickr.com/2887/8819186100_b5ce51a918.jpg",
+      "license": "by-sa",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0/",
+      "creator": "In Memoriam: Wystan",
+      "title": "April, 1958 -- Appliance Repair at Detroit Edison Co., Ann Arbor, Michigan.",
+      "usageRights": "LICENSED_STOCK",
+      "verificationStatus": "CATEGORY_ILLUSTRATION",
+      "note": "Ảnh minh họa theo nhóm dịch vụ; không phải ảnh của tổ chức demo. Resized and converted to PNG.",
+      "localPath": "media/demo-svc-appliance_repair.png",
+      "sha256": "6eb5337b63900cfb5af7b320a883b6af71987cbb1ad570dfd286d5a64058391b",
+      "sizeBytes": 267608,
+      "mimeType": "image/png",
+      "collectedAtUtc": "2026-12-22T05:12:57Z"
+    },
+    "WATER_HEATER_GAS": {
+      "sourcePageUrl": "https://www.flickr.com/photos/20997316@N06/44874037961",
+      "sourceImageUrl": "https://live.staticflickr.com/1934/44874037961_13a65c021c_b.jpg",
+      "license": "by",
+      "licenseUrl": "https://creativecommons.org/licenses/by/2.0/",
+      "creator": "plumberx1@gmail.com",
+      "title": "under the lav sink smell tankless water heater repair plumberx claude taylor3",
+      "usageRights": "LICENSED_STOCK",
+      "verificationStatus": "CATEGORY_ILLUSTRATION",
+      "note": "Ảnh minh họa theo nhóm dịch vụ; không phải ảnh của tổ chức demo. Resized and converted to PNG.",
+      "localPath": "media/demo-svc-water_heater_gas.png",
+      "sha256": "84459a17105034add577d51efcdd5f24eb344bd7a9a6127b1ac661ea16d135c7",
+      "sizeBytes": 454015,
+      "mimeType": "image/png",
+      "collectedAtUtc": "2026-12-22T05:12:57Z"
+    },
+    "WASHER_CLEANING_REPAIR": {
+      "sourcePageUrl": "https://www.flickr.com/photos/88583398@N00/2108796829",
+      "sourceImageUrl": "https://live.staticflickr.com/2012/2108796829_d22a0d3c49_b.jpg",
+      "license": "by-sa",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0/",
+      "creator": "akeg",
+      "title": "Broken Washing Machine-1",
+      "usageRights": "LICENSED_STOCK",
+      "verificationStatus": "CATEGORY_ILLUSTRATION",
+      "note": "Ảnh minh họa theo nhóm dịch vụ; không phải ảnh của tổ chức demo. Resized and converted to PNG.",
+      "localPath": "media/demo-svc-washer_cleaning_repair.png",
+      "sha256": "f9c0f1838e45873384fb1eb847dff4305886a9802e2a1ea1e431dd6528ed8889",
+      "sizeBytes": 939214,
+      "mimeType": "image/png",
+      "collectedAtUtc": "2026-12-22T05:12:57Z"
+    },
+    "FRIDGE_REPAIR_MAINTENANCE": {
+      "sourcePageUrl": "https://www.flickr.com/photos/46207792@N00/26957507394",
+      "sourceImageUrl": "https://live.staticflickr.com/7396/26957507394_b7d4be0074_b.jpg",
+      "license": "by",
+      "licenseUrl": "https://creativecommons.org/licenses/by/2.0/",
+      "creator": "dvs",
+      "title": "Refrigerator repair",
+      "usageRights": "LICENSED_STOCK",
+      "verificationStatus": "CATEGORY_ILLUSTRATION",
+      "note": "Ảnh minh họa theo nhóm dịch vụ; không phải ảnh của tổ chức demo. Resized and converted to PNG.",
+      "localPath": "media/demo-svc-fridge_repair_maintenance.png",
+      "sha256": "0354e340926c34b67f5d836a7a52cc0242192789a94e536b19ad846dc96fbadc",
+      "sizeBytes": 861425,
+      "mimeType": "image/png",
+      "collectedAtUtc": "2026-12-22T05:12:57Z"
+    },
+    "WATER_PURIFIER_SERVICE": {
+      "usageRights": "ORIGINAL_PROJECT_ASSET",
+      "verificationStatus": "CATEGORY_FALLBACK",
+      "note": "Chưa tìm được ảnh thao tác lọc nước phù hợp có giấy phép rõ; dùng minh họa gốc của HomeCare.",
+      "localPath": "media/demo-svc-water_purifier_service.png",
+      "sha256": "e0a4dbc4c73e82f47a57a5a1f046d5c20ccd8264f1a09c9597a2ffd2d194e4e5",
+      "sizeBytes": 513,
+      "mimeType": "image/png",
+      "collectedAtUtc": "2026-12-22T05:12:57Z"
+    },
+    "AIR_PURIFIER_MAINTENANCE": {
+      "sourcePageUrl": "https://www.flickr.com/photos/186261662@N07/49318329106",
+      "sourceImageUrl": "https://live.staticflickr.com/65535/49318329106_d859c4e260_b.jpg",
+      "license": "by-sa",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0/",
+      "creator": "Home Air Quality Guides",
+      "title": "Air Purifier Filters (Levoit LV-H126)",
+      "usageRights": "LICENSED_STOCK",
+      "verificationStatus": "CATEGORY_ILLUSTRATION",
+      "note": "Ảnh minh họa theo nhóm dịch vụ; không phải ảnh của tổ chức demo. Resized and converted to PNG.",
+      "localPath": "media/demo-svc-air_purifier_maintenance.png",
+      "sha256": "01d4dba9762cf80bd139160c53d38abed0403e539ac710ab98a880c2607ca39e",
+      "sizeBytes": 382892,
+      "mimeType": "image/png",
+      "collectedAtUtc": "2026-12-22T05:12:57Z"
+    },
+    "KITCHEN_APPLIANCE_INSTALL": {
+      "sourcePageUrl": "https://www.flickr.com/photos/43296902@N00/52810748231",
+      "sourceImageUrl": "https://live.staticflickr.com/65535/52810748231_64d87478be_b.jpg",
+      "license": "by",
+      "licenseUrl": "https://creativecommons.org/licenses/by/2.0/",
+      "creator": "Dennis S. Hurd",
+      "title": "Dishwasher Installation",
+      "usageRights": "LICENSED_STOCK",
+      "verificationStatus": "CATEGORY_ILLUSTRATION",
+      "note": "Ảnh minh họa theo nhóm dịch vụ; không phải ảnh của tổ chức demo. Resized and converted to PNG.",
+      "localPath": "media/demo-svc-kitchen_appliance_install.png",
+      "sha256": "b70ab6cb183178de54415ee8411edda7df79dbb296fe49a7569c5ae1a21ea7c6",
+      "sizeBytes": 574735,
+      "mimeType": "image/png",
+      "collectedAtUtc": "2026-12-22T05:12:57Z"
+    },
+    "VACUUM_ROBOT_SERVICE": {
+      "sourcePageUrl": "https://www.flickr.com/photos/52365139@N05/8499549941",
+      "sourceImageUrl": "https://live.staticflickr.com/8508/8499549941_717873b9cd_b.jpg",
+      "license": "by-sa",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0/",
+      "creator": "dvanzuijlekom",
+      "title": "RVC3N Robotic Vacuum Cleaner 'Kreng' on the job",
+      "usageRights": "LICENSED_STOCK",
+      "verificationStatus": "CATEGORY_ILLUSTRATION",
+      "note": "Ảnh minh họa theo nhóm dịch vụ; không phải ảnh của tổ chức demo. Resized and converted to PNG.",
+      "localPath": "media/demo-svc-vacuum_robot_service.png",
+      "sha256": "080810be502ccd0145230244d4ba55761defbeb7c5c91c458f36bf746594ccd1",
+      "sizeBytes": 989822,
+      "mimeType": "image/png",
+      "collectedAtUtc": "2026-12-22T05:12:57Z"
+    },
+    "FAN_CEILING_INSTALL": {
+      "sourcePageUrl": "https://www.flickr.com/photos/54597574@N00/50330056333",
+      "sourceImageUrl": "https://live.staticflickr.com/65535/50330056333_94aa1a511d_b.jpg",
+      "license": "by-sa",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0/",
+      "creator": "tracie7779",
+      "title": "Don’ excellent ceiling fan installation",
+      "usageRights": "LICENSED_STOCK",
+      "verificationStatus": "CATEGORY_ILLUSTRATION",
+      "note": "Ảnh minh họa theo nhóm dịch vụ; không phải ảnh của tổ chức demo. Resized and converted to PNG.",
+      "localPath": "media/demo-svc-fan_ceiling_install.png",
+      "sha256": "1ce41d17760c51b5877b3f27313efc203c8746eb91ba0efec9b6b05d4dfd33bd",
+      "sizeBytes": 761801,
+      "mimeType": "image/png",
+      "collectedAtUtc": "2026-12-22T05:12:57Z"
+    },
+    "DRYER_INSTALL_SERVICE": {
+      "sourcePageUrl": "https://www.flickr.com/photos/79157069@N03/43234890760",
+      "sourceImageUrl": "https://live.staticflickr.com/1914/43234890760_2c3484ac4b_b.jpg",
+      "license": "by",
+      "licenseUrl": "https://creativecommons.org/licenses/by/2.0/",
+      "creator": "Matthew Paul Argall",
+      "title": "Simpson 4KG Eziloader clothes dryer",
+      "usageRights": "LICENSED_STOCK",
+      "verificationStatus": "CATEGORY_ILLUSTRATION",
+      "note": "Ảnh minh họa theo nhóm dịch vụ; không phải ảnh của tổ chức demo. Resized and converted to PNG.",
+      "localPath": "media/demo-svc-dryer_install_service.png",
+      "sha256": "09314c841d0eba3d719758daa6dfa519990bffcbc7d76161ea25bf45d034f38b",
+      "sizeBytes": 725691,
+      "mimeType": "image/png",
+      "collectedAtUtc": "2026-12-22T05:12:57Z"
+    },
+    "HOME_SAFETY_INSPECTION": {
+      "sourcePageUrl": "https://www.flickr.com/photos/31543737@N08/6839927041",
+      "sourceImageUrl": "https://live.staticflickr.com/7031/6839927041_419efba7b6_b.jpg",
+      "license": "by-sa",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0/",
+      "creator": "riosetiawan",
+      "title": "electrician",
+      "usageRights": "LICENSED_STOCK",
+      "verificationStatus": "CATEGORY_ILLUSTRATION",
+      "note": "Ảnh minh họa theo nhóm dịch vụ; không phải ảnh của tổ chức demo. Resized and converted to PNG.",
+      "localPath": "media/demo-svc-home_safety_inspection.png",
+      "sha256": "bc6ea699aa04e456fb5b9bec2ea8c48da22165711665c2ae579779b728878172",
+      "sizeBytes": 1204268,
+      "mimeType": "image/png",
+      "collectedAtUtc": "2026-12-22T05:12:57Z"
+    },
+    "EMERGENCY_HOME_REPAIR": {
+      "sourcePageUrl": "https://www.flickr.com/photos/35034361412@N01/294035300",
+      "sourceImageUrl": "https://live.staticflickr.com/117/294035300_9ad54d2409_b.jpg",
+      "license": "by",
+      "licenseUrl": "https://creativecommons.org/licenses/by/2.0/",
+      "creator": "rick",
+      "title": "mid-repair of a broken pipe",
+      "usageRights": "LICENSED_STOCK",
+      "verificationStatus": "CATEGORY_ILLUSTRATION",
+      "note": "Ảnh minh họa theo nhóm dịch vụ; không phải ảnh của tổ chức demo. Resized and converted to PNG.",
+      "localPath": "media/demo-svc-emergency_home_repair.png",
+      "sha256": "7bc35d3a9a8ca0254855ffea7b5deb8f15fcf48927d38633e05d484374cf6cb2",
+      "sizeBytes": 642104,
+      "mimeType": "image/png",
+      "collectedAtUtc": "2026-12-22T05:12:57Z"
+    }
+  },
+  "serviceTemplates": [
+    {
+      "key": "svc-01",
+      "category": "AC_CLEANING_MAINTENANCE",
+      "name": "Vệ sinh máy lạnh treo tường 1–1.5 HP (Gói tiêu chuẩn)",
+      "demoBasePriceVnd": 180000,
+      "demoInspectionFeeVnd": 0,
+      "demoDurationMinutes": 60,
+      "priceType": "FIXED",
+      "imageRef": "AC_CLEANING_MAINTENANCE",
+      "referenceSourceIds": ["btaskee-ac", "antam"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-02",
+      "category": "AC_CLEANING_MAINTENANCE",
+      "name": "Vệ sinh máy lạnh treo tường 2–2.5 HP + khử khuẩn dàn lạnh",
+      "demoBasePriceVnd": 260000,
+      "demoInspectionFeeVnd": 0,
+      "demoDurationMinutes": 90,
+      "priceType": "FIXED",
+      "imageRef": "AC_CLEANING_MAINTENANCE",
+      "referenceSourceIds": ["btaskee-ac", "antam"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-03",
+      "category": "AC_CLEANING_MAINTENANCE",
+      "name": "Bảo dưỡng máy lạnh âm trần Cassette công suất lớn",
+      "demoBasePriceVnd": 450000,
+      "demoInspectionFeeVnd": 0,
+      "demoDurationMinutes": 120,
+      "priceType": "FIXED",
+      "imageRef": "AC_CLEANING_MAINTENANCE",
+      "referenceSourceIds": ["btaskee-ac", "antam"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-04",
+      "category": "AC_CLEANING_MAINTENANCE",
+      "name": "Combo vệ sinh 2 máy lạnh gia đình tại nhà",
+      "demoBasePriceVnd": 340000,
+      "demoInspectionFeeVnd": 0,
+      "demoDurationMinutes": 120,
+      "priceType": "FIXED",
+      "imageRef": "AC_CLEANING_MAINTENANCE",
+      "referenceSourceIds": ["btaskee-ac", "antam"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-05",
+      "category": "AC_CLEANING_MAINTENANCE",
+      "name": "Vệ sinh & bảo dưỡng máy lạnh Inverter định kỳ Hà Nội",
+      "demoBasePriceVnd": 200000,
+      "demoInspectionFeeVnd": 0,
+      "demoDurationMinutes": 75,
+      "priceType": "FIXED",
+      "imageRef": "AC_CLEANING_MAINTENANCE",
+      "referenceSourceIds": ["btaskee-ac", "antam"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-06",
+      "category": "AC_CLEANING_MAINTENANCE",
+      "name": "Vệ sinh máy lạnh tủ đứng & kiểm tra thoát nước",
+      "demoBasePriceVnd": 380000,
+      "demoInspectionFeeVnd": 0,
+      "demoDurationMinutes": 90,
+      "priceType": "FIXED",
+      "imageRef": "AC_CLEANING_MAINTENANCE",
+      "referenceSourceIds": ["btaskee-ac", "antam"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-07",
+      "category": "AC_REPAIR_INSTALL",
+      "name": "Lắp đặt máy lạnh treo tường mới (đã có ống đồng chờ)",
+      "demoBasePriceVnd": 420000,
+      "demoInspectionFeeVnd": 0,
+      "demoDurationMinutes": 120,
+      "priceType": "FIXED",
+      "imageRef": "AC_REPAIR_INSTALL",
+      "referenceSourceIds": ["antam", "btaskee-ac"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-08",
+      "category": "AC_REPAIR_INSTALL",
+      "name": "Khảo sát & sửa bo mạch máy lạnh Inverter báo lỗi",
+      "demoBasePriceVnd": 350000,
+      "demoInspectionFeeVnd": 120000,
+      "demoDurationMinutes": 90,
+      "priceType": "QUOTE_REQUIRED",
+      "imageRef": "AC_REPAIR_INSTALL",
+      "referenceSourceIds": ["antam", "btaskee-ac"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-09",
+      "category": "AC_REPAIR_INSTALL",
+      "name": "Tháo dỡ & di dời lắp đặt trọn gói máy lạnh 1–2 HP",
+      "demoBasePriceVnd": 580000,
+      "demoInspectionFeeVnd": 0,
+      "demoDurationMinutes": 150,
+      "priceType": "FIXED",
+      "imageRef": "AC_REPAIR_INSTALL",
+      "referenceSourceIds": ["antam", "btaskee-ac"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-10",
+      "category": "AC_REPAIR_INSTALL",
+      "name": "Nạp gas R32/R410A bổ sung & xử lý rò rỉ dàn nóng",
+      "demoBasePriceVnd": 400000,
+      "demoInspectionFeeVnd": 100000,
+      "demoDurationMinutes": 90,
+      "priceType": "QUOTE_REQUIRED",
+      "imageRef": "AC_REPAIR_INSTALL",
+      "referenceSourceIds": ["antam", "btaskee-ac"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-11",
+      "category": "WASHER_CLEANING_REPAIR",
+      "name": "Vệ sinh tháo lồng máy giặt cửa trên 7–10 kg",
+      "demoBasePriceVnd": 320000,
+      "demoInspectionFeeVnd": 0,
+      "demoDurationMinutes": 90,
+      "priceType": "FIXED",
+      "imageRef": "WASHER_CLEANING_REPAIR",
+      "referenceSourceIds": ["antam"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-12",
+      "category": "WASHER_CLEANING_REPAIR",
+      "name": "Vệ sinh tháo lồng máy giặt cửa ngang Inverter",
+      "demoBasePriceVnd": 520000,
+      "demoInspectionFeeVnd": 0,
+      "demoDurationMinutes": 120,
+      "priceType": "FIXED",
+      "imageRef": "WASHER_CLEANING_REPAIR",
+      "referenceSourceIds": ["antam"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-13",
+      "category": "WASHER_CLEANING_REPAIR",
+      "name": "Kiểm tra & sửa máy giặt không vắt / không xả nước",
+      "demoBasePriceVnd": 280000,
+      "demoInspectionFeeVnd": 100000,
+      "demoDurationMinutes": 90,
+      "priceType": "QUOTE_REQUIRED",
+      "imageRef": "WASHER_CLEANING_REPAIR",
+      "referenceSourceIds": ["antam"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-14",
+      "category": "WASHER_CLEANING_REPAIR",
+      "name": "Thay gioăng cửa & cân chỉnh giảm xóc máy giặt cửa ngang",
+      "demoBasePriceVnd": 450000,
+      "demoInspectionFeeVnd": 100000,
+      "demoDurationMinutes": 90,
+      "priceType": "QUOTE_REQUIRED",
+      "imageRef": "WASHER_CLEANING_REPAIR",
+      "referenceSourceIds": ["antam"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-15",
+      "category": "FRIDGE_REPAIR_MAINTENANCE",
+      "name": "Kiểm tra & khắc phục tủ lạnh kém lạnh / đóng tuyết",
+      "demoBasePriceVnd": 300000,
+      "demoInspectionFeeVnd": 100000,
+      "demoDurationMinutes": 90,
+      "priceType": "QUOTE_REQUIRED",
+      "imageRef": "FRIDGE_REPAIR_MAINTENANCE",
+      "referenceSourceIds": ["antam"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-16",
+      "category": "FRIDGE_REPAIR_MAINTENANCE",
+      "name": "Bảo dưỡng dàn ngưng & kiểm tra gas tủ lạnh Side-by-Side",
+      "demoBasePriceVnd": 360000,
+      "demoInspectionFeeVnd": 0,
+      "demoDurationMinutes": 90,
+      "priceType": "FIXED",
+      "imageRef": "FRIDGE_REPAIR_MAINTENANCE",
+      "referenceSourceIds": ["antam"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-17",
+      "category": "FRIDGE_REPAIR_MAINTENANCE",
+      "name": "Thay ron cao su cánh tủ lạnh chống thoát hơi lạnh",
+      "demoBasePriceVnd": 290000,
+      "demoInspectionFeeVnd": 0,
+      "demoDurationMinutes": 60,
+      "priceType": "FIXED",
+      "imageRef": "FRIDGE_REPAIR_MAINTENANCE",
+      "referenceSourceIds": ["antam"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-18",
+      "category": "WATER_PURIFIER_SERVICE",
+      "name": "Thay bộ 3 lõi lọc thô 1-2-3 máy lọc nước RO tại nhà",
+      "demoBasePriceVnd": 250000,
+      "demoInspectionFeeVnd": 0,
+      "demoDurationMinutes": 45,
+      "priceType": "FIXED",
+      "imageRef": "WATER_PURIFIER_SERVICE",
+      "referenceSourceIds": ["karofi-service"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-19",
+      "category": "WATER_PURIFIER_SERVICE",
+      "name": "Thay màng lọc RO & kiểm tra chỉ số TDS nước sau lọc",
+      "demoBasePriceVnd": 490000,
+      "demoInspectionFeeVnd": 0,
+      "demoDurationMinutes": 60,
+      "priceType": "FIXED",
+      "imageRef": "WATER_PURIFIER_SERVICE",
+      "referenceSourceIds": ["karofi-service"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-20",
+      "category": "WATER_PURIFIER_SERVICE",
+      "name": "Sửa máy lọc nước RO không ra nước / kêu tạch tạch",
+      "demoBasePriceVnd": 220000,
+      "demoInspectionFeeVnd": 80000,
+      "demoDurationMinutes": 60,
+      "priceType": "QUOTE_REQUIRED",
+      "imageRef": "WATER_PURIFIER_SERVICE",
+      "referenceSourceIds": ["karofi-service"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-21",
+      "category": "WATER_PURIFIER_SERVICE",
+      "name": "Vệ sinh bình áp & khử khuẩn đường nước máy lọc RO",
+      "demoBasePriceVnd": 240000,
+      "demoInspectionFeeVnd": 0,
+      "demoDurationMinutes": 60,
+      "priceType": "FIXED",
+      "imageRef": "WATER_PURIFIER_SERVICE",
+      "referenceSourceIds": ["karofi-service"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-22",
+      "category": "WATER_HEATER_GAS",
+      "name": "Vệ sinh thanh đốt & thay thanh magie máy nước nóng gián tiếp",
+      "demoBasePriceVnd": 280000,
+      "demoInspectionFeeVnd": 0,
+      "demoDurationMinutes": 75,
+      "priceType": "FIXED",
+      "imageRef": "WATER_HEATER_GAS",
+      "referenceSourceIds": ["antam", "hungthinh"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-23",
+      "category": "WATER_HEATER_GAS",
+      "name": "Lắp đặt máy nước nóng trực tiếp có ELCB chống giật",
+      "demoBasePriceVnd": 350000,
+      "demoInspectionFeeVnd": 0,
+      "demoDurationMinutes": 90,
+      "priceType": "FIXED",
+      "imageRef": "WATER_HEATER_GAS",
+      "referenceSourceIds": ["antam", "hungthinh"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-24",
+      "category": "WATER_HEATER_GAS",
+      "name": "Kiểm tra an toàn rò điện & sửa máy nước nóng không nóng",
+      "demoBasePriceVnd": 260000,
+      "demoInspectionFeeVnd": 100000,
+      "demoDurationMinutes": 75,
+      "priceType": "QUOTE_REQUIRED",
+      "imageRef": "WATER_HEATER_GAS",
+      "referenceSourceIds": ["antam", "hungthinh"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-25",
+      "category": "AIR_PURIFIER_MAINTENANCE",
+      "name": "Vệ sinh cảm biến bụi mịn PM2.5 & thay màng HEPA",
+      "demoBasePriceVnd": 190000,
+      "demoInspectionFeeVnd": 0,
+      "demoDurationMinutes": 45,
+      "priceType": "FIXED",
+      "imageRef": "AIR_PURIFIER_MAINTENANCE",
+      "referenceSourceIds": ["ihome"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-26",
+      "category": "AIR_PURIFIER_MAINTENANCE",
+      "name": "Bảo dưỡng quạt gió & vệ sinh màng tạo ẩm máy lọc không khí",
+      "demoBasePriceVnd": 230000,
+      "demoInspectionFeeVnd": 0,
+      "demoDurationMinutes": 60,
+      "priceType": "FIXED",
+      "imageRef": "AIR_PURIFIER_MAINTENANCE",
+      "referenceSourceIds": ["ihome"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-27",
+      "category": "AIR_PURIFIER_MAINTENANCE",
+      "name": "Khảo sát sửa lỗi cảm biến & nguồn máy lọc không khí",
+      "demoBasePriceVnd": 250000,
+      "demoInspectionFeeVnd": 80000,
+      "demoDurationMinutes": 60,
+      "priceType": "QUOTE_REQUIRED",
+      "imageRef": "AIR_PURIFIER_MAINTENANCE",
+      "referenceSourceIds": ["ihome"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-28",
+      "category": "KITCHEN_APPLIANCE_INSTALL",
+      "name": "Lắp đặt & cắt đá âm cho bếp từ đôi gia đình",
+      "demoBasePriceVnd": 450000,
+      "demoInspectionFeeVnd": 0,
+      "demoDurationMinutes": 90,
+      "priceType": "FIXED",
+      "imageRef": "KITCHEN_APPLIANCE_INSTALL",
+      "referenceSourceIds": ["bepthaison", "eustrong", "antam"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-29",
+      "category": "KITCHEN_APPLIANCE_INSTALL",
+      "name": "Lắp đặt máy rửa chén độc lập / bán âm kèm đường cấp thoát",
+      "demoBasePriceVnd": 520000,
+      "demoInspectionFeeVnd": 0,
+      "demoDurationMinutes": 120,
+      "priceType": "FIXED",
+      "imageRef": "KITCHEN_APPLIANCE_INSTALL",
+      "referenceSourceIds": ["bepthaison", "eustrong", "antam"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-30",
+      "category": "KITCHEN_APPLIANCE_INSTALL",
+      "name": "Lắp đặt & vệ sinh máy hút mùi kính cong nhà bếp",
+      "demoBasePriceVnd": 340000,
+      "demoInspectionFeeVnd": 0,
+      "demoDurationMinutes": 75,
+      "priceType": "FIXED",
+      "imageRef": "KITCHEN_APPLIANCE_INSTALL",
+      "referenceSourceIds": ["bepthaison", "eustrong", "antam"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-31",
+      "category": "VACUUM_ROBOT_SERVICE",
+      "name": "Bảo dưỡng định kỳ robot hút bụi lau nhà & vệ sinh cảm biến",
+      "demoBasePriceVnd": 220000,
+      "demoInspectionFeeVnd": 0,
+      "demoDurationMinutes": 60,
+      "priceType": "FIXED",
+      "imageRef": "VACUUM_ROBOT_SERVICE",
+      "referenceSourceIds": ["ihome", "vacuum-hadong"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-32",
+      "category": "VACUUM_ROBOT_SERVICE",
+      "name": "Thay pin & kiểm tra lực hút robot hút bụi gia đình",
+      "demoBasePriceVnd": 320000,
+      "demoInspectionFeeVnd": 80000,
+      "demoDurationMinutes": 60,
+      "priceType": "QUOTE_REQUIRED",
+      "imageRef": "VACUUM_ROBOT_SERVICE",
+      "referenceSourceIds": ["ihome", "vacuum-hadong"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-33",
+      "category": "VACUUM_ROBOT_SERVICE",
+      "name": "Sửa lỗi dock sạc tự giặt giẻ & cảm biến LiDAR robot",
+      "demoBasePriceVnd": 380000,
+      "demoInspectionFeeVnd": 100000,
+      "demoDurationMinutes": 90,
+      "priceType": "QUOTE_REQUIRED",
+      "imageRef": "VACUUM_ROBOT_SERVICE",
+      "referenceSourceIds": ["ihome", "vacuum-hadong"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-34",
+      "category": "FAN_CEILING_INSTALL",
+      "name": "Lắp đặt quạt trần 5 cánh động cơ DC (trần bê tông)",
+      "demoBasePriceVnd": 360000,
+      "demoInspectionFeeVnd": 0,
+      "demoDurationMinutes": 90,
+      "priceType": "FIXED",
+      "imageRef": "FAN_CEILING_INSTALL",
+      "referenceSourceIds": ["hungthinh"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-35",
+      "category": "FAN_CEILING_INSTALL",
+      "name": "Cân chỉnh cánh quạt trần rung lắc & thay tụ điện",
+      "demoBasePriceVnd": 210000,
+      "demoInspectionFeeVnd": 0,
+      "demoDurationMinutes": 60,
+      "priceType": "FIXED",
+      "imageRef": "FAN_CEILING_INSTALL",
+      "referenceSourceIds": ["hungthinh"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-36",
+      "category": "FAN_CEILING_INSTALL",
+      "name": "Lắp đặt quạt treo tường / quạt hút thông gió phòng tắm",
+      "demoBasePriceVnd": 190000,
+      "demoInspectionFeeVnd": 0,
+      "demoDurationMinutes": 60,
+      "priceType": "FIXED",
+      "imageRef": "FAN_CEILING_INSTALL",
+      "referenceSourceIds": ["hungthinh"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-37",
+      "category": "DRYER_INSTALL_SERVICE",
+      "name": "Lắp đặt máy sấy quần áo bơm nhiệt Heatpump (đặt chồng máy giặt)",
+      "demoBasePriceVnd": 420000,
+      "demoInspectionFeeVnd": 0,
+      "demoDurationMinutes": 90,
+      "priceType": "FIXED",
+      "imageRef": "DRYER_INSTALL_SERVICE",
+      "referenceSourceIds": ["antam"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-38",
+      "category": "DRYER_INSTALL_SERVICE",
+      "name": "Vệ sinh dàn ngưng & bộ lọc xơ vải máy sấy quần áo",
+      "demoBasePriceVnd": 310000,
+      "demoInspectionFeeVnd": 0,
+      "demoDurationMinutes": 75,
+      "priceType": "FIXED",
+      "imageRef": "DRYER_INSTALL_SERVICE",
+      "referenceSourceIds": ["antam"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-39",
+      "category": "DRYER_INSTALL_SERVICE",
+      "name": "Kiểm tra & sửa máy sấy quần áo không nóng / báo lỗi cảm biến",
+      "demoBasePriceVnd": 340000,
+      "demoInspectionFeeVnd": 100000,
+      "demoDurationMinutes": 90,
+      "priceType": "QUOTE_REQUIRED",
+      "imageRef": "DRYER_INSTALL_SERVICE",
+      "referenceSourceIds": ["antam"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-40",
+      "category": "PLUMBING",
+      "name": "Thay vòi nước, dây cấp & van khóa chống rò rỉ",
+      "demoBasePriceVnd": 180000,
+      "demoInspectionFeeVnd": 0,
+      "demoDurationMinutes": 45,
+      "priceType": "FIXED",
+      "imageRef": "PLUMBING",
+      "referenceSourceIds": ["hungthinh"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-41",
+      "category": "PLUMBING",
+      "name": "Thông tắc chậu rửa chén & xử lý mùi hôi xi-phông",
+      "demoBasePriceVnd": 260000,
+      "demoInspectionFeeVnd": 0,
+      "demoDurationMinutes": 60,
+      "priceType": "FIXED",
+      "imageRef": "PLUMBING",
+      "referenceSourceIds": ["hungthinh"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-42",
+      "category": "PLUMBING",
+      "name": "Khảo sát sửa rò rỉ đường ống nước âm tường căn hộ",
+      "demoBasePriceVnd": 380000,
+      "demoInspectionFeeVnd": 100000,
+      "demoDurationMinutes": 90,
+      "priceType": "QUOTE_REQUIRED",
+      "imageRef": "PLUMBING",
+      "referenceSourceIds": ["hungthinh"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-43",
+      "category": "ELECTRICAL_REPAIR",
+      "name": "Thay aptomat chống giật RCBO & kiểm tra tải ổ cắm bếp từ",
+      "demoBasePriceVnd": 290000,
+      "demoInspectionFeeVnd": 0,
+      "demoDurationMinutes": 60,
+      "priceType": "FIXED",
+      "imageRef": "ELECTRICAL_REPAIR",
+      "referenceSourceIds": ["ythuanphat", "hungthinh"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-44",
+      "category": "ELECTRICAL_REPAIR",
+      "name": "Khảo sát & xử lý chập điện cục bộ, nhảy CB trong nhà",
+      "demoBasePriceVnd": 320000,
+      "demoInspectionFeeVnd": 120000,
+      "demoDurationMinutes": 75,
+      "priceType": "QUOTE_REQUIRED",
+      "imageRef": "ELECTRICAL_REPAIR",
+      "referenceSourceIds": ["ythuanphat", "hungthinh"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-45",
+      "category": "ELECTRICAL_REPAIR",
+      "name": "Lắp đặt đèn LED âm trần & công tắc thông minh phòng khách",
+      "demoBasePriceVnd": 260000,
+      "demoInspectionFeeVnd": 0,
+      "demoDurationMinutes": 75,
+      "priceType": "FIXED",
+      "imageRef": "ELECTRICAL_REPAIR",
+      "referenceSourceIds": ["ythuanphat", "hungthinh"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-46",
+      "category": "APPLIANCE_REPAIR",
+      "name": "Chẩn đoán & sửa lò vi sóng / nồi chiên không dầu tại nhà",
+      "demoBasePriceVnd": 240000,
+      "demoInspectionFeeVnd": 80000,
+      "demoDurationMinutes": 60,
+      "priceType": "QUOTE_REQUIRED",
+      "imageRef": "APPLIANCE_REPAIR",
+      "referenceSourceIds": ["antam", "eustrong"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-47",
+      "category": "APPLIANCE_REPAIR",
+      "name": "Kiểm tra & sửa bếp từ đơn/đôi báo lỗi E0–E9",
+      "demoBasePriceVnd": 300000,
+      "demoInspectionFeeVnd": 100000,
+      "demoDurationMinutes": 75,
+      "priceType": "QUOTE_REQUIRED",
+      "imageRef": "APPLIANCE_REPAIR",
+      "referenceSourceIds": ["antam", "eustrong"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-48",
+      "category": "HOME_SAFETY_INSPECTION",
+      "name": "Kiểm tra an toàn điện, tiếp địa & chống rò toàn căn hộ",
+      "demoBasePriceVnd": 390000,
+      "demoInspectionFeeVnd": 0,
+      "demoDurationMinutes": 90,
+      "priceType": "FIXED",
+      "imageRef": "HOME_SAFETY_INSPECTION",
+      "referenceSourceIds": ["ythuanphat", "hungthinh"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-49",
+      "category": "HOME_SAFETY_INSPECTION",
+      "name": "Kiểm tra tổng thể hệ thống cấp thoát nước & áp lực đường ống",
+      "demoBasePriceVnd": 320000,
+      "demoInspectionFeeVnd": 0,
+      "demoDurationMinutes": 75,
+      "priceType": "FIXED",
+      "imageRef": "HOME_SAFETY_INSPECTION",
+      "referenceSourceIds": ["ythuanphat", "hungthinh"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-50",
+      "category": "EMERGENCY_HOME_REPAIR",
+      "name": "Xử lý khẩn cấp máy lạnh chảy nước / chập CB trong 2 giờ",
+      "demoBasePriceVnd": 450000,
+      "demoInspectionFeeVnd": 150000,
+      "demoDurationMinutes": 60,
+      "priceType": "QUOTE_REQUIRED",
+      "imageRef": "EMERGENCY_HOME_REPAIR",
+      "referenceSourceIds": ["hungthinh", "antam"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-51",
+      "category": "EMERGENCY_HOME_REPAIR",
+      "name": "Cứu hộ khẩn cấp sự cố rò điện / mất điện cục bộ gia đình",
+      "demoBasePriceVnd": 480000,
+      "demoInspectionFeeVnd": 150000,
+      "demoDurationMinutes": 60,
+      "priceType": "QUOTE_REQUIRED",
+      "imageRef": "EMERGENCY_HOME_REPAIR",
+      "referenceSourceIds": ["hungthinh", "antam"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-52",
+      "category": "EMERGENCY_HOME_REPAIR",
+      "name": "Xử lý khẩn cấp rò rỉ nước nóng / vỡ van cấp nước tại nhà",
+      "demoBasePriceVnd": 420000,
+      "demoInspectionFeeVnd": 150000,
+      "demoDurationMinutes": 60,
+      "priceType": "QUOTE_REQUIRED",
+      "imageRef": "EMERGENCY_HOME_REPAIR",
+      "referenceSourceIds": ["hungthinh", "antam"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    }
+  ]
 }

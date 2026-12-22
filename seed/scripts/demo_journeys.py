@@ -950,20 +950,18 @@ def run_journeys(
         ict_offset = timedelta(hours=7)
         now_ict = now_utc + ict_offset
         near_slots: list[datetime] = []
-        for day_off in (0, 1):
+        for day_off in (0, 1, 2):
             day_ict = (now_ict + timedelta(days=day_off)).replace(
                 minute=0, second=0, microsecond=0
             )
             for h_ict, m_ict in ((8, 30), (10, 15), (13, 30), (15, 30)):
                 slot_utc = day_ict.replace(hour=h_ict, minute=m_ict) - ict_offset
-                if now_utc + timedelta(hours=2, minutes=30) <= slot_utc <= now_utc + timedelta(hours=21):
+                if slot_utc >= now_utc + timedelta(hours=2, minutes=30):
                     near_slots.append(slot_utc)
-        if len(near_slots) < 3:
-            near_slots = [
-                now_utc + timedelta(hours=3),
-                now_utc + timedelta(hours=5),
-                now_utc + timedelta(hours=7),
-            ]
+                if len(near_slots) >= 3:
+                    break
+            if len(near_slots) >= 3:
+                break
         for idx in range(2):
             ck = f"cust_{idx + 7:02d}"
             dev_c = _device_for_customer(ck)

@@ -1,6 +1,6 @@
-.git
-.gradle
-build
-**/.gradle
-**/build
-**/.env*
+*
+!build/
+!build/services/
+!build/services/*/
+!build/services/*/libs/
+!build/services/*/libs/*.jar
