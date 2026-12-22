@@ -731,13 +731,22 @@ class SeedIdempotencyAndRecoveryTest(unittest.TestCase):
             biz_path.write_text(
                 json.dumps(_minimal_business_fixture()), encoding="utf-8"
             )
+            media_dir = Path(td) / "media"
+            media_dir.mkdir()
+            png_1x1 = (
+                b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+                b"\x08\x06\x00\x00\x00\x1f\x15c4\x00\x00\x00\rIDATx\x9cc`\x00\x00"
+                b"\x00\x02\x00\x01H\xaf\xa4q\x00\x00\x00\x00IEND\xaeB`\x82"
+            )
+            (media_dir / "demo-ac.png").write_bytes(png_1x1)
+            (media_dir / "demo-other.png").write_bytes(png_1x1)
             stale_manifest = {
                 "targetBinding": cfg.binding(),
                 "uploadedMedia": {"off:off_1": "media-stale"},
                 "products": {},
             }
             res = provision_demo(
-                biz_path, API_ROOT / "seed" / "media", cfg, stale_manifest, client=fake
+                biz_path, media_dir, cfg, stale_manifest, client=fake
             )
             self.assertNotEqual(res["uploadedMedia"]["off:off_1"], "media-stale")
             self.assertEqual(res["persistedCounts"]["serviceOfferings"], 1)
@@ -1440,11 +1449,20 @@ class TestDatasetV2ValidationResetAndMediaAudit(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
+            media_dir = root / "media"
+            media_dir.mkdir()
+            png_1x1 = (
+                b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+                b"\x08\x06\x00\x00\x00\x1f\x15c4\x00\x00\x00\rIDATx\x9cc`\x00\x00"
+                b"\x00\x02\x00\x01H\xaf\xa4q\x00\x00\x00\x00IEND\xaeB`\x82"
+            )
+            for idx in range(10):
+                (media_dir / f"demo-{idx}.png").write_bytes(png_1x1)
             audit = audit_seed_media(
                 cfg,
                 seed_manifest_path=smanifest,
                 backups_dir=bdir,
-                media_dir=API_ROOT / "seed" / "media",
+                media_dir=media_dir,
                 env_map=env,
             )
             self.assertEqual(audit["mode"], "READ_ONLY_AUDIT")
@@ -1455,7 +1473,7 @@ class TestDatasetV2ValidationResetAndMediaAudit(unittest.TestCase):
                 cfg,
                 seed_manifest_path=smanifest,
                 backups_dir=bdir,
-                media_dir=API_ROOT / "seed" / "media",
+                media_dir=media_dir,
                 dry_run=True,
                 env_map=env,
             )
@@ -1552,9 +1570,18 @@ class TestDirectExternalProductImages(unittest.TestCase):
                 {"ac-daikin-ftkz25vvmv": verified_url},
             )
 
+            media_dir = Path(td) / "media"
+            media_dir.mkdir()
+            png_1x1 = (
+                b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+                b"\x08\x06\x00\x00\x00\x1f\x15c4\x00\x00\x00\rIDATx\x9cc`\x00\x00"
+                b"\x00\x02\x00\x01H\xaf\xa4q\x00\x00\x00\x00IEND\xaeB`\x82"
+            )
+            (media_dir / "demo-ac.png").write_bytes(png_1x1)
+            (media_dir / "demo-other.png").write_bytes(png_1x1)
             res1 = provision_demo(
                 biz_path,
-                API_ROOT / "seed" / "media",
+                media_dir,
                 cfg,
                 None,
                 client=fake,
@@ -1839,10 +1866,9 @@ class TestDirectExternalProductImages(unittest.TestCase):
         self.assertEqual(org_creds[0]["status"], "VERIFIED")
 
     def test_duplicate_model_image_url_rejected_by_validator(self) -> None:
-        import hashlib
         from validate_catalog import validate_catalog_snapshot
 
-        ac_sha = hashlib.sha256((API_ROOT / "seed" / "media" / "demo-ac.png").read_bytes()).hexdigest()
+        ac_sha = "0" * 64
         dup_url = "https://example.com/shared-ac.jpg"
         snap = {
             "schemaVersion": "1.0.0",
@@ -1883,12 +1909,11 @@ class TestDirectExternalProductImages(unittest.TestCase):
         self.assertTrue(any("duplicate external imageUrl" in err for err in errors), errors)
 
     def test_image_verification_tiers_and_category_fallback_handling(self) -> None:
-        import hashlib
         from seed_dev import load_verified_catalog_bundle
         from validate_catalog import validate_catalog_snapshot
 
-        washer_sha = hashlib.sha256((API_ROOT / "seed" / "media" / "demo-washer.png").read_bytes()).hexdigest()
-        ac_sha = hashlib.sha256((API_ROOT / "seed" / "media" / "demo-ac.png").read_bytes()).hexdigest()
+        washer_sha = "0" * 64
+        ac_sha = "1" * 64
         snap = {
             "schemaVersion": "1.0.0",
             "datasetVersion": "2.1.0",

@@ -463,7 +463,14 @@ public class ProviderDomainService {
                 item.getThumbnailMediaId(), item.getThumbnailUrl(),
                 input.thumbnailMediaId(), Boolean.TRUE.equals(input.clearThumbnail()), now);
         item.setThumbnailMediaId(thumb.mediaId());
-        item.setThumbnailUrl(thumb.url());
+        if (!Boolean.TRUE.equals(input.clearThumbnail())
+                && input.thumbnailMediaId() == null
+                && input.thumbnailUrl() != null
+                && item.getThumbnailMediaId() == null) {
+            item.setThumbnailUrl(ServiceCategoryService.validateDirectThumbnailUrl(input.thumbnailUrl(), 1024));
+        } else {
+            item.setThumbnailUrl(thumb.url());
+        }
 
         if (input.galleryMediaIds() != null) {
             item.setGalleryMedia(syncOfferingGallery(

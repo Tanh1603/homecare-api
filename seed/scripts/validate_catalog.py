@@ -349,7 +349,8 @@ def validate_catalog_snapshot(snapshot: dict[str, Any]) -> list[str]:
                     if local_path:
                         resolved = (seed_dir / str(local_path)).resolve()
                         if not resolved.exists():
-                            errors.append(f"{ip}: localPath not found '{local_path}'")
+                            if not m.get("imageUrl") and vstatus != "CATEGORY_FALLBACK":
+                                errors.append(f"{ip}: localPath not found '{local_path}'")
                         else:
                             raw_bytes = resolved.read_bytes()
                             if not _is_valid_image_bytes(raw_bytes):
