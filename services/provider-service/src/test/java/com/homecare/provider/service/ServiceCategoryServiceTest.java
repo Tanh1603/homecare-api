@@ -198,7 +198,7 @@ class ServiceCategoryServiceTest {
                 .isEqualTo(CommonErrorCode.VALIDATION_FAILED.name());
         assertThatThrownBy(() -> service.createCategory(
                 new CreateServiceCategoryRequest(
-                        "NEW_CAT", "New", null, null, "https://spoofed.example/a.png", null, 1, true, false, 7, 30, 14, null, null),
+                        "NEW_CAT", "New", null, null, "javascript:alert(1)", null, 1, true, false, 7, 30, 14, null, null),
                 "admin-1"))
                 .isInstanceOf(DomainException.class)
                 .extracting("errorCode")

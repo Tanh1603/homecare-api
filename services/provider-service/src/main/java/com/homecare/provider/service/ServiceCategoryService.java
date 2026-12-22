@@ -18,6 +18,7 @@ import com.homecare.provider.repository.ServiceCategoryRepository;
 import com.homecare.provider.repository.ServiceOfferingRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
+import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -291,10 +292,7 @@ public class ServiceCategoryService {
         String name = validateName(req.name());
         String description = validateMaxLength(req.description(), MAX_DESCRIPTION_LENGTH, "description");
         String iconName = validateMaxLength(req.iconName(), MAX_ICON_NAME_LENGTH, "iconName");
-        String thumbnailUrl = validateMaxLength(req.thumbnailUrl(), MAX_THUMBNAIL_URL_LENGTH, "thumbnailUrl");
-        if (thumbnailUrl != null && req.thumbnailMediaId() == null) {
-            throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "thumbnailUrl requires thumbnailMediaId.");
-        }
+        String thumbnailUrl = validateDirectThumbnailUrl(req.thumbnailUrl(), MAX_THUMBNAIL_URL_LENGTH);
         int minDays = req.minWorkmanshipDays() != null ? req.minWorkmanshipDays() : 7;
         int maxDays = req.maxWorkmanshipDays() != null ? req.maxWorkmanshipDays() : 90;
         int defaultDays = req.defaultWorkmanshipDays() != null
@@ -435,11 +433,8 @@ public class ServiceCategoryService {
             if (req.thumbnailMediaId() != null) {
                 existing.setThumbnailMediaId(req.thumbnailMediaId());
             }
-            if (req.thumbnailUrl() != null) {
-                String validatedUrl = validateMaxLength(req.thumbnailUrl(), MAX_THUMBNAIL_URL_LENGTH, "thumbnailUrl");
-                if (validatedUrl != null && existing.getThumbnailMediaId() == null) {
-                    throw new DomainException(CommonErrorCode.VALIDATION_FAILED, "thumbnailUrl requires thumbnailMediaId.");
-                }
+            if (req.thumbnailUrl() != null && (existing.getThumbnailMediaId() == null || req.thumbnailMediaId() != null)) {
+                String validatedUrl = validateDirectThumbnailUrl(req.thumbnailUrl(), MAX_THUMBNAIL_URL_LENGTH);
                 existing.setThumbnailUrl(validatedUrl);
             }
         }
@@ -641,6 +636,27 @@ public class ServiceCategoryService {
             }
         }
         return counts;
+    }
+
+    public static String validateDirectThumbnailUrl(String rawUrl, int maxLength) {
+        String trimmed = validateMaxLength(rawUrl, maxLength, "thumbnailUrl");
+        if (trimmed == null) {
+            return null;
+        }
+        try {
+            URI uri = URI.create(trimmed);
+            String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+            if (!("http".equals(scheme) || "https".equals(scheme)) || uri.getHost() == null || uri.getHost().isBlank()) {
+                throw new DomainException(
+                        CommonErrorCode.VALIDATION_FAILED,
+                        "thumbnailUrl must be a valid http or https URL.");
+            }
+        } catch (IllegalArgumentException ex) {
+            throw new DomainException(
+                    CommonErrorCode.VALIDATION_FAILED,
+                    "thumbnailUrl must be a valid http or https URL.");
+        }
+        return trimmed;
     }
 
     private static String validateMaxLength(String value, int maxLength, String fieldName) {
