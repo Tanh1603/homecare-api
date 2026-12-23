@@ -144,7 +144,7 @@
       "taxCode": "0319001001",
       "city": "TP. Hồ Chí Minh",
       "provinceCode": "79",
-      "wardCode": "26734",
+      "wardCode": "26740",
       "phone": "0901001001",
       "specialty": "AC"
     },
@@ -4509,7 +4509,7 @@
       "address": {
         "line": "123 Lê Lợi, Quận 1, TP. HCM",
         "provinceCode": "79",
-        "wardCode": "26734"
+        "wardCode": "26740"
       },
       "devices": [
         {
@@ -4569,7 +4569,7 @@
       "address": {
         "line": "45 Nguyễn Huệ, Quận 1, TP. HCM",
         "provinceCode": "79",
-        "wardCode": "26734"
+        "wardCode": "26740"
       },
       "devices": [
         {
@@ -4989,7 +4989,7 @@
       "address": {
         "line": "123 Lê Lợi, Quận 1, TP. HCM",
         "provinceCode": "79",
-        "wardCode": "26734"
+        "wardCode": "26740"
       },
       "devices": [
         {
@@ -5049,7 +5049,7 @@
       "address": {
         "line": "45 Nguyễn Huệ, Quận 1, TP. HCM",
         "provinceCode": "79",
-        "wardCode": "26734"
+        "wardCode": "26740"
       },
       "devices": [
         {
@@ -5469,7 +5469,7 @@
       "address": {
         "line": "123 Lê Lợi, Quận 1, TP. HCM",
         "provinceCode": "79",
-        "wardCode": "26734"
+        "wardCode": "26740"
       },
       "devices": [
         {
@@ -5529,7 +5529,7 @@
       "address": {
         "line": "45 Nguyễn Huệ, Quận 1, TP. HCM",
         "provinceCode": "79",
-        "wardCode": "26734"
+        "wardCode": "26740"
       },
       "devices": []
     }
