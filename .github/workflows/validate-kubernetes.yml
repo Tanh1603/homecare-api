@@ -1,0 +1,20 @@
+name: Local lab manifests
+on:
+  pull_request:
+    paths: ['deploy/kubernetes/**', '.github/workflows/validate-kubernetes.yml']
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: |
+          pip install PyYAML
+          cd deploy/kubernetes
+          python validate.py
+          python render.py lab-test > /tmp/lab.json
+          go install github.com/yannh/kubeconform/cmd/kubeconform@v0.7.0
+          "$(go env GOPATH)/bin/kubeconform" -strict -summary *.yaml /tmp/lab.json

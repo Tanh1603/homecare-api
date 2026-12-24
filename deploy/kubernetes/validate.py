@@ -11,3 +11,13 @@ for d in docs:
         assert ('Service',d['metadata']['namespace'],d['metadata']['name']) in ids
         assert 'readinessProbe' in spec['template']['spec']['containers'][0]
 print(len(ids), 'resources checked')
+from render import render
+items=list(render('lab-test'))
+assert len([d for d in items if d['kind']=='Deployment'])==8
+assert all(isinstance(v,str) for v in items[0]['data'].values())
+assert 'azure.com' not in str(items)
+for obj in items[1:]:
+    if obj['kind']=='Deployment':
+        c=obj['spec']['template']['spec']['containers'][0]
+        assert all(p in c for p in ['startupProbe','readinessProbe','livenessProbe'])
+        assert c['resources']['requests']['cpu']
