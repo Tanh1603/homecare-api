@@ -2,14 +2,41 @@
 set -euo pipefail
 
 # Independent deployment script for homecare-api on Azure VM (/opt/homecare/api).
-# Never sources application .env as Bash, never prints secrets, and never runs `docker compose down -v`.
+# - Syncs /opt/homecare/api/.env atomically (chmod 600) from Azure Key Vault via VM Managed Identity
+#   when AZURE_KEY_VAULT_NAME and AZURE_KEY_VAULT_SECRET_NAME are set.
+# - Validates required configuration before replacing .env or starting containers.
+# - Never overwrites a valid .env with empty/invalid content.
+# - Never sources application .env as Bash, never prints secrets, and never runs `docker compose down -v`.
 
 DEPLOY_DIR="${HOMECARE_API_DIR:-/opt/homecare/api}"
 ENV_FILE="${HOMECARE_API_ENV_FILE:-${DEPLOY_DIR}/.env}"
 RELEASE_DIR="${DEPLOY_DIR}/releases"
 COMPOSE_FILE="${DEPLOY_DIR}/compose.azure.yml"
+AZURE_KEY_VAULT_NAME="${AZURE_KEY_VAULT_NAME:-}"
+AZURE_KEY_VAULT_SECRET_NAME="${AZURE_KEY_VAULT_SECRET_NAME:-}"
 
 NEW_BACKEND_TAG="${1:-}"
+
+REQUIRED_ENV_KEYS=(
+  HOMECARE_DOMAIN
+  GHCR_OWNER
+  EUREKA_PASSWORD
+  INTERNAL_GATEWAY_SECRET
+  INTERNAL_WORKLOAD_TOKEN
+  REDIS_URL
+  RABBITMQ_URL
+  HOUSEHOLD_DB_URL
+  PROVIDER_DB_URL
+  BOOKING_DB_URL
+  COMMERCE_DB_URL
+  REVIEW_DB_URL
+  NOTIFICATION_DB_URL
+  MEDIA_DB_URL
+  SUPABASE_URL
+  SUPABASE_SECRET_KEY
+  SUPABASE_JWKS_URI
+  SUPABASE_JWT_ISSUER
+)
 
 read_env_value() {
   local file="$1"
@@ -31,6 +58,74 @@ read_env_value() {
   printf '%s' "${result}"
 }
 
+validate_env_file() {
+  local file="$1"
+  if [[ ! -s "${file}" ]]; then
+    echo "[ERROR] Environment file '${file}' is missing or empty." >&2
+    return 1
+  fi
+  local missing=()
+  local placeholders=()
+  local placeholder_re='replace_with_|<neon-host>|<project-ref>|<aiven-redis-host>|<cloudamqp-host>'
+  local key val
+  for key in "${REQUIRED_ENV_KEYS[@]}"; do
+    val="$(read_env_value "${file}" "${key}")"
+    if [[ -z "${val}" ]]; then
+      missing+=("${key}")
+    elif [[ "${val}" =~ ${placeholder_re} ]]; then
+      placeholders+=("${key}")
+    fi
+  done
+  if (( ${#missing[@]} > 0 )); then
+    echo "[ERROR] Missing required keys in '${file}': ${missing[*]}" >&2
+    return 1
+  fi
+  if (( ${#placeholders[@]} > 0 )); then
+    echo "[ERROR] Unreplaced template placeholders in '${file}' for keys: ${placeholders[*]}" >&2
+    return 1
+  fi
+}
+
+sync_env_from_keyvault() {
+  local kv_name="$1"
+  local secret_name="$2"
+  if [[ ! "${kv_name}" =~ ^[a-zA-Z][a-zA-Z0-9-]{1,22}[a-zA-Z0-9]$ ]]; then
+    echo "[ERROR] Invalid AZURE_KEY_VAULT_NAME: '${kv_name}'" >&2
+    return 1
+  fi
+  if [[ ! "${secret_name}" =~ ^[a-zA-Z0-9-]+$ ]]; then
+    echo "[ERROR] Invalid AZURE_KEY_VAULT_SECRET_NAME: '${secret_name}'" >&2
+    return 1
+  fi
+
+  local imds_url="${AZURE_IMDS_ENDPOINT:-http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Fvault.azure.net}"
+  local kv_base="${AZURE_KEY_VAULT_BASE_URL:-https://${kv_name}.vault.azure.net}"
+
+  echo "[INFO] Fetching homecare-api runtime .env from Key Vault '${kv_name}' (secret='${secret_name}') via VM Managed Identity..."
+  local access_token
+  access_token="$(curl -fsS --max-time 15 -H "Metadata:true" "${imds_url}" | jq -er '.access_token')"
+
+  mkdir -p "${DEPLOY_DIR}"
+  local tmp_env=""
+  tmp_env="$(umask 077 && mktemp "${DEPLOY_DIR}/.env.tmp.XXXXXX")"
+  trap 'if [[ -n "${tmp_env:-}" && -f "${tmp_env}" ]]; then rm -f "${tmp_env}"; fi' RETURN
+
+  curl -fsS --max-time 20 -H "Authorization: Bearer ${access_token}" \
+    "${kv_base}/secrets/${secret_name}?api-version=7.4" \
+    | jq -er '.value' \
+    | tr -d '\r' > "${tmp_env}"
+
+  chmod 600 "${tmp_env}"
+
+  # Never overwrite an existing valid .env with empty or invalid content
+  validate_env_file "${tmp_env}"
+
+  mv -f "${tmp_env}" "${ENV_FILE}"
+  tmp_env=""
+  chmod 600 "${ENV_FILE}"
+  echo "[OK] Atomically synced and validated ${ENV_FILE} (chmod 600)."
+}
+
 validate_image_tag() {
   local tag="$1"
   if [[ -z "${tag}" || "${tag}" == "latest" ]]; then
@@ -43,15 +138,16 @@ validate_image_tag() {
   fi
 }
 
-if [[ ! -f "${ENV_FILE}" ]]; then
-  echo "[ERROR] Missing env file: ${ENV_FILE}" >&2
-  exit 1
-fi
 if [[ ! -f "${COMPOSE_FILE}" ]]; then
   echo "[ERROR] Missing compose file: ${COMPOSE_FILE}" >&2
   exit 1
 fi
 
+if [[ -n "${AZURE_KEY_VAULT_NAME}" && -n "${AZURE_KEY_VAULT_SECRET_NAME}" ]]; then
+  sync_env_from_keyvault "${AZURE_KEY_VAULT_NAME}" "${AZURE_KEY_VAULT_SECRET_NAME}"
+fi
+
+validate_env_file "${ENV_FILE}"
 chmod 600 "${ENV_FILE}"
 mkdir -p "${RELEASE_DIR}"
 

@@ -22,6 +22,7 @@ param(
     [string]$Location = "southeastasia",
     [string]$VmName = "vm-homecare-dev",
     [string]$VmSize = "Standard_B4as_v2",
+    [string]$KeyVaultName = "",
     [string]$IdentityName = "",
     [string]$GitHubOwner = "Tanh1603",
     [string]$GitHubRepo = "",
@@ -273,6 +274,46 @@ if ($scopeReady -and $identity) {
     }
 }
 
+# Key Vault discovery & Key Vault Secrets Officer RBAC for application deploy identities
+if (-not $KeyVaultName) {
+    $kvList = Invoke-CliJson "az" @("keyvault", "list", "--resource-group", $ResourceGroup, "-o", "json") -AllowFailure
+    if ($kvList.ExitCode -eq 0 -and $kvList.Data -and @($kvList.Data).Count -gt 0) {
+        $KeyVaultName = @($kvList.Data)[0].name
+    }
+}
+
+if ($RoleScope -ne "infra" -and $identity) {
+    if (-not $KeyVaultName) {
+        Add-Result "Skipped" "RoleAssignment:Key Vault Secrets Officer (Key Vault not provisioned yet; re-run after Bicep apply)"
+    } else {
+        $kvScope = "$rgScope/providers/Microsoft.KeyVault/vaults/$KeyVaultName"
+        $kvRole = "Key Vault Secrets Officer"
+        $kvRolesRes = Invoke-CliJson "az" @("role", "assignment", "list", "--assignee-object-id", $principalId, "--scope", $kvScope, "-o", "json") -AllowFailure
+        $hasKvRole = ($kvRolesRes.ExitCode -eq 0 -and $kvRolesRes.Data -and (@($kvRolesRes.Data) | Where-Object { $_.roleDefinitionName -eq $kvRole }))
+        if ($hasKvRole) {
+            Add-Result "Reused" "RoleAssignment:$kvRole on $kvScope"
+        } else {
+            if ($PSCmdlet.ShouldProcess($kvScope, "Assign '$kvRole' to '$IdentityName'")) {
+                $kvAssign = Invoke-Cli "az" @(
+                    "role", "assignment", "create",
+                    "--assignee-object-id", $principalId,
+                    "--assignee-principal-type", "ServicePrincipal",
+                    "--role", $kvRole,
+                    "--scope", $kvScope,
+                    "-o", "none"
+                ) -AllowFailure
+                if ($kvAssign.ExitCode -eq 0) {
+                    Add-Result "Created" "RoleAssignment:$kvRole on $kvScope"
+                } else {
+                    Add-Result "Failed" "RoleAssignment:$kvRole ($($kvAssign.Output))"
+                }
+            } else {
+                Add-Result "Skipped" "RoleAssignment:$kvRole on $kvScope (WhatIf)"
+            }
+        }
+    }
+}
+
 Write-Host "`n=== 8. GitHub Environment '$GitHubEnvironment' (preserve protection rules & secrets) ===" -ForegroundColor Cyan
 $envCheck = Invoke-CliJson "gh" @("api", "repos/$GitHubOwner/$GitHubRepo/environments/$GitHubEnvironment") -AllowFailure
 $envExists = ($envCheck.ExitCode -eq 0 -and $null -ne $envCheck.Data)
@@ -329,6 +370,9 @@ if ($RoleScope -eq "infra") {
     $desiredVars["AZURE_INFRA_CLIENT_ID"] = $clientId
 } else {
     $desiredVars["AZURE_CLIENT_ID"] = $clientId
+}
+if ($KeyVaultName) {
+    $desiredVars["AZURE_KEY_VAULT_NAME"] = $KeyVaultName
 }
 
 if ($envExists) {

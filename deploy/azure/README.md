@@ -189,24 +189,29 @@ Get-Content "$env:USERPROFILE\.ssh\homecare_azure_ed25519.pub" | gh secret set A
 - Workflow `publish-images.yml` (`homecare-api`) và `publish-image.yml` (`homecare-ai-agent`) build & push image theo tag bất biến `sha-<12-ký-tự>` sau khi CI pass trên `main`, rồi gọi trực tiếp reusable workflow `deploy-azure.yml` (`workflow_call`) với đúng `image_tag` và `ref_sha` vừa publish.
 - Để VM pull image private từ `ghcr.io`: trên GitHub → **Settings → Developer settings → Personal access tokens → Tokens (classic)**, tạo 1 **Classic PAT** chỉ có scope **`read:packages`** (GitHub personal-account GHCR packages hiện yêu cầu Classic PAT cho `read:packages`, không dùng Fine-grained PAT), sau đó đặt `GHCR_USERNAME` và `GHCR_READ_TOKEN` trong `/opt/homecare/api/.env` và `/opt/homecare/ai-agent/.env`.
 
-## 10. Thiết lập Environment Variables an toàn lần đầu trên VM
+## 10. Tự động đồng bộ Environment Variables an toàn (`sync-env.ps1` → Key Vault → VM)
 
-Mỗi stack có thư mục và file `.env` hoàn toàn độc lập trên VM (`chmod 600`), **không truyền secret qua tham số CLI, không commit vào Git, và script `deploy.sh` không `source` file `.env` bằng Bash** (hỗ trợ an toàn chuỗi kết nối Neon chứa ký tự `&` như `?sslmode=require&channel_binding=require`):
+Mỗi repository quản lý file cấu hình độc lập (`deploy/azure/.env` bị bỏ qua bởi `.gitignore`, **không bao giờ commit secret**):
+- **API:** copy `homecare-api/deploy/azure/.env.example` → `homecare-api/deploy/azure/.env`
+- **AI Agent:** copy `homecare-ai-agent/deploy/azure/.env.example` → `homecare-ai-agent/deploy/azure/.env`
 
-```bash
-# Trên VM (qua SSH hoặc Azure Bastion / serial console)
-sudo install -d -m 750 /opt/homecare/api /opt/homecare/api/releases /opt/homecare/ai-agent /opt/homecare/ai-agent/releases
+Sau khi điền đầy đủ giá trị thật, chạy `sync-env.ps1` trên từng repo để kiểm tra khóa bắt buộc/placeholder và nạp vào GitHub Environment Secret **`AZURE_ENV_FILE`** (qua stdin của `gh secret set`, không in secret hay truyền qua tham số CLI):
 
-# Tạo file .env chỉ-root/owner đọc được trước khi dán giá trị
-sudo install -m 600 /dev/null /opt/homecare/api/.env
-sudo install -m 600 /dev/null /opt/homecare/ai-agent/.env
+```powershell
+# Trong homecare-api/
+powershell -ExecutionPolicy Bypass -File .\deploy\azure\sync-env.ps1 -WhatIf
+powershell -ExecutionPolicy Bypass -File .\deploy\azure\sync-env.ps1
 
-# Mở editor (nano/vi) để điền theo mẫu .env.azure.example của từng repo
-sudo nano /opt/homecare/api/.env
-sudo nano /opt/homecare/ai-agent/.env
+# Trong homecare-ai-agent/
+powershell -ExecutionPolicy Bypass -File .\deploy\azure\sync-env.ps1 -WhatIf
+powershell -ExecutionPolicy Bypass -File .\deploy\azure\sync-env.ps1
 ```
 
-Không commit `.env` hay `.env.azure` vào Git (đã chặn trong `.gitignore`).
+**Cơ chế giao nhận secret lên Azure VM (không truyền secret qua Azure Run Command parameters, CLI args, logs hay artifacts):**
+1. Bicep (`main.bicep`) bật **System-Assigned Managed Identity** cho VM, tạo **Azure Key Vault** (`enableRbacAuthorization: true`) và cấp quyền chỉ-đọc `Key Vault Secrets User` cho VM.
+2. `bootstrap.ps1` cấp `Key Vault Secrets Officer` trên Key Vault cho `id-homecare-api-deploy-dev` và `id-homecare-ai-deploy-dev`, đồng thời lưu tên vault vào biến `AZURE_KEY_VAULT_NAME` của mỗi repo.
+3. Khi deploy, GitHub Actions kiểm tra `AZURE_ENV_FILE` (không rỗng, đủ khóa bắt buộc) rồi ghi vào Key Vault (`homecare-api-env` cho API, `homecare-ai-env` cho AI) bằng `--file`.
+4. Trên VM, `deploy.sh` dùng VM Managed Identity (IMDS) tải secret trực tiếp từ Key Vault qua HTTPS, kiểm tra hợp lệ trước khi ghi nguyên tử (`mktemp` + `chmod 600` + `mv -f`) vào `/opt/homecare/api/.env` và `/opt/homecare/ai-agent/.env` — **không bao giờ ghi đè cấu hình hợp lệ bằng nội dung rỗng/lỗi**, và không `source` `.env` bằng Bash (hỗ trợ an toàn chuỗi Neon chứa `&`).
 
 ## 11. Cấu hình Neon PostgreSQL (8 Database)
 

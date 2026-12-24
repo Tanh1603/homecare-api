@@ -44,6 +44,11 @@ param autoShutdownTimeZone string = 'SE Asia Standard Time'
 @description('Optional email for auto-shutdown notification (leave empty to disable email).')
 param autoShutdownNotificationEmail string = ''
 
+@description('Globally unique Azure Key Vault name (3-24 chars, lowercase alphanumeric/hyphen) for secure runtime .env delivery to the VM.')
+@minLength(3)
+@maxLength(24)
+param keyVaultName string = 'kv-hc-${environment}-${take(uniqueString(resourceGroup().id), 8)}'
+
 @description('Resource tags.')
 param tags object = {
   project: 'homecare'
@@ -179,6 +184,9 @@ resource vm 'Microsoft.Compute/virtualMachines@2024-03-01' = {
   name: vmName
   location: location
   tags: tags
+  identity: {
+    type: 'SystemAssigned'
+  }
   properties: {
     hardwareProfile: {
       vmSize: vmSize
@@ -249,8 +257,43 @@ resource autoShutdown 'Microsoft.DevTestLab/schedules@2018-09-15' = if (enableAu
   }
 }
 
+// Key Vault for secure secret delivery (GitHub Actions -> Key Vault -> VM Managed Identity)
+var keyVaultSecretsUserRoleId = subscriptionResourceId(
+  'Microsoft.Authorization/roleDefinitions',
+  '4633458b-17de-408a-b874-0445c86b69e6'
+)
+
+resource keyVault 'Microsoft.KeyVault/vaults@2023-07-01' = {
+  name: keyVaultName
+  location: location
+  tags: tags
+  properties: {
+    tenantId: subscription().tenantId
+    sku: {
+      family: 'A'
+      name: 'standard'
+    }
+    enableRbacAuthorization: true
+    enableSoftDelete: true
+    softDeleteRetentionInDays: 7
+    publicNetworkAccess: 'Enabled'
+  }
+}
+
+resource vmKeyVaultSecretsUser 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(keyVault.id, vm.id, keyVaultSecretsUserRoleId)
+  scope: keyVault
+  properties: {
+    roleDefinitionId: keyVaultSecretsUserRoleId
+    principalId: vm.identity.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
 output vmName string = vm.name
 output publicIpAddress string = publicIp.properties.ipAddress
 output fqdn string = publicIp.properties.dnsSettings.fqdn
 output resourceGroupName string = resourceGroup().name
 output httpsBaseUrl string = 'https://${publicIp.properties.dnsSettings.fqdn}'
+output keyVaultName string = keyVault.name
+output keyVaultUri string = keyVault.properties.vaultUri

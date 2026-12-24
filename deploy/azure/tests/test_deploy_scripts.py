@@ -101,6 +101,17 @@ def test_workflow_yaml_and_guards() -> None:
         assert 'source "${ENV_FILE}"' not in content, f"Unsafe source of ENV_FILE in {sh}"
         assert 'source "${PREV_MANIFEST}"' not in content, f"Unsafe source of PREV_MANIFEST in {sh}"
 
+    # Verify AZURE_ENV_FILE is NEVER passed in Run Command --parameters
+    for deploy_wf in [
+        ROOT / "homecare-api" / ".github" / "workflows" / "deploy-azure.yml",
+        ROOT / "homecare-ai-agent" / ".github" / "workflows" / "deploy-azure.yml",
+    ]:
+        wf_text = deploy_wf.read_text(encoding="utf-8")
+        assert "az keyvault secret set" in wf_text, f"Missing Key Vault sync in {deploy_wf}"
+        assert "--file" in wf_text, f"Key Vault secret set must use --file (never --value arg) in {deploy_wf}"
+        rc_section = wf_text.split("az vm run-command invoke", 1)[1]
+        assert "AZURE_ENV_FILE" not in rc_section, f"Secret AZURE_ENV_FILE referenced in Run Command section of {deploy_wf}"
+
     print("PASS: test_workflow_yaml_and_guards")
 
 
@@ -182,14 +193,64 @@ def test_bash_scripts_execution() -> None:
         # .env with unquoted `&` in Neon URL (would execute `touch pwned` if sourced!)
         pwn_marker = tmp / "pwned"
         env_file = ai_dir / ".env"
-        env_file.write_text(
-            f"AI_DATABASE_URL=postgresql+asyncpg://u:p@ep.neon.tech/homecare_ai?sslmode=require&channel_binding=require\n"
+        valid_ai_env = (
+            "GHCR_OWNER=tanh1603\n"
+            "AI_DATABASE_URL=postgresql+asyncpg://u:p@ep.neon.tech/homecare_ai?sslmode=require&channel_binding=require\n"
+            "AI_REDIS_URL=rediss://default:pw@redis.aivencloud.com:1234/0\n"
+            "AI_RABBITMQ_URL=amqps://u:pw@host.cloudamqp.com/vhost\n"
+            "AI_JWT_ISSUER=https://demo.supabase.co/auth/v1\n"
+            "AI_JWKS_URL=https://demo.supabase.co/auth/v1/.well-known/jwks.json\n"
+            "AI_GATEWAY_URL=http://gateway:8080\n"
+            "AI_GATEWAY_SECRET=shared-secret-value\n"
+            "LLM_PROVIDER=openai-compatible\n"
+            "LLM_MODEL=gemini-3.1-flash-lite\n"
+            "LLM_API_KEY=llm-demo-key\n"
             f"DANGEROUS_TEST=foo&touch {pwn_marker.as_posix()}\n"
             "GHCR_USERNAME=tanh1603\n"
-            "GHCR_READ_TOKEN=ghp_dummy_token_not_logged\n",
+            "GHCR_READ_TOKEN=ghp_dummy_token_not_logged\n"
+        )
+        env_file.write_text(valid_ai_env, encoding="utf-8", newline="\n")
+
+        # Spin up a tiny local HTTP server so REAL `curl` exercises IMDS + Key Vault sync end-to-end
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        import threading
+
+        kv_state = {"secret_value": ""}
+
+        class MockAzureHandler(BaseHTTPRequestHandler):
+            def log_message(self, format, *args):
+                pass
+
+            def do_GET(self):
+                if self.path.startswith("/imds"):
+                    assert self.headers.get("Metadata") == "true"
+                    body = json.dumps({"access_token": "mock-imds-token"}).encode("utf-8")
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(body)
+                elif self.path.startswith("/secrets/homecare-ai-env"):
+                    assert self.headers.get("Authorization") == "Bearer mock-imds-token"
+                    body = json.dumps({"value": kv_state["secret_value"]}).encode("utf-8")
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(body)
+                else:
+                    self.send_response(404)
+                    self.end_headers()
+
+        server = HTTPServer(("127.0.0.1", 0), MockAzureHandler)
+        port = server.server_address[1]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+
+        mock_jq = mock_bin / "jq"
+        mock_jq.write_text(
+            "#!/usr/bin/env bash\n"
+            'python -c "import json,sys; d=json.load(sys.stdin); k=sys.argv[1].lstrip(\'.\'); v=d.get(k); sys.exit(1) if v is None else sys.stdout.write(str(v))" "$2"\n',
             encoding="utf-8",
             newline="\n",
         )
+        os.chmod(mock_jq, 0o755)
 
         # Convert Windows paths to POSIX paths for Git Bash
         def to_bash_path(p: Path) -> str:
@@ -199,7 +260,7 @@ def test_bash_scripts_execution() -> None:
             return s
 
         base_env = os.environ.copy()
-        base_env["PATH"] = f"{to_bash_path(mock_bin)}:{base_env.get('PATH', '')}"
+        base_env["PATH"] = f"{str(mock_bin)}{os.pathsep}{base_env.get('PATH', '')}"
         base_env["MOCK_DOCKER_LOG"] = to_bash_path(docker_log)
         base_env["HOMECARE_AI_DIR"] = to_bash_path(ai_dir)
         base_env["HOMECARE_AI_ENV_FILE"] = to_bash_path(env_file)
@@ -257,7 +318,44 @@ def test_bash_scripts_execution() -> None:
         # current.env should still point to the previous healthy tag, not the failed tag
         assert "sha-abcdef123456" in (ai_dir / "releases" / "current.env").read_text(encoding="utf-8")
 
-        print("PASS: bash functional tests (& in .env, tag validation, RUN_AI_MIGRATIONS=false, failure propagation)")
+        # 5. Key Vault sync with empty secret MUST fail and preserve existing valid .env untouched!
+        kv_state["secret_value"] = ""
+        env_kv_empty = base_env.copy()
+        env_kv_empty["AZURE_KEY_VAULT_NAME"] = "kv-hc-dev-12345678"
+        env_kv_empty["AZURE_KEY_VAULT_SECRET_NAME"] = "homecare-ai-env"
+        env_kv_empty["AZURE_IMDS_ENDPOINT"] = f"http://127.0.0.1:{port}/imds"
+        env_kv_empty["AZURE_KEY_VAULT_BASE_URL"] = f"http://127.0.0.1:{port}"
+        r_kv_empty = subprocess.run(
+            [bash, to_bash_path(ai_dir / "deploy.sh"), "sha-abcdef123456"],
+            env=env_kv_empty,
+            capture_output=True,
+            text=True,
+        )
+        assert r_kv_empty.returncode != 0, "Expected empty Key Vault secret to fail"
+        assert env_file.read_text(encoding="utf-8") == valid_ai_env, (
+            "Existing valid .env was overwritten by empty Key Vault response!"
+        )
+
+        # 6. Key Vault sync with valid secret atomically replaces .env
+        updated_env = valid_ai_env.replace("LLM_MODEL=gemini-3.1-flash-lite", "LLM_MODEL=gemini-3.1-flash-updated")
+        kv_state["secret_value"] = updated_env
+        env_kv_ok = base_env.copy()
+        env_kv_ok["AZURE_KEY_VAULT_NAME"] = "kv-hc-dev-12345678"
+        env_kv_ok["AZURE_KEY_VAULT_SECRET_NAME"] = "homecare-ai-env"
+        env_kv_ok["AZURE_IMDS_ENDPOINT"] = f"http://127.0.0.1:{port}/imds"
+        env_kv_ok["AZURE_KEY_VAULT_BASE_URL"] = f"http://127.0.0.1:{port}"
+        env_kv_ok["RUN_AI_MIGRATIONS"] = "false"
+        r_kv_ok = subprocess.run(
+            [bash, to_bash_path(ai_dir / "deploy.sh"), "sha-abcdef123456"],
+            env=env_kv_ok,
+            capture_output=True,
+            text=True,
+        )
+        server.shutdown()
+        assert r_kv_ok.returncode == 0, f"Expected Key Vault sync success: {r_kv_ok.stderr}"
+        assert "gemini-3.1-flash-updated" in env_file.read_text(encoding="utf-8")
+
+        print("PASS: bash functional tests (& in .env, tag validation, RUN_AI_MIGRATIONS=false, failure propagation, Key Vault atomic sync & empty-overwrite guard)")
 
 
 if __name__ == "__main__":
