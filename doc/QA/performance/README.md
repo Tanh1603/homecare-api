@@ -1,0 +1,4 @@
+# Local performance tests
+Use k6 with web-dashboard support. Check the port belongs to a disposable local stack (no cloud tunnels). Run node test.mjs and ./run-performance.ps1 -Scenario baseline -Target k8s then repeat with compose. Use identical dataset, warmup, monitoring and CPU limits, repeat three times. The all suite excludes writes and disruptive experiments. Stop on resource pressure. Inspect checks and dropped iterations in addition to HTTP status. No hosted credentials.
+
+For isolated writes only use -Scenario booking or commerce -AllowLocalWrites. fixtures.local.json is an array indexed by VU, each with token (local issuer), booking and commerce arrays of fresh valid request bodies in iteration order. Use unique slots, test identities, COD only, no payment integration. Preallocate 70 entries per user. Discard any run with fixture exceptions or invalid business responses. Reset the disposable DB between write runs. Never commit reports or tokens.
