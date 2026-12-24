@@ -101,7 +101,9 @@ if ($apps.ExitCode -eq 0 -and $apps.Data -and @($apps.Data).Count -gt 0) {
 Write-Host "`n=== 3. Managed Identities, OIDC & RBAC ===" -ForegroundColor Cyan
 $rgScope = "/subscriptions/$subId/resourceGroups/$ResourceGroup"
 $vmScope = "$rgScope/providers/Microsoft.Compute/virtualMachines/$VmName"
-$vmExists = (Invoke-ReadJson "az" @("vm", "show", "--resource-group", $ResourceGroup, "--name", $VmName, "-o", "json")).ExitCode -eq 0
+$vmRes = Invoke-ReadJson "az" @("vm", "show", "--resource-group", $ResourceGroup, "--name", $VmName, "-o", "json")
+$vmExists = ($vmRes.ExitCode -eq 0 -and $null -ne $vmRes.Data)
+$vmPrincipalId = if ($vmExists -and $vmRes.Data.identity) { $vmRes.Data.identity.principalId } else { $null }
 if ($vmExists) { Report-Ok "VM '$VmName' exists" } else { Report-Warn "VM '$VmName' not provisioned yet (expected before Bicep apply)" }
 
 if (-not $KeyVaultName) {
@@ -113,6 +115,19 @@ if (-not $KeyVaultName) {
 $kvExists = -not [string]::IsNullOrWhiteSpace($KeyVaultName)
 $kvScope = if ($kvExists) { "$rgScope/providers/Microsoft.KeyVault/vaults/$KeyVaultName" } else { "" }
 if ($kvExists) { Report-Ok "Key Vault '$KeyVaultName' exists" } else { Report-Warn "Key Vault not provisioned yet (expected before Bicep apply)" }
+
+if ($vmExists -and $kvExists) {
+    if (-not $vmPrincipalId) {
+        Report-Fail "VM '$VmName' is missing System-Assigned Managed Identity"
+    } else {
+        $vmKvRoles = Invoke-ReadJson "az" @("role", "assignment", "list", "--assignee-object-id", $vmPrincipalId, "--scope", $kvScope, "-o", "json")
+        if ($vmKvRoles.ExitCode -eq 0 -and ($vmKvRoles.Data | Where-Object { $_.roleDefinitionName -eq "Key Vault Secrets User" })) {
+            Report-Ok "RBAC 'Key Vault Secrets User' assigned to VM '$VmName' on $kvScope"
+        } else {
+            Report-Fail "RBAC 'Key Vault Secrets User' missing for VM '$VmName' on $kvScope (re-run bootstrap.ps1)"
+        }
+    }
+}
 
 $identityMap = @{}
 foreach ($spec in @(

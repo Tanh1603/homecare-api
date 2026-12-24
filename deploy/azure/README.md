@@ -208,8 +208,8 @@ powershell -ExecutionPolicy Bypass -File .\deploy\azure\sync-env.ps1
 ```
 
 **Cơ chế giao nhận secret lên Azure VM (không truyền secret qua Azure Run Command parameters, CLI args, logs hay artifacts):**
-1. Bicep (`main.bicep`) bật **System-Assigned Managed Identity** cho VM, tạo **Azure Key Vault** (`enableRbacAuthorization: true`) và cấp quyền chỉ-đọc `Key Vault Secrets User` cho VM.
-2. `bootstrap.ps1` cấp `Key Vault Secrets Officer` trên Key Vault cho `id-homecare-api-deploy-dev` và `id-homecare-ai-deploy-dev`, đồng thời lưu tên vault vào biến `AZURE_KEY_VAULT_NAME` của mỗi repo.
+1. Bicep (`main.bicep`) bật **System-Assigned Managed Identity** cho VM và tạo **Azure Key Vault** (`enableRbacAuthorization: true`).
+2. Sau khi Bicep apply xong, chạy lại `bootstrap.ps1` (với tài khoản quản trị Azure CLI của bạn) để cấp `Key Vault Secrets User` cho VM Managed Identity và `Key Vault Secrets Officer` trên Key Vault cho `id-homecare-api-deploy-dev` / `id-homecare-ai-deploy-dev`, đồng thời lưu tên vault vào biến `AZURE_KEY_VAULT_NAME` (giữ `id-homecare-infra-dev` ở mức tối thiểu `Contributor`, không cần `Owner`).
 3. Khi deploy, GitHub Actions kiểm tra `AZURE_ENV_FILE` (không rỗng, đủ khóa bắt buộc) rồi ghi vào Key Vault (`homecare-api-env` cho API, `homecare-ai-env` cho AI) bằng `--file`.
 4. Trên VM, `deploy.sh` dùng VM Managed Identity (IMDS) tải secret trực tiếp từ Key Vault qua HTTPS, kiểm tra hợp lệ trước khi ghi nguyên tử (`mktemp` + `chmod 600` + `mv -f`) vào `/opt/homecare/api/.env` và `/opt/homecare/ai-agent/.env` — **không bao giờ ghi đè cấu hình hợp lệ bằng nội dung rỗng/lỗi**, và không `source` `.env` bằng Bash (hỗ trợ an toàn chuỗi Neon chứa `&`).
 
