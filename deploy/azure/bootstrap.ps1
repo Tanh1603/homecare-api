@@ -180,7 +180,7 @@ if ($UseImmutableOidc) {
     }
 }
 
-$fedName = "github-$GitHubRepo-$GitHubEnvironment-$RoleScope"
+$fedName = if ($UseImmutableOidc) { "github-$GitHubRepo-$GitHubEnvironment-$RoleScope-immutable" } else { "github-$GitHubRepo-$GitHubEnvironment-$RoleScope" }
 if ($identity) {
     $fedsRes = Invoke-CliJson "az" @("identity", "federated-credential", "list", "--identity-name", $IdentityName, "--resource-group", $ResourceGroup, "-o", "json") -AllowFailure
     $existingMatch = $null

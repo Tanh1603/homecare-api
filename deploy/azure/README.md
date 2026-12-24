@@ -550,7 +550,7 @@ curl.exe -s -o NUL -w "%{http_code}\n" https://homecare-api-uit.eastasia.cloudap
 | Sự cố | Nguyên nhân phổ biến | Cách xử lý |
 |---|---|---|
 | `CI` fail | Lỗi biên dịch / unit test Java | Xem log `gh run view <run-id> --log-failed`, sửa trên nhánh PR |
-| `OIDC login` fail | `AZURE_CLIENT_ID` lệch hoặc sai OIDC subject | Chạy `preflight.ps1 -Location eastasia`, đối chiếu Federated Credential |
+| `OIDC login` fail (`AADSTS700213`) | `AZURE_CLIENT_ID` lệch hoặc repo dùng immutable OIDC subject (`repo:<owner>@<owner_id>/<repo>@<repo_id>:environment:azure-dev`) nhưng Azure chỉ có legacy credential | Chạy `bootstrap.ps1 -RoleScope <scope> -Location eastasia -UseImmutableOidc` (tự tạo credential `-immutable` không ghi đè bản cũ) rồi chạy lại `preflight.ps1` |
 | VM đang `deallocated` | Workflow tự bỏ qua để bảo vệ credit | Chạy `az vm start --resource-group rg-homecare-dev --name vm-homecare-dev` rồi chạy lại `Deploy API to Azure DEV` |
 | Key Vault trả `403` | Chưa chạy Post-provision bootstrap (Phase 6) | Chạy lại `bootstrap.ps1 -RoleScope api-deploy -Location eastasia` |
 | GHCR trả `unauthorized` | `GHCR_READ_TOKEN` sai hoặc dùng Fine-grained PAT | Tạo Classic PAT có `read:packages`, cập nhật `.env` và chạy `sync-env.ps1` |
