@@ -1,0 +1,162 @@
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alloy
+  namespace: monitoring
+spec:
+  selector:
+    app: alloy
+  ports:
+  - name: port-12345
+    port: 12345
+  - name: port-4317
+    port: 4317
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alloy
+  namespace: monitoring
+spec:
+  selector:
+    matchLabels: &id001
+      app: alloy
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      containers:
+      - name: alloy
+        image: grafana/alloy:v1.10.2
+        args:
+        - run
+        - --storage.path=/tmp/alloy
+        - --server.http.listen-addr=0.0.0.0:12345
+        - /etc/lab/config.alloy
+        readinessProbe:
+          httpGet:
+            path: /-/ready
+            port: 12345
+        resources:
+          requests:
+            cpu: 50m
+            memory: 128Mi
+          limits:
+            memory: 768Mi
+        volumeMounts:
+        - name: config
+          mountPath: /etc/lab
+          readOnly: true
+      volumes:
+      - name: config
+        configMap:
+          name: telemetry
+      automountServiceAccountToken: true
+      serviceAccountName: alloy
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tempo
+  namespace: monitoring
+spec:
+  selector:
+    app: tempo
+  ports:
+  - name: port-3200
+    port: 3200
+  - name: port-4317
+    port: 4317
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tempo
+  namespace: monitoring
+spec:
+  selector:
+    matchLabels: &id001
+      app: tempo
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      containers:
+      - name: tempo
+        image: grafana/tempo:2.8.2
+        args:
+        - -config.file=/etc/lab/tempo.yaml
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 3200
+        resources:
+          requests:
+            cpu: 50m
+            memory: 128Mi
+          limits:
+            memory: 768Mi
+        volumeMounts:
+        - name: config
+          mountPath: /etc/lab
+          readOnly: true
+      volumes:
+      - name: config
+        configMap:
+          name: telemetry
+      automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: loki
+  namespace: monitoring
+spec:
+  selector:
+    app: loki
+  ports:
+  - name: port-3100
+    port: 3100
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: loki
+  namespace: monitoring
+spec:
+  selector:
+    matchLabels: &id001
+      app: loki
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      containers:
+      - name: loki
+        image: grafana/loki:3.5.5
+        args:
+        - -config.file=/etc/loki/local-config.yaml
+        - -auth.enabled=false
+        - -limits.retention-period=12h
+        - -compactor.retention-enabled=true
+        - -compactor.delete-request-store=filesystem
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 3100
+        resources:
+          requests:
+            cpu: 50m
+            memory: 128Mi
+          limits:
+            memory: 768Mi
+        volumeMounts:
+        - name: config
+          mountPath: /etc/lab
+          readOnly: true
+      volumes:
+      - name: config
+        configMap:
+          name: telemetry
+      automountServiceAccountToken: false

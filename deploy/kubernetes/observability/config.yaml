@@ -1,0 +1,120 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: telemetry, namespace: monitoring}
+data:
+  tempo.yaml: |
+    server:
+      http_listen_port: 3200
+    distributor:
+      receivers:
+        otlp:
+          protocols:
+            grpc:
+              endpoint: 0.0.0.0:4317
+    compactor:
+      compaction:
+        block_retention: 12h
+    storage:
+      trace:
+        backend: local
+        wal:
+          path: /tmp/tempo/wal
+        local:
+          path: /tmp/tempo/blocks
+  config.alloy: |
+    discovery.kubernetes "pods" {
+      role = "pod"
+      namespaces { names = ["homecare"] }
+    }
+    discovery.relabel "pods" {
+      targets = discovery.kubernetes.pods.targets
+      rule {
+        source_labels = ["__meta_kubernetes_pod_label_app"]
+        target_label = "service"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_namespace"]
+        target_label = "namespace"
+      }
+    }
+    loki.source.kubernetes "lab" {
+      targets = discovery.relabel.pods.output
+      forward_to = [loki.process.lab.receiver]
+    }
+    loki.process "lab" {
+      stage.drop {
+        expression = "(?i)(authorization|bearer |password|cookie|access_token|refresh_token|api[_-]?key)"
+        drop_counter_reason = "sensitive"
+      }
+      forward_to = [loki.write.lab.receiver]
+    }
+    loki.write "lab" {
+      endpoint { url = "http://loki:3100/loki/api/v1/push" }
+    }
+    otelcol.receiver.otlp "lab" {
+      grpc { endpoint = "0.0.0.0:4317" }
+      output { traces = [otelcol.processor.batch.lab.input] }
+    }
+    otelcol.processor.batch "lab" {
+      output { traces = [otelcol.exporter.otlp.tempo.input] }
+    }
+    otelcol.exporter.otlp "tempo" {
+      client {
+        endpoint = "tempo:4317"
+        tls { insecure = true }
+      }
+    }
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: alloy, namespace: monitoring}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: lab-logs, namespace: homecare}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: lab-logs, namespace: homecare}
+subjects:
+  - {kind: ServiceAccount, name: alloy, namespace: monitoring}
+roleRef: {kind: Role, name: lab-logs, apiGroup: rbac.authorization.k8s.io}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: lab-datasources
+  namespace: monitoring
+  labels: {grafana_datasource: "1"}
+data:
+  lab.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: Tempo
+        uid: labtempo
+        type: tempo
+        access: proxy
+        url: http://tempo:3200
+        jsonData:
+          tracesToLogsV2:
+            datasourceUid: labloki
+            filterByTraceID: true
+            tags: [{key: service.name, value: service}]
+      - name: Loki
+        uid: labloki
+        type: loki
+        access: proxy
+        url: http://loki:3100
+        jsonData:
+          derivedFields:
+            - name: TraceID
+              matcherRegex: 'trace_id"\\s*:\\s*"([0-9a-f]{32})'
+              datasourceUid: labtempo
+              url: '$${__value.raw}'

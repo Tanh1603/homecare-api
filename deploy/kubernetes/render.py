@@ -36,6 +36,12 @@ def render(tag):
         labels = dict(app=name)
         ports = [dict(name='http',port=port)]
         env = dict(SERVER_PORT=str(port))
+        if config.get('HC_TRACING') == 'true':
+            env.update(JAVA_TOOL_OPTIONS=config['JAVA_TOOL_OPTIONS']+' -javaagent:/opt/otel.jar',
+                       OTEL_SERVICE_NAME=name, OTEL_EXPORTER_OTLP_PROTOCOL='grpc',
+                       OTEL_EXPORTER_OTLP_ENDPOINT='http://alloy.monitoring:4317',
+                       OTEL_METRICS_EXPORTER='none', OTEL_LOGS_EXPORTER='none',
+                       LOGGING_STRUCTURED_FORMAT_CONSOLE='logstash')
         if key == 'gateway' and config.get('HC_BREAKERS') == 'true':
             env['SPRING_APPLICATION_JSON'] = gateway_overrides()
         if key != 'gateway':

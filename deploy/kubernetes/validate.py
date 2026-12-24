@@ -47,3 +47,7 @@ for name in ('gateway','booking','commerce','provider'):
     assert h['metadata']['name']==h['spec']['scaleTargetRef']['name']==target
     assert any(x['kind']=='Deployment' and x['metadata']['name']==target for x in items)
     assert h['spec']['minReplicas']==1 and h['spec']['maxReplicas']==3
+telemetry=list(yaml.safe_load_all((root/'observability/config.yaml').read_text()))
+assert yaml.safe_load(telemetry[0]['data']['tempo.yaml'])['storage']['trace']['backend']=='local'
+assert {x['uid'] for x in yaml.safe_load(telemetry[-1]['data']['lab.yaml'])['datasources']}=={'labtempo','labloki'}
+assert 'OTEL_SERVICE_NAME' not in str(items)

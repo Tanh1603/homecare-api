@@ -1,7 +1,7 @@
 name: Local lab manifests
 on:
   pull_request:
-    paths: ['deploy/kubernetes/**', '.github/workflows/validate-kubernetes.yml']
+    paths: ['doc/QA/performance/**', 'deploy/kubernetes/**', '.github/workflows/validate-kubernetes.yml']
 permissions:
   contents: read
 jobs:
@@ -17,4 +17,16 @@ jobs:
           python validate.py
           python render.py lab-test > /tmp/lab.json
           go install github.com/yannh/kubeconform/cmd/kubeconform@v0.7.0
-          "$(go env GOPATH)/bin/kubeconform" -strict -summary *.yaml /tmp/lab.json
+          "$(go env GOPATH)/bin/kubeconform" -strict -summary *.yaml observability/config.yaml /tmp/lab.json
+      - run: |
+          cd doc/QA/performance
+          node test.mjs
+          node --input-type=module --check < run.js
+          python -m unittest test_summary
+      - shell: pwsh
+        run: |
+          Get-ChildItem deploy/kubernetes,doc/QA/performance -Recurse -Filter *.ps1 | ForEach-Object {
+            $parseErrors=$null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$null,[ref]$parseErrors)
+            if ($parseErrors) { throw ($parseErrors | Out-String) }
+          }

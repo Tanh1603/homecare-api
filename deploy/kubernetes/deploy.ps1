@@ -13,6 +13,9 @@ if ($Build) {
         if ($svc.kind -ne 'Deployment') { continue }
         $image=$svc.spec.template.spec.containers[0].image
         Run docker build --build-arg "SERVICE=$($svc.metadata.name)" -t $image "$PSScriptRoot/../.."
+        if ($svc.spec.template.spec.containers[0].env.name -contains 'OTEL_SERVICE_NAME') {
+            Run docker build --build-arg "BASE=$image" -t $image -f "$PSScriptRoot/Dockerfile.tracing" $PSScriptRoot
+        }
         Run k3d image import -c homecare $image
     }
 }

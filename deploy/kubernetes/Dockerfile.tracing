@@ -1,0 +1,4 @@
+ARG BASE
+FROM ghcr.io/open-telemetry/opentelemetry-operator/autoinstrumentation-java:2.18.1 AS agent
+FROM ${BASE}
+COPY --from=agent /javaagent.jar /opt/otel.jar
