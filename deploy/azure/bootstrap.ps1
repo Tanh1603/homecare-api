@@ -19,7 +19,7 @@ param(
     [ValidateSet("infra", "api-deploy", "ai-deploy")]
     [string]$RoleScope = "infra",
     [string]$ResourceGroup = "rg-homecare-dev",
-    [string]$Location = "taiwannorth",
+    [string]$Location = "eastasia",
     [string]$VmName = "vm-homecare-dev",
     [string]$VmSize = "Standard_B4as_v2",
     [string]$KeyVaultName = "",
@@ -35,6 +35,8 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
+
+. (Join-Path $PSScriptRoot "quota-helper.ps1")
 
 if (-not $GitHubRepo) {
     $GitHubRepo = if ($RoleScope -eq "ai-deploy") { "homecare-ai-agent" } else { "homecare-api" }
@@ -74,42 +76,11 @@ function Require-Cli([string]$Name) {
 }
 
 function Invoke-Cli([string]$Tool, [string[]]$Arguments, [string]$StdinText = "", [switch]$AllowFailure) {
-    $prevPref = $ErrorActionPreference
-    $ErrorActionPreference = "Continue"
-    try {
-        if ($StdinText -ne "") {
-            $raw = $StdinText | & $Tool @Arguments 2>&1
-        } else {
-            $raw = & $Tool @Arguments 2>&1
-        }
-        $code = $LASTEXITCODE
-    } finally {
-        $ErrorActionPreference = $prevPref
-    }
-    $text = ($raw | Out-String).Trim()
-    if ($code -ne 0 -and -not $AllowFailure) {
-        throw "$Tool $($Arguments -join ' ') failed (exit $code): $text"
-    }
-    return [pscustomobject]@{ ExitCode = $code; Output = $text }
+    return Invoke-CliCaptured -Tool $Tool -Arguments $Arguments -StdinText $StdinText -AllowFailure:$AllowFailure
 }
 
 function Invoke-CliJson([string]$Tool, [string[]]$Arguments, [switch]$AllowFailure) {
-    $prevPref = $ErrorActionPreference
-    $ErrorActionPreference = "Continue"
-    try {
-        $stdout = & $Tool @Arguments 2>$null
-        $code = $LASTEXITCODE
-    } finally {
-        $ErrorActionPreference = $prevPref
-    }
-    $text = ($stdout | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] } | Out-String).Trim()
-    if ($code -ne 0 -and -not $AllowFailure) {
-        throw "$Tool $($Arguments -join ' ') failed (exit $code): $text"
-    }
-    if ($code -ne 0 -or [string]::IsNullOrWhiteSpace($text)) {
-        return [pscustomobject]@{ ExitCode = $code; Data = $null; Output = $text }
-    }
-    return [pscustomobject]@{ ExitCode = 0; Data = ($text | ConvertFrom-Json); Output = $text }
+    return Invoke-CliCaptured -Tool $Tool -Arguments $Arguments -ParseJson -AllowFailure:$AllowFailure
 }
 
 Require-Cli "az"
@@ -128,63 +99,14 @@ if ($ghAuth.ExitCode -ne 0) {
     throw "GitHub CLI is not authenticated. Run 'gh auth login' first."
 }
 
-Write-Host "`n=== 2. Checking region availability, SKU restrictions & VM quota ($Location / $VmSize) ===" -ForegroundColor Cyan
-$locRes = Invoke-CliJson "az" @("account", "list-locations", "-o", "json") -AllowFailure
-if ($locRes.ExitCode -eq 0 -and $locRes.Data) {
-    if (-not ($locRes.Data | Where-Object { $_.name -eq $Location })) {
-        Write-Warning "Region '$Location' was not listed in allowed account locations (manual fallback option: eastasia; no automatic fallback performed)."
+Write-Host "`n=== 2. Checking region availability, policy, SKU & infrastructure-aware VM quota ($Location / $VmSize) ===" -ForegroundColor Cyan
+$quotaReport = Test-AzureVmQuota -SubscriptionId $subId -ResourceGroup $ResourceGroup -Location $Location -VmName $VmName -VmSize $VmSize
+foreach ($f in $quotaReport.Findings) {
+    switch ($f.Level) {
+        "OK"   { Write-Host "  [OK]   $($f.Message)" -ForegroundColor Green }
+        "WARN" { Write-Warning $f.Message }
+        "FAIL" { Write-Warning $f.Message }
     }
-}
-
-$vmFamily = $null
-$requiredVcpus = 4
-$skuRes = Invoke-CliJson "az" @("vm", "list-skus", "--location", $Location, "--size", $VmSize, "--all", "-o", "json") -AllowFailure
-if ($skuRes.ExitCode -eq 0 -and $skuRes.Data) {
-    $sku = @($skuRes.Data) | Where-Object { $_.resourceType -eq "virtualMachines" -and $_.name -eq $VmSize } | Select-Object -First 1
-    if (-not $sku) {
-        Write-Warning "VM SKU '$VmSize' not found in '$Location' (manual fallback option: eastasia)."
-    } else {
-        $vmFamily = $sku.family
-        $vcpuCap = @($sku.capabilities) | Where-Object { $_.name -eq "vCPUs" } | Select-Object -First 1
-        if ($vcpuCap -and $vcpuCap.value) { $requiredVcpus = [int]$vcpuCap.value }
-        $locRestrictions = @(@($sku.restrictions) | Where-Object { $_.type -eq "Location" -or $_.reasonCode -eq "NotAvailableForSubscription" })
-        if ($locRestrictions.Count -gt 0) {
-            $reasons = ($locRestrictions | ForEach-Object { $_.reasonCode }) -join ", "
-            Write-Warning "VM SKU '$VmSize' is RESTRICTED in '$Location' ($reasons). Re-run explicitly with -Location eastasia if needed (no automatic fallback)."
-        } else {
-            Write-Host "  SKU '$VmSize' available in '$Location' (family=$vmFamily, vCPUs=$requiredVcpus)."
-        }
-    }
-} else {
-    Write-Warning "Could not query VM SKU metadata for '$VmSize' in '$Location' (quota family unknown)."
-}
-
-$usageRes = Invoke-CliJson "az" @("vm", "list-usage", "--location", $Location, "-o", "json") -AllowFailure
-if ($usageRes.ExitCode -eq 0 -and $usageRes.Data) {
-    $coresQuota = @($usageRes.Data) | Where-Object { $_.name.value -eq "cores" } | Select-Object -First 1
-    if ($coresQuota) {
-        $availCores = [int]$coresQuota.limit - [int]$coresQuota.currentValue
-        Write-Host "  Quota $($coresQuota.name.localizedValue): $($coresQuota.currentValue) / $($coresQuota.limit) (available=$availCores, need=$requiredVcpus)"
-        if ($availCores -lt $requiredVcpus) {
-            Write-Warning "Insufficient regional vCPU quota in '$Location' ($availCores available, need $requiredVcpus)."
-        }
-    } else {
-        Write-Warning "Regional vCPU quota ('cores') is unknown/unavailable in '$Location'."
-    }
-    if ($vmFamily) {
-        $famQuota = @($usageRes.Data) | Where-Object { $_.name.value -eq $vmFamily } | Select-Object -First 1
-        if ($famQuota) {
-            $availFam = [int]$famQuota.limit - [int]$famQuota.currentValue
-            Write-Host "  Quota $($famQuota.name.localizedValue) ($vmFamily): $($famQuota.currentValue) / $($famQuota.limit) (available=$availFam, need=$requiredVcpus)"
-            if ($availFam -lt $requiredVcpus) {
-                Write-Warning "Insufficient VM family quota '$vmFamily' in '$Location' ($availFam available, need $requiredVcpus)."
-            }
-        } else {
-            Write-Warning "VM family quota for '$vmFamily' is unknown/unavailable in '$Location'."
-        }
-    }
-} else {
-    Write-Warning "VM quota usage in '$Location' is unavailable/could not be queried."
 }
 
 Write-Host "`n=== 3. Checking existing manual App Registrations (read-only) ===" -ForegroundColor Cyan

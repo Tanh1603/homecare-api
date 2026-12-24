@@ -104,9 +104,14 @@ if tool == "az":
             ok({
                 "id": f"/subscriptions/{state['account']['id']}/resourceGroups/rg-homecare-dev/providers/Microsoft.Compute/virtualMachines/{vm_name}",
                 "name": vm_name,
+                "location": state.get("vm_location", "eastasia"),
+                "hardwareProfile": {"vmSize": "Standard_B4as_v2"},
+                "powerState": "VM running",
                 "identity": {"principalId": "vm-principal-9999"},
             })
-        fail("VM not found", 3)
+        fail("ResourceNotFound: VM not found", 3)
+    if args[:3] == ["policy", "assignment", "list"]:
+        ok(state.get("policies", []))
     if args[:3] == ["role", "assignment", "list"]:
         a_flag = "--assignee-object-id" if "--assignee-object-id" in args else "--assignee"
         assignee = args[args.index(a_flag) + 1]
@@ -418,7 +423,7 @@ try {
     Assert-True ($bicepText -notmatch 'Microsoft\.Authorization/roleAssignments') "main.bicep must not create roleAssignments (Contributor lacks roleAssignments/write)"
     Write-Host "PASS: Test 9 (immutable OIDC subject format & post-provision VM Key Vault RBAC)"
 
-    Write-Host "=== Test 10: Existing RG in southeastasia reused when deploying to taiwannorth; restricted SKU fails preflight ==="
+    Write-Host "=== Test 10: Existing RG in southeastasia reused when deploying to eastasia; restricted SKU fails preflight ==="
     Reset-MockState -Overrides @{
         rgs = @('rg-homecare-dev')
         rg_locations = @{ 'rg-homecare-dev' = 'southeastasia' }
@@ -430,15 +435,15 @@ try {
             restrictions = @(@{ type = 'Location'; reasonCode = 'NotAvailableForSubscription' })
         })
     }
-    $out10b = & $BootstrapScript -RoleScope infra -Location taiwannorth -WhatIf *>&1 | Out-String
-    Assert-True ($out10b -match "metadata location='southeastasia'; target deployment region='taiwannorth'") "Expected RG metadata location reuse message"
-    Assert-True ($out10b -match "RESTRICTED in 'taiwannorth'") "Expected SKU restriction warning"
+    $out10b = & $BootstrapScript -RoleScope infra -Location eastasia -WhatIf *>&1 | Out-String
+    Assert-True ($out10b -match "metadata location='southeastasia'; target deployment region='eastasia'") "Expected RG metadata location reuse message"
+    Assert-True ($out10b -match "restricted in 'eastasia'") "Expected SKU restriction warning"
 
     $prefFailed = $false
-    $out10p = & $PreflightScript -Location taiwannorth *>&1 | Out-String
+    $out10p = & $PreflightScript -Location eastasia *>&1 | Out-String
     if ($LASTEXITCODE -ne 0) { $prefFailed = $true }
     Assert-True $prefFailed "preflight.ps1 must fail when VM SKU is restricted"
-    Assert-True ($out10p -match "restricted in 'taiwannorth'") "preflight.ps1 must report SKU restriction explicitly"
+    Assert-True ($out10p -match "restricted in 'eastasia'") "preflight.ps1 must report SKU restriction explicitly"
     Write-Host "PASS: Test 10 (cross-region RG reuse + dynamic SKU restriction detection)"
 
     Write-Host "`nALL 10 BOOTSTRAP/PREFLIGHT/SYNC-ENV MOCKED TESTS PASSED."
