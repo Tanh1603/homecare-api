@@ -1,0 +1,44 @@
+apiVersion: v1
+kind: Service
+metadata: {name: auth, namespace: homecare-infra}
+spec:
+  selector: {app: auth}
+  ports:
+    - {port: 8000}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: auth, namespace: homecare-infra}
+spec:
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: auth}}
+  template:
+    metadata: {labels: {app: auth}}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: auth
+          image: python:3.12-slim-bookworm
+          command: [python, /app/e2e_jwks_server.py]
+          env:
+            - {name: PORT, value: "8000"}
+            - {name: E2E_JWT_ISSUER, value: "http://auth.homecare-infra:8000/auth/v1"}
+          readinessProbe:
+            httpGet: {path: /health, port: 8000}
+          volumeMounts:
+            - {name: code, mountPath: /app, readOnly: true}
+      volumes:
+        - name: code
+          configMap: {name: auth-code}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: lab-auth, namespace: homecare-infra}
+spec:
+  podSelector: {matchLabels: {app: auth}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: homecare}}
+      ports: [{protocol: TCP, port: 8000}]
+  egress: []
