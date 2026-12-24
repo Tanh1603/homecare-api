@@ -1,0 +1,20 @@
+EUREKA_ENABLED: "false"
+DB_USER: postgres
+JPA_DDL_AUTO: validate
+FLYWAY_ENABLED: "true"
+JAVA_TOOL_OPTIONS: "-XX:+UseSerialGC -Xms128m -Xmx384m"
+SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: "0"
+MANAGEMENT_SERVER_PORT: "9091"
+MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED: "true"
+MANAGEMENT_ENDPOINT_HEALTH_PROBES_ADD_ADDITIONAL_PATHS: "true"
+SERVER_SHUTDOWN: graceful
+SUPABASE_URL: http://auth.homecare-infra:8000
+SUPABASE_JWKS_URI: http://auth.homecare-infra:8000/auth/v1/.well-known/jwks.json
+SUPABASE_JWT_ISSUER: http://auth.homecare-infra:8000/auth/v1
+SUPABASE_JWT_AUDIENCE: authenticated
+VNPAY_TMN_CODE: LOCALDEV
+VNPAY_PAY_URL: http://localhost:18081/disabled
+VNPAY_RETURN_URL: http://localhost:18081/disabled
+VNPAY_REFUND_ENABLED: "false"
+AI_URL: http://ai-api.homecare-infra:8000
+CORS_ALLOWED_ORIGINS: http://localhost:3000

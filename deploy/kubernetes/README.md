@@ -5,3 +5,6 @@ Use Docker Desktop Linux containers, k3d, kubectl and PowerShell 7. Run from dep
 2. Optionally run `./lab.ps1 restore -Backup C:/backups/local` before the first deployment. Requires backup-manifest.json plus seven matching .dump files and empty databases. Transactions are per database. On partial failure use a fresh lab after preserving needed data.
 3. Use `./lab.ps1 stop` and `./lab.ps1 start` to retain volumes. Destroy requires explicit -ConfirmDelete and discards volumes.
 4. Run `python validate.py` with PyYAML. Apply additionally performs server dry-run.
+
+## Workloads
+Run `./deploy.ps1 -Tag lab-001 -Build` from this folder. Change tag for every rebuild. Omit -Build only for existing GHCR tags. Verify `curl.exe -i http://127.0.0.1:18080/api/v1/service-categories`. The generator emits a Kubernetes List so service addresses and probes have one source. Management port 9091 is not routed through Traefik. K3s network policy enforcement is required. Verify egress denial before testing. DB and broker use disposable lab credentials. No hosted auth, FCM, payment or storage. Authenticated tests require a local issuer at auth.homecare-infra and matching fixture subjects. Public probes can run separately. AI stays disabled unless a local adapter is supplied.
