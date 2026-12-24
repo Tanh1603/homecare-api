@@ -104,6 +104,17 @@ spec:
         - $(REDISCLI_AUTH)
         - --appendonly
         - 'yes'
+      - name: exporter
+        image: oliver006/redis_exporter:v1.74.0
+        ports:
+        - name: metrics
+          containerPort: 9121
+        env:
+        - name: REDIS_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: lab-auth
+              key: password
   volumeClaimTemplates:
   - metadata:
       name: data
@@ -161,6 +172,14 @@ spec:
             - -q
             - ping
           timeoutSeconds: 5
+        ports:
+        - name: metrics
+          containerPort: 15692
+        command:
+        - sh
+        - -ec
+        - rabbitmq-plugins enable --offline rabbitmq_prometheus && exec docker-entrypoint.sh
+          rabbitmq-server
   volumeClaimTemplates:
   - metadata:
       name: data

@@ -124,3 +124,15 @@ metadata:
     grafana_dashboard: '1'
   name: dashboard-mq
   namespace: monitoring
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata: {name: lab-infrastructure, namespace: monitoring, labels: {release: lab}}
+spec:
+  namespaceSelector: {matchNames: [homecare-infra]}
+  selector:
+    matchExpressions:
+      - {key: app, operator: In, values: [rabbitmq, redis]}
+  podMetricsEndpoints:
+    - port: metrics
+      interval: 15s
