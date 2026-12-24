@@ -17,3 +17,6 @@ Set HOMECARE_CACHE_CATEGORIES=true and HOMECARE_CACHE_TTL=PT5M on provider-servi
 
 ## Database baseline
 Run ./db-audit.ps1 against the lab. Check existing index definitions before ./db-audit.ps1 -CompareBookingPlan with nonempty bookings and no other test traffic. This compares the open booking predicate with two temporary candidate indexes in a rolled-back transaction. Index builds can block writes. Repeat on representative data and compare buffers, latency, statement counts and write overhead before proposing any persistent migration. Pool ceilings mirror Azure defaults (22 connections at 1 replica, 48 at 3 each for Provider/Booking/Commerce). Reserve additional capacity for rolling surge, migration and admin sessions.
+
+## Gateway quota experiment
+Set HOMECARE_QUOTA_ENABLED=true on gateway-service only. Override tokens per minute via HOMECARE_QUOTA_LIMITS_CATALOG etc. Capacity equals one minute of tokens. Redis failures return 503 for limited routes. Anonymous clients behind Traefik share the peer IP. Do not trust arbitrary forwarding headers. Set catalog to 2 and call GET /api/v1/service-categories three times through two Pods. Expect 429 with Retry-After on request three. Repeat with independent authenticated subjects. Disable during baseline.
