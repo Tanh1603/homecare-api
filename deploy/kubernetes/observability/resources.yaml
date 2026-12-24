@@ -1,0 +1,126 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata: {name: homecare, namespace: monitoring, labels: {release: lab}}
+spec:
+  namespaceSelector: {matchNames: [homecare]}
+  selector:
+    matchExpressions:
+      - {key: app, operator: Exists}
+  podMetricsEndpoints:
+    - port: management
+      path: /actuator/prometheus
+      interval: 15s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata: {name: homecare, namespace: monitoring, labels: {release: lab}}
+spec:
+  groups:
+    - name: homecare
+      rules:
+        - alert: HomeCareTargetDown
+          expr: up{namespace="homecare"} == 0
+          for: 2m
+          labels: {severity: warning}
+        - alert: HomeCarePodRestart
+          expr: increase(kube_pod_container_status_restarts_total{namespace="homecare"}[10m]) > 0
+          labels: {severity: warning}
+---
+apiVersion: v1
+data:
+  api.json: '{"uid": "hc-api", "title": "HomeCare / API", "panels": [{"id": 1, "title":
+    "sum by(pod)(rate(http_server_requests_seconds_count", "type": "timeseries", "gridPos":
+    {"x": 0, "y": 0, "w": 24, "h": 8}, "targets": [{"refId": "A", "expr": "sum by(pod)(rate(http_server_requests_seconds_count{namespace=\"homecare\"}[2m]))"}]},
+    {"id": 2, "title": "histogram_quantile(0.95,sum by(le,pod)(rate(http_server_requests_seconds_bucket",
+    "type": "timeseries", "gridPos": {"x": 0, "y": 8, "w": 24, "h": 8}, "targets":
+    [{"refId": "A", "expr": "histogram_quantile(0.95,sum by(le,pod)(rate(http_server_requests_seconds_bucket{namespace=\"homecare\"}[2m])))"}]},
+    {"id": 3, "title": "sum by(pod)(rate(http_server_requests_seconds_count", "type":
+    "timeseries", "gridPos": {"x": 0, "y": 16, "w": 24, "h": 8}, "targets": [{"refId":
+    "A", "expr": "sum by(pod)(rate(http_server_requests_seconds_count{namespace=\"homecare\",status=~\"5..\"}[2m]))"}]}],
+    "schemaVersion": 39, "refresh": "15s"}'
+kind: ConfigMap
+metadata:
+  labels:
+    grafana_dashboard: '1'
+  name: dashboard-api
+  namespace: monitoring
+---
+apiVersion: v1
+data:
+  pods.json: '{"uid": "hc-pods", "title": "HomeCare / Pod CPU and memory", "panels":
+    [{"id": 1, "title": "sum by(pod)(rate(container_cpu_usage_seconds_total", "type":
+    "timeseries", "gridPos": {"x": 0, "y": 0, "w": 24, "h": 8}, "targets": [{"refId":
+    "A", "expr": "sum by(pod)(rate(container_cpu_usage_seconds_total{namespace=\"homecare\"}[2m]))"}]},
+    {"id": 2, "title": "sum by(pod)(container_memory_working_set_bytes", "type": "timeseries",
+    "gridPos": {"x": 0, "y": 8, "w": 24, "h": 8}, "targets": [{"refId": "A", "expr":
+    "sum by(pod)(container_memory_working_set_bytes{namespace=\"homecare\"})"}]}],
+    "schemaVersion": 39, "refresh": "15s"}'
+kind: ConfigMap
+metadata:
+  labels:
+    grafana_dashboard: '1'
+  name: dashboard-pods
+  namespace: monitoring
+---
+apiVersion: v1
+data:
+  jvm.json: '{"uid": "hc-jvm", "title": "HomeCare / JVM", "panels": [{"id": 1, "title":
+    "sum by(pod)(jvm_memory_used_bytes", "type": "timeseries", "gridPos": {"x": 0,
+    "y": 0, "w": 24, "h": 8}, "targets": [{"refId": "A", "expr": "sum by(pod)(jvm_memory_used_bytes{area=\"heap\",namespace=\"homecare\"})"}]},
+    {"id": 2, "title": "jvm_threads_live_threads", "type": "timeseries", "gridPos":
+    {"x": 0, "y": 8, "w": 24, "h": 8}, "targets": [{"refId": "A", "expr": "jvm_threads_live_threads{namespace=\"homecare\"}"}]}],
+    "schemaVersion": 39, "refresh": "15s"}'
+kind: ConfigMap
+metadata:
+  labels:
+    grafana_dashboard: '1'
+  name: dashboard-jvm
+  namespace: monitoring
+---
+apiVersion: v1
+data:
+  pool.json: '{"uid": "hc-pool", "title": "HomeCare / Postgres pool", "panels": [{"id":
+    1, "title": "hikaricp_connections_active", "type": "timeseries", "gridPos": {"x":
+    0, "y": 0, "w": 24, "h": 8}, "targets": [{"refId": "A", "expr": "hikaricp_connections_active{namespace=\"homecare\"}"}]},
+    {"id": 2, "title": "hikaricp_connections_pending", "type": "timeseries", "gridPos":
+    {"x": 0, "y": 8, "w": 24, "h": 8}, "targets": [{"refId": "A", "expr": "hikaricp_connections_pending{namespace=\"homecare\"}"}]}],
+    "schemaVersion": 39, "refresh": "15s"}'
+kind: ConfigMap
+metadata:
+  labels:
+    grafana_dashboard: '1'
+  name: dashboard-pool
+  namespace: monitoring
+---
+apiVersion: v1
+data:
+  redis.json: '{"uid": "hc-redis", "title": "HomeCare / Redis", "panels": [{"id":
+    1, "title": "redis_memory_used_bytes", "type": "timeseries", "gridPos": {"x":
+    0, "y": 0, "w": 24, "h": 8}, "targets": [{"refId": "A", "expr": "redis_memory_used_bytes"}]},
+    {"id": 2, "title": "rate(redis_keyspace_hits_total[2m])", "type": "timeseries",
+    "gridPos": {"x": 0, "y": 8, "w": 24, "h": 8}, "targets": [{"refId": "A", "expr":
+    "rate(redis_keyspace_hits_total[2m])"}]}, {"id": 3, "title": "rate(redis_keyspace_misses_total[2m])",
+    "type": "timeseries", "gridPos": {"x": 0, "y": 16, "w": 24, "h": 8}, "targets":
+    [{"refId": "A", "expr": "rate(redis_keyspace_misses_total[2m])"}]}], "schemaVersion":
+    39, "refresh": "15s"}'
+kind: ConfigMap
+metadata:
+  labels:
+    grafana_dashboard: '1'
+  name: dashboard-redis
+  namespace: monitoring
+---
+apiVersion: v1
+data:
+  mq.json: '{"uid": "hc-mq", "title": "HomeCare / RabbitMQ", "panels": [{"id": 1,
+    "title": "rabbitmq_queue_messages_ready", "type": "timeseries", "gridPos": {"x":
+    0, "y": 0, "w": 24, "h": 8}, "targets": [{"refId": "A", "expr": "rabbitmq_queue_messages_ready"}]},
+    {"id": 2, "title": "rabbitmq_queue_messages_unacked", "type": "timeseries", "gridPos":
+    {"x": 0, "y": 8, "w": 24, "h": 8}, "targets": [{"refId": "A", "expr": "rabbitmq_queue_messages_unacked"}]}],
+    "schemaVersion": 39, "refresh": "15s"}'
+kind: ConfigMap
+metadata:
+  labels:
+    grafana_dashboard: '1'
+  name: dashboard-mq
+  namespace: monitoring

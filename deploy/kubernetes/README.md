@@ -8,3 +8,6 @@ Use Docker Desktop Linux containers, k3d, kubectl and PowerShell 7. Run from dep
 
 ## Workloads
 Run `./deploy.ps1 -Tag lab-001 -Build` from this folder. Change tag for every rebuild. Omit -Build only for existing GHCR tags. Verify `curl.exe -i http://127.0.0.1:18080/api/v1/service-categories`. The generator emits a Kubernetes List so service addresses and probes have one source. Management port 9091 is not routed through Traefik. K3s network policy enforcement is required. Verify egress denial before testing. DB and broker use disposable lab credentials. No hosted auth, FCM, payment or storage. Authenticated tests require a local issuer at auth.homecare-infra and matching fixture subjects. Public probes can run separately. AI stays disabled unless a local adapter is supplied.
+
+## Metrics
+Install Helm then run `./monitoring.ps1`. Run `kubectl --context k3d-homecare -n monitoring port-forward svc/lab-grafana 3001:80`. Get admin credentials locally from the generated lab-grafana Secret. Verify scrape targets before interpreting graphs. Redis and RabbitMQ dashboards require respective exporters. Alertmanager has no external receiver by default. Keep metrics private. Use the same monitoring settings for comparison runs.

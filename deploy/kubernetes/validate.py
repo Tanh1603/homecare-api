@@ -21,3 +21,9 @@ for obj in items[1:]:
         c=obj['spec']['template']['spec']['containers'][0]
         assert all(p in c for p in ['startupProbe','readinessProbe','livenessProbe'])
         assert c['resources']['requests']['cpu']
+import json
+obs = list(yaml.safe_load_all((root/'observability/resources.yaml').read_text()))
+dashboards = [json.loads(next(iter(o['data'].values()))) for o in obs if o['kind']=='ConfigMap']
+assert len(dashboards) == 6 and all(x['panels'] for x in dashboards)
+assert all(c['spec']['template']['spec']['containers'][0]['ports'][0]['name']=='management'
+           for c in items if c['kind']=='Deployment')
