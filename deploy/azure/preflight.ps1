@@ -13,6 +13,7 @@ param(
     [string]$Location = "southeastasia",
     [string]$VmName = "vm-homecare-dev",
     [string]$VmSize = "Standard_B4as_v2",
+    [string]$KeyVaultName = "",
     [string]$GitHubOwner = "Tanh1603",
     [string]$ApiRepo = "homecare-api",
     [string]$AiRepo = "homecare-ai-agent",
@@ -103,6 +104,16 @@ $vmScope = "$rgScope/providers/Microsoft.Compute/virtualMachines/$VmName"
 $vmExists = (Invoke-ReadJson "az" @("vm", "show", "--resource-group", $ResourceGroup, "--name", $VmName, "-o", "json")).ExitCode -eq 0
 if ($vmExists) { Report-Ok "VM '$VmName' exists" } else { Report-Warn "VM '$VmName' not provisioned yet (expected before Bicep apply)" }
 
+if (-not $KeyVaultName) {
+    $kvList = Invoke-ReadJson "az" @("keyvault", "list", "--resource-group", $ResourceGroup, "-o", "json")
+    if ($kvList.ExitCode -eq 0 -and $kvList.Data -and @($kvList.Data).Count -gt 0) {
+        $KeyVaultName = @($kvList.Data)[0].name
+    }
+}
+$kvExists = -not [string]::IsNullOrWhiteSpace($KeyVaultName)
+$kvScope = if ($kvExists) { "$rgScope/providers/Microsoft.KeyVault/vaults/$KeyVaultName" } else { "" }
+if ($kvExists) { Report-Ok "Key Vault '$KeyVaultName' exists" } else { Report-Warn "Key Vault not provisioned yet (expected before Bicep apply)" }
+
 $identityMap = @{}
 foreach ($spec in @(
     @{ Name = $InfraIdentity;     Repo = $ApiRepo; Scope = $rgScope; Role = "Contributor";                 NeedsVm = $false },
@@ -135,12 +146,20 @@ foreach ($spec in @(
             Report-Fail "RBAC '$($spec.Role)' missing for '$($spec.Name)' on $($spec.Scope)"
         }
     }
+    if ($spec.NeedsVm -and $kvExists) {
+        $kvRoles = Invoke-ReadJson "az" @("role", "assignment", "list", "--assignee-object-id", $idRes.Data.principalId, "--scope", $kvScope, "-o", "json")
+        if ($kvRoles.ExitCode -eq 0 -and ($kvRoles.Data | Where-Object { $_.roleDefinitionName -eq "Key Vault Secrets Officer" })) {
+            Report-Ok "RBAC 'Key Vault Secrets Officer' assigned on $kvScope"
+        } else {
+            Report-Fail "RBAC 'Key Vault Secrets Officer' missing for '$($spec.Name)' on $kvScope"
+        }
+    }
 }
 
 Write-Host "`n=== 4. GitHub Environments, Variables & Secret Presence ===" -ForegroundColor Cyan
 foreach ($repoSpec in @(
-    @{ Repo = $ApiRepo; RequiredVars = @("AZURE_INFRA_CLIENT_ID", "AZURE_CLIENT_ID", "AZURE_TENANT_ID", "AZURE_SUBSCRIPTION_ID", "AZURE_RESOURCE_GROUP", "AZURE_VM_NAME"); ExpectedClient = $identityMap[$ApiDeployIdentity]; CheckSshSecret = $true },
-    @{ Repo = $AiRepo;  RequiredVars = @("AZURE_CLIENT_ID", "AZURE_TENANT_ID", "AZURE_SUBSCRIPTION_ID", "AZURE_RESOURCE_GROUP", "AZURE_VM_NAME"); ExpectedClient = $identityMap[$AiDeployIdentity]; CheckSshSecret = $false }
+    @{ Repo = $ApiRepo; RequiredVars = @("AZURE_INFRA_CLIENT_ID", "AZURE_CLIENT_ID", "AZURE_TENANT_ID", "AZURE_SUBSCRIPTION_ID", "AZURE_RESOURCE_GROUP", "AZURE_VM_NAME"); ExpectedClient = $identityMap[$ApiDeployIdentity]; RequiredSecrets = @("AZURE_VM_SSH_PUBLIC_KEY", "AZURE_ENV_FILE") },
+    @{ Repo = $AiRepo;  RequiredVars = @("AZURE_CLIENT_ID", "AZURE_TENANT_ID", "AZURE_SUBSCRIPTION_ID", "AZURE_RESOURCE_GROUP", "AZURE_VM_NAME"); ExpectedClient = $identityMap[$AiDeployIdentity]; RequiredSecrets = @("AZURE_ENV_FILE") }
 )) {
     $r = $repoSpec.Repo
     $envRes = Invoke-ReadJson "gh" @("api", "repos/$GitHubOwner/$r/environments/$GitHubEnvironment")
@@ -167,11 +186,27 @@ foreach ($repoSpec in @(
         }
     }
 
-    if ($repoSpec.CheckSshSecret) {
-        $secRes = Invoke-ReadJson "gh" @("api", "repos/$GitHubOwner/$r/environments/$GitHubEnvironment/secrets")
-        $hasSsh = $secRes.ExitCode -eq 0 -and $secRes.Data -and (@($secRes.Data.secrets) | Where-Object { $_.name -eq "AZURE_VM_SSH_PUBLIC_KEY" })
-        if ($hasSsh) { Report-Ok "$r/$GitHubEnvironment secret 'AZURE_VM_SSH_PUBLIC_KEY' present (value hidden)" }
-        else { Report-Fail "$r/$GitHubEnvironment secret 'AZURE_VM_SSH_PUBLIC_KEY' missing" }
+    if ($kvExists) {
+        if (-not $vmap.ContainsKey("AZURE_KEY_VAULT_NAME") -or [string]::IsNullOrWhiteSpace($vmap["AZURE_KEY_VAULT_NAME"])) {
+            Report-Fail "$r/$GitHubEnvironment variable 'AZURE_KEY_VAULT_NAME' missing"
+        } elseif ($vmap["AZURE_KEY_VAULT_NAME"] -ne $KeyVaultName) {
+            Report-Warn "$r/$GitHubEnvironment AZURE_KEY_VAULT_NAME=$($vmap['AZURE_KEY_VAULT_NAME']) differs from Key Vault '$KeyVaultName'"
+        } else {
+            Report-Ok "$r/$GitHubEnvironment variable 'AZURE_KEY_VAULT_NAME' set"
+        }
+    }
+
+    $secRes = Invoke-ReadJson "gh" @("api", "repos/$GitHubOwner/$r/environments/$GitHubEnvironment/secrets")
+    $secNames = @()
+    if ($secRes.ExitCode -eq 0 -and $secRes.Data -and $secRes.Data.secrets) {
+        $secNames = @($secRes.Data.secrets | ForEach-Object { $_.name })
+    }
+    foreach ($sec in $repoSpec.RequiredSecrets) {
+        if ($secNames -contains $sec) {
+            Report-Ok "$r/$GitHubEnvironment secret '$sec' present (value hidden)"
+        } else {
+            Report-Fail "$r/$GitHubEnvironment secret '$sec' missing"
+        }
     }
 }
 

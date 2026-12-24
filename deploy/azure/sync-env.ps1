@@ -1,0 +1,111 @@
+﻿#Requires -Version 5.1
+<#
+.SYNOPSIS
+    Validates local deploy/azure/.env and uploads it to GitHub Environment Secret AZURE_ENV_FILE
+    for Tanh1603/homecare-api (environment: azure-dev) via GitHub CLI stdin.
+    Never prints secret values and never passes secrets via command-line arguments.
+#>
+
+[CmdletBinding(SupportsShouldProcess = $true)]
+param(
+    [string]$EnvFile = (Join-Path $PSScriptRoot ".env"),
+    [string]$GitHubOwner = "Tanh1603",
+    [string]$GitHubRepo = "homecare-api",
+    [string]$GitHubEnvironment = "azure-dev",
+    [string]$SecretName = "AZURE_ENV_FILE"
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = "Stop"
+
+$RequiredKeys = @(
+    "HOMECARE_DOMAIN",
+    "GHCR_OWNER",
+    "EUREKA_PASSWORD",
+    "INTERNAL_GATEWAY_SECRET",
+    "INTERNAL_WORKLOAD_TOKEN",
+    "REDIS_URL",
+    "RABBITMQ_URL",
+    "HOUSEHOLD_DB_URL",
+    "PROVIDER_DB_URL",
+    "BOOKING_DB_URL",
+    "COMMERCE_DB_URL",
+    "REVIEW_DB_URL",
+    "NOTIFICATION_DB_URL",
+    "MEDIA_DB_URL",
+    "SUPABASE_URL",
+    "SUPABASE_SECRET_KEY",
+    "SUPABASE_JWKS_URI",
+    "SUPABASE_JWT_ISSUER"
+)
+
+if (-not (Test-Path -LiteralPath $EnvFile -PathType Leaf)) {
+    throw "Local env file not found: $EnvFile. Copy deploy/azure/.env.example to deploy/azure/.env and fill real values first."
+}
+
+$raw = Get-Content -LiteralPath $EnvFile -Raw -Encoding UTF8
+if ([string]::IsNullOrWhiteSpace($raw)) {
+    throw "Refusing to upload empty env file: $EnvFile"
+}
+
+# Normalize CRLF -> LF so Linux containers never see stray \r in values
+$normalized = $raw -replace "`r`n", "`n" -replace "`r", "`n"
+
+$parsed = @{}
+$lineNo = 0
+foreach ($line in ($normalized -split "`n")) {
+    $lineNo++
+    $trimmed = $line.Trim()
+    if ([string]::IsNullOrEmpty($trimmed) -or $trimmed.StartsWith("#")) {
+        continue
+    }
+    $eqIdx = $line.IndexOf("=")
+    if ($eqIdx -lt 1) {
+        throw "Invalid syntax in $EnvFile at line $lineNo (expected KEY=VALUE)."
+    }
+    $key = $line.Substring(0, $eqIdx).Trim()
+    $val = $line.Substring($eqIdx + 1)
+    if ($key -notmatch '^[A-Za-z_][A-Za-z0-9_]*$') {
+        throw "Invalid environment variable name '$key' in $EnvFile at line $lineNo."
+    }
+    $parsed[$key] = $val
+}
+
+$missing = @()
+$placeholders = @()
+foreach ($k in $RequiredKeys) {
+    if (-not $parsed.ContainsKey($k) -or [string]::IsNullOrWhiteSpace($parsed[$k])) {
+        $missing += $k
+        continue
+    }
+    $v = $parsed[$k]
+    if ($v -match 'replace_with_|<neon-host>|<project-ref>|<aiven-redis-host>|<cloudamqp-host>') {
+        $placeholders += $k
+    }
+}
+
+if ($missing.Count -gt 0) {
+    throw "Missing required keys in ${EnvFile}: $($missing -join ', ')"
+}
+if ($placeholders.Count -gt 0) {
+    throw "Unreplaced template placeholders detected for keys: $($placeholders -join ', ')"
+}
+
+Write-Host "Validated $EnvFile ($($parsed.Count) keys; all $($RequiredKeys.Count) required keys present, 0 placeholders)." -ForegroundColor Green
+
+$repoSlug = "$GitHubOwner/$GitHubRepo"
+$null = & gh auth status 2>&1
+if ($LASTEXITCODE -ne 0) {
+    throw "GitHub CLI is not authenticated. Run 'gh auth login' first."
+}
+
+if ($PSCmdlet.ShouldProcess("$repoSlug (env: $GitHubEnvironment)", "Upload secret $SecretName from $EnvFile")) {
+    # Pipe secret content via stdin — never pass secret content as a CLI argument
+    $output = $normalized | & gh secret set $SecretName --env $GitHubEnvironment --repo $repoSlug 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        throw "gh secret set $SecretName failed (exit $LASTEXITCODE): $($output -join "`n")"
+    }
+    Write-Host "[OK] Uploaded $SecretName to $repoSlug (environment: $GitHubEnvironment)." -ForegroundColor Green
+} else {
+    Write-Host "[Skipped] Upload of $SecretName to $repoSlug/$GitHubEnvironment (WhatIf)." -ForegroundColor Yellow
+}

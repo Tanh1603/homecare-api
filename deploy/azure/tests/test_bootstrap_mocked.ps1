@@ -123,6 +123,8 @@ if tool == "az":
             {"name": {"value": "cores", "localizedValue": "Total Regional vCPUs"}, "currentValue": 0, "limit": 10},
             {"name": {"value": "standardBasv2Family", "localizedValue": "Standard Basv2 Family vCPUs"}, "currentValue": 0, "limit": 10},
         ])
+    if args[:2] == ["keyvault", "list"]:
+        ok(state.get("keyvaults", []))
     fail(f"Unhandled az command: {args}", 2)
 
 elif tool == "gh":
@@ -180,6 +182,15 @@ elif tool == "gh":
     if args[:2] == ["secret", "list"]:
         repo = args[args.index("--repo") + 1]
         ok(state["gh_secrets"].get(repo, []))
+    if args[:2] == ["secret", "set"]:
+        sec_name = args[2]
+        repo = args[args.index("--repo") + 1]
+        body = sys.stdin.read()
+        state["mutations"].append(["gh", "secret", "set", sec_name, repo, len(body)])
+        items = state["gh_secrets"].setdefault(repo, [])
+        if not any(x["name"] == sec_name for x in items):
+            items.append({"name": sec_name})
+        ok("secret-set")
     fail(f"Unhandled gh command: {args}", 2)
 '@ | Set-Content -Path $MockPy -Encoding UTF8
 
@@ -203,6 +214,7 @@ function Reset-MockState {
         fics = @{}
         vm_exists = $false
         vm_name = 'vm-homecare-dev'
+        keyvaults = @()
         roles = @()
         gh_envs = @{}
         gh_policies = @{}
@@ -282,27 +294,70 @@ try {
     Assert-True ($clientVar5 -eq $expectedId5) "AZURE_CLIENT_ID should update to $expectedId5 with -Force (got $clientVar5)"
     Write-Host "PASS: Test 5 (drift updated with -Force)"
 
-    Write-Host "=== Test 6: Partial setup (ai-deploy when VM does not exist yet) skips VM RBAC cleanly ==="
-    Reset-MockState -Overrides @{ rgs = @('rg-homecare-dev'); vm_exists = $false }
+    Write-Host "=== Test 6: Partial setup (ai-deploy when VM/KV do not exist yet) skips VM & KV RBAC cleanly ==="
+    Reset-MockState -Overrides @{ rgs = @('rg-homecare-dev'); vm_exists = $false; keyvaults = @() }
     $out6 = & $BootstrapScript -RoleScope ai-deploy -GitHubRepo homecare-ai-agent -IdentityName id-homecare-ai-deploy-dev *>&1 | Out-String
     $st6 = Get-MockState
-    Assert-True ($st6.roles.Count -eq 0) "No VM role should be assigned when VM is missing"
-    Assert-True ($out6 -match 'Skipped\s*:\s*1') "Expected Skipped: 1 for missing VM role"
+    Assert-True ($st6.roles.Count -eq 0) "No VM/KV role should be assigned when VM/KV are missing"
+    Assert-True ($out6 -match 'Skipped\s*:\s*2') "Expected Skipped: 2 for missing VM & KV roles"
     Assert-True ($out6 -match 'Failed\s*:\s*0') "Expected Failed: 0"
-    Write-Host "PASS: Test 6 (partial setup with missing VM)"
+    Write-Host "PASS: Test 6 (partial setup with missing VM & Key Vault)"
 
     Write-Host "=== Test 7: Read-only preflight.ps1 makes 0 mutations and never prints secrets ==="
-    $st5.gh_secrets = @{ 'Tanh1603/homecare-api' = @(@{ name = 'AZURE_VM_SSH_PUBLIC_KEY' }) }
+    $st5.gh_secrets = @{ 'Tanh1603/homecare-api' = @(@{ name = 'AZURE_VM_SSH_PUBLIC_KEY' }, @{ name = 'AZURE_ENV_FILE' }) }
     $st5.mutations = @()
     $st5 | ConvertTo-Json -Depth 10 | Set-Content -Path $StateFile -Encoding UTF8
     $out7 = & $PreflightScript *>&1 | Out-String
     $st7 = Get-MockState
     Assert-True ($st7.mutations.Count -eq 0) "preflight.ps1 must make 0 mutations, got $($st7.mutations.Count)"
-    Assert-True ($out7 -match 'AZURE_VM_SSH_PUBLIC_KEY') "preflight should report secret presence"
+    Assert-True ($out7 -match 'AZURE_VM_SSH_PUBLIC_KEY') "preflight should report SSH secret presence"
+    Assert-True ($out7 -match 'AZURE_ENV_FILE') "preflight should report AZURE_ENV_FILE secret presence"
     Assert-True ($out7 -match 'homecare-manual-sp') "preflight should report existing manual App Registration"
     Write-Host "PASS: Test 7 (read-only preflight)"
 
-    Write-Host "`nALL 7 BOOTSTRAP/PREFLIGHT MOCKED TESTS PASSED."
+    Write-Host "=== Test 8: sync-env.ps1 validates placeholders, supports -WhatIf, and uploads via stdin ==="
+    $SyncScript = Join-Path $AzureDir 'sync-env.ps1'
+    $BadEnv = Join-Path $TempRoot 'bad.env'
+    "HOMECARE_DOMAIN=replace_with_domain" | Set-Content -Path $BadEnv -Encoding UTF8
+    $badFailed = $false
+    try { & $SyncScript -EnvFile $BadEnv *>&1 | Out-Null } catch { $badFailed = $true }
+    Assert-True $badFailed "sync-env.ps1 must reject missing/placeholder env file"
+
+    $GoodEnv = Join-Path $TempRoot 'good.env'
+    @(
+        "HOMECARE_DOMAIN=homecare.southeastasia.cloudapp.azure.com",
+        "GHCR_OWNER=tanh1603",
+        "EUREKA_PASSWORD=secret-eureka",
+        "INTERNAL_GATEWAY_SECRET=secret-gw",
+        "INTERNAL_WORKLOAD_TOKEN=secret-wl",
+        "REDIS_URL=rediss://default:pw@redis.aivencloud.com:1234/0",
+        "RABBITMQ_URL=amqps://u:pw@host.cloudamqp.com/vhost",
+        "HOUSEHOLD_DB_URL=jdbc:postgresql://ep.neon.tech/household_db?sslmode=require&channel_binding=require",
+        "PROVIDER_DB_URL=jdbc:postgresql://ep.neon.tech/provider_db?sslmode=require",
+        "BOOKING_DB_URL=jdbc:postgresql://ep.neon.tech/booking_db?sslmode=require",
+        "COMMERCE_DB_URL=jdbc:postgresql://ep.neon.tech/commerce_db?sslmode=require",
+        "REVIEW_DB_URL=jdbc:postgresql://ep.neon.tech/review_db?sslmode=require",
+        "NOTIFICATION_DB_URL=jdbc:postgresql://ep.neon.tech/notification_db?sslmode=require",
+        "MEDIA_DB_URL=jdbc:postgresql://ep.neon.tech/media_db?sslmode=require",
+        "SUPABASE_URL=https://demo.supabase.co",
+        "SUPABASE_SECRET_KEY=sb_secret_demo",
+        "SUPABASE_JWKS_URI=https://demo.supabase.co/auth/v1/.well-known/jwks.json",
+        "SUPABASE_JWT_ISSUER=https://demo.supabase.co/auth/v1"
+    ) -join "`n" | Set-Content -Path $GoodEnv -Encoding UTF8
+
+    Reset-MockState
+    $out8w = & $SyncScript -EnvFile $GoodEnv -WhatIf *>&1 | Out-String
+    $st8w = Get-MockState
+    Assert-True ($st8w.mutations.Count -eq 0) "sync-env.ps1 -WhatIf must make 0 mutations"
+    Assert-True ($out8w -notmatch 'secret-eureka') "sync-env.ps1 must never print secret values"
+
+    $out8 = & $SyncScript -EnvFile $GoodEnv *>&1 | Out-String
+    $st8 = Get-MockState
+    Assert-True ($st8.mutations.Count -eq 1) "sync-env.ps1 should perform 1 gh secret set call"
+    Assert-True ($out8 -notmatch 'secret-eureka') "sync-env.ps1 must never print secret values"
+    Write-Host "PASS: Test 8 (sync-env.ps1 validation, -WhatIf, and stdin upload)"
+
+    Write-Host "`nALL 8 BOOTSTRAP/PREFLIGHT/SYNC-ENV MOCKED TESTS PASSED."
 }
 finally {
     $env:PATH = $origPath

@@ -137,11 +137,73 @@ jobs:
             echo "running=true" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Sync API environment secret to Azure Key Vault (no secrets in Run Command args)
+        if: steps.vmcheck.outputs.running == 'true' && steps.meta.outputs.action == 'deploy'
+        env:
+          AZURE_KEY_VAULT_NAME: ${{ vars.AZURE_KEY_VAULT_NAME }}
+          AZURE_ENV_FILE: ${{ secrets.AZURE_ENV_FILE }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${AZURE_KEY_VAULT_NAME}" ]]; then
+            echo "[ERROR] Missing GitHub environment variable AZURE_KEY_VAULT_NAME." >&2
+            exit 1
+          fi
+          if [[ ! "${AZURE_KEY_VAULT_NAME}" =~ ^[a-zA-Z][a-zA-Z0-9-]{1,22}[a-zA-Z0-9]$ ]]; then
+            echo "[ERROR] Invalid AZURE_KEY_VAULT_NAME format." >&2
+            exit 1
+          fi
+          if [[ -z "${AZURE_ENV_FILE}" ]]; then
+            echo "[ERROR] Missing or empty GitHub environment secret AZURE_ENV_FILE. Run deploy/azure/sync-env.ps1 first." >&2
+            exit 1
+          fi
+
+          tmp_env="$(umask 077 && mktemp)"
+          trap 'rm -f "${tmp_env}"' EXIT
+          printf '%s\n' "${AZURE_ENV_FILE}" | tr -d '\r' > "${tmp_env}"
+
+          # Validate required keys before pushing to Key Vault (never prints values)
+          python3 - "${tmp_env}" <<'PYEOF'
+          import re, sys
+          required = [
+              "HOMECARE_DOMAIN", "GHCR_OWNER", "EUREKA_PASSWORD",
+              "INTERNAL_GATEWAY_SECRET", "INTERNAL_WORKLOAD_TOKEN",
+              "REDIS_URL", "RABBITMQ_URL",
+              "HOUSEHOLD_DB_URL", "PROVIDER_DB_URL", "BOOKING_DB_URL",
+              "COMMERCE_DB_URL", "REVIEW_DB_URL", "NOTIFICATION_DB_URL", "MEDIA_DB_URL",
+              "SUPABASE_URL", "SUPABASE_SECRET_KEY", "SUPABASE_JWKS_URI", "SUPABASE_JWT_ISSUER",
+          ]
+          parsed = {}
+          with open(sys.argv[1], "r", encoding="utf-8") as f:
+              for line in f:
+                  s = line.strip()
+                  if not s or s.startswith("#") or "=" not in line:
+                      continue
+                  k, v = line.split("=", 1)
+                  parsed[k.strip()] = v.strip()
+          missing = [k for k in required if not parsed.get(k)]
+          placeholders = [k for k in required if parsed.get(k) and re.search(r"replace_with_|<neon-host>|<project-ref>|<aiven-redis-host>|<cloudamqp-host>", parsed[k])]
+          if missing:
+              print(f"[ERROR] AZURE_ENV_FILE missing required keys: {', '.join(missing)}", file=sys.stderr)
+              sys.exit(1)
+          if placeholders:
+              print(f"[ERROR] AZURE_ENV_FILE has unreplaced placeholders for keys: {', '.join(placeholders)}", file=sys.stderr)
+              sys.exit(1)
+          print(f"[OK] Validated AZURE_ENV_FILE ({len(parsed)} keys).")
+          PYEOF
+
+          az keyvault secret set \
+            --vault-name "${AZURE_KEY_VAULT_NAME}" \
+            --name "homecare-api-env" \
+            --file "${tmp_env}" \
+            -o none
+          echo "[OK] Synced API .env to Azure Key Vault '${AZURE_KEY_VAULT_NAME}' (secret='homecare-api-env')."
+
       - name: Invoke API deployment via Azure VM Run Command (bounded retry + remote exit check)
         if: steps.vmcheck.outputs.running == 'true'
         env:
           AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
           AZURE_VM_NAME: ${{ vars.AZURE_VM_NAME }}
+          AZURE_KEY_VAULT_NAME: ${{ vars.AZURE_KEY_VAULT_NAME }}
           BUNDLE_B64: ${{ steps.pkg.outputs.bundle_b64 }}
           DEPLOY_ACTION: ${{ steps.meta.outputs.action }}
           BACKEND_TAG: ${{ steps.meta.outputs.tag }}
@@ -153,7 +215,7 @@ jobs:
           backoff=20
 
           remote_wrapper='
-          bash -s -- "$1" "$2" "$3" "$4" <<"HOMECARE_REMOTE_EOF"
+          bash -s -- "$1" "$2" "$3" "$4" "$5" <<"HOMECARE_REMOTE_EOF"
           set -euo pipefail
           rc=0
           {
@@ -163,7 +225,8 @@ jobs:
             if [[ "$2" == "rollback" ]]; then
               CONFIRM_SCHEMA_COMPAT="$4" bash /opt/homecare/api/rollback.sh
             else
-              bash /opt/homecare/api/deploy.sh "$3"
+              AZURE_KEY_VAULT_NAME="$5" AZURE_KEY_VAULT_SECRET_NAME="homecare-api-env" \
+                bash /opt/homecare/api/deploy.sh "$3"
             fi
           } || rc=$?
           echo "HOMECARE_REMOTE_EXIT=${rc}"
@@ -184,6 +247,7 @@ jobs:
                 "${DEPLOY_ACTION}" \
                 "${BACKEND_TAG}" \
                 "${CONFIRM_SCHEMA_COMPAT}" \
+                "${AZURE_KEY_VAULT_NAME}" \
               -o json 2>&1)"
             cli_rc=$?
             set -e
