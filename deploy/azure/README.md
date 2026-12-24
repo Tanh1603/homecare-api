@@ -102,16 +102,16 @@ flowchart TB
 ```powershell
 az login
 az account show --output table
-az account list-locations --query "[?name=='southeastasia' || name=='eastasia' || name=='japaneast'].{Name:name, Display:displayName}" -o table
+az account list-locations --query "[?name=='taiwannorth' || name=='southeastasia' || name=='eastasia' || name=='japaneast'].{Name:name, Display:displayName}" -o table
 ```
 
-Nếu subscription bị giới hạn policy không cho tạo ở `southeastasia`, đổi `location` trong `main.bicepparam` sang region được phép (ví dụ `eastasia` hoặc `japaneast`).
+Region mặc định là **`taiwannorth`** (đọc từ biến duy nhất `AZURE_LOCATION` trong `main.bicepparam` và `azure-infrastructure.yml`, fallback thủ công: **`eastasia`** — không tự động chuyển region). Resource Group sẵn có `rg-homecare-dev` (dù metadata đang ở `southeastasia`) được **tái sử dụng nguyên vẹn**, không xóa hay tạo lại; tài nguyên VM/Key Vault vẫn triển khai tại `AZURE_LOCATION`.
 
 ## 6. Kiểm tra vCPU Quota và VM SKU
 
 ```powershell
-az vm list-usage --location southeastasia -o table | Select-String -Pattern "BS|Basv2|Total Regional vCPUs"
-az vm list-skus --location southeastasia --size Standard_B4as_v2 --all -o table
+az vm list-usage --location taiwannorth -o table | Select-String -Pattern "BS|Basv2|Total Regional vCPUs"
+az vm list-skus --location taiwannorth --size Standard_B4as_v2 --all -o table
 ```
 
 ## 7. Hướng dẫn Azure CLI trên Windows PowerShell
@@ -140,7 +140,7 @@ powershell -ExecutionPolicy Bypass -File .\deploy\azure\bootstrap.ps1 -RoleScope
 powershell -ExecutionPolicy Bypass -File .\deploy\azure\bootstrap.ps1 `
   -RoleScope infra `
   -ResourceGroup rg-homecare-dev `
-  -Location southeastasia `
+  -Location taiwannorth `
   -VmName vm-homecare-dev `
   -IdentityName id-homecare-infra-dev `
   -GitHubRepo homecare-api `
@@ -150,7 +150,7 @@ powershell -ExecutionPolicy Bypass -File .\deploy\azure\bootstrap.ps1 `
 powershell -ExecutionPolicy Bypass -File .\deploy\azure\bootstrap.ps1 `
   -RoleScope api-deploy `
   -ResourceGroup rg-homecare-dev `
-  -Location southeastasia `
+  -Location taiwannorth `
   -VmName vm-homecare-dev `
   -IdentityName id-homecare-api-deploy-dev `
   -GitHubRepo homecare-api `
@@ -160,7 +160,7 @@ powershell -ExecutionPolicy Bypass -File .\deploy\azure\bootstrap.ps1 `
 powershell -ExecutionPolicy Bypass -File .\deploy\azure\bootstrap.ps1 `
   -RoleScope ai-deploy `
   -ResourceGroup rg-homecare-dev `
-  -Location southeastasia `
+  -Location taiwannorth `
   -VmName vm-homecare-dev `
   -IdentityName id-homecare-ai-deploy-dev `
   -GitHubRepo homecare-ai-agent `
@@ -245,20 +245,30 @@ powershell -ExecutionPolicy Bypass -File .\deploy\azure\sync-env.ps1
 - **Web Portal (`homecare-web`):** `NEXT_PUBLIC_API_BASE_URL=https://<HOMECARE_DOMAIN>/api/v1` và thêm origin Web vào `CORS_ALLOWED_ORIGINS` trên VM.
 - **Android (`homecare-mobile/.env`):** `API_BASE_URL=https://<HOMECARE_DOMAIN>/api/v1/`.
 
-## 16. Chạy Infrastructure What-If & Provision VM
+## 16. Chạy Infrastructure What-If, Provision VM & Post-Provision Bootstrap (Bắt buộc)
 
 Chạy GitHub Actions workflow **`Azure Infrastructure`** (`workflow_dispatch`):
-1. Chọn `mode: what-if` và nhập `dns_label` (ví dụ `homecare-api-dev-uit`) để xem trước thay đổi.
-2. Sau khi duyệt `what-if`, chạy lại với `mode: apply` để tạo VM. Ghi nhận output `fqdn` và `httpsBaseUrl`.
+1. Chọn `mode: what-if` và nhập `dns_label` (ví dụ `homecare-api-dev-uit` → FQDN `homecare-api-dev-uit.taiwannorth.cloudapp.azure.com`) để xem trước thay đổi.
+2. Sau khi duyệt `what-if`, chạy lại với `mode: apply` để tạo VM (`Standard_B4as_v2` tại `AZURE_LOCATION`) và Azure Key Vault. Ghi nhận output `fqdn`, `httpsBaseUrl`, `keyVaultName`.
+3. **Bắt buộc chạy lại `bootstrap.ps1` sau khi provision xong** (vì trước bước `apply`, VM và Key Vault chưa tồn tại, đồng thời `id-homecare-infra-dev` chỉ giữ quyền `Contributor`, không cấp `Owner`):
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\deploy\azure\bootstrap.ps1 -RoleScope api-deploy -Location taiwannorth
+   powershell -ExecutionPolicy Bypass -File .\deploy\azure\bootstrap.ps1 -RoleScope ai-deploy -Location taiwannorth
+   powershell -ExecutionPolicy Bypass -File .\deploy\azure\preflight.ps1 -Location taiwannorth
+   ```
+   Bước này tự động gán: `Virtual Machine Contributor` trên VM và `Key Vault Secrets Officer` trên Key Vault cho 2 deploy identity, `Key Vault Secrets User` cho VM Managed Identity, và đồng bộ biến `AZURE_KEY_VAULT_NAME`.
 
 ## 17. Deployment lần đầu & Tự động sau khi merge `main`
 
-1. Kiểm tra cloud-init đã cài Docker và tạo network dùng chung `homecare-network`.
-2. Tạo `/opt/homecare/api/.env` và `/opt/homecare/ai-agent/.env` (`chmod 600`).
-3. Merge vào `main` (hoặc chạy tay `workflow_dispatch`):
+1. Nạp cấu hình ứng dụng từ máy cá nhân lên GitHub Environment Secret `AZURE_ENV_FILE` bằng `sync-env.ps1` trên từng repo (không cần SSH tạo `.env` thủ công trên VM — Key Vault sync tự động ghi nguyên tử `chmod 600` khi deploy):
+   ```powershell
+   # Trong homecare-api/ và homecare-ai-agent/
+   powershell -ExecutionPolicy Bypass -File .\deploy\azure\sync-env.ps1
+   ```
+2. Merge vào `main` (hoặc chạy tay `workflow_dispatch`):
    - `homecare-api`: `API CI` → `Publish Backend Images (GHCR)` → `Deploy API to Azure DEV` (tự động).
    - `homecare-ai-agent`: `CI` → `Publish AI Image (GHCR)` → `Deploy AI Agent to Azure DEV` (tự động).
-4. **Bảo vệ credit:** Cả 2 workflow deploy đều kiểm tra `PowerState` trước — nếu VM đang `deallocated`, workflow bỏ qua an toàn và **không tự bật VM**. Khi 2 repo deploy trùng lúc, Run Command tự retry có giới hạn kèm backoff (`20s → 40s → 80s`).
+3. **Bảo vệ credit:** Cả 2 workflow deploy đều kiểm tra `PowerState` trước — nếu VM đang `deallocated`, workflow bỏ qua an toàn và **không tự bật VM**. Khi 2 repo deploy trùng lúc, Run Command tự retry có giới hạn kèm backoff (`20s → 40s → 80s`).
 
 ## 18. Deployment các lần tiếp theo
 
@@ -320,7 +330,7 @@ az vm list --show-details --query "[].{Name:name,Status:powerState,Size:hardware
 - Kiểm tra số dư credit Azure for Students, giữ Spending Limit, không nâng cấp Pay-As-You-Go.
 - Tạo Budget \$10/tháng + cấu hình ngưỡng cảnh báo email.
 - Đặt `AZURE_NOTIFICATION_EMAIL` trong GitHub Environment `azure-dev` của `homecare-api`.
-- Kiểm tra giá VM và quota tại `southeastasia`, chạy `preflight.ps1` và `Azure Infrastructure` (`what-if`).
+- Kiểm tra giá VM và quota tại `taiwannorth`, chạy `preflight.ps1` và `Azure Infrastructure` (`what-if`).
 
 **Checklist sau khi tạo VM:**
 - Xác nhận Auto-shutdown lúc 22:00 và email thông báo trước khi tắt.

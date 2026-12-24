@@ -86,6 +86,7 @@ jobs:
       - name: Run Bicep what-if
         env:
           AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          AZURE_LOCATION: ${{ vars.AZURE_LOCATION }}
           AZURE_VM_SSH_PUBLIC_KEY: ${{ secrets.AZURE_VM_SSH_PUBLIC_KEY }}
           AZURE_DNS_LABEL: ${{ inputs.dns_label }}
           AZURE_ALLOWED_SSH_CIDR: ${{ inputs.allowed_ssh_cidr }}
@@ -94,13 +95,13 @@ jobs:
           set -euo pipefail
           az deployment group what-if \
             --resource-group "${AZURE_RESOURCE_GROUP}" \
-            --template-file deploy/azure/main.bicep \
             --parameters deploy/azure/main.bicepparam
 
       - name: Apply Bicep deployment
         if: inputs.mode == 'apply'
         env:
           AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          AZURE_LOCATION: ${{ vars.AZURE_LOCATION }}
           AZURE_VM_SSH_PUBLIC_KEY: ${{ secrets.AZURE_VM_SSH_PUBLIC_KEY }}
           AZURE_DNS_LABEL: ${{ inputs.dns_label }}
           AZURE_ALLOWED_SSH_CIDR: ${{ inputs.allowed_ssh_cidr }}
@@ -109,5 +110,4 @@ jobs:
           set -euo pipefail
           az deployment group create \
             --resource-group "${AZURE_RESOURCE_GROUP}" \
-            --template-file deploy/azure/main.bicep \
             --parameters deploy/azure/main.bicepparam

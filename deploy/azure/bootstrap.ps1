@@ -19,7 +19,7 @@ param(
     [ValidateSet("infra", "api-deploy", "ai-deploy")]
     [string]$RoleScope = "infra",
     [string]$ResourceGroup = "rg-homecare-dev",
-    [string]$Location = "southeastasia",
+    [string]$Location = "taiwannorth",
     [string]$VmName = "vm-homecare-dev",
     [string]$VmSize = "Standard_B4as_v2",
     [string]$KeyVaultName = "",
@@ -94,11 +94,22 @@ function Invoke-Cli([string]$Tool, [string[]]$Arguments, [string]$StdinText = ""
 }
 
 function Invoke-CliJson([string]$Tool, [string[]]$Arguments, [switch]$AllowFailure) {
-    $res = Invoke-Cli -Tool $Tool -Arguments $Arguments -AllowFailure:$AllowFailure
-    if ($res.ExitCode -ne 0 -or [string]::IsNullOrWhiteSpace($res.Output)) {
-        return [pscustomobject]@{ ExitCode = $res.ExitCode; Data = $null; Output = $res.Output }
+    $prevPref = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $stdout = & $Tool @Arguments 2>$null
+        $code = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prevPref
     }
-    return [pscustomobject]@{ ExitCode = 0; Data = ($res.Output | ConvertFrom-Json); Output = $res.Output }
+    $text = ($stdout | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] } | Out-String).Trim()
+    if ($code -ne 0 -and -not $AllowFailure) {
+        throw "$Tool $($Arguments -join ' ') failed (exit $code): $text"
+    }
+    if ($code -ne 0 -or [string]::IsNullOrWhiteSpace($text)) {
+        return [pscustomobject]@{ ExitCode = $code; Data = $null; Output = $text }
+    }
+    return [pscustomobject]@{ ExitCode = 0; Data = ($text | ConvertFrom-Json); Output = $text }
 }
 
 Require-Cli "az"
@@ -117,18 +128,63 @@ if ($ghAuth.ExitCode -ne 0) {
     throw "GitHub CLI is not authenticated. Run 'gh auth login' first."
 }
 
-Write-Host "`n=== 2. Checking region availability & VM quota ($Location / $VmSize) ===" -ForegroundColor Cyan
+Write-Host "`n=== 2. Checking region availability, SKU restrictions & VM quota ($Location / $VmSize) ===" -ForegroundColor Cyan
 $locRes = Invoke-CliJson "az" @("account", "list-locations", "-o", "json") -AllowFailure
 if ($locRes.ExitCode -eq 0 -and $locRes.Data) {
     if (-not ($locRes.Data | Where-Object { $_.name -eq $Location })) {
-        Write-Warning "Region '$Location' was not listed in allowed account locations."
+        Write-Warning "Region '$Location' was not listed in allowed account locations (manual fallback option: eastasia; no automatic fallback performed)."
     }
 }
+
+$vmFamily = $null
+$requiredVcpus = 4
+$skuRes = Invoke-CliJson "az" @("vm", "list-skus", "--location", $Location, "--size", $VmSize, "--all", "-o", "json") -AllowFailure
+if ($skuRes.ExitCode -eq 0 -and $skuRes.Data) {
+    $sku = @($skuRes.Data) | Where-Object { $_.resourceType -eq "virtualMachines" -and $_.name -eq $VmSize } | Select-Object -First 1
+    if (-not $sku) {
+        Write-Warning "VM SKU '$VmSize' not found in '$Location' (manual fallback option: eastasia)."
+    } else {
+        $vmFamily = $sku.family
+        $vcpuCap = @($sku.capabilities) | Where-Object { $_.name -eq "vCPUs" } | Select-Object -First 1
+        if ($vcpuCap -and $vcpuCap.value) { $requiredVcpus = [int]$vcpuCap.value }
+        $locRestrictions = @(@($sku.restrictions) | Where-Object { $_.type -eq "Location" -or $_.reasonCode -eq "NotAvailableForSubscription" })
+        if ($locRestrictions.Count -gt 0) {
+            $reasons = ($locRestrictions | ForEach-Object { $_.reasonCode }) -join ", "
+            Write-Warning "VM SKU '$VmSize' is RESTRICTED in '$Location' ($reasons). Re-run explicitly with -Location eastasia if needed (no automatic fallback)."
+        } else {
+            Write-Host "  SKU '$VmSize' available in '$Location' (family=$vmFamily, vCPUs=$requiredVcpus)."
+        }
+    }
+} else {
+    Write-Warning "Could not query VM SKU metadata for '$VmSize' in '$Location' (quota family unknown)."
+}
+
 $usageRes = Invoke-CliJson "az" @("vm", "list-usage", "--location", $Location, "-o", "json") -AllowFailure
 if ($usageRes.ExitCode -eq 0 -and $usageRes.Data) {
-    $usageRes.Data | Where-Object { $_.name.value -match "standardBSFamily|standardBasv2Family|cores" } | Select-Object -First 3 | ForEach-Object {
-        Write-Host "  Quota $($_.name.localizedValue): $($_.currentValue) / $($_.limit)"
+    $coresQuota = @($usageRes.Data) | Where-Object { $_.name.value -eq "cores" } | Select-Object -First 1
+    if ($coresQuota) {
+        $availCores = [int]$coresQuota.limit - [int]$coresQuota.currentValue
+        Write-Host "  Quota $($coresQuota.name.localizedValue): $($coresQuota.currentValue) / $($coresQuota.limit) (available=$availCores, need=$requiredVcpus)"
+        if ($availCores -lt $requiredVcpus) {
+            Write-Warning "Insufficient regional vCPU quota in '$Location' ($availCores available, need $requiredVcpus)."
+        }
+    } else {
+        Write-Warning "Regional vCPU quota ('cores') is unknown/unavailable in '$Location'."
     }
+    if ($vmFamily) {
+        $famQuota = @($usageRes.Data) | Where-Object { $_.name.value -eq $vmFamily } | Select-Object -First 1
+        if ($famQuota) {
+            $availFam = [int]$famQuota.limit - [int]$famQuota.currentValue
+            Write-Host "  Quota $($famQuota.name.localizedValue) ($vmFamily): $($famQuota.currentValue) / $($famQuota.limit) (available=$availFam, need=$requiredVcpus)"
+            if ($availFam -lt $requiredVcpus) {
+                Write-Warning "Insufficient VM family quota '$vmFamily' in '$Location' ($availFam available, need $requiredVcpus)."
+            }
+        } else {
+            Write-Warning "VM family quota for '$vmFamily' is unknown/unavailable in '$Location'."
+        }
+    }
+} else {
+    Write-Warning "VM quota usage in '$Location' is unavailable/could not be queried."
 }
 
 Write-Host "`n=== 3. Checking existing manual App Registrations (read-only) ===" -ForegroundColor Cyan
@@ -142,9 +198,14 @@ if ($appsRes.ExitCode -eq 0 -and $appsRes.Data -and @($appsRes.Data).Count -gt 0
 }
 
 Write-Host "`n=== 4. Resource Group '$ResourceGroup' ===" -ForegroundColor Cyan
-$rgCheck = Invoke-Cli "az" @("group", "exists", "--name", $ResourceGroup)
-if ($rgCheck.Output -eq "true") {
-    Add-Result "Reused" "ResourceGroup:$ResourceGroup"
+$rgShow = Invoke-CliJson "az" @("group", "show", "--name", $ResourceGroup, "-o", "json") -AllowFailure
+if ($rgShow.ExitCode -eq 0 -and $rgShow.Data) {
+    $rgLoc = $rgShow.Data.location
+    if ($rgLoc -and $rgLoc -ne $Location) {
+        Add-Result "Reused" "ResourceGroup:$ResourceGroup (metadata location='$rgLoc'; target deployment region='$Location')"
+    } else {
+        Add-Result "Reused" "ResourceGroup:$ResourceGroup"
+    }
 } else {
     if ($PSCmdlet.ShouldProcess($ResourceGroup, "Create Azure Resource Group in $Location")) {
         Invoke-Cli "az" @("group", "create", "--name", $ResourceGroup, "--location", $Location, "--tags", "project=homecare", "environment=dev", "-o", "none") | Out-Null

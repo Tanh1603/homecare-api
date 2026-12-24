@@ -8,12 +8,19 @@
 
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
-    [string]$EnvFile = (Join-Path $PSScriptRoot ".env"),
+    [string]$EnvFile = "",
     [string]$GitHubOwner = "Tanh1603",
     [string]$GitHubRepo = "homecare-api",
     [string]$GitHubEnvironment = "azure-dev",
     [string]$SecretName = "AZURE_ENV_FILE"
 )
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = "Stop"
+
+if ([string]::IsNullOrWhiteSpace($EnvFile)) {
+    $EnvFile = Join-Path $PSScriptRoot ".env"
+}
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"

@@ -1,6 +1,6 @@
 using './main.bicep'
 
-param location = 'southeastasia'
+param location = readEnvironmentVariable('AZURE_LOCATION', 'taiwannorth')
 param environment = 'dev'
 param vmName = 'vm-homecare-dev'
 param vmSize = 'Standard_B4as_v2'
