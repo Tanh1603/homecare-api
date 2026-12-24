@@ -55,6 +55,12 @@ if tool == "az":
     if args[:2] == ["group", "exists"]:
         rg = args[args.index("--name") + 1]
         ok("true" if rg in state["rgs"] else "false")
+    if args[:2] == ["group", "show"]:
+        rg = args[args.index("--name") + 1]
+        if rg in state["rgs"]:
+            rg_loc = state.get("rg_locations", {}).get(rg, "southeastasia")
+            ok({"name": rg, "location": rg_loc})
+        fail("ResourceGroupNotFound", 3)
     if args[:2] == ["group", "create"]:
         rg = args[args.index("--name") + 1]
         state["mutations"].append(["az"] + args)
@@ -121,7 +127,23 @@ if tool == "az":
         state["roles"].append({"assignee": assignee, "scope": scope, "role": role})
         ok({"id": "role-1"})
     if args[:2] == ["account", "list-locations"]:
-        ok([{"name": "southeastasia", "displayName": "Southeast Asia"}, {"name": "eastasia", "displayName": "East Asia"}])
+        ok([
+            {"name": "taiwannorth", "displayName": "Taiwan North"},
+            {"name": "southeastasia", "displayName": "Southeast Asia"},
+            {"name": "eastasia", "displayName": "East Asia"},
+        ])
+    if args[:2] == ["vm", "list-skus"]:
+        loc = args[args.index("--location") + 1]
+        size = args[args.index("--size") + 1]
+        ok(state.get("skus", [
+            {
+                "resourceType": "virtualMachines",
+                "name": size,
+                "family": "standardBasv2Family",
+                "capabilities": [{"name": "vCPUs", "value": "4"}],
+                "restrictions": [],
+            }
+        ]))
     if args[:2] == ["vm", "list-usage"]:
         ok([
             {"name": {"value": "cores", "localizedValue": "Total Regional vCPUs"}, "currentValue": 0, "limit": 10},
@@ -396,7 +418,30 @@ try {
     Assert-True ($bicepText -notmatch 'Microsoft\.Authorization/roleAssignments') "main.bicep must not create roleAssignments (Contributor lacks roleAssignments/write)"
     Write-Host "PASS: Test 9 (immutable OIDC subject format & post-provision VM Key Vault RBAC)"
 
-    Write-Host "`nALL 9 BOOTSTRAP/PREFLIGHT/SYNC-ENV MOCKED TESTS PASSED."
+    Write-Host "=== Test 10: Existing RG in southeastasia reused when deploying to taiwannorth; restricted SKU fails preflight ==="
+    Reset-MockState -Overrides @{
+        rgs = @('rg-homecare-dev')
+        rg_locations = @{ 'rg-homecare-dev' = 'southeastasia' }
+        skus = @(@{
+            resourceType = 'virtualMachines'
+            name = 'Standard_B4as_v2'
+            family = 'standardBasv2Family'
+            capabilities = @(@{ name = 'vCPUs'; value = '4' })
+            restrictions = @(@{ type = 'Location'; reasonCode = 'NotAvailableForSubscription' })
+        })
+    }
+    $out10b = & $BootstrapScript -RoleScope infra -Location taiwannorth -WhatIf *>&1 | Out-String
+    Assert-True ($out10b -match "metadata location='southeastasia'; target deployment region='taiwannorth'") "Expected RG metadata location reuse message"
+    Assert-True ($out10b -match "RESTRICTED in 'taiwannorth'") "Expected SKU restriction warning"
+
+    $prefFailed = $false
+    $out10p = & $PreflightScript -Location taiwannorth *>&1 | Out-String
+    if ($LASTEXITCODE -ne 0) { $prefFailed = $true }
+    Assert-True $prefFailed "preflight.ps1 must fail when VM SKU is restricted"
+    Assert-True ($out10p -match "restricted in 'taiwannorth'") "preflight.ps1 must report SKU restriction explicitly"
+    Write-Host "PASS: Test 10 (cross-region RG reuse + dynamic SKU restriction detection)"
+
+    Write-Host "`nALL 10 BOOTSTRAP/PREFLIGHT/SYNC-ENV MOCKED TESTS PASSED."
 }
 finally {
     $env:PATH = $origPath

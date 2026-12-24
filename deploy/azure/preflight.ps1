@@ -10,7 +10,7 @@
 [CmdletBinding()]
 param(
     [string]$ResourceGroup = "rg-homecare-dev",
-    [string]$Location = "southeastasia",
+    [string]$Location = "taiwannorth",
     [string]$VmName = "vm-homecare-dev",
     [string]$VmSize = "Standard_B4as_v2",
     [string]$KeyVaultName = "",
@@ -37,12 +37,12 @@ function Invoke-ReadJson([string]$Tool, [string[]]$Arguments) {
     $prev = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     try {
-        $raw = & $Tool @Arguments 2>&1
+        $stdout = & $Tool @Arguments 2>$null
         $code = $LASTEXITCODE
     } finally {
         $ErrorActionPreference = $prev
     }
-    $text = ($raw | Out-String).Trim()
+    $text = ($stdout | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] } | Out-String).Trim()
     if ($code -ne 0 -or [string]::IsNullOrWhiteSpace($text)) {
         return [pscustomobject]@{ ExitCode = $code; Data = $null }
     }
@@ -70,23 +70,67 @@ $locs = Invoke-ReadJson "az" @("account", "list-locations", "-o", "json")
 if ($locs.ExitCode -eq 0 -and ($locs.Data | Where-Object { $_.name -eq $Location })) {
     Report-Ok "Region '$Location' available"
 } else {
-    Report-Warn "Region '$Location' not confirmed in subscription locations"
+    Report-Fail "Region '$Location' not available in subscription locations (manual fallback option: eastasia; no automatic fallback)"
+}
+
+$vmFamily = $null
+$requiredVcpus = 4
+$skuRes = Invoke-ReadJson "az" @("vm", "list-skus", "--location", $Location, "--size", $VmSize, "--all", "-o", "json")
+if ($skuRes.ExitCode -eq 0 -and $skuRes.Data) {
+    $sku = @($skuRes.Data) | Where-Object { $_.resourceType -eq "virtualMachines" -and $_.name -eq $VmSize } | Select-Object -First 1
+    if (-not $sku) {
+        Report-Fail "VM SKU '$VmSize' not found in '$Location' (manual fallback option: eastasia)"
+    } else {
+        $vmFamily = $sku.family
+        $vcpuCap = @($sku.capabilities) | Where-Object { $_.name -eq "vCPUs" } | Select-Object -First 1
+        if ($vcpuCap -and $vcpuCap.value) { $requiredVcpus = [int]$vcpuCap.value }
+        $locRestrictions = @(@($sku.restrictions) | Where-Object { $_.type -eq "Location" -or $_.reasonCode -eq "NotAvailableForSubscription" })
+        if ($locRestrictions.Count -gt 0) {
+            $reasons = ($locRestrictions | ForEach-Object { $_.reasonCode }) -join ", "
+            Report-Fail "VM SKU '$VmSize' is restricted in '$Location' ($reasons) — switch manually to -Location eastasia if needed"
+        } else {
+            Report-Ok "VM SKU '$VmSize' unrestricted in '$Location' (family=$vmFamily, vCPUs=$requiredVcpus)"
+        }
+    }
+} else {
+    Report-Warn "VM SKU metadata for '$VmSize' in '$Location' is unavailable/unknown"
 }
 
 $usage = Invoke-ReadJson "az" @("vm", "list-usage", "--location", $Location, "-o", "json")
 if ($usage.ExitCode -eq 0 -and $usage.Data) {
-    $vcpu = $usage.Data | Where-Object { $_.name.value -eq "cores" } | Select-Object -First 1
-    if ($vcpu -and (($vcpu.limit - $vcpu.currentValue) -ge 4)) {
-        Report-Ok "Regional vCPU quota sufficient ($($vcpu.currentValue)/$($vcpu.limit) used, need >= 4 for $VmSize)"
+    $vcpu = @($usage.Data) | Where-Object { $_.name.value -eq "cores" } | Select-Object -First 1
+    if (-not $vcpu) {
+        Report-Warn "Regional vCPU quota ('cores') is unknown/unavailable in '$Location'"
+    } elseif (([int]$vcpu.limit - [int]$vcpu.currentValue) -ge $requiredVcpus) {
+        Report-Ok "Regional vCPU quota sufficient ($($vcpu.currentValue)/$($vcpu.limit) used, need >= $requiredVcpus for $VmSize)"
     } else {
-        Report-Warn "Check vCPU quota in '$Location' for $VmSize"
+        Report-Fail "Insufficient regional vCPU quota in '$Location' ($($vcpu.currentValue)/$($vcpu.limit) used, need $requiredVcpus)"
     }
+
+    if ($vmFamily) {
+        $fam = @($usage.Data) | Where-Object { $_.name.value -eq $vmFamily } | Select-Object -First 1
+        if (-not $fam) {
+            Report-Warn "VM family quota '$vmFamily' is unknown/unavailable in '$Location'"
+        } elseif (([int]$fam.limit - [int]$fam.currentValue) -ge $requiredVcpus) {
+            Report-Ok "VM family quota '$vmFamily' sufficient ($($fam.currentValue)/$($fam.limit) used, need >= $requiredVcpus)"
+        } else {
+            Report-Fail "Insufficient VM family quota '$vmFamily' in '$Location' ($($fam.currentValue)/$($fam.limit) used, need $requiredVcpus)"
+        }
+    } else {
+        Report-Warn "VM family quota could not be checked because SKU family for '$VmSize' is unknown"
+    }
+} else {
+    Report-Warn "VM quota usage in '$Location' is unavailable/unknown"
 }
 
 Write-Host "`n=== 2. Resource Group & Manual App Registrations ===" -ForegroundColor Cyan
 $rg = Invoke-ReadJson "az" @("group", "show", "--name", $ResourceGroup, "-o", "json")
 if ($rg.ExitCode -eq 0 -and $rg.Data) {
-    Report-Ok "Resource Group '$ResourceGroup' exists in '$($rg.Data.location)'"
+    if ($rg.Data.location -ne $Location) {
+        Report-Ok "Resource Group '$ResourceGroup' exists in '$($rg.Data.location)' (reused; target resource region: '$Location')"
+    } else {
+        Report-Ok "Resource Group '$ResourceGroup' exists in '$($rg.Data.location)'"
+    }
 } else {
     Report-Fail "Resource Group '$ResourceGroup' not found"
 }
@@ -173,7 +217,7 @@ foreach ($spec in @(
 
 Write-Host "`n=== 4. GitHub Environments, Variables & Secret Presence ===" -ForegroundColor Cyan
 foreach ($repoSpec in @(
-    @{ Repo = $ApiRepo; RequiredVars = @("AZURE_INFRA_CLIENT_ID", "AZURE_CLIENT_ID", "AZURE_TENANT_ID", "AZURE_SUBSCRIPTION_ID", "AZURE_RESOURCE_GROUP", "AZURE_VM_NAME"); ExpectedClient = $identityMap[$ApiDeployIdentity]; RequiredSecrets = @("AZURE_VM_SSH_PUBLIC_KEY", "AZURE_ENV_FILE") },
+    @{ Repo = $ApiRepo; RequiredVars = @("AZURE_INFRA_CLIENT_ID", "AZURE_CLIENT_ID", "AZURE_TENANT_ID", "AZURE_SUBSCRIPTION_ID", "AZURE_RESOURCE_GROUP", "AZURE_LOCATION", "AZURE_VM_NAME"); ExpectedClient = $identityMap[$ApiDeployIdentity]; RequiredSecrets = @("AZURE_VM_SSH_PUBLIC_KEY", "AZURE_ENV_FILE") },
     @{ Repo = $AiRepo;  RequiredVars = @("AZURE_CLIENT_ID", "AZURE_TENANT_ID", "AZURE_SUBSCRIPTION_ID", "AZURE_RESOURCE_GROUP", "AZURE_VM_NAME"); ExpectedClient = $identityMap[$AiDeployIdentity]; RequiredSecrets = @("AZURE_ENV_FILE") }
 )) {
     $r = $repoSpec.Repo
