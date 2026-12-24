@@ -14,3 +14,6 @@ Install Helm then run `./monitoring.ps1`. Run `kubectl --context k3d-homecare -n
 
 ## Cache experiment
 Set HOMECARE_CACHE_CATEGORIES=true and HOMECARE_CACHE_TTL=PT5M on provider-service only. Compare repeated GET /api/v1/service-categories and inspect homecare.category.cache. Edit a category through admin and check the next read after commit. On Redis invalidation failure stale catalog entries may persist until TTL. Use isolated lab Redis. No price, inventory, authorization or booking decisions use this cache. Reset the flag for the baseline.
+
+## Database baseline
+Run ./db-audit.ps1 against the lab. Check existing index definitions before ./db-audit.ps1 -CompareBookingPlan with nonempty bookings and no other test traffic. This compares the open booking predicate with two temporary candidate indexes in a rolled-back transaction. Index builds can block writes. Repeat on representative data and compare buffers, latency, statement counts and write overhead before proposing any persistent migration. Pool ceilings mirror Azure defaults (22 connections at 1 replica, 48 at 3 each for Provider/Booking/Commerce). Reserve additional capacity for rolling surge, migration and admin sessions.

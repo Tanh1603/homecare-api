@@ -27,3 +27,11 @@ dashboards = [json.loads(next(iter(o['data'].values()))) for o in obs if o['kind
 assert len(dashboards) == 6 and all(x['panels'] for x in dashboards)
 assert all(c['spec']['template']['spec']['containers'][0]['ports'][0]['name']=='management'
            for c in items if c['kind']=='Deployment')
+pools = {x['metadata']['name']:int(e['value']) for x in items if x['kind']=='Deployment'
+         for e in x['spec']['template']['spec']['containers'][0]['env']
+         if e['name']=='SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE'}
+assert sum(pools.values())==22
+assert sum(size*(3 if name in ('provider-service','booking-service','commerce-service') else 1)
+           for name,size in pools.items())==48
+sql=(root/'booking-plan.sql').read_text()
+assert sql.strip().endswith('ROLLBACK;') and sql.count('EXPLAIN (ANALYZE')==2
