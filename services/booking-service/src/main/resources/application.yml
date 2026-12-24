@@ -39,17 +39,13 @@ spring:
     out-of-order: true
   data:
     redis:
-      host: ${REDIS_HOST:localhost}
-      port: ${REDIS_PORT:6379}
+      url: ${REDIS_URL:redis://${REDIS_HOST:localhost}:${REDIS_PORT:6379}}
   rabbitmq:
+    addresses: ${RABBITMQ_URL:amqp://${RABBITMQ_DEFAULT_USER:homecare}:${RABBITMQ_DEFAULT_PASS:123456}@${RABBITMQ_HOST:localhost}:${RABBITMQ_PORT:5672}}
     publisher-confirm-type: correlated
     publisher-returns: true
     template:
       mandatory: true
-    host: ${RABBITMQ_HOST:localhost}
-    port: ${RABBITMQ_PORT:5672}
-    username: ${RABBITMQ_DEFAULT_USER:homecare}
-    password: ${RABBITMQ_DEFAULT_PASS:123456}
   security:
     oauth2:
       resourceserver:

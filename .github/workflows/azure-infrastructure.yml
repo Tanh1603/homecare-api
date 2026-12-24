@@ -1,0 +1,75 @@
+name: Azure Infrastructure
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "what-if (preview only) or apply (create/update Azure VM)"
+        type: choice
+        default: what-if
+        options:
+          - what-if
+          - apply
+      dns_label:
+        description: "Globally unique DNS label for <dnsLabel>.<location>.cloudapp.azure.com"
+        type: string
+        required: true
+      allowed_ssh_cidr:
+        description: "Optional admin IPv4 CIDR for TCP 22 (leave empty to keep SSH closed)"
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: azure-infra-dev
+  cancel-in-progress: false
+
+jobs:
+  bicep:
+    name: Provision Azure VM (${{ inputs.mode }})
+    runs-on: ubuntu-24.04
+    environment: azure-dev
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Validate Bicep template
+        run: |
+          az bicep build --file deploy/azure/main.bicep
+          az bicep lint --file deploy/azure/main.bicep
+
+      - name: Azure Login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Run Bicep what-if
+        env:
+          AZURE_VM_SSH_PUBLIC_KEY: ${{ secrets.AZURE_VM_SSH_PUBLIC_KEY }}
+          AZURE_DNS_LABEL: ${{ inputs.dns_label }}
+          AZURE_ALLOWED_SSH_CIDR: ${{ inputs.allowed_ssh_cidr }}
+        run: |
+          az deployment group what-if \
+            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            --template-file deploy/azure/main.bicep \
+            --parameters deploy/azure/main.bicepparam
+
+      - name: Apply Bicep deployment
+        if: inputs.mode == 'apply'
+        env:
+          AZURE_VM_SSH_PUBLIC_KEY: ${{ secrets.AZURE_VM_SSH_PUBLIC_KEY }}
+          AZURE_DNS_LABEL: ${{ inputs.dns_label }}
+          AZURE_ALLOWED_SSH_CIDR: ${{ inputs.allowed_ssh_cidr }}
+        run: |
+          az deployment group create \
+            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            --template-file deploy/azure/main.bicep \
+            --parameters deploy/azure/main.bicepparam

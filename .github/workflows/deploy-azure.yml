@@ -1,0 +1,142 @@
+name: Deploy API to Azure DEV
+
+on:
+  workflow_run:
+    workflows: ["Publish Backend Images (GHCR)"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "deploy (update backend images) or rollback (restore previous release)"
+        type: choice
+        default: deploy
+        options:
+          - deploy
+          - rollback
+      backend_image_tag:
+        description: "Pinned backend GHCR tag (e.g. sha-abcdef123456; required for manual deploy)"
+        type: string
+        required: false
+        default: ""
+      confirm_schema_compat:
+        description: "Required true for rollback: confirms Flyway schema is compatible with previous release"
+        type: boolean
+        default: false
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: azure-dev-deploy-api
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: ${{ github.event_name == 'workflow_dispatch' && inputs.action || 'deploy' }} homecare-api
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    environment: azure-dev
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+
+      - name: Resolve action and pinned image tag
+        id: meta
+        run: |
+          action="${{ github.event_name == 'workflow_dispatch' && inputs.action || 'deploy' }}"
+          if [[ "${{ github.event_name }}" == "workflow_run" ]]; then
+            sha="${{ github.event.workflow_run.head_sha }}"
+            tag="sha-${sha:0:12}"
+          else
+            tag="${{ inputs.backend_image_tag }}"
+          fi
+          if [[ "${action}" == "deploy" && ( -z "${tag}" || "${tag}" == "latest" ) ]]; then
+            echo "backend_image_tag must be a pinned tag (never empty or 'latest')." >&2
+            exit 1
+          fi
+          echo "action=${action}" >> "$GITHUB_OUTPUT"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "confirm_schema_compat=${{ github.event_name == 'workflow_dispatch' && inputs.confirm_schema_compat || false }}" >> "$GITHUB_OUTPUT"
+
+      - name: Package non-secret API deployment files
+        id: pkg
+        run: |
+          tar -czf /tmp/homecare-api-deploy.tar.gz -C deploy/azure \
+            compose.azure.yml Caddyfile deploy.sh rollback.sh healthcheck.sh
+          echo "bundle_b64=$(base64 -w0 /tmp/homecare-api-deploy.tar.gz)" >> "$GITHUB_OUTPUT"
+
+      - name: Azure Login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Verify Azure VM is running (never auto-start deallocated VM)
+        id: vmcheck
+        run: |
+          power_state="$(az vm get-instance-view \
+            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            --name "${{ vars.AZURE_VM_NAME }}" \
+            --query "instanceView.statuses[?starts_with(code, 'PowerState/')].displayStatus | [0]" \
+            -o tsv)"
+          echo "VM PowerState: ${power_state}"
+          if [[ "${power_state}" != "VM running" ]]; then
+            echo "::warning::VM '${{ vars.AZURE_VM_NAME }}' is '${power_state}'. Skipping deploy (auto-start disabled to protect Azure credits)."
+            echo "running=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "running=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Invoke API deployment via Azure VM Run Command (bounded retry on conflict)
+        if: steps.vmcheck.outputs.running == 'true'
+        run: |
+          set -euo pipefail
+          max_attempts=4
+          attempt=1
+          backoff=20
+          while (( attempt <= max_attempts )); do
+            echo "[INFO] Run Command attempt ${attempt}/${max_attempts}..."
+            set +e
+            out="$(az vm run-command invoke \
+              --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+              --name "${{ vars.AZURE_VM_NAME }}" \
+              --command-id RunShellScript \
+              --scripts '
+                set -euo pipefail
+                mkdir -p /opt/homecare/api/releases
+                printf "%s" "$1" | base64 -d | tar -xzf - -C /opt/homecare/api
+                chmod 750 /opt/homecare/api/deploy.sh /opt/homecare/api/rollback.sh /opt/homecare/api/healthcheck.sh
+                if [[ "$2" == "rollback" ]]; then
+                  CONFIRM_SCHEMA_COMPAT="$4" bash /opt/homecare/api/rollback.sh
+                else
+                  bash /opt/homecare/api/deploy.sh "$3"
+                fi
+              ' \
+              --parameters \
+                "${{ steps.pkg.outputs.bundle_b64 }}" \
+                "${{ steps.meta.outputs.action }}" \
+                "${{ steps.meta.outputs.tag }}" \
+                "${{ steps.meta.outputs.confirm_schema_compat }}" 2>&1)"
+            rc=$?
+            set -e
+            echo "${out}"
+            if [[ ${rc} -eq 0 ]]; then
+              exit 0
+            fi
+            if echo "${out}" | grep -qiE "Conflict|RunCommand.*in progress|already running|409"; then
+              if (( attempt < max_attempts )); then
+                echo "[WARN] Concurrent Run Command detected. Retrying in ${backoff}s..."
+                sleep "${backoff}"
+                backoff=$((backoff * 2))
+                attempt=$((attempt + 1))
+                continue
+              fi
+            fi
+            exit "${rc}"
+          done

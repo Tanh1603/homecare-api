@@ -17,6 +17,16 @@ build/
 !**/.env.local.example
 !**/.env.e2e.example
 !**/.env.dev.example
+!**/.env.azure.example
+
+# Azure deployment secrets, keys, and local release manifests
+.env.azure
+**/.env.azure
+*.pem
+*.key
+id_rsa
+id_ed25519
+deploy/azure/releases/
 
 ### STS ###
 .apt_generated

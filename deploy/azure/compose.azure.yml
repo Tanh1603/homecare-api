@@ -1,0 +1,392 @@
+name: homecare-api-azure
+
+# Independent Azure Compose stack for homecare-api (10 runtime containers).
+# Owns: Caddy (HTTPS), API Gateway, Eureka Discovery, and 7 Java microservices.
+# AI Agent (ai-api, ai-worker, ai-migrate) is owned and deployed independently by homecare-ai-agent
+# on the shared external Docker network `homecare-network`.
+# External managed services: Neon PostgreSQL, Aiven Redis (TLS), CloudAMQP RabbitMQ (AMQPS),
+# Supabase Auth & Storage, VNPAY Sandbox, Firebase FCM.
+
+x-java-common: &java-common
+  restart: unless-stopped
+  networks:
+    - homecare
+  environment: &java-common-env
+    JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=65.0 -XX:InitialRAMPercentage=15.0}
+    EUREKA_ENABLED: ${EUREKA_ENABLED:-true}
+    EUREKA_REGISTER_WITH_EUREKA: "true"
+    EUREKA_FETCH_REGISTRY: "true"
+    EUREKA_PREFER_IP: "false"
+    EUREKA_URL: http://${EUREKA_USERNAME:?EUREKA_USERNAME required}:${EUREKA_PASSWORD:?EUREKA_PASSWORD required}@discovery-service:8761/eureka/
+    REDIS_URL: ${REDIS_URL:?REDIS_URL required}
+    RABBITMQ_URL: ${RABBITMQ_URL:?RABBITMQ_URL required}
+    SUPABASE_JWKS_URI: ${SUPABASE_JWKS_URI:?SUPABASE_JWKS_URI required}
+    INTERNAL_GATEWAY_SECRET: ${INTERNAL_GATEWAY_SECRET:?INTERNAL_GATEWAY_SECRET required}
+    INTERNAL_WORKLOAD_TOKEN: ${INTERNAL_WORKLOAD_TOKEN:?INTERNAL_WORKLOAD_TOKEN required}
+    HOMECARE_SECURITY_ENFORCE_GATEWAY: ${HOMECARE_SECURITY_ENFORCE_GATEWAY:-true}
+    FLYWAY_ENABLED: ${FLYWAY_ENABLED:-true}
+    JPA_DDL_AUTO: ${JPA_DDL_AUTO:-validate}
+    SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: ${HIKARI_MIN_IDLE:-0}
+    SPRING_DATASOURCE_HIKARI_IDLE_TIMEOUT: ${HIKARI_IDLE_TIMEOUT_MS:-60000}
+    SPRING_DATASOURCE_HIKARI_MAX_LIFETIME: ${HIKARI_MAX_LIFETIME_MS:-300000}
+    HOUSEHOLD_GRPC_ADDRESS: static://household-service:9082
+    PROVIDER_GRPC_ADDRESS: static://provider-service:9083
+    BOOKING_GRPC_ADDRESS: static://booking-service:9084
+    COMMERCE_GRPC_ADDRESS: static://commerce-service:9085
+    MEDIA_GRPC_ADDRESS: static://media-service:9088
+
+services:
+  # ==================== 1. Service Discovery ====================
+  discovery-service:
+    container_name: discovery-service
+    image: ghcr.io/${GHCR_OWNER:?GHCR_OWNER required}/homecare-discovery-service:${BACKEND_IMAGE_TAG:?BACKEND_IMAGE_TAG required}
+    environment:
+      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=65.0 -XX:InitialRAMPercentage=15.0}
+      SERVER_PORT: "8761"
+      EUREKA_HOSTNAME: discovery-service
+      EUREKA_USERNAME: ${EUREKA_USERNAME:?EUREKA_USERNAME required}
+      EUREKA_PASSWORD: ${EUREKA_PASSWORD:?EUREKA_PASSWORD required}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8761/actuator/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 25s
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 384M
+    networks:
+      - homecare
+
+  # ==================== 2. Business Microservices ====================
+  household-service:
+    <<: *java-common
+    container_name: household-service
+    image: ghcr.io/${GHCR_OWNER}/homecare-household-service:${BACKEND_IMAGE_TAG}
+    environment:
+      <<: *java-common-env
+      SERVER_PORT: "8082"
+      HOUSEHOLD_GRPC_PORT: "9082"
+      EUREKA_INSTANCE_HOSTNAME: household-service
+      DB_URL: ${HOUSEHOLD_DB_URL:?HOUSEHOLD_DB_URL required}
+      DB_USER: ${HOUSEHOLD_DB_USER:?HOUSEHOLD_DB_USER required}
+      DB_PASSWORD: ${HOUSEHOLD_DB_PASSWORD:?HOUSEHOLD_DB_PASSWORD required}
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: ${HOUSEHOLD_DB_POOL_MAX:-3}
+      MAINTENANCE_POLL_MS: ${MAINTENANCE_POLL_MS:-300000}
+      MEDIA_RECONCILE_POLL_MS: ${MEDIA_RECONCILE_POLL_MS:-900000}
+    depends_on:
+      discovery-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8082/actuator/health || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          memory: 768M
+
+  provider-service:
+    <<: *java-common
+    container_name: provider-service
+    image: ghcr.io/${GHCR_OWNER}/homecare-provider-service:${BACKEND_IMAGE_TAG}
+    environment:
+      <<: *java-common-env
+      SERVER_PORT: "8083"
+      PROVIDER_GRPC_PORT: "9083"
+      EUREKA_INSTANCE_HOSTNAME: provider-service
+      DB_URL: ${PROVIDER_DB_URL:?PROVIDER_DB_URL required}
+      DB_USER: ${PROVIDER_DB_USER:?PROVIDER_DB_USER required}
+      DB_PASSWORD: ${PROVIDER_DB_PASSWORD:?PROVIDER_DB_PASSWORD required}
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: ${PROVIDER_DB_POOL_MAX:-3}
+      SUPABASE_URL: ${SUPABASE_URL:?SUPABASE_URL required}
+      SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY:?SUPABASE_SECRET_KEY required}
+      SUPABASE_ORGANIZATION_ROLE_ID: ${SUPABASE_ORGANIZATION_ROLE_ID:-00000000-0000-0000-0001-000000000002}
+      SUPABASE_TECHNICIAN_ROLE_ID: ${SUPABASE_TECHNICIAN_ROLE_ID:-00000000-0000-0000-0001-000000000003}
+      ORGANIZATION_OUTBOX_POLL_MS: ${ORGANIZATION_OUTBOX_POLL_MS:-30000}
+      MEDIA_RECONCILE_POLL_MS: ${MEDIA_RECONCILE_POLL_MS:-900000}
+    depends_on:
+      discovery-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8083/actuator/health || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          memory: 768M
+
+  booking-service:
+    <<: *java-common
+    container_name: booking-service
+    image: ghcr.io/${GHCR_OWNER}/homecare-booking-service:${BACKEND_IMAGE_TAG}
+    environment:
+      <<: *java-common-env
+      SERVER_PORT: "8084"
+      BOOKING_GRPC_PORT: "9084"
+      EUREKA_INSTANCE_HOSTNAME: booking-service
+      DB_URL: ${BOOKING_DB_URL:?BOOKING_DB_URL required}
+      DB_USER: ${BOOKING_DB_USER:?BOOKING_DB_USER required}
+      DB_PASSWORD: ${BOOKING_DB_PASSWORD:?BOOKING_DB_PASSWORD required}
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: ${BOOKING_DB_POOL_MAX:-5}
+      SUPABASE_URL: ${SUPABASE_URL:?SUPABASE_URL required}
+      SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY:?SUPABASE_SECRET_KEY required}
+      OUTBOX_RELAY_INTERVAL_MS: ${BOOKING_OUTBOX_POLL_MS:-15000}
+      BOOKINGS_RECOVERY_POLL_MS: ${BOOKINGS_RECOVERY_POLL_MS:-30000}
+      ASSIGNMENT_OFFER_SWEEP_POLL_MS: ${ASSIGNMENT_OFFER_SWEEP_POLL_MS:-60000}
+      BOOKING_ACCEPTANCE_TIMER_POLL_MS: ${BOOKING_ACCEPTANCE_TIMER_POLL_MS:-300000}
+      BOOKING_WARRANTY_CLAIM_SLA_POLL_MS: ${BOOKING_WARRANTY_CLAIM_SLA_POLL_MS:-300000}
+      DISPUTE_SLA_POLL_MS: ${DISPUTE_SLA_POLL_MS:-300000}
+      SERVICE_REQUEST_TTL_POLL_MS: ${SERVICE_REQUEST_TTL_POLL_MS:-300000}
+      MEDIA_RECONCILE_POLL_MS: ${MEDIA_RECONCILE_POLL_MS:-900000}
+    depends_on:
+      discovery-service:
+        condition: service_healthy
+      provider-service:
+        condition: service_started
+      household-service:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8084/actuator/health || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 10
+      start_period: 45s
+    deploy:
+      resources:
+        limits:
+          memory: 1024M
+
+  commerce-service:
+    <<: *java-common
+    container_name: commerce-service
+    image: ghcr.io/${GHCR_OWNER}/homecare-commerce-service:${BACKEND_IMAGE_TAG}
+    environment:
+      <<: *java-common-env
+      SERVER_PORT: "8085"
+      COMMERCE_GRPC_PORT: "9085"
+      EUREKA_INSTANCE_HOSTNAME: commerce-service
+      DB_URL: ${COMMERCE_DB_URL:?COMMERCE_DB_URL required}
+      DB_USER: ${COMMERCE_DB_USER:?COMMERCE_DB_USER required}
+      DB_PASSWORD: ${COMMERCE_DB_PASSWORD:?COMMERCE_DB_PASSWORD required}
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: ${COMMERCE_DB_POOL_MAX:-5}
+      COMMERCE_COD_ENABLED: ${COMMERCE_COD_ENABLED:-true}
+      COMMERCE_ALLOW_EXCHANGE_RETURNS: ${COMMERCE_ALLOW_EXCHANGE_RETURNS:-false}
+      COMMERCE_MANUAL_REFUND_CLAIM_ENABLED: ${COMMERCE_MANUAL_REFUND_CLAIM_ENABLED:-true}
+      VNPAY_TMN_CODE: ${VNPAY_TMN_CODE:?VNPAY_TMN_CODE required}
+      VNPAY_HASH_SECRET: ${VNPAY_HASH_SECRET:?VNPAY_HASH_SECRET required}
+      VNPAY_PAY_URL: ${VNPAY_PAY_URL:-https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
+      VNPAY_RETURN_URL: ${VNPAY_RETURN_URL:?VNPAY_RETURN_URL required}
+      VNPAY_REFUND_ENABLED: ${VNPAY_REFUND_ENABLED:-false}
+      OUTBOX_RELAY_INTERVAL_MS: ${COMMERCE_OUTBOX_POLL_MS:-15000}
+      ORDERS_EXPIRY_POLL_MS: ${ORDERS_EXPIRY_POLL_MS:-300000}
+      MEDIA_RECONCILE_POLL_MS: ${MEDIA_RECONCILE_POLL_MS:-900000}
+    depends_on:
+      discovery-service:
+        condition: service_healthy
+      provider-service:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8085/actuator/health || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 10
+      start_period: 45s
+    deploy:
+      resources:
+        limits:
+          memory: 1024M
+
+  review-service:
+    <<: *java-common
+    container_name: review-service
+    image: ghcr.io/${GHCR_OWNER}/homecare-review-service:${BACKEND_IMAGE_TAG}
+    environment:
+      <<: *java-common-env
+      SERVER_PORT: "8086"
+      EUREKA_INSTANCE_HOSTNAME: review-service
+      DB_URL: ${REVIEW_DB_URL:?REVIEW_DB_URL required}
+      DB_USER: ${REVIEW_DB_USER:?REVIEW_DB_USER required}
+      DB_PASSWORD: ${REVIEW_DB_PASSWORD:?REVIEW_DB_PASSWORD required}
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: ${REVIEW_DB_POOL_MAX:-2}
+      HOMECARE_OUTBOX_RELAY_ENABLED: "true"
+      HOMECARE_OUTBOX_RELAY_INTERVAL_MS: ${REVIEW_OUTBOX_POLL_MS:-15000}
+    depends_on:
+      discovery-service:
+        condition: service_healthy
+      booking-service:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8086/actuator/health || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  notification-service:
+    <<: *java-common
+    container_name: notification-service
+    image: ghcr.io/${GHCR_OWNER}/homecare-notification-service:${BACKEND_IMAGE_TAG}
+    environment:
+      <<: *java-common-env
+      SERVER_PORT: "8087"
+      EUREKA_INSTANCE_HOSTNAME: notification-service
+      DB_URL: ${NOTIFICATION_DB_URL:?NOTIFICATION_DB_URL required}
+      DB_USER: ${NOTIFICATION_DB_USER:?NOTIFICATION_DB_USER required}
+      DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?NOTIFICATION_DB_PASSWORD required}
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: ${NOTIFICATION_DB_POOL_MAX:-2}
+      FCM_CREDENTIALS_JSON: ${FCM_CREDENTIALS_JSON:-}
+      FCM_CREDENTIALS_PATH: ${FCM_CREDENTIALS_PATH:-}
+    depends_on:
+      discovery-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8087/actuator/health || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  media-service:
+    <<: *java-common
+    container_name: media-service
+    image: ghcr.io/${GHCR_OWNER}/homecare-media-service:${BACKEND_IMAGE_TAG}
+    environment:
+      <<: *java-common-env
+      SERVER_PORT: "8088"
+      MEDIA_GRPC_PORT: "9088"
+      EUREKA_INSTANCE_HOSTNAME: media-service
+      DB_URL: ${MEDIA_DB_URL:?MEDIA_DB_URL required}
+      DB_USER: ${MEDIA_DB_USER:?MEDIA_DB_USER required}
+      DB_PASSWORD: ${MEDIA_DB_PASSWORD:?MEDIA_DB_PASSWORD required}
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: ${MEDIA_DB_POOL_MAX:-2}
+      SUPABASE_URL: ${SUPABASE_URL:?SUPABASE_URL required}
+      SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY:?SUPABASE_SECRET_KEY required}
+      MEDIA_PUBLIC_BUCKET: ${MEDIA_PUBLIC_BUCKET:-public-catalog}
+      MEDIA_STAGING_BUCKET: ${MEDIA_STAGING_BUCKET:-media-staging}
+      MEDIA_CLEANUP_POLL_MS: ${MEDIA_CLEANUP_POLL_MS:-900000}
+    depends_on:
+      discovery-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8088/actuator/health || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  # ==================== 3. API Gateway ====================
+  gateway:
+    container_name: api-gateway
+    image: ghcr.io/${GHCR_OWNER}/homecare-gateway-service:${BACKEND_IMAGE_TAG}
+    environment:
+      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=65.0 -XX:InitialRAMPercentage=15.0}
+      SERVER_PORT: "8080"
+      REDIS_URL: ${REDIS_URL:?REDIS_URL required}
+      SUPABASE_JWKS_URI: ${SUPABASE_JWKS_URI:?SUPABASE_JWKS_URI required}
+      SUPABASE_JWT_ISSUER: ${SUPABASE_JWT_ISSUER:?SUPABASE_JWT_ISSUER required}
+      SUPABASE_JWT_AUDIENCE: ${SUPABASE_JWT_AUDIENCE:-authenticated}
+      AUTH_BLACKLIST_FAIL_CLOSED: ${AUTH_BLACKLIST_FAIL_CLOSED:-true}
+      INTERNAL_GATEWAY_SECRET: ${INTERNAL_GATEWAY_SECRET:?INTERNAL_GATEWAY_SECRET required}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:?CORS_ALLOWED_ORIGINS required}
+      EUREKA_ENABLED: ${EUREKA_ENABLED:-true}
+      EUREKA_INSTANCE_HOSTNAME: gateway
+      EUREKA_URL: http://${EUREKA_USERNAME:?EUREKA_USERNAME required}:${EUREKA_PASSWORD:?EUREKA_PASSWORD required}@discovery-service:8761/eureka/
+      HOUSEHOLD_URL: http://household-service:8082
+      PROVIDER_URL: http://provider-service:8083
+      BOOKING_URL: http://booking-service:8084
+      COMMERCE_URL: http://commerce-service:8085
+      REVIEW_URL: http://review-service:8086
+      NOTIFICATION_URL: http://notification-service:8087
+      MEDIA_URL: http://media-service:8088
+      # Resolved over shared external Docker network `homecare-network` when ai-agent stack is up
+      AI_URL: http://ai-api:8000
+    depends_on:
+      discovery-service:
+        condition: service_healthy
+      household-service:
+        condition: service_started
+      provider-service:
+        condition: service_started
+      booking-service:
+        condition: service_started
+      commerce-service:
+        condition: service_started
+      review-service:
+        condition: service_started
+      notification-service:
+        condition: service_started
+      media-service:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/actuator/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 768M
+    networks:
+      - homecare
+
+  # ==================== 4. Public Reverse Proxy (ONLY public ports: 80, 443) ====================
+  caddy:
+    container_name: caddy
+    image: caddy:2.9-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      HOMECARE_DOMAIN: ${HOMECARE_DOMAIN:?HOMECARE_DOMAIN required}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:2019/config/ >/dev/null 2>&1 || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+    networks:
+      - homecare
+
+volumes:
+  caddy_data:
+    driver: local
+  caddy_config:
+    driver: local
+
+networks:
+  homecare:
+    external: true
+    name: homecare-network

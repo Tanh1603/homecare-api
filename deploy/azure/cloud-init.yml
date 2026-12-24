@@ -1,0 +1,42 @@
+#cloud-config
+package_update: true
+package_upgrade: false
+
+packages:
+  - ca-certificates
+  - curl
+  - gnupg
+  - jq
+
+write_files:
+  - path: /etc/docker/daemon.json
+    permissions: '0644'
+    content: |
+      {
+        "log-driver": "json-file",
+        "log-opts": {
+          "max-size": "10m",
+          "max-file": "3"
+        },
+        "live-restore": true
+      }
+
+runcmd:
+  - |
+    set -euo pipefail
+    if ! command -v docker >/dev/null 2>&1; then
+      install -m 0755 -d /etc/apt/keyrings
+      curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+      chmod a+r /etc/apt/keyrings/docker.asc
+      echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" > /etc/apt/sources.list.d/docker.list
+      apt-get update
+      apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+    fi
+    systemctl enable --now docker
+    docker network inspect homecare-network >/dev/null 2>&1 || docker network create homecare-network
+    mkdir -p /opt/homecare/api/releases /opt/homecare/ai-agent/releases
+    if id -u homecare >/dev/null 2>&1; then
+      usermod -aG docker homecare
+      chown -R homecare:homecare /opt/homecare
+    fi
+    chmod 750 /opt/homecare /opt/homecare/api /opt/homecare/api/releases /opt/homecare/ai-agent /opt/homecare/ai-agent/releases

@@ -1,0 +1,30 @@
+# HomeCare Azure Reverse Proxy (Automatic HTTPS via Let's Encrypt)
+# HOMECARE_DOMAIN defaults to Azure FQDN: <dnsLabel>.southeastasia.cloudapp.azure.com
+
+{$HOMECARE_DOMAIN} {
+	# Block internal actuator & Swagger/OpenAPI endpoints from public internet
+	@blocked {
+		path /actuator /actuator/* /*/v3/api-docs /*/v3/api-docs/* /swagger-ui* /v3/api-docs*
+	}
+	handle @blocked {
+		respond "Forbidden" 403
+	}
+
+	# Lightweight public liveness probe (no backend DB touch)
+	handle /healthz {
+		respond "ok" 200
+	}
+
+	# All HomeCare APIs (Customer, Technician, Org, Admin, AI SSE, Media, VNPAY IPN) go through API Gateway
+	handle {
+		reverse_proxy gateway:8080 {
+			# Immediate flush for AI Server-Sent Events (SSE) streaming
+			flush_interval -1
+			transport http {
+				dial_timeout 10s
+				response_header_timeout 300s
+				read_timeout 300s
+			}
+		}
+	}
+}

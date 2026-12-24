@@ -1,0 +1,279 @@
+# Hướng dẫn triển khai HomeCare trên Azure for Students
+
+Tài liệu triển khai môi trường **DEV / Demo / Bảo vệ KLTN** cho hai repository `homecare-api` và `homecare-ai-agent` trên **một Azure Ubuntu VM duy nhất** dùng Docker Compose, Caddy HTTPS và Neon PostgreSQL.
+
+---
+
+## 1. Sơ đồ kiến trúc triển khai (2 Compose độc lập trên cùng Azure VM)
+
+```mermaid
+flowchart TB
+    subgraph CLIENT["Client Applications"]
+        WEB["Web Portal (Next.js)"]
+        MOBILE["Android Customer & Technician"]
+    end
+
+    subgraph AZURE["Azure for Students · rg-homecare-dev"]
+        subgraph VM["vm-homecare-dev (Ubuntu 24.04 · 4 vCPU · 16 GiB RAM)"]
+            subgraph API_STACK["homecare-api-azure (/opt/homecare/api)"]
+                CADDY["Caddy · :80 / :443 HTTPS"]
+                GW["API Gateway · :8080"]
+                DISC["Discovery Service · :8761"]
+                BIZ["7 Business Services · :8082-8088 & gRPC :908x"]
+                CADDY --> GW
+                GW --> BIZ
+                BIZ --> DISC
+            end
+
+            subgraph AI_STACK["homecare-ai-azure (/opt/homecare/ai-agent)"]
+                AIMIG["AI Migrate (one-shot)"]
+                AIAPI["AI API · :8000"]
+                AIW["AI Worker"]
+                AIMIG -.-> AIAPI --> AIW
+            end
+
+            GW <-->|"External Docker Network: homecare-network"| AIAPI
+        end
+    end
+
+    subgraph EXTERNAL["External Managed Services"]
+        NEON[("Neon PostgreSQL · 8 Databases")]
+        AIVEN[("Aiven Redis · TLS (rediss://)")]
+        CLOUDAMQP["CloudAMQP RabbitMQ · AMQPS"]
+        SUPA["Supabase Auth & Storage"]
+        LLM["External LLM Provider"]
+        PAY["VNPAY Sandbox"]
+        FCM["Firebase FCM"]
+    end
+
+    CLIENT -->|HTTPS| CADDY
+    PAY -->|HTTPS IPN| CADDY
+    BIZ --> NEON
+    AIAPI --> NEON
+    AIW --> NEON
+    GW --> AIVEN
+    BIZ --> AIVEN
+    AIAPI --> AIVEN
+    AIW --> AIVEN
+    BIZ --> CLOUDAMQP
+    AIAPI --> CLOUDAMQP
+    AIW --> CLOUDAMQP
+    BIZ --> SUPA
+    AIAPI --> LLM
+    AIW --> LLM
+    BIZ --> PAY
+    BIZ --> FCM
+```
+
+## 2. Danh sách Container thuộc `homecare-api` (10 container · 6.400 MB)
+
+`homecare-api` sở hữu hạ tầng Azure, Caddy HTTPS, shared Docker network `homecare-network`, Eureka, API Gateway và 7 Java microservices. Các container AI (`ai-migrate`, `ai-api`, `ai-worker`) được tách hoàn toàn sang repository `homecare-ai-agent` (`/opt/homecare/ai-agent`).
+
+| Container | Image (GHCR / Official) | Internal Port | Public Port | Database | Health Endpoint | RAM Limit |
+|---|---|---:|---:|---|---|---:|
+| `caddy` | `caddy:2.9-alpine` | `2019` | **`80`, `443`** | — | `/healthz` | 128 MB |
+| `api-gateway` | `homecare-gateway-service:<tag>` | `8080` | — | — | `/actuator/health` | 768 MB |
+| `discovery-service` | `homecare-discovery-service:<tag>` | `8761` | — | — | `/actuator/health` | 384 MB |
+| `household-service` | `homecare-household-service:<tag>` | `8082`, `9082` | — | `household_db` | `/actuator/health` | 768 MB |
+| `provider-service` | `homecare-provider-service:<tag>` | `8083`, `9083` | — | `provider_db` | `/actuator/health` | 768 MB |
+| `booking-service` | `homecare-booking-service:<tag>` | `8084`, `9084` | — | `booking_db` | `/actuator/health` | 1024 MB |
+| `commerce-service` | `homecare-commerce-service:<tag>` | `8085`, `9085` | — | `commerce_db` | `/actuator/health` | 1024 MB |
+| `review-service` | `homecare-review-service:<tag>` | `8086` | — | `review_db` | `/actuator/health` | 512 MB |
+| `notification-service` | `homecare-notification-service:<tag>` | `8087` | — | `notification_db` | `/actuator/health` | 512 MB |
+| `media-service` | `homecare-media-service:<tag>` | `8088`, `9088` | — | `media_db` | `/actuator/health` | 512 MB |
+
+## 3. External Dependencies
+
+- **Neon PostgreSQL:** 1 project, 1 branch DEV, 8 database độc lập (`household_db`, `provider_db`, `booking_db`, `commerce_db`, `review_db`, `notification_db`, `media_db`, `homecare_ai`).
+- **Aiven Redis (TLS):** Kết nối trực tiếp qua `REDIS_URL=rediss://...` (JWT blacklist + AI Redis Streams).
+- **CloudAMQP RabbitMQ (AMQPS):** Kết nối trực tiếp qua `RABBITMQ_URL=amqps://...` (domain events + AI worker queue).
+- **Supabase:** Auth (JWT/JWKS) & Storage (`public-catalog`, `media-staging`, `booking-work-evidence`, `organization-evidence`).
+- **External LLM Provider:** OpenAI-compatible API (không chạy Ollama/LLM local trên VM).
+- **VNPAY Sandbox:** Thanh toán trực tuyến + IPN HTTPS.
+- **Firebase FCM:** Push notification (tùy chọn).
+
+## 4. Yêu cầu Azure for Students
+
+- Tài khoản Azure for Students đang active (100 USD credit / 12 tháng đầu).
+- Cài sẵn trên máy quản trị Windows: **Azure CLI (`az`)**, **Bicep CLI (`az bicep install`)**, **GitHub CLI (`gh`)**.
+
+## 5. Kiểm tra Subscription và Region được phép
+
+```powershell
+az login
+az account show --output table
+az account list-locations --query "[?name=='southeastasia' || name=='eastasia' || name=='japaneast'].{Name:name, Display:displayName}" -o table
+```
+
+Nếu subscription bị giới hạn policy không cho tạo ở `southeastasia`, đổi `location` trong `main.bicepparam` sang region được phép (ví dụ `eastasia` hoặc `japaneast`).
+
+## 6. Kiểm tra vCPU Quota và VM SKU
+
+```powershell
+az vm list-usage --location southeastasia -o table | Select-String -Pattern "BS|Basv2|Total Regional vCPUs"
+az vm list-skus --location southeastasia --size Standard_B4as_v2 --all -o table
+```
+
+## 7. Hướng dẫn Azure CLI trên Windows PowerShell
+
+```powershell
+winget install -e --id Microsoft.AzureCLI
+winget install -e --id GitHub.cli
+az bicep install
+az bicep version
+```
+
+## 8. Tự động thiết lập Azure OIDC & GitHub Environment (`bootstrap.ps1`)
+
+Script `deploy/azure/bootstrap.ps1` tự động tạo Resource Group, User Assigned Managed Identity (OIDC — không dùng Client Secret), Federated Credential, cấp quyền tối thiểu `Contributor` chỉ trong phạm vi `rg-homecare-dev`, và tạo GitHub Environment `azure-dev`. **Không tạo VM hay tài nguyên tính phí.**
+
+```powershell
+# 1. Xem trước toàn bộ thao tác (không tạo tài nguyên thật)
+powershell -ExecutionPolicy Bypass -File .\deploy\azure\bootstrap.ps1 -WhatIf
+
+# 2. Chạy thật cho homecare-api (OIDC Identity riêng)
+powershell -ExecutionPolicy Bypass -File .\deploy\azure\bootstrap.ps1 `
+  -ResourceGroup rg-homecare-dev `
+  -Location southeastasia `
+  -VmName vm-homecare-dev `
+  -IdentityName id-homecare-api-deploy-dev `
+  -GitHubRepo homecare-api `
+  -AllowedBranch main
+
+# 3. Chạy thật cho homecare-ai-agent (OIDC Identity riêng, dùng chung VM)
+powershell -ExecutionPolicy Bypass -File .\deploy\azure\bootstrap.ps1 `
+  -ResourceGroup rg-homecare-dev `
+  -Location southeastasia `
+  -VmName vm-homecare-dev `
+  -IdentityName id-homecare-ai-deploy-dev `
+  -GitHubRepo homecare-ai-agent `
+  -AllowedBranch main
+```
+
+Sau khi bootstrap xong, tạo 1 SSH key trên máy quản trị và nạp **public key** vào GitHub Environment Secret `AZURE_VM_SSH_PUBLIC_KEY` (Environment `azure-dev`):
+
+```powershell
+ssh-keygen -t ed25519 -C "homecare-azure-dev" -f "$env:USERPROFILE\.ssh\homecare_azure_ed25519"
+Get-Content "$env:USERPROFILE\.ssh\homecare_azure_ed25519.pub" | gh secret set AZURE_VM_SSH_PUBLIC_KEY --env azure-dev --repo Tanh1603/homecare-api
+```
+
+## 9. Cấu hình GHCR (Private Images)
+
+- Workflow `publish-images.yml` (`homecare-api`) và `publish-image.yml` (`homecare-ai-agent`) tự động build & push image theo tag `sha-<12-ký-tự>` sau khi CI pass trên `main` (hoặc chạy tay qua `workflow_dispatch`).
+- Trên GitHub → **Settings → Developer settings → Personal access tokens (Fine-grained hoặc Classic)**, tạo 1 token chỉ có quyền **`read:packages`**, điền vào `GHCR_READ_TOKEN` trong `/opt/homecare/config/.env.azure` trên VM.
+
+## 10. Thiết lập Environment Variables trên VM
+
+Mỗi stack có file `.env` riêng biệt trên VM (`chmod 600`):
+- **API:** copy `homecare-api/deploy/azure/.env.azure.example` → `/opt/homecare/api/.env`
+- **AI Agent:** copy `homecare-ai-agent/deploy/azure/.env.azure.example` → `/opt/homecare/ai-agent/.env`
+
+```bash
+sudo chmod 600 /opt/homecare/api/.env /opt/homecare/ai-agent/.env
+```
+
+Không commit `.env.azure` vào Git (đã chặn trong `.gitignore`).
+
+## 11. Cấu hình Neon PostgreSQL (8 Database)
+
+- Giữ nguyên Neon project và dữ liệu DEV hiện tại.
+- Dùng **direct connection string** (không dùng `-pooler`) kèm `?sslmode=require`.
+- Nếu tên DB trên Neon khác với 8 tên mặc định, chỉ cần sửa `*_DB_URL` và `AI_DATABASE_URL` trong `.env.azure`.
+- **An toàn schema:** Giữ `FLYWAY_ENABLED=true`, `JPA_DDL_AUTO=validate`. Với AI Agent, `deploy.sh` chạy container `ai-migrate` (`alembic upgrade head`) một lần trước khi bật `ai-api` và `ai-worker` (tránh 2 container migrate đồng thời).
+- **Giảm compute Neon cho DEV:** HikariCP giới hạn `max=2..5`, `min-idle=0`; SQLAlchemy giới hạn `AI_DB_POOL_SIZE=3`, `AI_DB_MAX_OVERFLOW=2`; các polling job nền đã được giãn nhịp hợp lý trong `.env.azure.example`.
+
+## 12. Cấu hình Aiven Redis (TLS) và CloudAMQP RabbitMQ (AMQPS)
+
+- **Không triển khai Redis hoặc RabbitMQ trên Azure VM** — toàn bộ ứng dụng kết nối trực tiếp tới dịch vụ managed hiện có qua TLS/AMQPS.
+- **Aiven Redis (TLS):** Cấu hình `REDIS_URL=rediss://default:<password>@<host>:<port>/0` trong `.env.azure`. Kiểm tra policy trên Aiven Console đặt `noeviction` (hoặc tương đương) để không bị đẩy JWT blacklist và Redis Streams của AI.
+- **CloudAMQP (AMQPS):** Cấu hình `RABBITMQ_URL=amqps://<user>:<password>@<host>/<vhost>` trong `.env.azure`. Spring Boot (`spring.rabbitmq.addresses`) và `homecare-ai-agent` (`AI_RABBITMQ_URL`) tự động bật TLS khi scheme là `amqps://`.
+- **Local dev:** Giữ nguyên `compose.infra.yml` trên máy cá nhân, không bị ảnh hưởng.
+
+## 13. Cấu hình DNS và HTTPS (Caddy)
+
+- Bicep tự tạo Static Public IPv4 gắn nhãn DNS `<dnsLabel>.<location>.cloudapp.azure.com` (miễn phí).
+- Đặt `HOMECARE_DOMAIN=<dnsLabel>.<location>.cloudapp.azure.com` trong `.env.azure`.
+- Caddy tự động cấp chứng chỉ HTTPS Let's Encrypt qua port `80`/`443`, chặn `/actuator/*` & `/swagger-ui*` từ internet (`403`), và hỗ trợ AI SSE streaming (`flush_interval -1`, timeout `300s`).
+
+## 14. Cấu hình VNPAY Public IPN và Return URL
+
+- **VNPAY IPN URL** (cấu hình trên cổng `sandbox.vnpayment.vn`):
+  `https://<HOMECARE_DOMAIN>/api/v1/payments/vnpay/ipn`
+- **VNPAY Return URL (Web):** đặt `VNPAY_RETURN_URL` trỏ về URL Web Portal (`/orders/payment-result`). Mobile Android tự truyền `homecare://payment-result`.
+
+## 15. Cấu hình Web Portal & Android Client
+
+- **Web Portal (`homecare-web`):** `NEXT_PUBLIC_API_BASE_URL=https://<HOMECARE_DOMAIN>/api/v1` và thêm origin Web vào `CORS_ALLOWED_ORIGINS` trên VM.
+- **Android (`homecare-mobile/.env`):** `API_BASE_URL=https://<HOMECARE_DOMAIN>/api/v1/`.
+
+## 16. Chạy Infrastructure What-If & Provision VM
+
+Chạy GitHub Actions workflow **`Azure Infrastructure`** (`workflow_dispatch`):
+1. Chọn `mode: what-if` và nhập `dns_label` (ví dụ `homecare-api-dev-uit`) để xem trước thay đổi.
+2. Sau khi duyệt `what-if`, chạy lại với `mode: apply` để tạo VM. Ghi nhận output `fqdn` và `httpsBaseUrl`.
+
+## 17. Deployment lần đầu & Tự động sau khi merge `main`
+
+1. Kiểm tra cloud-init đã cài Docker và tạo network dùng chung `homecare-network`.
+2. Tạo `/opt/homecare/api/.env` và `/opt/homecare/ai-agent/.env` (`chmod 600`).
+3. Merge vào `main` (hoặc chạy tay `workflow_dispatch`):
+   - `homecare-api`: `API CI` → `Publish Backend Images (GHCR)` → `Deploy API to Azure DEV` (tự động).
+   - `homecare-ai-agent`: `CI` → `Publish AI Image (GHCR)` → `Deploy AI Agent to Azure DEV` (tự động).
+4. **Bảo vệ credit:** Cả 2 workflow deploy đều kiểm tra `PowerState` trước — nếu VM đang `deallocated`, workflow bỏ qua an toàn và **không tự bật VM**. Khi 2 repo deploy trùng lúc, Run Command tự retry có giới hạn kèm backoff (`20s → 40s → 80s`).
+
+## 18. Deployment các lần tiếp theo
+
+Mỗi repo deploy độc lập khi merge vào `main` hoặc chạy tay `workflow_dispatch` (không cần `repository_dispatch` chéo).
+
+## 19. Health Check
+
+```bash
+bash /opt/homecare/api/healthcheck.sh
+bash /opt/homecare/ai-agent/healthcheck.sh
+```
+
+Kiểm tra độc lập 10 container API (+ HTTPS Caddy `/healthz` `200` & chặn `/actuator/health` `403`) và 2 container AI (`/ready` + worker process).
+
+## 20. Rollback
+
+Chạy `workflow_dispatch` trên repo tương ứng với `action=rollback` và `confirm_schema_compat=true`. Không tự downgrade database và không chạy `docker compose down -v`.
+
+## 21. Xem Logs & Troubleshooting
+
+```bash
+docker compose --env-file /opt/homecare/api/.env -f /opt/homecare/api/compose.azure.yml ps
+docker compose --env-file /opt/homecare/ai-agent/.env -f /opt/homecare/ai-agent/compose.azure.yml ps
+docker logs --tail 100 api-gateway
+docker logs --tail 100 homecare-ai-api
+docker logs --tail 100 caddy
+```
+
+## 22. Start, Stop và Deallocate VM (Tiết kiệm Credit)
+
+```powershell
+# Tắt hẳn (deallocate) để ngừng tính tiền compute VM
+az vm deallocate --resource-group rg-homecare-dev --name vm-homecare-dev
+
+# Bật lại khi cần demo/kiểm thử (container tự khởi động nhờ restart: unless-stopped)
+az vm start --resource-group rg-homecare-dev --name vm-homecare-dev
+```
+
+*(Lưu ý: khi VM deallocate, OS Disk 64 GiB và Static Public IP vẫn có thể phát sinh chi phí nhỏ — kiểm tra biểu phí thực tế trên Azure Portal.)*
+
+## 23. Backup, Restore & Persistence
+
+- **PostgreSQL:** Sao lưu & Point-in-Time Recovery quản lý trực tiếp trên Neon Console.
+- **VM Volumes (`caddy_data`, `caddy_config`):** Lưu chứng chỉ Let's Encrypt; không chạy `docker compose down -v`. Release manifest lưu tại `/opt/homecare/releases/{current,previous}.env`.
+
+## 24. Quản lý Chi phí & Budget Alert
+
+- Kiểm tra giá thực tế của `Standard_B4as_v2` và Standard SSD 64 GiB tại Azure Pricing Calculator trước khi tạo VM.
+- Thiết lập **Budget Alert** trên Azure Portal (**Cost Management + Billing → Budgets**): đặt ngưỡng cảnh báo 50% và 80% ngân sách tháng.
+- Bật sẵn auto-shutdown lúc **23:00 (UTC+7)** trong Bicep và deallocate VM khi không demo.
+
+## 25. Dọn dẹp tài nguyên sau khi bảo vệ KLTN
+
+```powershell
+# Xóa toàn bộ tài nguyên Azure trong Resource Group (VM, Disk, IP, VNet, NSG, Managed Identity)
+az group delete --name rg-homecare-dev --yes --no-wait
+```
