@@ -21,22 +21,41 @@ $ErrorActionPreference = "Stop"
 $RequiredKeys = @(
     "HOMECARE_DOMAIN",
     "GHCR_OWNER",
+    "EUREKA_USERNAME",
     "EUREKA_PASSWORD",
     "INTERNAL_GATEWAY_SECRET",
     "INTERNAL_WORKLOAD_TOKEN",
+    "CORS_ALLOWED_ORIGINS",
     "REDIS_URL",
     "RABBITMQ_URL",
     "HOUSEHOLD_DB_URL",
+    "HOUSEHOLD_DB_USER",
+    "HOUSEHOLD_DB_PASSWORD",
     "PROVIDER_DB_URL",
+    "PROVIDER_DB_USER",
+    "PROVIDER_DB_PASSWORD",
     "BOOKING_DB_URL",
+    "BOOKING_DB_USER",
+    "BOOKING_DB_PASSWORD",
     "COMMERCE_DB_URL",
+    "COMMERCE_DB_USER",
+    "COMMERCE_DB_PASSWORD",
     "REVIEW_DB_URL",
+    "REVIEW_DB_USER",
+    "REVIEW_DB_PASSWORD",
     "NOTIFICATION_DB_URL",
+    "NOTIFICATION_DB_USER",
+    "NOTIFICATION_DB_PASSWORD",
     "MEDIA_DB_URL",
+    "MEDIA_DB_USER",
+    "MEDIA_DB_PASSWORD",
     "SUPABASE_URL",
     "SUPABASE_SECRET_KEY",
     "SUPABASE_JWKS_URI",
-    "SUPABASE_JWT_ISSUER"
+    "SUPABASE_JWT_ISSUER",
+    "VNPAY_TMN_CODE",
+    "VNPAY_HASH_SECRET",
+    "VNPAY_RETURN_URL"
 )
 
 if (-not (Test-Path -LiteralPath $EnvFile -PathType Leaf)) {
@@ -79,7 +98,7 @@ foreach ($k in $RequiredKeys) {
         continue
     }
     $v = $parsed[$k]
-    if ($v -match 'replace_with_|<neon-host>|<project-ref>|<aiven-redis-host>|<cloudamqp-host>') {
+    if ($v -match 'replace_with_|<neon-host>|<project-ref>|<aiven-redis-host>|<cloudamqp-host>|your-web-portal\.example\.com') {
         $placeholders += $k
     }
 }

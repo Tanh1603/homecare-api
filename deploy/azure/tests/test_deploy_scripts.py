@@ -112,6 +112,17 @@ def test_workflow_yaml_and_guards() -> None:
         rc_section = wf_text.split("az vm run-command invoke", 1)[1]
         assert "AZURE_ENV_FILE" not in rc_section, f"Secret AZURE_ENV_FILE referenced in Run Command section of {deploy_wf}"
 
+    # Verify every `${VAR:?required}` in compose.azure.yml (except runtime image tags) is validated in sync-env.ps1, deploy.sh, and deploy-azure.yml
+    for label, az_dir, wf_path, runtime_tags in [
+        ("api", API_AZURE_DIR, ROOT / "homecare-api" / ".github" / "workflows" / "deploy-azure.yml", {"BACKEND_IMAGE_TAG"}),
+        ("ai", AI_AZURE_DIR, ROOT / "homecare-ai-agent" / ".github" / "workflows" / "deploy-azure.yml", {"AI_IMAGE_TAG"}),
+    ]:
+        compose_req = set(re.findall(r"\$\{([A-Z][A-Z0-9_]*):\?", (az_dir / "compose.azure.yml").read_text(encoding="utf-8"))) - runtime_tags
+        for check_path in [az_dir / "sync-env.ps1", az_dir / "deploy.sh", wf_path]:
+            txt = check_path.read_text(encoding="utf-8")
+            missing = sorted(k for k in compose_req if k not in txt)
+            assert not missing, f"[{label}] {check_path.name} missing required compose vars: {missing}"
+
     print("PASS: test_workflow_yaml_and_guards")
 
 
@@ -204,6 +215,7 @@ def test_bash_scripts_execution() -> None:
             "AI_GATEWAY_SECRET=shared-secret-value\n"
             "LLM_PROVIDER=openai-compatible\n"
             "LLM_MODEL=gemini-3.1-flash-lite\n"
+            "LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/\n"
             "LLM_API_KEY=llm-demo-key\n"
             f"DANGEROUS_TEST=foo&touch {pwn_marker.as_posix()}\n"
             "GHCR_USERNAME=tanh1603\n"

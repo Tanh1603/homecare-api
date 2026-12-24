@@ -12,7 +12,7 @@ x-java-common: &java-common
   networks:
     - homecare
   environment: &java-common-env
-    JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=65.0 -XX:InitialRAMPercentage=15.0}
+    JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:+UseSerialGC -Xms128m -Xmx384m -XX:MaxMetaspaceSize=256m -XX:+ExitOnOutOfMemoryError}
     EUREKA_ENABLED: ${EUREKA_ENABLED:-true}
     EUREKA_REGISTER_WITH_EUREKA: "true"
     EUREKA_FETCH_REGISTRY: "true"
@@ -41,7 +41,7 @@ services:
     container_name: discovery-service
     image: ghcr.io/${GHCR_OWNER:?GHCR_OWNER required}/homecare-discovery-service:${BACKEND_IMAGE_TAG:?BACKEND_IMAGE_TAG required}
     environment:
-      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=65.0 -XX:InitialRAMPercentage=15.0}
+      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:+UseSerialGC -Xms128m -Xmx384m -XX:MaxMetaspaceSize=256m -XX:+ExitOnOutOfMemoryError}
       SERVER_PORT: "8761"
       EUREKA_HOSTNAME: discovery-service
       EUREKA_USERNAME: ${EUREKA_USERNAME:?EUREKA_USERNAME required}
@@ -56,7 +56,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 384M
+          memory: 512M
     networks:
       - homecare
 
@@ -299,7 +299,7 @@ services:
     container_name: api-gateway
     image: ghcr.io/${GHCR_OWNER}/homecare-gateway-service:${BACKEND_IMAGE_TAG}
     environment:
-      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=65.0 -XX:InitialRAMPercentage=15.0}
+      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:+UseSerialGC -Xms128m -Xmx384m -XX:MaxMetaspaceSize=256m -XX:+ExitOnOutOfMemoryError}
       SERVER_PORT: "8080"
       REDIS_URL: ${REDIS_URL:?REDIS_URL required}
       SUPABASE_JWKS_URI: ${SUPABASE_JWKS_URI:?SUPABASE_JWKS_URI required}
@@ -311,14 +311,15 @@ services:
       EUREKA_ENABLED: ${EUREKA_ENABLED:-true}
       EUREKA_INSTANCE_HOSTNAME: gateway
       EUREKA_URL: http://${EUREKA_USERNAME:?EUREKA_USERNAME required}:${EUREKA_PASSWORD:?EUREKA_PASSWORD required}@discovery-service:8761/eureka/
-      HOUSEHOLD_URL: http://household-service:8082
-      PROVIDER_URL: http://provider-service:8083
-      BOOKING_URL: http://booking-service:8084
-      COMMERCE_URL: http://commerce-service:8085
-      REVIEW_URL: http://review-service:8086
-      NOTIFICATION_URL: http://notification-service:8087
-      MEDIA_URL: http://media-service:8088
-      # Resolved over shared external Docker network `homecare-network` when ai-agent stack is up
+      # Eureka + Spring Cloud LoadBalancer service discovery for 7 Java microservices
+      HOUSEHOLD_URL: lb://household-service
+      PROVIDER_URL: lb://provider-service
+      BOOKING_URL: lb://booking-service
+      COMMERCE_URL: lb://commerce-service
+      REVIEW_URL: lb://review-service
+      NOTIFICATION_URL: lb://notification-service
+      MEDIA_URL: lb://media-service
+      # Python AI Agent does not register with Eureka; resolved over shared Docker network `homecare-network`
       AI_URL: http://ai-api:8000
     depends_on:
       discovery-service:
