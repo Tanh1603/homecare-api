@@ -138,7 +138,7 @@ spec:
         args:
         - -config.file=/etc/loki/local-config.yaml
         - -auth.enabled=false
-        - -limits.retention-period=12h
+        - -limits.retention-period=24h
         - -compactor.retention-enabled=true
         - -compactor.delete-request-store=filesystem
         readinessProbe:

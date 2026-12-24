@@ -51,3 +51,7 @@ telemetry=list(yaml.safe_load_all((root/'observability/config.yaml').read_text()
 assert yaml.safe_load(telemetry[0]['data']['tempo.yaml'])['storage']['trace']['backend']=='local'
 assert {x['uid'] for x in yaml.safe_load(telemetry[-1]['data']['lab.yaml'])['datasources']}=={'labtempo','labloki'}
 assert 'OTEL_SERVICE_NAME' not in str(items)
+issuer = next(d for d in docs if d['kind']=='Deployment' and d['metadata']['name']=='auth')
+auth_env = issuer['spec']['template']['spec']['containers'][0]['env']
+assert next(e['value'] for e in auth_env if e['name']=='E2E_JWT_ISSUER')==items[0]['data']['SUPABASE_JWT_ISSUER']
+assert all(d['spec'].get('type','ClusterIP')=='ClusterIP' for d in docs if d['kind']=='Service')

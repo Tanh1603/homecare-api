@@ -1,3 +1,4 @@
+import exec from 'k6/execution'
 import http from 'k6/http'
 import {check, sleep} from 'k6'
 import {plan} from './scenarios.mjs'
@@ -20,8 +21,8 @@ export default function () {
   let res
   if (write) {
     const f = fixtures[__VU-1]
-    const body = f[name][__ITER]
-    if (!body || !f.token) throw Error('Out of local fixtures')
+    const body = f?.[name]?.[__ITER]
+    if (!body || !f.token) exec.test.abort('Out of local fixtures')
     params.headers = {Authorization:'Bearer '+f.token, 'Content-Type':'application/json',
       'Idempotency-Key':__ENV.HC_RUN+'-'+name+'-'+__VU+'-'+__ITER}
     res = http.post(url+(name==='booking'?'/bookings':'/orders'),JSON.stringify(body),params)
