@@ -1,10 +1,27 @@
 name: Deploy API to Azure DEV
 
 on:
-  workflow_run:
-    workflows: ["Publish Backend Images (GHCR)"]
-    types: [completed]
-    branches: [main]
+  workflow_call:
+    inputs:
+      action:
+        description: "deploy (update backend images) or rollback (restore previous release)"
+        type: string
+        required: false
+        default: deploy
+      backend_image_tag:
+        description: "Pinned backend GHCR tag (e.g. sha-abcdef123456)"
+        type: string
+        required: true
+      ref_sha:
+        description: "Exact commit SHA to check out deployment scripts from"
+        type: string
+        required: false
+        default: ""
+      confirm_schema_compat:
+        description: "Required true for rollback"
+        type: boolean
+        required: false
+        default: false
   workflow_dispatch:
     inputs:
       action:
@@ -15,7 +32,7 @@ on:
           - deploy
           - rollback
       backend_image_tag:
-        description: "Pinned backend GHCR tag (e.g. sha-abcdef123456; required for manual deploy)"
+        description: "Pinned backend GHCR tag (e.g. sha-abcdef123456; required for deploy)"
         type: string
         required: false
         default: ""
@@ -34,38 +51,61 @@ concurrency:
 
 jobs:
   deploy:
-    name: ${{ github.event_name == 'workflow_dispatch' && inputs.action || 'deploy' }} homecare-api
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    name: Deploy homecare-api to Azure DEV
     runs-on: ubuntu-24.04
     environment: azure-dev
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ inputs.ref_sha || github.sha }}
           persist-credentials: false
 
-      - name: Resolve action and pinned image tag
+      - name: Validate action and immutable image tag
         id: meta
+        env:
+          INPUT_ACTION: ${{ inputs.action }}
+          INPUT_TAG: ${{ inputs.backend_image_tag }}
+          INPUT_CONFIRM_SCHEMA_COMPAT: ${{ inputs.confirm_schema_compat }}
         run: |
-          action="${{ github.event_name == 'workflow_dispatch' && inputs.action || 'deploy' }}"
-          if [[ "${{ github.event_name }}" == "workflow_run" ]]; then
-            sha="${{ github.event.workflow_run.head_sha }}"
-            tag="sha-${sha:0:12}"
-          else
-            tag="${{ inputs.backend_image_tag }}"
-          fi
-          if [[ "${action}" == "deploy" && ( -z "${tag}" || "${tag}" == "latest" ) ]]; then
-            echo "backend_image_tag must be a pinned tag (never empty or 'latest')." >&2
+          set -euo pipefail
+          action="${INPUT_ACTION:-deploy}"
+          if [[ "${action}" != "deploy" && "${action}" != "rollback" ]]; then
+            echo "[ERROR] Invalid action: '${action}' (expected 'deploy' or 'rollback')." >&2
             exit 1
           fi
+
+          tag="${INPUT_TAG:-}"
+          if [[ "${action}" == "deploy" ]]; then
+            if [[ -z "${tag}" || "${tag}" == "latest" ]]; then
+              echo "[ERROR] backend_image_tag must be an immutable pinned tag (never empty or 'latest')." >&2
+              exit 1
+            fi
+            if [[ ! "${tag}" =~ ^(sha-[0-9a-f]{7,40}|[0-9a-f]{7,40}|v?[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z._-]+)?)$ ]]; then
+              echo "[ERROR] Invalid immutable backend_image_tag format: '${tag}'" >&2
+              exit 1
+            fi
+          fi
+
+          if [[ "${INPUT_CONFIRM_SCHEMA_COMPAT}" == "true" ]]; then
+            confirm_schema_compat="true"
+          else
+            confirm_schema_compat="false"
+          fi
+
+          if [[ "${action}" == "rollback" && "${confirm_schema_compat}" != "true" ]]; then
+            echo "[ERROR] Rollback requires confirm_schema_compat=true." >&2
+            exit 1
+          fi
+
           echo "action=${action}" >> "$GITHUB_OUTPUT"
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
-          echo "confirm_schema_compat=${{ github.event_name == 'workflow_dispatch' && inputs.confirm_schema_compat || false }}" >> "$GITHUB_OUTPUT"
+          echo "confirm_schema_compat=${confirm_schema_compat}" >> "$GITHUB_OUTPUT"
 
       - name: Package non-secret API deployment files
         id: pkg
         run: |
+          set -euo pipefail
           tar -czf /tmp/homecare-api-deploy.tar.gz -C deploy/azure \
             compose.azure.yml Caddyfile deploy.sh rollback.sh healthcheck.sh
           echo "bundle_b64=$(base64 -w0 /tmp/homecare-api-deploy.tar.gz)" >> "$GITHUB_OUTPUT"
@@ -79,64 +119,110 @@ jobs:
 
       - name: Verify Azure VM is running (never auto-start deallocated VM)
         id: vmcheck
+        env:
+          AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          AZURE_VM_NAME: ${{ vars.AZURE_VM_NAME }}
         run: |
+          set -euo pipefail
           power_state="$(az vm get-instance-view \
-            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
-            --name "${{ vars.AZURE_VM_NAME }}" \
+            --resource-group "${AZURE_RESOURCE_GROUP}" \
+            --name "${AZURE_VM_NAME}" \
             --query "instanceView.statuses[?starts_with(code, 'PowerState/')].displayStatus | [0]" \
             -o tsv)"
           echo "VM PowerState: ${power_state}"
           if [[ "${power_state}" != "VM running" ]]; then
-            echo "::warning::VM '${{ vars.AZURE_VM_NAME }}' is '${power_state}'. Skipping deploy (auto-start disabled to protect Azure credits)."
+            echo "::warning::VM '${AZURE_VM_NAME}' is '${power_state}'. Skipping deploy (auto-start disabled to protect Azure credits)."
             echo "running=false" >> "$GITHUB_OUTPUT"
           else
             echo "running=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Invoke API deployment via Azure VM Run Command (bounded retry on conflict)
+      - name: Invoke API deployment via Azure VM Run Command (bounded retry + remote exit check)
         if: steps.vmcheck.outputs.running == 'true'
+        env:
+          AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          AZURE_VM_NAME: ${{ vars.AZURE_VM_NAME }}
+          BUNDLE_B64: ${{ steps.pkg.outputs.bundle_b64 }}
+          DEPLOY_ACTION: ${{ steps.meta.outputs.action }}
+          BACKEND_TAG: ${{ steps.meta.outputs.tag }}
+          CONFIRM_SCHEMA_COMPAT: ${{ steps.meta.outputs.confirm_schema_compat }}
         run: |
           set -euo pipefail
           max_attempts=4
           attempt=1
           backoff=20
+
+          remote_wrapper='
+          bash -s -- "$1" "$2" "$3" "$4" <<"HOMECARE_REMOTE_EOF"
+          set -euo pipefail
+          rc=0
+          {
+            mkdir -p /opt/homecare/api/releases
+            printf "%s" "$1" | base64 -d | tar -xzf - -C /opt/homecare/api
+            chmod 750 /opt/homecare/api/deploy.sh /opt/homecare/api/rollback.sh /opt/homecare/api/healthcheck.sh
+            if [[ "$2" == "rollback" ]]; then
+              CONFIRM_SCHEMA_COMPAT="$4" bash /opt/homecare/api/rollback.sh
+            else
+              bash /opt/homecare/api/deploy.sh "$3"
+            fi
+          } || rc=$?
+          echo "HOMECARE_REMOTE_EXIT=${rc}"
+          exit "${rc}"
+          HOMECARE_REMOTE_EOF
+          '
+
           while (( attempt <= max_attempts )); do
             echo "[INFO] Run Command attempt ${attempt}/${max_attempts}..."
             set +e
             out="$(az vm run-command invoke \
-              --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
-              --name "${{ vars.AZURE_VM_NAME }}" \
+              --resource-group "${AZURE_RESOURCE_GROUP}" \
+              --name "${AZURE_VM_NAME}" \
               --command-id RunShellScript \
-              --scripts '
-                set -euo pipefail
-                mkdir -p /opt/homecare/api/releases
-                printf "%s" "$1" | base64 -d | tar -xzf - -C /opt/homecare/api
-                chmod 750 /opt/homecare/api/deploy.sh /opt/homecare/api/rollback.sh /opt/homecare/api/healthcheck.sh
-                if [[ "$2" == "rollback" ]]; then
-                  CONFIRM_SCHEMA_COMPAT="$4" bash /opt/homecare/api/rollback.sh
-                else
-                  bash /opt/homecare/api/deploy.sh "$3"
-                fi
-              ' \
+              --scripts "${remote_wrapper}" \
               --parameters \
-                "${{ steps.pkg.outputs.bundle_b64 }}" \
-                "${{ steps.meta.outputs.action }}" \
-                "${{ steps.meta.outputs.tag }}" \
-                "${{ steps.meta.outputs.confirm_schema_compat }}" 2>&1)"
-            rc=$?
+                "${BUNDLE_B64}" \
+                "${DEPLOY_ACTION}" \
+                "${BACKEND_TAG}" \
+                "${CONFIRM_SCHEMA_COMPAT}" \
+              -o json 2>&1)"
+            cli_rc=$?
             set -e
-            echo "${out}"
-            if [[ ${rc} -eq 0 ]]; then
-              exit 0
-            fi
-            if echo "${out}" | grep -qiE "Conflict|RunCommand.*in progress|already running|409"; then
-              if (( attempt < max_attempts )); then
-                echo "[WARN] Concurrent Run Command detected. Retrying in ${backoff}s..."
-                sleep "${backoff}"
-                backoff=$((backoff * 2))
-                attempt=$((attempt + 1))
-                continue
+
+            if [[ ${cli_rc} -ne 0 ]]; then
+              echo "${out}"
+              if printf '%s' "${out}" | grep -qiE "Conflict|RunCommand.*in progress|already running|409"; then
+                if (( attempt < max_attempts )); then
+                  echo "[WARN] Concurrent Run Command detected. Retrying in ${backoff}s..."
+                  sleep "${backoff}"
+                  backoff=$((backoff * 2))
+                  attempt=$((attempt + 1))
+                  continue
+                fi
               fi
+              exit "${cli_rc}"
             fi
-            exit "${rc}"
+
+            # Azure CLI exits 0 even when the remote script fails; verify remote sentinel exit code.
+            python3 - "${out}" <<'PYEOF'
+          import json, re, sys
+          raw = sys.argv[1]
+          try:
+              data = json.loads(raw)
+          except json.JSONDecodeError:
+              print("[ERROR] Unexpected non-JSON response from az vm run-command invoke:", file=sys.stderr)
+              print(raw, file=sys.stderr)
+              sys.exit(1)
+          messages = [item.get("message", "") for item in data.get("value", [])]
+          combined = "\n".join(messages)
+          print(combined)
+          matches = re.findall(r"HOMECARE_REMOTE_EXIT=(\d+)", combined)
+          if not matches:
+              print("[ERROR] Missing HOMECARE_REMOTE_EXIT sentinel in remote output; treating as failed.", file=sys.stderr)
+              sys.exit(1)
+          remote_rc = int(matches[-1])
+          if remote_rc != 0:
+              print(f"[ERROR] Remote deployment script exited with status {remote_rc}.", file=sys.stderr)
+              sys.exit(remote_rc)
+          PYEOF
+            exit 0
           done

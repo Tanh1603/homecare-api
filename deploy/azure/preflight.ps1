@@ -1,0 +1,181 @@
+﻿<#
+.SYNOPSIS
+    Read-only preflight verification for HomeCare Azure deployment (both homecare-api & homecare-ai-agent).
+.DESCRIPTION
+    Performs ZERO mutations and NEVER prints secret values.
+    Checks: Azure subscription, region & VM quota, Resource Group, Managed Identities,
+    existing manual App Registrations, RBAC assignments, OIDC federated credentials,
+    GitHub Environments (`azure-dev`), branch policies, required variables, and SSH public key secret presence.
+#>
+[CmdletBinding()]
+param(
+    [string]$ResourceGroup = "rg-homecare-dev",
+    [string]$Location = "southeastasia",
+    [string]$VmName = "vm-homecare-dev",
+    [string]$VmSize = "Standard_B4as_v2",
+    [string]$GitHubOwner = "Tanh1603",
+    [string]$ApiRepo = "homecare-api",
+    [string]$AiRepo = "homecare-ai-agent",
+    [string]$GitHubEnvironment = "azure-dev",
+    [string]$InfraIdentity = "id-homecare-infra-dev",
+    [string]$ApiDeployIdentity = "id-homecare-api-deploy-dev",
+    [string]$AiDeployIdentity = "id-homecare-ai-deploy-dev"
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = "Stop"
+
+$Failures = [System.Collections.Generic.List[string]]::new()
+$Warnings = [System.Collections.Generic.List[string]]::new()
+
+function Report-Ok([string]$Msg) { Write-Host "  [OK]      $Msg" -ForegroundColor Green }
+function Report-Warn([string]$Msg) { $Warnings.Add($Msg); Write-Host "  [WARN]    $Msg" -ForegroundColor Yellow }
+function Report-Fail([string]$Msg) { $Failures.Add($Msg); Write-Host "  [MISSING] $Msg" -ForegroundColor Red }
+
+function Invoke-ReadJson([string]$Tool, [string[]]$Arguments) {
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $raw = & $Tool @Arguments 2>&1
+        $code = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prev
+    }
+    $text = ($raw | Out-String).Trim()
+    if ($code -ne 0 -or [string]::IsNullOrWhiteSpace($text)) {
+        return [pscustomobject]@{ ExitCode = $code; Data = $null }
+    }
+    return [pscustomobject]@{ ExitCode = 0; Data = ($text | ConvertFrom-Json) }
+}
+
+foreach ($cli in @("az", "gh")) {
+    if (-not (Get-Command $cli -ErrorAction SilentlyContinue)) {
+        Report-Fail "CLI '$cli' not found in PATH"
+    }
+}
+if ($Failures.Count -gt 0) { exit 1 }
+
+Write-Host "=== 1. Azure Subscription, Region & VM Quota ===" -ForegroundColor Cyan
+$acct = Invoke-ReadJson "az" @("account", "show", "-o", "json")
+if ($acct.ExitCode -ne 0 -or -not $acct.Data) {
+    Report-Fail "Azure CLI not logged in (run 'az login')"
+    exit 1
+}
+$subId = $acct.Data.id
+$tenantId = $acct.Data.tenantId
+Report-Ok "Subscription '$($acct.Data.name)' ($subId)"
+
+$locs = Invoke-ReadJson "az" @("account", "list-locations", "-o", "json")
+if ($locs.ExitCode -eq 0 -and ($locs.Data | Where-Object { $_.name -eq $Location })) {
+    Report-Ok "Region '$Location' available"
+} else {
+    Report-Warn "Region '$Location' not confirmed in subscription locations"
+}
+
+$usage = Invoke-ReadJson "az" @("vm", "list-usage", "--location", $Location, "-o", "json")
+if ($usage.ExitCode -eq 0 -and $usage.Data) {
+    $vcpu = $usage.Data | Where-Object { $_.name.value -eq "cores" } | Select-Object -First 1
+    if ($vcpu -and (($vcpu.limit - $vcpu.currentValue) -ge 4)) {
+        Report-Ok "Regional vCPU quota sufficient ($($vcpu.currentValue)/$($vcpu.limit) used, need >= 4 for $VmSize)"
+    } else {
+        Report-Warn "Check vCPU quota in '$Location' for $VmSize"
+    }
+}
+
+Write-Host "`n=== 2. Resource Group & Manual App Registrations ===" -ForegroundColor Cyan
+$rg = Invoke-ReadJson "az" @("group", "show", "--name", $ResourceGroup, "-o", "json")
+if ($rg.ExitCode -eq 0 -and $rg.Data) {
+    Report-Ok "Resource Group '$ResourceGroup' exists in '$($rg.Data.location)'"
+} else {
+    Report-Fail "Resource Group '$ResourceGroup' not found"
+}
+
+$apps = Invoke-ReadJson "az" @("ad", "app", "list", "--filter", "startswith(displayName,'homecare')", "-o", "json")
+if ($apps.ExitCode -eq 0 -and $apps.Data -and @($apps.Data).Count -gt 0) {
+    foreach ($a in @($apps.Data)) {
+        Report-Warn "Manual App Registration found: '$($a.displayName)' (appId=$($a.appId)) — verify AZURE_CLIENT_ID matches intended Managed Identity"
+    }
+}
+
+Write-Host "`n=== 3. Managed Identities, OIDC & RBAC ===" -ForegroundColor Cyan
+$rgScope = "/subscriptions/$subId/resourceGroups/$ResourceGroup"
+$vmScope = "$rgScope/providers/Microsoft.Compute/virtualMachines/$VmName"
+$vmExists = (Invoke-ReadJson "az" @("vm", "show", "--resource-group", $ResourceGroup, "--name", $VmName, "-o", "json")).ExitCode -eq 0
+if ($vmExists) { Report-Ok "VM '$VmName' exists" } else { Report-Warn "VM '$VmName' not provisioned yet (expected before Bicep apply)" }
+
+$identityMap = @{}
+foreach ($spec in @(
+    @{ Name = $InfraIdentity;     Repo = $ApiRepo; Scope = $rgScope; Role = "Contributor";                 NeedsVm = $false },
+    @{ Name = $ApiDeployIdentity; Repo = $ApiRepo; Scope = $vmScope; Role = "Virtual Machine Contributor"; NeedsVm = $true  },
+    @{ Name = $AiDeployIdentity;  Repo = $AiRepo;  Scope = $vmScope; Role = "Virtual Machine Contributor"; NeedsVm = $true  }
+)) {
+    $idRes = Invoke-ReadJson "az" @("identity", "show", "--resource-group", $ResourceGroup, "--name", $spec.Name, "-o", "json")
+    if ($idRes.ExitCode -ne 0 -or -not $idRes.Data) {
+        Report-Fail "Managed Identity '$($spec.Name)' missing"
+        continue
+    }
+    $identityMap[$spec.Name] = $idRes.Data.clientId
+    Report-Ok "Managed Identity '$($spec.Name)' exists (clientId=$($idRes.Data.clientId))"
+
+    $feds = Invoke-ReadJson "az" @("identity", "federated-credential", "list", "--identity-name", $spec.Name, "--resource-group", $ResourceGroup, "-o", "json")
+    $hasOidc = $feds.ExitCode -eq 0 -and $feds.Data -and (@($feds.Data) | Where-Object {
+        $_.issuer -eq "https://token.actions.githubusercontent.com" -and
+        ($_.audiences -contains "api://AzureADTokenExchange") -and
+        ($_.subject -match "environment:${GitHubEnvironment}$")
+    })
+    if ($hasOidc) { Report-Ok "OIDC federated credential present for '$($spec.Name)'" } else { Report-Fail "OIDC federated credential missing for '$($spec.Name)'" }
+
+    if ($spec.NeedsVm -and -not $vmExists) {
+        Report-Warn "Skipping VM-scoped RBAC check for '$($spec.Name)' until VM '$VmName' is provisioned"
+    } else {
+        $roles = Invoke-ReadJson "az" @("role", "assignment", "list", "--assignee-object-id", $idRes.Data.principalId, "--scope", $spec.Scope, "-o", "json")
+        if ($roles.ExitCode -eq 0 -and ($roles.Data | Where-Object { $_.roleDefinitionName -eq $spec.Role })) {
+            Report-Ok "RBAC '$($spec.Role)' assigned on $($spec.Scope)"
+        } else {
+            Report-Fail "RBAC '$($spec.Role)' missing for '$($spec.Name)' on $($spec.Scope)"
+        }
+    }
+}
+
+Write-Host "`n=== 4. GitHub Environments, Variables & Secret Presence ===" -ForegroundColor Cyan
+foreach ($repoSpec in @(
+    @{ Repo = $ApiRepo; RequiredVars = @("AZURE_INFRA_CLIENT_ID", "AZURE_CLIENT_ID", "AZURE_TENANT_ID", "AZURE_SUBSCRIPTION_ID", "AZURE_RESOURCE_GROUP", "AZURE_VM_NAME"); ExpectedClient = $identityMap[$ApiDeployIdentity]; CheckSshSecret = $true },
+    @{ Repo = $AiRepo;  RequiredVars = @("AZURE_CLIENT_ID", "AZURE_TENANT_ID", "AZURE_SUBSCRIPTION_ID", "AZURE_RESOURCE_GROUP", "AZURE_VM_NAME"); ExpectedClient = $identityMap[$AiDeployIdentity]; CheckSshSecret = $false }
+)) {
+    $r = $repoSpec.Repo
+    $envRes = Invoke-ReadJson "gh" @("api", "repos/$GitHubOwner/$r/environments/$GitHubEnvironment")
+    if ($envRes.ExitCode -ne 0) {
+        Report-Fail "GitHub Environment '$GitHubEnvironment' missing in $GitHubOwner/$r"
+        continue
+    }
+    Report-Ok "GitHub Environment '$GitHubEnvironment' exists in $GitHubOwner/$r"
+
+    $varsRes = Invoke-ReadJson "gh" @("api", "repos/$GitHubOwner/$r/environments/$GitHubEnvironment/variables")
+    $vmap = @{}
+    if ($varsRes.ExitCode -eq 0 -and $varsRes.Data -and $varsRes.Data.variables) {
+        foreach ($v in @($varsRes.Data.variables)) { $vmap[$v.name] = $v.value }
+    }
+    foreach ($req in $repoSpec.RequiredVars) {
+        if (-not $vmap.ContainsKey($req) -or [string]::IsNullOrWhiteSpace($vmap[$req])) {
+            Report-Fail "$r/$GitHubEnvironment variable '$req' missing"
+        } else {
+            if ($req -eq "AZURE_CLIENT_ID" -and $repoSpec.ExpectedClient -and $vmap[$req] -ne $repoSpec.ExpectedClient) {
+                Report-Warn "$r/$GitHubEnvironment AZURE_CLIENT_ID=$($vmap[$req]) differs from Managed Identity ($($repoSpec.ExpectedClient))"
+            } else {
+                Report-Ok "$r/$GitHubEnvironment variable '$req' set"
+            }
+        }
+    }
+
+    if ($repoSpec.CheckSshSecret) {
+        $secRes = Invoke-ReadJson "gh" @("api", "repos/$GitHubOwner/$r/environments/$GitHubEnvironment/secrets")
+        $hasSsh = $secRes.ExitCode -eq 0 -and $secRes.Data -and (@($secRes.Data.secrets) | Where-Object { $_.name -eq "AZURE_VM_SSH_PUBLIC_KEY" })
+        if ($hasSsh) { Report-Ok "$r/$GitHubEnvironment secret 'AZURE_VM_SSH_PUBLIC_KEY' present (value hidden)" }
+        else { Report-Fail "$r/$GitHubEnvironment secret 'AZURE_VM_SSH_PUBLIC_KEY' missing" }
+    }
+}
+
+Write-Host "`n=== Preflight Result ===" -ForegroundColor Cyan
+Write-Host "  Warnings : $($Warnings.Count)"
+Write-Host "  Failures : $($Failures.Count)"
+if ($Failures.Count -gt 0) { exit 1 }

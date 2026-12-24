@@ -123,16 +123,32 @@ az bicep install
 az bicep version
 ```
 
-## 8. Tự động thiết lập Azure OIDC & GitHub Environment (`bootstrap.ps1`)
+## 8. Tự động thiết lập Azure OIDC & GitHub Environment (`bootstrap.ps1`) và Kiểm tra trước triển khai (`preflight.ps1`)
 
-Script `deploy/azure/bootstrap.ps1` tự động tạo Resource Group, User Assigned Managed Identity (OIDC — không dùng Client Secret), Federated Credential, cấp quyền tối thiểu `Contributor` chỉ trong phạm vi `rg-homecare-dev`, và tạo GitHub Environment `azure-dev`. **Không tạo VM hay tài nguyên tính phí.**
+Script `deploy/azure/bootstrap.ps1` chạy **idempotent** (tái sử dụng Resource Group `rg-homecare-dev` và GitHub Environment `azure-dev` sẵn có, **giữ nguyên** protection rules/secrets, phát hiện App Registration thủ công mà không sửa/xóa, báo drift biến môi trường và chỉ ghi đè khi truyền `-Force`). **Không tạo VM hay tài nguyên tính phí.**
+
+Phân tách quyền tối thiểu theo vai trò (`-RoleScope`):
+- **`infra`** (`id-homecare-infra-dev`): `Contributor` phạm vi `rg-homecare-dev` — gán vào biến `AZURE_INFRA_CLIENT_ID` của `homecare-api` (dùng cho `azure-infrastructure.yml`).
+- **`api-deploy`** (`id-homecare-api-deploy-dev`): `Virtual Machine Contributor` chỉ trên `vm-homecare-dev` — gán vào `AZURE_CLIENT_ID` của `homecare-api` (dùng cho `deploy-azure.yml`).
+- **`ai-deploy`** (`id-homecare-ai-deploy-dev`): `Virtual Machine Contributor` chỉ trên `vm-homecare-dev` — gán vào `AZURE_CLIENT_ID` của `homecare-ai-agent` (dùng cho `deploy-azure.yml`).
 
 ```powershell
-# 1. Xem trước toàn bộ thao tác (không tạo tài nguyên thật)
-powershell -ExecutionPolicy Bypass -File .\deploy\azure\bootstrap.ps1 -WhatIf
+# 1. Xem trước toàn bộ thao tác (không thực hiện thay đổi nào)
+powershell -ExecutionPolicy Bypass -File .\deploy\azure\bootstrap.ps1 -RoleScope infra -WhatIf
 
-# 2. Chạy thật cho homecare-api (OIDC Identity riêng)
+# 2. Bootstrap quyền hạ tầng Bicep cho homecare-api (AZURE_INFRA_CLIENT_ID)
 powershell -ExecutionPolicy Bypass -File .\deploy\azure\bootstrap.ps1 `
+  -RoleScope infra `
+  -ResourceGroup rg-homecare-dev `
+  -Location southeastasia `
+  -VmName vm-homecare-dev `
+  -IdentityName id-homecare-infra-dev `
+  -GitHubRepo homecare-api `
+  -AllowedBranch main
+
+# 3. Bootstrap quyền deploy ứng dụng cho homecare-api (AZURE_CLIENT_ID, chỉ trên VM)
+powershell -ExecutionPolicy Bypass -File .\deploy\azure\bootstrap.ps1 `
+  -RoleScope api-deploy `
   -ResourceGroup rg-homecare-dev `
   -Location southeastasia `
   -VmName vm-homecare-dev `
@@ -140,8 +156,9 @@ powershell -ExecutionPolicy Bypass -File .\deploy\azure\bootstrap.ps1 `
   -GitHubRepo homecare-api `
   -AllowedBranch main
 
-# 3. Chạy thật cho homecare-ai-agent (OIDC Identity riêng, dùng chung VM)
+# 4. Bootstrap quyền deploy ứng dụng cho homecare-ai-agent (AZURE_CLIENT_ID, chỉ trên VM)
 powershell -ExecutionPolicy Bypass -File .\deploy\azure\bootstrap.ps1 `
+  -RoleScope ai-deploy `
   -ResourceGroup rg-homecare-dev `
   -Location southeastasia `
   -VmName vm-homecare-dev `
@@ -149,6 +166,16 @@ powershell -ExecutionPolicy Bypass -File .\deploy\azure\bootstrap.ps1 `
   -GitHubRepo homecare-ai-agent `
   -AllowedBranch main
 ```
+
+- **Chú ý:**
+  - Nếu GitHub repo bật OIDC subject mới (immutable `repo_id`/`environment`), thêm cờ `-UseImmutableOidc`.
+  - Nếu trước đó đã có App Registration tạo tay hoặc biến GitHub Environment đã gán giá trị khác, `bootstrap.ps1` sẽ **bỏ qua (Skipped)** và cảnh báo drift — chỉ ghi đè khi bạn chủ động truyền `-Force`.
+  - Trước khi chạy `Azure Infrastructure` (Bicep) hoặc lần đầu deploy, chạy kiểm tra chỉ-đọc:
+    ```powershell
+    powershell -ExecutionPolicy Bypass -File .\deploy\azure\preflight.ps1
+    ```
+    (`preflight.ps1` kiểm tra subscription, region, vCPU quota, RG, App Registration thủ công, 3 Managed Identities, OIDC, RBAC, GitHub Environment, các biến và sự tồn tại của secret `AZURE_VM_SSH_PUBLIC_KEY` — **không bao giờ in giá trị secret**).
+  - Nếu VM chưa tồn tại khi chạy bước 3 & 4, bước gán `Virtual Machine Contributor` sẽ tự bỏ qua an toàn; sau khi Bicep tạo xong VM, chạy lại bước 3 & 4 một lần nữa để gán quyền trên VM.
 
 Sau khi bootstrap xong, tạo 1 SSH key trên máy quản trị và nạp **public key** vào GitHub Environment Secret `AZURE_VM_SSH_PUBLIC_KEY` (Environment `azure-dev`):
 
@@ -159,20 +186,27 @@ Get-Content "$env:USERPROFILE\.ssh\homecare_azure_ed25519.pub" | gh secret set A
 
 ## 9. Cấu hình GHCR (Private Images)
 
-- Workflow `publish-images.yml` (`homecare-api`) và `publish-image.yml` (`homecare-ai-agent`) tự động build & push image theo tag `sha-<12-ký-tự>` sau khi CI pass trên `main` (hoặc chạy tay qua `workflow_dispatch`).
-- Trên GitHub → **Settings → Developer settings → Personal access tokens (Fine-grained hoặc Classic)**, tạo 1 token chỉ có quyền **`read:packages`**, điền vào `GHCR_READ_TOKEN` trong `/opt/homecare/config/.env.azure` trên VM.
+- Workflow `publish-images.yml` (`homecare-api`) và `publish-image.yml` (`homecare-ai-agent`) build & push image theo tag bất biến `sha-<12-ký-tự>` sau khi CI pass trên `main`, rồi gọi trực tiếp reusable workflow `deploy-azure.yml` (`workflow_call`) với đúng `image_tag` và `ref_sha` vừa publish.
+- Để VM pull image private từ `ghcr.io`: trên GitHub → **Settings → Developer settings → Personal access tokens → Tokens (classic)**, tạo 1 **Classic PAT** chỉ có scope **`read:packages`** (GitHub personal-account GHCR packages hiện yêu cầu Classic PAT cho `read:packages`, không dùng Fine-grained PAT), sau đó đặt `GHCR_USERNAME` và `GHCR_READ_TOKEN` trong `/opt/homecare/api/.env` và `/opt/homecare/ai-agent/.env`.
 
-## 10. Thiết lập Environment Variables trên VM
+## 10. Thiết lập Environment Variables an toàn lần đầu trên VM
 
-Mỗi stack có file `.env` riêng biệt trên VM (`chmod 600`):
-- **API:** copy `homecare-api/deploy/azure/.env.azure.example` → `/opt/homecare/api/.env`
-- **AI Agent:** copy `homecare-ai-agent/deploy/azure/.env.azure.example` → `/opt/homecare/ai-agent/.env`
+Mỗi stack có thư mục và file `.env` hoàn toàn độc lập trên VM (`chmod 600`), **không truyền secret qua tham số CLI, không commit vào Git, và script `deploy.sh` không `source` file `.env` bằng Bash** (hỗ trợ an toàn chuỗi kết nối Neon chứa ký tự `&` như `?sslmode=require&channel_binding=require`):
 
 ```bash
-sudo chmod 600 /opt/homecare/api/.env /opt/homecare/ai-agent/.env
+# Trên VM (qua SSH hoặc Azure Bastion / serial console)
+sudo install -d -m 750 /opt/homecare/api /opt/homecare/api/releases /opt/homecare/ai-agent /opt/homecare/ai-agent/releases
+
+# Tạo file .env chỉ-root/owner đọc được trước khi dán giá trị
+sudo install -m 600 /dev/null /opt/homecare/api/.env
+sudo install -m 600 /dev/null /opt/homecare/ai-agent/.env
+
+# Mở editor (nano/vi) để điền theo mẫu .env.azure.example của từng repo
+sudo nano /opt/homecare/api/.env
+sudo nano /opt/homecare/ai-agent/.env
 ```
 
-Không commit `.env.azure` vào Git (đã chặn trong `.gitignore`).
+Không commit `.env` hay `.env.azure` vào Git (đã chặn trong `.gitignore`).
 
 ## 11. Cấu hình Neon PostgreSQL (8 Database)
 
@@ -263,7 +297,7 @@ az vm start --resource-group rg-homecare-dev --name vm-homecare-dev
 ## 23. Backup, Restore & Persistence
 
 - **PostgreSQL:** Sao lưu & Point-in-Time Recovery quản lý trực tiếp trên Neon Console.
-- **VM Volumes (`caddy_data`, `caddy_config`):** Lưu chứng chỉ Let's Encrypt; không chạy `docker compose down -v`. Release manifest lưu tại `/opt/homecare/releases/{current,previous}.env`.
+- **VM Volumes (`caddy_data`, `caddy_config`):** Lưu chứng chỉ Let's Encrypt; không chạy `docker compose down -v`. Release manifest lưu độc lập tại `/opt/homecare/api/releases/{current,previous}.env` và `/opt/homecare/ai-agent/releases/{current,previous}.env`.
 
 ## 24. Quản lý Chi phí & Budget Alert
 
