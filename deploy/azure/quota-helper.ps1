@@ -266,36 +266,22 @@ function Test-AzureVmQuota {
             # CASE D: Existing VM is in a different region
             & $addFinding "FAIL" "Configuration drift: existing VM '$VmName' is in '$existingLoc', but target AZURE_LOCATION is '$Location'. Do not automatically recreate or relocate the VM."
         } elseif ($existingSkuName -eq $VmSize) {
-            # CASE B: Existing VM matches region and SKU
+            # CASE B: Existing VM matches region and SKU.
+            # Azure vCPU quota counts both allocated AND deallocated VM cores, so no additional quota is needed.
             & $addFinding "OK" "Existing VM '$VmName' matches '$VmSize' in '$Location' (powerState: $powerState)"
             if ($isDeallocated) {
-                if ($null -eq $targetSku.Vcpus) {
-                    & $addFinding "WARN" "Existing VM '$VmName' is deallocated and target vCPU count is unknown; cannot verify startup quota"
-                } else {
-                    & $addFinding "WARN" "Existing VM '$VmName' is deallocated (active usage does not include its $($targetSku.Vcpus) vCPUs); verifying startup capacity"
-                    & $checkQuota $coresQuota "Regional quota" $targetSku.Vcpus $true
-                    if ($targetSku.Family) {
-                        & $checkQuota $targetFamQuota "VM family quota ($($targetSku.Family))" $targetSku.Vcpus $true
-                    }
-                }
-            } else {
-                & $checkQuota $coresQuota "Regional quota" 0 $false
-                if ($targetSku.Family) {
-                    & $checkQuota $targetFamQuota "VM family quota ($($targetSku.Family))" 0 $false
-                }
+                & $addFinding "WARN" "Existing VM '$VmName' is deallocated (cores remain counted in vCPU quota; starting it still depends on regional runtime capacity availability)"
+            }
+            & $checkQuota $coresQuota "Regional quota" 0 $false
+            if ($targetSku.Family) {
+                & $checkQuota $targetFamQuota "VM family quota ($($targetSku.Family))" 0 $false
             }
         } else {
-            # CASE C: Existing VM is being resized
+            # CASE C: Existing VM is being resized (existing VM cores are already counted in quota, even if deallocated)
             & $addFinding "WARN" "Existing VM '$VmName' resize detected: '$existingSkuName' -> '$VmSize' (powerState: $powerState)"
             $currentSku = Get-AzureVmSkuMetadata -Location $Location -VmSize $existingSkuName
             if ($currentSku.Status -ne "FOUND" -or $null -eq $currentSku.Vcpus -or $null -eq $targetSku.Vcpus) {
                 & $addFinding "WARN" "Cannot determine exact incremental resize quota (current SKU '$existingSkuName' or target SKU '$VmSize' metadata unknown)"
-            } elseif ($isDeallocated) {
-                & $addFinding "WARN" "Existing VM '$VmName' is deallocated; full target capacity ($($targetSku.Vcpus) vCPUs) will be required on start"
-                & $checkQuota $coresQuota "Regional quota" $targetSku.Vcpus $true
-                if ($targetSku.Family) {
-                    & $checkQuota $targetFamQuota "VM family quota ($($targetSku.Family))" $targetSku.Vcpus $true
-                }
             } else {
                 $addRegional = [Math]::Max(0, $targetSku.Vcpus - $currentSku.Vcpus)
                 if ($currentSku.Family -eq $targetSku.Family) {
@@ -303,6 +289,9 @@ function Test-AzureVmQuota {
                 } else {
                     # Cross-family resize requires full target family quota
                     $addFamily = $targetSku.Vcpus
+                }
+                if ($isDeallocated) {
+                    & $addFinding "WARN" "Existing VM '$VmName' is deallocated (existing cores remain counted in quota; runtime capacity is verified by Azure when starting)"
                 }
                 & $checkQuota $coresQuota "Regional quota" $addRegional $false
                 if ($targetSku.Family) {

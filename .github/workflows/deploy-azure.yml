@@ -223,20 +223,42 @@ jobs:
           remote_wrapper='
           bash -s -- "$1" "$2" "$3" "$4" "$5" <<"HOMECARE_REMOTE_EOF"
           set -euo pipefail
-          rc=0
-          {
-            mkdir -p /opt/homecare/api/releases
-            printf "%s" "$1" | base64 -d | tar -xzf - -C /opt/homecare/api
-            chmod 750 /opt/homecare/api/deploy.sh /opt/homecare/api/rollback.sh /opt/homecare/api/healthcheck.sh
-            if [[ "$2" == "rollback" ]]; then
-              CONFIRM_SCHEMA_COMPAT="$4" bash /opt/homecare/api/rollback.sh
-            else
-              AZURE_KEY_VAULT_NAME="$5" AZURE_KEY_VAULT_SECRET_NAME="homecare-api-env" \
-                bash /opt/homecare/api/deploy.sh "$3"
+          TARGET_DIR="${HOMECARE_API_DIR:-/opt/homecare/api}"
+          stage_dir=""
+          cleanup_and_report() {
+            rc=$?
+            if [[ -n "${stage_dir}" && -d "${stage_dir}" ]]; then
+              rm -rf "${stage_dir}" || true
             fi
-          } || rc=$?
-          echo "HOMECARE_REMOTE_EXIT=${rc}"
-          exit "${rc}"
+            echo "HOMECARE_REMOTE_EXIT=${rc}"
+            exit "${rc}"
+          }
+          trap cleanup_and_report EXIT
+
+          mkdir -p "${TARGET_DIR}/releases"
+          stage_dir="$(mktemp -d "${TARGET_DIR}/.stage.XXXXXX")"
+          printf "%s" "$1" | base64 -d | tar -xzf - -C "${stage_dir}"
+
+          for req_file in compose.azure.yml Caddyfile deploy.sh rollback.sh healthcheck.sh; do
+            if [[ ! -s "${stage_dir}/${req_file}" ]]; then
+              echo "[ERROR] Staged bundle missing or empty required file: ${req_file}" >&2
+              exit 1
+            fi
+          done
+
+          chmod 750 "${stage_dir}/deploy.sh" "${stage_dir}/rollback.sh" "${stage_dir}/healthcheck.sh"
+          for f in compose.azure.yml Caddyfile deploy.sh rollback.sh healthcheck.sh; do
+            mv -f "${stage_dir}/${f}" "${TARGET_DIR}/${f}"
+          done
+          rmdir "${stage_dir}"
+          stage_dir=""
+
+          if [[ "$2" == "rollback" ]]; then
+            CONFIRM_SCHEMA_COMPAT="$4" bash "${TARGET_DIR}/rollback.sh"
+          else
+            AZURE_KEY_VAULT_NAME="$5" AZURE_KEY_VAULT_SECRET_NAME="homecare-api-env" \
+              bash "${TARGET_DIR}/deploy.sh" "$3"
+          fi
           HOMECARE_REMOTE_EOF
           '
 

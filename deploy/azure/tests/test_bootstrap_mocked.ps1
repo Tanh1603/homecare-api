@@ -225,6 +225,9 @@ elif tool == "gh":
     fail(f"Unhandled gh command: {args}", 2)
 '@ | Set-Content -Path $MockPy -Encoding UTF8
 
+$IsWin = ($env:OS -eq "Windows_NT")
+$PathSep = [System.IO.Path]::PathSeparator
+if ($IsWin) {
 @"
 @echo off
 python "%~dp0mock_cli.py" az %*
@@ -234,6 +237,13 @@ python "%~dp0mock_cli.py" az %*
 @echo off
 python "%~dp0mock_cli.py" gh %*
 "@ | Set-Content -Path (Join-Path $MockBin 'gh.cmd') -Encoding ASCII
+} else {
+    foreach ($t in @('az', 'gh')) {
+        $p = Join-Path $MockBin $t
+        "#!/usr/bin/env sh`nexec python3 `"`$(dirname `"`$0`")/mock_cli.py`" $t `"`$@`"`n" | Set-Content -Path $p -Encoding UTF8 -NoNewline
+        & chmod +x $p
+    }
+}
 
 function Reset-MockState {
     param([hashtable]$Overrides = @{})
@@ -268,7 +278,7 @@ function Assert-True {
 }
 
 $origPath = $env:PATH
-$env:PATH = "$MockBin;$origPath"
+$env:PATH = "$MockBin$PathSep$origPath"
 $env:MOCK_STATE_FILE = $StateFile
 
 try {
