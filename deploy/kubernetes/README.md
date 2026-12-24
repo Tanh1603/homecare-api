@@ -11,3 +11,6 @@ Run `./deploy.ps1 -Tag lab-001 -Build` from this folder. Change tag for every re
 
 ## Metrics
 Install Helm then run `./monitoring.ps1`. Run `kubectl --context k3d-homecare -n monitoring port-forward svc/lab-grafana 3001:80`. Get admin credentials locally from the generated lab-grafana Secret. Verify scrape targets before interpreting graphs. Redis and RabbitMQ dashboards require respective exporters. Alertmanager has no external receiver by default. Keep metrics private. Use the same monitoring settings for comparison runs.
+
+## Cache experiment
+Set HOMECARE_CACHE_CATEGORIES=true and HOMECARE_CACHE_TTL=PT5M on provider-service only. Compare repeated GET /api/v1/service-categories and inspect homecare.category.cache. Edit a category through admin and check the next read after commit. On Redis invalidation failure stale catalog entries may persist until TTL. Use isolated lab Redis. No price, inventory, authorization or booking decisions use this cache. Reset the flag for the baseline.
