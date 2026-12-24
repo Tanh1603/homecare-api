@@ -1,186 +1,384 @@
-<#
+﻿<#
 .SYNOPSIS
-    Idempotent first-time bootstrap for Azure OIDC (User Assigned Managed Identity)
-    and GitHub Environment (`azure-dev`) for HomeCare on Azure for Students.
+    Idempotent Azure OIDC & GitHub Environment bootstrap for HomeCare (homecare-api / homecare-ai-agent).
 .DESCRIPTION
-    - Verifies `az login`, `gh auth status`, subscription, region policy, and VM vCPU quota.
-    - Creates Resource Group + User Assigned Managed Identity + Federated Credential (OIDC, no client secret).
-    - Assigns least-privilege RG-scoped role (`Contributor` on RG only; never Owner or subscription-wide).
-    - Creates GitHub Environment `azure-dev` and sets non-secret environment variables.
-    - Does NOT create any VM or paid compute resources.
-    - Supports `-WhatIf` to preview every action without mutating Azure or GitHub.
+    - Reuses existing Resource Group and GitHub Environment (preserves protection rules & secrets).
+    - Checks existing deployment branch policies and GitHub Environment variables before mutating.
+    - Detects configuration drift and requires explicit -Force to overwrite conflicting values.
+    - Retains User Assigned Managed Identity architecture; detects existing manual App Registrations
+      without modifying or deleting them, and warns if AZURE_CLIENT_ID references another identity.
+    - Supports both legacy (`repo:<owner>/<repo>:environment:<env>`) and immutable OIDC subject formats;
+      verifies existing federated credentials by issuer, subject, and audience to avoid duplicates.
+    - Separates infrastructure permissions (`infra`: RG-scoped Contributor) from application deployment
+      permissions (`api-deploy` / `ai-deploy`: VM-scoped Virtual Machine Contributor).
+    - Checks native CLI exit codes after every `az` and `gh` command.
+    - Supports `-WhatIf` (zero mutations) and outputs Created/Reused/Updated/Skipped/Failed summary.
 #>
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
+    [ValidateSet("infra", "api-deploy", "ai-deploy")]
+    [string]$RoleScope = "infra",
     [string]$ResourceGroup = "rg-homecare-dev",
     [string]$Location = "southeastasia",
     [string]$VmName = "vm-homecare-dev",
     [string]$VmSize = "Standard_B4as_v2",
-    [string]$IdentityName = "id-homecare-api-deploy-dev",
+    [string]$IdentityName = "",
     [string]$GitHubOwner = "Tanh1603",
-    [string]$GitHubRepo = "homecare-api",
+    [string]$GitHubRepo = "",
     [string]$GitHubEnvironment = "azure-dev",
-    [string]$AllowedBranch = "main"
+    [string]$AllowedBranch = "main",
+    [switch]$UseImmutableOidc,
+    [switch]$Force
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-function Require-Command([string]$Name) {
+if (-not $GitHubRepo) {
+    $GitHubRepo = if ($RoleScope -eq "ai-deploy") { "homecare-ai-agent" } else { "homecare-api" }
+}
+if (-not $IdentityName) {
+    $IdentityName = switch ($RoleScope) {
+        "infra"      { "id-homecare-infra-dev" }
+        "api-deploy" { "id-homecare-api-deploy-dev" }
+        "ai-deploy"  { "id-homecare-ai-deploy-dev" }
+    }
+}
+
+$Summary = [ordered]@{
+    Created = [System.Collections.Generic.List[string]]::new()
+    Reused  = [System.Collections.Generic.List[string]]::new()
+    Updated = [System.Collections.Generic.List[string]]::new()
+    Skipped = [System.Collections.Generic.List[string]]::new()
+    Failed  = [System.Collections.Generic.List[string]]::new()
+}
+
+function Add-Result([string]$Bucket, [string]$Item) {
+    $Summary[$Bucket].Add($Item)
+    $color = switch ($Bucket) {
+        "Created" { "Green" }
+        "Updated" { "Yellow" }
+        "Reused"  { "Cyan" }
+        "Skipped" { "DarkYellow" }
+        "Failed"  { "Red" }
+    }
+    Write-Host "  [$Bucket] $Item" -ForegroundColor $color
+}
+
+function Require-Cli([string]$Name) {
     if (-not (Get-Command $Name -ErrorAction SilentlyContinue)) {
         throw "Required CLI '$Name' is not installed or not in PATH."
     }
 }
 
-function Invoke-AzJson([string[]]$ArgsList) {
-    $out = & az @ArgsList -o json 2>&1
-    if ($LASTEXITCODE -ne 0) {
-        throw "az $($ArgsList -join ' ') failed: $out"
+function Invoke-Cli([string]$Tool, [string[]]$Arguments, [string]$StdinText = "", [switch]$AllowFailure) {
+    $prevPref = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        if ($StdinText -ne "") {
+            $raw = $StdinText | & $Tool @Arguments 2>&1
+        } else {
+            $raw = & $Tool @Arguments 2>&1
+        }
+        $code = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prevPref
     }
-    if ([string]::IsNullOrWhiteSpace(($out | Out-String))) { return $null }
-    return ($out | Out-String) | ConvertFrom-Json
+    $text = ($raw | Out-String).Trim()
+    if ($code -ne 0 -and -not $AllowFailure) {
+        throw "$Tool $($Arguments -join ' ') failed (exit $code): $text"
+    }
+    return [pscustomobject]@{ ExitCode = $code; Output = $text }
 }
 
-Require-Command "az"
-Require-Command "gh"
+function Invoke-CliJson([string]$Tool, [string[]]$Arguments, [switch]$AllowFailure) {
+    $res = Invoke-Cli -Tool $Tool -Arguments $Arguments -AllowFailure:$AllowFailure
+    if ($res.ExitCode -ne 0 -or [string]::IsNullOrWhiteSpace($res.Output)) {
+        return [pscustomobject]@{ ExitCode = $res.ExitCode; Data = $null; Output = $res.Output }
+    }
+    return [pscustomobject]@{ ExitCode = 0; Data = ($res.Output | ConvertFrom-Json); Output = $res.Output }
+}
 
-Write-Host "=== 1. Checking Azure CLI & GitHub CLI sessions ===" -ForegroundColor Cyan
-$account = Invoke-AzJson @("account", "show")
+Require-Cli "az"
+Require-Cli "gh"
+
+Write-Host "=== 1. Checking Azure CLI & GitHub CLI sessions (scope=$RoleScope, repo=$GitHubOwner/$GitHubRepo) ===" -ForegroundColor Cyan
+$acctRes = Invoke-CliJson "az" @("account", "show", "-o", "json")
+$account = $acctRes.Data
 $subId = $account.id
 $tenantId = $account.tenantId
-Write-Host "Azure Subscription : $($account.name) ($subId)"
-Write-Host "Azure Tenant       : $tenantId"
+Write-Host "  Subscription : $($account.name) ($subId)"
+Write-Host "  Tenant       : $tenantId"
 
-& gh auth status | Out-Null
-if ($LASTEXITCODE -ne 0) {
+$ghAuth = Invoke-Cli "gh" @("auth", "status") -AllowFailure
+if ($ghAuth.ExitCode -ne 0) {
     throw "GitHub CLI is not authenticated. Run 'gh auth login' first."
 }
-Write-Host "GitHub Repo        : $GitHubOwner/$GitHubRepo (env: $GitHubEnvironment)"
 
-Write-Host "`n=== 2. Checking region availability & vCPU quota ($Location / $VmSize) ===" -ForegroundColor Cyan
-$locations = Invoke-AzJson @("account", "list-locations")
-if (-not ($locations | Where-Object { $_.name -eq $Location })) {
-    Write-Warning "Region '$Location' was not listed in account locations. Verify Azure for Students region policy before deploying VM."
-}
-try {
-    $usages = Invoke-AzJson @("vm", "list-usage", "--location", $Location)
-    $basv2 = $usages | Where-Object { $_.name.value -match "standardBSFamily|standardBasv2Family|cores" } | Select-Object -First 3
-    foreach ($u in $basv2) {
-        Write-Host "  Quota $($u.name.localizedValue): $($u.currentValue) / $($u.limit)"
+Write-Host "`n=== 2. Checking region availability & VM quota ($Location / $VmSize) ===" -ForegroundColor Cyan
+$locRes = Invoke-CliJson "az" @("account", "list-locations", "-o", "json") -AllowFailure
+if ($locRes.ExitCode -eq 0 -and $locRes.Data) {
+    if (-not ($locRes.Data | Where-Object { $_.name -eq $Location })) {
+        Write-Warning "Region '$Location' was not listed in allowed account locations."
     }
-} catch {
-    Write-Warning "Could not read VM usage quota for '$Location': $($_.Exception.Message)"
+}
+$usageRes = Invoke-CliJson "az" @("vm", "list-usage", "--location", $Location, "-o", "json") -AllowFailure
+if ($usageRes.ExitCode -eq 0 -and $usageRes.Data) {
+    $usageRes.Data | Where-Object { $_.name.value -match "standardBSFamily|standardBasv2Family|cores" } | Select-Object -First 3 | ForEach-Object {
+        Write-Host "  Quota $($_.name.localizedValue): $($_.currentValue) / $($_.limit)"
+    }
 }
 
-Write-Host "`n=== 3. Ensuring Resource Group '$ResourceGroup' in '$Location' ===" -ForegroundColor Cyan
-$rgExists = (& az group exists --name $ResourceGroup).Trim()
-if ($rgExists -ne "true") {
+Write-Host "`n=== 3. Checking existing manual App Registrations (read-only) ===" -ForegroundColor Cyan
+$appsRes = Invoke-CliJson "az" @("ad", "app", "list", "--filter", "startswith(displayName,'homecare')", "-o", "json") -AllowFailure
+if ($appsRes.ExitCode -eq 0 -and $appsRes.Data -and @($appsRes.Data).Count -gt 0) {
+    foreach ($app in @($appsRes.Data)) {
+        Write-Warning "Detected existing App Registration '$($app.displayName)' (appId=$($app.appId)). Preserving untouched; this bootstrap uses User Assigned Managed Identity."
+    }
+} else {
+    Write-Host "  No conflicting 'homecare*' App Registrations detected (or insufficient Entra read permission)."
+}
+
+Write-Host "`n=== 4. Resource Group '$ResourceGroup' ===" -ForegroundColor Cyan
+$rgCheck = Invoke-Cli "az" @("group", "exists", "--name", $ResourceGroup)
+if ($rgCheck.Output -eq "true") {
+    Add-Result "Reused" "ResourceGroup:$ResourceGroup"
+} else {
     if ($PSCmdlet.ShouldProcess($ResourceGroup, "Create Azure Resource Group in $Location")) {
-        Invoke-AzJson @("group", "create", "--name", $ResourceGroup, "--location", $Location, "--tags", "project=homecare", "environment=dev") | Out-Null
-        Write-Host "Created Resource Group: $ResourceGroup"
+        Invoke-Cli "az" @("group", "create", "--name", $ResourceGroup, "--location", $Location, "--tags", "project=homecare", "environment=dev", "-o", "none") | Out-Null
+        Add-Result "Created" "ResourceGroup:$ResourceGroup"
+    } else {
+        Add-Result "Skipped" "ResourceGroup:$ResourceGroup (WhatIf)"
     }
+}
+
+Write-Host "`n=== 5. User Assigned Managed Identity '$IdentityName' ===" -ForegroundColor Cyan
+$idRes = Invoke-CliJson "az" @("identity", "show", "--resource-group", $ResourceGroup, "--name", $IdentityName, "-o", "json") -AllowFailure
+$identity = $idRes.Data
+if ($identity) {
+    Add-Result "Reused" "ManagedIdentity:$IdentityName"
 } else {
-    Write-Host "Resource Group already exists: $ResourceGroup"
-}
-
-Write-Host "`n=== 4. Ensuring User Assigned Managed Identity '$IdentityName' (OIDC) ===" -ForegroundColor Cyan
-$identity = $null
-try {
-    $identity = Invoke-AzJson @("identity", "show", "--resource-group", $ResourceGroup, "--name", $IdentityName)
-} catch {
-    $identity = $null
-}
-
-if (-not $identity) {
     if ($PSCmdlet.ShouldProcess($IdentityName, "Create User Assigned Managed Identity in $ResourceGroup")) {
-        try {
-            $identity = Invoke-AzJson @("identity", "create", "--resource-group", $ResourceGroup, "--name", $IdentityName, "--location", $Location)
-            Write-Host "Created Managed Identity: $IdentityName"
-        } catch {
-            Write-Warning "Permission denied creating Managed Identity. Manual step: Azure Portal -> Managed Identities -> Create '$IdentityName' in '$ResourceGroup'."
-            throw
+        $createId = Invoke-CliJson "az" @("identity", "create", "--resource-group", $ResourceGroup, "--name", $IdentityName, "--location", $Location, "-o", "json") -AllowFailure
+        if ($createId.ExitCode -eq 0) {
+            $identity = $createId.Data
+            Add-Result "Created" "ManagedIdentity:$IdentityName"
+        } else {
+            Add-Result "Failed" "ManagedIdentity:$IdentityName ($($createId.Output))"
+            throw "Failed creating Managed Identity '$IdentityName'."
         }
+    } else {
+        Add-Result "Skipped" "ManagedIdentity:$IdentityName (WhatIf)"
     }
-} else {
-    Write-Host "Managed Identity already exists: $IdentityName"
 }
 
 $clientId = if ($identity) { $identity.clientId } else { "<pending-whatif>" }
 $principalId = if ($identity) { $identity.principalId } else { "<pending-whatif>" }
 
-Write-Host "`n=== 5. Ensuring Federated Identity Credential for GitHub Actions OIDC ===" -ForegroundColor Cyan
-$fedName = "github-$GitHubRepo-$GitHubEnvironment"
+Write-Host "`n=== 6. OIDC Federated Identity Credential ===" -ForegroundColor Cyan
+$issuer = "https://token.actions.githubusercontent.com"
+$audience = "api://AzureADTokenExchange"
 $subject = "repo:${GitHubOwner}/${GitHubRepo}:environment:${GitHubEnvironment}"
-if ($PSCmdlet.ShouldProcess($fedName, "Create/verify OIDC federated credential for $subject")) {
-    $existingFeds = Invoke-AzJson @("identity", "federated-credential", "list", "--identity-name", $IdentityName, "--resource-group", $ResourceGroup)
-    if (-not ($existingFeds | Where-Object { $_.name -eq $fedName })) {
-        Invoke-AzJson @(
-            "identity", "federated-credential", "create",
-            "--name", $fedName,
-            "--identity-name", $IdentityName,
-            "--resource-group", $ResourceGroup,
-            "--issuer", "https://token.actions.githubusercontent.com",
-            "--subject", $subject,
-            "--audience", "api://AzureADTokenExchange"
-        ) | Out-Null
-        Write-Host "Created Federated Credential: $fedName ($subject)"
+
+if ($UseImmutableOidc) {
+    $repoMeta = Invoke-CliJson "gh" @("api", "repos/$GitHubOwner/$GitHubRepo") -AllowFailure
+    if ($repoMeta.ExitCode -eq 0 -and $repoMeta.Data -and $repoMeta.Data.id) {
+        $ownerId = $repoMeta.Data.owner.id
+        $repoId = $repoMeta.Data.id
+        $subject = "repository_owner_id:${ownerId}:repository_id:${repoId}:environment:${GitHubEnvironment}"
+        Write-Host "  Using immutable OIDC subject: $subject"
     } else {
-        Write-Host "Federated Credential already exists: $fedName"
+        Write-Warning "Could not query GitHub repo/owner numeric IDs; falling back to legacy OIDC subject."
     }
 }
 
-Write-Host "`n=== 6. Assigning Resource-Group-scoped Role (Contributor on $ResourceGroup only) ===" -ForegroundColor Cyan
+$fedName = "github-$GitHubRepo-$GitHubEnvironment-$RoleScope"
+if ($identity) {
+    $fedsRes = Invoke-CliJson "az" @("identity", "federated-credential", "list", "--identity-name", $IdentityName, "--resource-group", $ResourceGroup, "-o", "json") -AllowFailure
+    $existingMatch = $null
+    if ($fedsRes.ExitCode -eq 0 -and $fedsRes.Data) {
+        $existingMatch = @($fedsRes.Data) | Where-Object {
+            $_.issuer -eq $issuer -and $_.subject -eq $subject -and ($_.audiences -contains $audience)
+        } | Select-Object -First 1
+    }
+    if ($existingMatch) {
+        Add-Result "Reused" "FederatedCredential:$($existingMatch.name) (matched issuer/subject/audience)"
+    } else {
+        if ($PSCmdlet.ShouldProcess($fedName, "Create OIDC federated credential for $subject")) {
+            Invoke-Cli "az" @(
+                "identity", "federated-credential", "create",
+                "--name", $fedName,
+                "--identity-name", $IdentityName,
+                "--resource-group", $ResourceGroup,
+                "--issuer", $issuer,
+                "--subject", $subject,
+                "--audience", $audience,
+                "-o", "none"
+            ) | Out-Null
+            Add-Result "Created" "FederatedCredential:$fedName"
+        } else {
+            Add-Result "Skipped" "FederatedCredential:$fedName (WhatIf)"
+        }
+    }
+} else {
+    Add-Result "Skipped" "FederatedCredential:$fedName (Identity not yet created)"
+}
+
+Write-Host "`n=== 7. Least-Privilege RBAC Role Assignment (scope=$RoleScope) ===" -ForegroundColor Cyan
 $rgScope = "/subscriptions/$subId/resourceGroups/$ResourceGroup"
-if ($PSCmdlet.ShouldProcess($rgScope, "Assign Contributor role to $IdentityName (RG-scoped, never Owner)")) {
-    try {
-        $existingRoles = Invoke-AzJson @("role", "assignment", "list", "--assignee-object-id", $principalId, "--scope", $rgScope)
-        if (-not ($existingRoles | Where-Object { $_.roleDefinitionName -eq "Contributor" })) {
-            Invoke-AzJson @(
+$vmScope = "$rgScope/providers/Microsoft.Compute/virtualMachines/$VmName"
+
+if ($RoleScope -eq "infra") {
+    $targetScope = $rgScope
+    $roleName = "Contributor"
+} else {
+    # Application deploy identities (api-deploy / ai-deploy) are restricted to the target VM only!
+    $targetScope = $vmScope
+    $roleName = "Virtual Machine Contributor"
+}
+
+$scopeReady = $true
+if ($RoleScope -ne "infra") {
+    $vmCheck = Invoke-CliJson "az" @("vm", "show", "--resource-group", $ResourceGroup, "--name", $VmName, "-o", "json") -AllowFailure
+    if ($vmCheck.ExitCode -ne 0) {
+        $scopeReady = $false
+        Add-Result "Skipped" "RoleAssignment:$roleName on $VmName (VM not provisioned yet; re-run after Bicep apply)"
+    }
+}
+
+if ($scopeReady -and $identity) {
+    $rolesRes = Invoke-CliJson "az" @("role", "assignment", "list", "--assignee-object-id", $principalId, "--scope", $targetScope, "-o", "json") -AllowFailure
+    $hasRole = ($rolesRes.ExitCode -eq 0 -and $rolesRes.Data -and (@($rolesRes.Data) | Where-Object { $_.roleDefinitionName -eq $roleName }))
+    if ($hasRole) {
+        Add-Result "Reused" "RoleAssignment:$roleName on $targetScope"
+    } else {
+        if ($PSCmdlet.ShouldProcess($targetScope, "Assign '$roleName' to '$IdentityName'")) {
+            $assignRes = Invoke-Cli "az" @(
                 "role", "assignment", "create",
                 "--assignee-object-id", $principalId,
                 "--assignee-principal-type", "ServicePrincipal",
-                "--role", "Contributor",
-                "--scope", $rgScope
-            ) | Out-Null
-            Write-Host "Assigned Contributor on $rgScope"
+                "--role", $roleName,
+                "--scope", $targetScope,
+                "-o", "none"
+            ) -AllowFailure
+            if ($assignRes.ExitCode -eq 0) {
+                Add-Result "Created" "RoleAssignment:$roleName on $targetScope"
+            } else {
+                Add-Result "Failed" "RoleAssignment:$roleName ($($assignRes.Output))"
+                Write-Warning "Manual step: Azure Portal -> IAM on '$targetScope' -> Assign '$roleName' to Managed Identity '$IdentityName'."
+            }
         } else {
-            Write-Host "Contributor role already assigned on $rgScope"
+            Add-Result "Skipped" "RoleAssignment:$roleName on $targetScope (WhatIf)"
         }
-    } catch {
-        Write-Warning "Missing permission to assign RBAC role (requires Owner or User Access Administrator on $ResourceGroup)."
-        Write-Host "Manual step: Azure Portal -> Resource Group '$ResourceGroup' -> Access control (IAM) -> Add role assignment -> Contributor -> Managed identity '$IdentityName'."
     }
 }
 
-Write-Host "`n=== 7. Configuring GitHub Environment '$GitHubEnvironment' & non-secret Variables ===" -ForegroundColor Cyan
-if ($PSCmdlet.ShouldProcess("$GitHubOwner/$GitHubRepo/$GitHubEnvironment", "Create GitHub Environment and set OIDC/Azure variables")) {
-    try {
-        $envPayload = @{
+Write-Host "`n=== 8. GitHub Environment '$GitHubEnvironment' (preserve protection rules & secrets) ===" -ForegroundColor Cyan
+$envCheck = Invoke-CliJson "gh" @("api", "repos/$GitHubOwner/$GitHubRepo/environments/$GitHubEnvironment") -AllowFailure
+$envExists = ($envCheck.ExitCode -eq 0 -and $null -ne $envCheck.Data)
+
+if ($envExists) {
+    Add-Result "Reused" "GitHubEnvironment:$GitHubOwner/$GitHubRepo/$GitHubEnvironment (protection rules & secrets preserved)"
+} else {
+    if ($PSCmdlet.ShouldProcess("$GitHubOwner/$GitHubRepo/$GitHubEnvironment", "Create GitHub Environment")) {
+        $payload = @{
             deployment_branch_policy = @{
                 protected_branches     = $false
                 custom_branch_policies = $true
             }
         } | ConvertTo-Json -Compress
-        $envPayload | & gh api --method PUT "repos/$GitHubOwner/$GitHubRepo/environments/$GitHubEnvironment" --input - | Out-Null
-        @{ name = $AllowedBranch; type = "branch" } | ConvertTo-Json -Compress |
-            & gh api --method POST "repos/$GitHubOwner/$GitHubRepo/environments/$GitHubEnvironment/deployment-branch-policies" --input - 2>$null | Out-Null
-
-        $vars = @{
-            AZURE_CLIENT_ID       = $clientId
-            AZURE_TENANT_ID       = $tenantId
-            AZURE_SUBSCRIPTION_ID = $subId
-            AZURE_RESOURCE_GROUP  = $ResourceGroup
-            AZURE_VM_NAME         = $VmName
-            AZURE_LOCATION        = $Location
-        }
-        foreach ($kv in $vars.GetEnumerator()) {
-            & gh variable set $kv.Key --env $GitHubEnvironment --repo "$GitHubOwner/$GitHubRepo" --body $kv.Value | Out-Null
-            Write-Host "  Set GitHub env var: $($kv.Key)"
-        }
-    } catch {
-        Write-Warning "Could not configure GitHub Environment (requires repo admin permission)."
-        Write-Host "Manual step: GitHub -> $GitHubOwner/$GitHubRepo -> Settings -> Environments -> New environment '$GitHubEnvironment' -> restrict branch '$AllowedBranch' -> add variables AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID, AZURE_RESOURCE_GROUP, AZURE_VM_NAME."
+        Invoke-Cli "gh" @("api", "--method", "PUT", "repos/$GitHubOwner/$GitHubRepo/environments/$GitHubEnvironment", "--input", "-") -StdinText $payload | Out-Null
+        Add-Result "Created" "GitHubEnvironment:$GitHubOwner/$GitHubRepo/$GitHubEnvironment"
+        $envExists = $true
+    } else {
+        Add-Result "Skipped" "GitHubEnvironment:$GitHubOwner/$GitHubRepo/$GitHubEnvironment (WhatIf)"
     }
 }
 
-Write-Host "`nBootstrap complete (no VM or paid compute created). Next step: review deploy/azure/README.md to run Bicep what-if." -ForegroundColor Green
+# Check existing deployment branch policies before creating
+if ($envExists) {
+    $polRes = Invoke-CliJson "gh" @("api", "repos/$GitHubOwner/$GitHubRepo/environments/$GitHubEnvironment/deployment-branch-policies") -AllowFailure
+    $existingPol = $null
+    if ($polRes.ExitCode -eq 0 -and $polRes.Data -and $polRes.Data.branch_policies) {
+        $existingPol = @($polRes.Data.branch_policies) | Where-Object { $_.name -eq $AllowedBranch } | Select-Object -First 1
+    }
+    if ($existingPol) {
+        Add-Result "Reused" "BranchPolicy:$AllowedBranch on $GitHubEnvironment"
+    } elseif ($polRes.ExitCode -eq 0) {
+        if ($PSCmdlet.ShouldProcess("$GitHubEnvironment/$AllowedBranch", "Add deployment branch policy")) {
+            $bp = @{ name = $AllowedBranch; type = "branch" } | ConvertTo-Json -Compress
+            Invoke-Cli "gh" @("api", "--method", "POST", "repos/$GitHubOwner/$GitHubRepo/environments/$GitHubEnvironment/deployment-branch-policies", "--input", "-") -StdinText $bp | Out-Null
+            Add-Result "Created" "BranchPolicy:$AllowedBranch on $GitHubEnvironment"
+        } else {
+            Add-Result "Skipped" "BranchPolicy:$AllowedBranch (WhatIf)"
+        }
+    } else {
+        Add-Result "Skipped" "BranchPolicy:$AllowedBranch (custom_branch_policies not enabled on existing env — preserved)"
+    }
+}
+
+Write-Host "`n=== 9. GitHub Environment Variables (drift detection; requires -Force to overwrite) ===" -ForegroundColor Cyan
+$desiredVars = [ordered]@{
+    AZURE_TENANT_ID       = $tenantId
+    AZURE_SUBSCRIPTION_ID = $subId
+    AZURE_RESOURCE_GROUP  = $ResourceGroup
+    AZURE_VM_NAME         = $VmName
+    AZURE_LOCATION        = $Location
+}
+if ($RoleScope -eq "infra") {
+    $desiredVars["AZURE_INFRA_CLIENT_ID"] = $clientId
+} else {
+    $desiredVars["AZURE_CLIENT_ID"] = $clientId
+}
+
+if ($envExists) {
+    $varsRes = Invoke-CliJson "gh" @("api", "repos/$GitHubOwner/$GitHubRepo/environments/$GitHubEnvironment/variables") -AllowFailure
+    $existingMap = @{}
+    if ($varsRes.ExitCode -eq 0 -and $varsRes.Data -and $varsRes.Data.variables) {
+        foreach ($v in @($varsRes.Data.variables)) {
+            $existingMap[$v.name] = $v.value
+        }
+    }
+
+    foreach ($kv in $desiredVars.GetEnumerator()) {
+        $name = $kv.Key
+        $desired = $kv.Value
+        if ($existingMap.ContainsKey($name)) {
+            $current = $existingMap[$name]
+            if ($current -eq $desired) {
+                Add-Result "Reused" "GitHubVar:$name"
+            } else {
+                if ($name -match "CLIENT_ID") {
+                    Write-Warning "DRIFT: GitHub variable '$name' currently points to '$current' (possibly a manual App Registration or another identity), expected '$desired' ($IdentityName)."
+                } else {
+                    Write-Warning "DRIFT: GitHub variable '$name' is '$current', expected '$desired'."
+                }
+                if ($Force) {
+                    if ($PSCmdlet.ShouldProcess("$GitHubEnvironment/$name", "Overwrite conflicting GitHub variable (-Force)")) {
+                        Invoke-Cli "gh" @("variable", "set", $name, "--env", $GitHubEnvironment, "--repo", "$GitHubOwner/$GitHubRepo", "--body", $desired) | Out-Null
+                        Add-Result "Updated" "GitHubVar:$name (-Force)"
+                    } else {
+                        Add-Result "Skipped" "GitHubVar:$name (WhatIf)"
+                    }
+                } else {
+                    Add-Result "Skipped" "GitHubVar:$name (drift detected — re-run with -Force to overwrite)"
+                }
+            }
+        } else {
+            if ($PSCmdlet.ShouldProcess("$GitHubEnvironment/$name", "Create GitHub Environment variable")) {
+                Invoke-Cli "gh" @("variable", "set", $name, "--env", $GitHubEnvironment, "--repo", "$GitHubOwner/$GitHubRepo", "--body", $desired) | Out-Null
+                Add-Result "Created" "GitHubVar:$name"
+            } else {
+                Add-Result "Skipped" "GitHubVar:$name (WhatIf)"
+            }
+        }
+    }
+}
+
+Write-Host "`n=== Bootstrap Summary ===" -ForegroundColor Cyan
+foreach ($bucket in @("Created", "Reused", "Updated", "Skipped", "Failed")) {
+    Write-Host ("  {0,-8}: {1}" -f $bucket, $Summary[$bucket].Count)
+}
+if ($Summary.Failed.Count -gt 0) {
+    exit 1
+}

@@ -3,17 +3,36 @@ set -euo pipefail
 
 # Read-only health check for homecare-api containers (10 containers) + public HTTPS endpoint.
 # Independent of homecare-ai-agent (will NOT fail if ai-api is temporarily offline).
+# Never sources application .env as Bash.
 
 DEPLOY_DIR="${HOMECARE_API_DIR:-/opt/homecare/api}"
 ENV_FILE="${HOMECARE_API_ENV_FILE:-${DEPLOY_DIR}/.env}"
 COMPOSE_FILE="${DEPLOY_DIR}/compose.azure.yml"
 WAIT_SECONDS="${HEALTHCHECK_WAIT_SECONDS:-120}"
 
+read_env_value() {
+  local file="$1"
+  local key="$2"
+  local line raw_val result=""
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    line="${line%$'\r'}"
+    [[ -z "${line}" || "${line}" =~ ^[[:space:]]*# ]] && continue
+    if [[ "${line}" == "${key}="* ]]; then
+      raw_val="${line#*=}"
+      if [[ "${raw_val}" == \"*\" && "${raw_val}" == *\" && ${#raw_val} -ge 2 ]]; then
+        raw_val="${raw_val:1:${#raw_val}-2}"
+      elif [[ "${raw_val}" == \'*\' && "${raw_val}" == *\' && ${#raw_val} -ge 2 ]]; then
+        raw_val="${raw_val:1:${#raw_val}-2}"
+      fi
+      result="${raw_val}"
+    fi
+  done < "${file}"
+  printf '%s' "${result}"
+}
+
+HOMECARE_DOMAIN=""
 if [[ -f "${ENV_FILE}" ]]; then
-  set -a
-  # shellcheck disable=SC1090
-  source "${ENV_FILE}"
-  set +a
+  HOMECARE_DOMAIN="$(read_env_value "${ENV_FILE}" "HOMECARE_DOMAIN")"
 fi
 
 CONTAINERS=(
@@ -55,7 +74,7 @@ done
 docker exec api-gateway curl -fsS http://127.0.0.1:8080/actuator/health >/dev/null
 echo "[OK] API Gateway /actuator/health is UP."
 
-if [[ -n "${HOMECARE_DOMAIN:-}" ]]; then
+if [[ -n "${HOMECARE_DOMAIN}" ]]; then
   curl -fsS --max-time 10 "https://${HOMECARE_DOMAIN}/healthz" | grep -qx "ok"
   echo "[OK] Public HTTPS https://${HOMECARE_DOMAIN}/healthz returned 200 ok."
 

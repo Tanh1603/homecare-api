@@ -30,7 +30,7 @@ concurrency:
 
 jobs:
   bicep:
-    name: Provision Azure VM (${{ inputs.mode }})
+    name: Provision Azure VM
     runs-on: ubuntu-24.04
     environment: azure-dev
     timeout-minutes: 20
@@ -38,6 +38,31 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+
+      - name: Validate workflow inputs
+        env:
+          INPUT_MODE: ${{ inputs.mode }}
+          AZURE_DNS_LABEL: ${{ inputs.dns_label }}
+          AZURE_ALLOWED_SSH_CIDR: ${{ inputs.allowed_ssh_cidr }}
+          AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+        run: |
+          set -euo pipefail
+          if [[ "${INPUT_MODE}" != "what-if" && "${INPUT_MODE}" != "apply" ]]; then
+            echo "[ERROR] Invalid mode: '${INPUT_MODE}'" >&2
+            exit 1
+          fi
+          if [[ ! "${AZURE_DNS_LABEL}" =~ ^[a-z][a-z0-9-]{1,61}[a-z0-9]$ ]]; then
+            echo "[ERROR] dns_label must be 3-63 lowercase alphanumeric/hyphen characters." >&2
+            exit 1
+          fi
+          if [[ -n "${AZURE_ALLOWED_SSH_CIDR}" && ! "${AZURE_ALLOWED_SSH_CIDR}" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}/([0-9]|[12][0-9]|3[0-2])$ ]]; then
+            echo "[ERROR] allowed_ssh_cidr must be a valid IPv4 CIDR (e.g. 203.0.113.10/32) or empty." >&2
+            exit 1
+          fi
+          if [[ -z "${AZURE_RESOURCE_GROUP}" ]]; then
+            echo "[ERROR] Missing GitHub environment variable AZURE_RESOURCE_GROUP." >&2
+            exit 1
+          fi
 
       - name: Validate Bicep template
         run: |
@@ -47,29 +72,33 @@ jobs:
       - name: Azure Login (OIDC)
         uses: azure/login@v2
         with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          client-id: ${{ vars.AZURE_INFRA_CLIENT_ID || vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
       - name: Run Bicep what-if
         env:
+          AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
           AZURE_VM_SSH_PUBLIC_KEY: ${{ secrets.AZURE_VM_SSH_PUBLIC_KEY }}
           AZURE_DNS_LABEL: ${{ inputs.dns_label }}
           AZURE_ALLOWED_SSH_CIDR: ${{ inputs.allowed_ssh_cidr }}
         run: |
+          set -euo pipefail
           az deployment group what-if \
-            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            --resource-group "${AZURE_RESOURCE_GROUP}" \
             --template-file deploy/azure/main.bicep \
             --parameters deploy/azure/main.bicepparam
 
       - name: Apply Bicep deployment
         if: inputs.mode == 'apply'
         env:
+          AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
           AZURE_VM_SSH_PUBLIC_KEY: ${{ secrets.AZURE_VM_SSH_PUBLIC_KEY }}
           AZURE_DNS_LABEL: ${{ inputs.dns_label }}
           AZURE_ALLOWED_SSH_CIDR: ${{ inputs.allowed_ssh_cidr }}
         run: |
+          set -euo pipefail
           az deployment group create \
-            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            --resource-group "${AZURE_RESOURCE_GROUP}" \
             --template-file deploy/azure/main.bicep \
             --parameters deploy/azure/main.bicepparam
