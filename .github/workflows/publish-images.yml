@@ -17,10 +17,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  prepare:
-    name: Resolve immutable image metadata
+  build:
+    name: Build all service bootJars once
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
+    timeout-minutes: 25
     permissions:
       contents: read
     outputs:
@@ -52,17 +53,42 @@ jobs:
           echo "owner=${owner_lc}" >> "$GITHUB_OUTPUT"
           echo "image_tag=sha-${short_sha}" >> "$GITHUB_OUTPUT"
 
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.meta.outputs.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Package all 9 service bootJars
+        run: bash ./gradlew bootJar --no-daemon --max-workers=2 -x test
+
+      - name: Upload packaged bootJars for Dockerfile.fast
+        uses: actions/upload-artifact@v4
+        with:
+          name: boot-jars-${{ steps.meta.outputs.image_tag }}
+          path: |
+            build/services/*/libs/*.jar
+            !build/services/*/libs/*-plain.jar
+          if-no-files-found: error
+          retention-days: 1
+
   publish:
-    name: Build & Push ${{ matrix.service }}
-    needs: prepare
+    name: Package & Push ${{ matrix.service }} (Dockerfile.fast)
+    needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
     permissions:
       contents: read
       packages: write
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 5
       matrix:
         service:
           - discovery-service
@@ -77,8 +103,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.prepare.outputs.sha }}
+          ref: ${{ needs.build.outputs.sha }}
           persist-credentials: false
+
+      - name: Download packaged bootJars
+        uses: actions/download-artifact@v4
+        with:
+          name: boot-jars-${{ needs.build.outputs.image_tag }}
+          path: build/services
+
+      - name: Verify service JAR exists
+        env:
+          SERVICE: ${{ matrix.service }}
+        run: |
+          set -euo pipefail
+          ls -lh "build/services/${SERVICE}/libs/"
 
       - name: Log in to GHCR
         uses: docker/login-action@v3
@@ -94,18 +133,18 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: ./Dockerfile
+          file: ./Dockerfile.fast
           push: true
           build-args: |
             SERVICE=${{ matrix.service }}
           tags: |
-            ghcr.io/${{ needs.prepare.outputs.owner }}/homecare-${{ matrix.service }}:${{ needs.prepare.outputs.image_tag }}
-          cache-from: type=gha,scope=${{ matrix.service }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+            ghcr.io/${{ needs.build.outputs.owner }}/homecare-${{ matrix.service }}:${{ needs.build.outputs.image_tag }}
+          cache-from: type=gha,scope=fast-${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=fast-${{ matrix.service }}
 
   deploy:
     name: Deploy published backend images to Azure DEV
-    needs: [prepare, publish]
+    needs: [build, publish]
     if: github.event_name == 'workflow_run' || (github.event_name == 'workflow_dispatch' && inputs.deploy_after_publish == true)
     permissions:
       id-token: write
@@ -113,7 +152,7 @@ jobs:
     uses: ./.github/workflows/deploy-azure.yml
     with:
       action: deploy
-      backend_image_tag: ${{ needs.prepare.outputs.image_tag }}
-      ref_sha: ${{ needs.prepare.outputs.sha }}
+      backend_image_tag: ${{ needs.build.outputs.image_tag }}
+      ref_sha: ${{ needs.build.outputs.sha }}
       confirm_schema_compat: false
     secrets: inherit
