@@ -196,6 +196,14 @@ foreach ($repoSpec in @(
         }
     }
 
+    if ($r -eq $ApiRepo) {
+        if ($vmap.ContainsKey("AZURE_NOTIFICATION_EMAIL") -and -not [string]::IsNullOrWhiteSpace($vmap["AZURE_NOTIFICATION_EMAIL"])) {
+            Report-Ok "$r/$GitHubEnvironment variable 'AZURE_NOTIFICATION_EMAIL' set (auto-shutdown email enabled)"
+        } else {
+            Report-Warn "$r/$GitHubEnvironment variable 'AZURE_NOTIFICATION_EMAIL' empty (VM will still auto-shutdown at 22:00 UTC+7, email alert disabled)"
+        }
+    }
+
     $secRes = Invoke-ReadJson "gh" @("api", "repos/$GitHubOwner/$r/environments/$GitHubEnvironment/secrets")
     $secNames = @()
     if ($secRes.ExitCode -eq 0 -and $secRes.Data -and $secRes.Data.secrets) {

@@ -23,6 +23,7 @@ param(
     [string]$VmName = "vm-homecare-dev",
     [string]$VmSize = "Standard_B4as_v2",
     [string]$KeyVaultName = "",
+    [string]$NotificationEmail = "",
     [string]$IdentityName = "",
     [string]$GitHubOwner = "Tanh1603",
     [string]$GitHubRepo = "",
@@ -368,6 +369,9 @@ $desiredVars = [ordered]@{
 }
 if ($RoleScope -eq "infra") {
     $desiredVars["AZURE_INFRA_CLIENT_ID"] = $clientId
+    if ($NotificationEmail) {
+        $desiredVars["AZURE_NOTIFICATION_EMAIL"] = $NotificationEmail
+    }
 } else {
     $desiredVars["AZURE_CLIENT_ID"] = $clientId
 }

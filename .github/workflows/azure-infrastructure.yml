@@ -45,6 +45,7 @@ jobs:
           AZURE_DNS_LABEL: ${{ inputs.dns_label }}
           AZURE_ALLOWED_SSH_CIDR: ${{ inputs.allowed_ssh_cidr }}
           AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          AZURE_NOTIFICATION_EMAIL: ${{ vars.AZURE_NOTIFICATION_EMAIL }}
         run: |
           set -euo pipefail
           if [[ "${INPUT_MODE}" != "what-if" && "${INPUT_MODE}" != "apply" ]]; then
@@ -61,6 +62,12 @@ jobs:
           fi
           if [[ -z "${AZURE_RESOURCE_GROUP}" ]]; then
             echo "[ERROR] Missing GitHub environment variable AZURE_RESOURCE_GROUP." >&2
+            exit 1
+          fi
+          if [[ -z "${AZURE_NOTIFICATION_EMAIL}" ]]; then
+            echo "::warning::AZURE_NOTIFICATION_EMAIL is empty. VM will still auto-shutdown at 22:00 UTC+7, with email notifications disabled."
+          elif [[ ! "${AZURE_NOTIFICATION_EMAIL}" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]]; then
+            echo "[ERROR] AZURE_NOTIFICATION_EMAIL is not a valid email address." >&2
             exit 1
           fi
 
@@ -82,6 +89,7 @@ jobs:
           AZURE_VM_SSH_PUBLIC_KEY: ${{ secrets.AZURE_VM_SSH_PUBLIC_KEY }}
           AZURE_DNS_LABEL: ${{ inputs.dns_label }}
           AZURE_ALLOWED_SSH_CIDR: ${{ inputs.allowed_ssh_cidr }}
+          AZURE_NOTIFICATION_EMAIL: ${{ vars.AZURE_NOTIFICATION_EMAIL }}
         run: |
           set -euo pipefail
           az deployment group what-if \
@@ -96,6 +104,7 @@ jobs:
           AZURE_VM_SSH_PUBLIC_KEY: ${{ secrets.AZURE_VM_SSH_PUBLIC_KEY }}
           AZURE_DNS_LABEL: ${{ inputs.dns_label }}
           AZURE_ALLOWED_SSH_CIDR: ${{ inputs.allowed_ssh_cidr }}
+          AZURE_NOTIFICATION_EMAIL: ${{ vars.AZURE_NOTIFICATION_EMAIL }}
         run: |
           set -euo pipefail
           az deployment group create \

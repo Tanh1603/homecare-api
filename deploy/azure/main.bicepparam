@@ -13,6 +13,6 @@ param dnsLabel = readEnvironmentVariable('AZURE_DNS_LABEL', 'homecare-api-dev')
 // Leave empty to keep TCP 22 closed (GitHub Actions deploys via Azure VM Run Command)
 param allowedSshCidr = readEnvironmentVariable('AZURE_ALLOWED_SSH_CIDR', '')
 param enableAutoShutdown = true
-param autoShutdownTime = '2300'
+param autoShutdownTime = '2200'
 param autoShutdownTimeZone = 'SE Asia Standard Time'
-param autoShutdownNotificationEmail = ''
+param autoShutdownNotificationEmail = readEnvironmentVariable('AZURE_NOTIFICATION_EMAIL', '')
