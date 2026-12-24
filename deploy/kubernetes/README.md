@@ -20,3 +20,6 @@ Run ./db-audit.ps1 against the lab. Check existing index definitions before ./db
 
 ## Gateway quota experiment
 Set HOMECARE_QUOTA_ENABLED=true on gateway-service only. Override tokens per minute via HOMECARE_QUOTA_LIMITS_CATALOG etc. Capacity equals one minute of tokens. Redis failures return 503 for limited routes. Anonymous clients behind Traefik share the peer IP. Do not trust arbitrary forwarding headers. Set catalog to 2 and call GET /api/v1/service-categories three times through two Pods. Expect 429 with Retry-After on request three. Repeat with independent authenticated subjects. Disable during baseline.
+
+## Dependency failure experiment
+Set HC_BREAKERS: "true" in local.yaml.in and redeploy with a fresh local build. The renderer copies the actual route list, excluding AI streaming and the mixed payment route from added breakers. No retries or fabricated success. With HPA off, scale provider-service to zero temporarily in k3d-homecare only. Issue ten category requests, check unrelated reads, restore one provider replica even if assertions fail, wait for readiness and at least 30 seconds then send three probes. Record actual statuses and recovery time. These are HTTP route limits only. They do not set gRPC deadlines.

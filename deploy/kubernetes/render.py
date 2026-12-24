@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 import yaml
+from resilience import gateway_overrides
 
 ROOT = Path(__file__).parent
 PORTS = dict(gateway=8080, household=8082, provider=8083, booking=8084,
@@ -35,6 +36,8 @@ def render(tag):
         labels = dict(app=name)
         ports = [dict(name='http',port=port)]
         env = dict(SERVER_PORT=str(port))
+        if key == 'gateway' and config.get('HC_BREAKERS') == 'true':
+            env['SPRING_APPLICATION_JSON'] = gateway_overrides()
         if key != 'gateway':
             env['SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE'] = str(5 if key in ('booking','commerce') else 3 if key in ('provider','household') else 2)
         if key in GRPC:

@@ -35,3 +35,9 @@ assert sum(size*(3 if name in ('provider-service','booking-service','commerce-se
            for name,size in pools.items())==48
 sql=(root/'booking-plan.sql').read_text()
 assert sql.strip().endswith('ROLLBACK;') and sql.count('EXPLAIN (ANALYZE')==2
+from resilience import gateway_overrides
+routes=json.loads(gateway_overrides())['spring.cloud.gateway.server.webflux.routes']
+protected={r['id'] for r in routes if any(isinstance(f,dict) and f.get('name')=='CircuitBreaker'
+                                         for f in r.get('filters',[]))}
+assert protected=={n+'-service-route' for n in ['provider','booking','household','notification','review','media']}
+assert not any('Retry' in str(r.get('filters')) for r in routes)
