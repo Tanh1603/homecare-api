@@ -10,7 +10,7 @@
 [CmdletBinding()]
 param(
     [string]$ResourceGroup = "rg-homecare-dev",
-    [string]$Location = "taiwannorth",
+    [string]$Location = "eastasia",
     [string]$VmName = "vm-homecare-dev",
     [string]$VmSize = "Standard_B4as_v2",
     [string]$KeyVaultName = "",
@@ -26,6 +26,8 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
+. (Join-Path $PSScriptRoot "quota-helper.ps1")
+
 $Failures = [System.Collections.Generic.List[string]]::new()
 $Warnings = [System.Collections.Generic.List[string]]::new()
 
@@ -34,19 +36,7 @@ function Report-Warn([string]$Msg) { $Warnings.Add($Msg); Write-Host "  [WARN]  
 function Report-Fail([string]$Msg) { $Failures.Add($Msg); Write-Host "  [MISSING] $Msg" -ForegroundColor Red }
 
 function Invoke-ReadJson([string]$Tool, [string[]]$Arguments) {
-    $prev = $ErrorActionPreference
-    $ErrorActionPreference = "Continue"
-    try {
-        $stdout = & $Tool @Arguments 2>$null
-        $code = $LASTEXITCODE
-    } finally {
-        $ErrorActionPreference = $prev
-    }
-    $text = ($stdout | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] } | Out-String).Trim()
-    if ($code -ne 0 -or [string]::IsNullOrWhiteSpace($text)) {
-        return [pscustomobject]@{ ExitCode = $code; Data = $null }
-    }
-    return [pscustomobject]@{ ExitCode = 0; Data = ($text | ConvertFrom-Json) }
+    return Invoke-CliCaptured -Tool $Tool -Arguments $Arguments -ParseJson -AllowFailure
 }
 
 foreach ($cli in @("az", "gh")) {
@@ -66,61 +56,13 @@ $subId = $acct.Data.id
 $tenantId = $acct.Data.tenantId
 Report-Ok "Subscription '$($acct.Data.name)' ($subId)"
 
-$locs = Invoke-ReadJson "az" @("account", "list-locations", "-o", "json")
-if ($locs.ExitCode -eq 0 -and ($locs.Data | Where-Object { $_.name -eq $Location })) {
-    Report-Ok "Region '$Location' available"
-} else {
-    Report-Fail "Region '$Location' not available in subscription locations (manual fallback option: eastasia; no automatic fallback)"
-}
-
-$vmFamily = $null
-$requiredVcpus = 4
-$skuRes = Invoke-ReadJson "az" @("vm", "list-skus", "--location", $Location, "--size", $VmSize, "--all", "-o", "json")
-if ($skuRes.ExitCode -eq 0 -and $skuRes.Data) {
-    $sku = @($skuRes.Data) | Where-Object { $_.resourceType -eq "virtualMachines" -and $_.name -eq $VmSize } | Select-Object -First 1
-    if (-not $sku) {
-        Report-Fail "VM SKU '$VmSize' not found in '$Location' (manual fallback option: eastasia)"
-    } else {
-        $vmFamily = $sku.family
-        $vcpuCap = @($sku.capabilities) | Where-Object { $_.name -eq "vCPUs" } | Select-Object -First 1
-        if ($vcpuCap -and $vcpuCap.value) { $requiredVcpus = [int]$vcpuCap.value }
-        $locRestrictions = @(@($sku.restrictions) | Where-Object { $_.type -eq "Location" -or $_.reasonCode -eq "NotAvailableForSubscription" })
-        if ($locRestrictions.Count -gt 0) {
-            $reasons = ($locRestrictions | ForEach-Object { $_.reasonCode }) -join ", "
-            Report-Fail "VM SKU '$VmSize' is restricted in '$Location' ($reasons) — switch manually to -Location eastasia if needed"
-        } else {
-            Report-Ok "VM SKU '$VmSize' unrestricted in '$Location' (family=$vmFamily, vCPUs=$requiredVcpus)"
-        }
+$quotaReport = Test-AzureVmQuota -SubscriptionId $subId -ResourceGroup $ResourceGroup -Location $Location -VmName $VmName -VmSize $VmSize
+foreach ($f in $quotaReport.Findings) {
+    switch ($f.Level) {
+        "OK"   { Report-Ok   $f.Message }
+        "WARN" { Report-Warn $f.Message }
+        "FAIL" { Report-Fail $f.Message }
     }
-} else {
-    Report-Warn "VM SKU metadata for '$VmSize' in '$Location' is unavailable/unknown"
-}
-
-$usage = Invoke-ReadJson "az" @("vm", "list-usage", "--location", $Location, "-o", "json")
-if ($usage.ExitCode -eq 0 -and $usage.Data) {
-    $vcpu = @($usage.Data) | Where-Object { $_.name.value -eq "cores" } | Select-Object -First 1
-    if (-not $vcpu) {
-        Report-Warn "Regional vCPU quota ('cores') is unknown/unavailable in '$Location'"
-    } elseif (([int]$vcpu.limit - [int]$vcpu.currentValue) -ge $requiredVcpus) {
-        Report-Ok "Regional vCPU quota sufficient ($($vcpu.currentValue)/$($vcpu.limit) used, need >= $requiredVcpus for $VmSize)"
-    } else {
-        Report-Fail "Insufficient regional vCPU quota in '$Location' ($($vcpu.currentValue)/$($vcpu.limit) used, need $requiredVcpus)"
-    }
-
-    if ($vmFamily) {
-        $fam = @($usage.Data) | Where-Object { $_.name.value -eq $vmFamily } | Select-Object -First 1
-        if (-not $fam) {
-            Report-Warn "VM family quota '$vmFamily' is unknown/unavailable in '$Location'"
-        } elseif (([int]$fam.limit - [int]$fam.currentValue) -ge $requiredVcpus) {
-            Report-Ok "VM family quota '$vmFamily' sufficient ($($fam.currentValue)/$($fam.limit) used, need >= $requiredVcpus)"
-        } else {
-            Report-Fail "Insufficient VM family quota '$vmFamily' in '$Location' ($($fam.currentValue)/$($fam.limit) used, need $requiredVcpus)"
-        }
-    } else {
-        Report-Warn "VM family quota could not be checked because SKU family for '$VmSize' is unknown"
-    }
-} else {
-    Report-Warn "VM quota usage in '$Location' is unavailable/unknown"
 }
 
 Write-Host "`n=== 2. Resource Group & Manual App Registrations ===" -ForegroundColor Cyan
@@ -131,8 +73,10 @@ if ($rg.ExitCode -eq 0 -and $rg.Data) {
     } else {
         Report-Ok "Resource Group '$ResourceGroup' exists in '$($rg.Data.location)'"
     }
-} else {
+} elseif (Test-AzResourceNotFound $rg.Error) {
     Report-Fail "Resource Group '$ResourceGroup' not found"
+} else {
+    Report-Fail "Failed to query Resource Group '$ResourceGroup': $($rg.Error)"
 }
 
 $apps = Invoke-ReadJson "az" @("ad", "app", "list", "--filter", "startswith(displayName,'homecare')", "-o", "json")
