@@ -93,6 +93,8 @@ def run_wrapper(bash: str, wrapper: str, target_dir: Path, env_var: str, params:
 def verify_workflow_wrapper(label: str, wf_path: Path, env_var: str, required_files: list[str], is_ai: bool) -> None:
     bash = find_bash()
     wrapper = extract_remote_wrapper(wf_path)
+    wf_raw = wf_path.read_text(encoding="utf-8")
+    assert '"BUNDLE_B64=${BUNDLE_B64}"' in wf_raw, f"[{label}] --parameters must use named BUNDLE_B64=... to avoid Azure CLI '=' padding bug"
     assert "} || rc=$?" not in wrapper, f"[{label}] errexit-suppressing command group still present!"
     assert "trap " in wrapper, f"[{label}] EXIT trap missing in remote_wrapper"
 

@@ -221,7 +221,7 @@ jobs:
           backoff=20
 
           remote_wrapper='
-          bash -s -- "$1" "$2" "$3" "$4" "$5" <<"HOMECARE_REMOTE_EOF"
+          bash -s -- "${BUNDLE_B64:-${1:-}}" "${DEPLOY_ACTION:-${2:-}}" "${BACKEND_TAG:-${3:-}}" "${CONFIRM_SCHEMA_COMPAT:-${4:-}}" "${AZURE_KEY_VAULT_NAME:-${5:-}}" <<"HOMECARE_REMOTE_EOF"
           set -euo pipefail
           TARGET_DIR="${HOMECARE_API_DIR:-/opt/homecare/api}"
           stage_dir=""
@@ -265,17 +265,18 @@ jobs:
           while (( attempt <= max_attempts )); do
             echo "[INFO] Run Command attempt ${attempt}/${max_attempts}..."
             set +e
+            # Use explicit KEY=VALUE parameters so base64 '=' padding is never parsed as a variable name by Azure CLI
             out="$(az vm run-command invoke \
               --resource-group "${AZURE_RESOURCE_GROUP}" \
               --name "${AZURE_VM_NAME}" \
               --command-id RunShellScript \
               --scripts "${remote_wrapper}" \
               --parameters \
-                "${BUNDLE_B64}" \
-                "${DEPLOY_ACTION}" \
-                "${BACKEND_TAG}" \
-                "${CONFIRM_SCHEMA_COMPAT}" \
-                "${AZURE_KEY_VAULT_NAME}" \
+                "BUNDLE_B64=${BUNDLE_B64}" \
+                "DEPLOY_ACTION=${DEPLOY_ACTION}" \
+                "BACKEND_TAG=${BACKEND_TAG}" \
+                "CONFIRM_SCHEMA_COMPAT=${CONFIRM_SCHEMA_COMPAT}" \
+                "AZURE_KEY_VAULT_NAME=${AZURE_KEY_VAULT_NAME}" \
               -o json 2>&1)"
             cli_rc=$?
             set -e
