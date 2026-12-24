@@ -34,7 +34,9 @@ def render(tag):
         name = key+'-service'
         labels = dict(app=name)
         ports = [dict(name='http',port=port)]
-        env = dict(SERVER_PORT=str(port), SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE='3')
+        env = dict(SERVER_PORT=str(port))
+        if key != 'gateway':
+            env['SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE'] = str(5 if key in ('booking','commerce') else 3 if key in ('provider','household') else 2)
         if key in GRPC:
             env[key.upper()+'_GRPC_PORT'] = str(port+1000)
             ports.append(dict(name='grpc',port=port+1000))
