@@ -335,6 +335,25 @@ class GatewayRoutingTest {
         assertEquals(before, calls.get());
     }
 
+    @Test
+    void actuatorHealthIsPublicWhileOtherActuatorAndProtectedRoutesRequireAuth() throws Exception {
+        HttpResponse<String> health = get("/actuator/health");
+        assertNotEquals(401, health.statusCode(), "GET /actuator/health must not require JWT");
+        assertNotEquals(403, health.statusCode(), "GET /actuator/health must not be forbidden");
+        assertTrue(health.body().contains("\"status\""), "Expected Actuator health JSON body, got: " + health.body());
+
+        assertEquals(401, get("/actuator/info").statusCode(), "Other /actuator/** endpoints must still require auth");
+        assertEquals(401, get("/actuator/env").statusCode(), "Other /actuator/** endpoints must still require auth");
+
+        var postHealth = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/actuator/health"))
+                .POST(HttpRequest.BodyPublishers.noBody())
+                .build();
+        assertEquals(401, HttpClient.newHttpClient().send(postHealth, HttpResponse.BodyHandlers.ofString()).statusCode(),
+                "Non-GET /actuator/health must still require auth");
+
+        assertEquals(401, get("/api/v1/households").statusCode(), "Protected API routes must still require auth");
+    }
+
     private static String signTestJwt() throws Exception {
         return signTestJwt("customer-1", "https://issuer.test/auth/v1", "authenticated", "CUSTOMER", 300);
     }
