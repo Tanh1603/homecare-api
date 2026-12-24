@@ -23,3 +23,14 @@ Set HOMECARE_QUOTA_ENABLED=true on gateway-service only. Override tokens per min
 
 ## Dependency failure experiment
 Set HC_BREAKERS: "true" in local.yaml.in and redeploy with a fresh local build. The renderer copies the actual route list, excluding AI streaming and the mixed payment route from added breakers. No retries or fabricated success. With HPA off, scale provider-service to zero temporarily in k3d-homecare only. Issue ten category requests, check unrelated reads, restore one provider replica even if assertions fail, wait for readiness and at least 30 seconds then send three probes. Record actual statuses and recovery time. These are HTTP route limits only. They do not set gRPC deadlines.
+
+## HPA and recovery
+K3s normally bundles Metrics Server. Wait until ./scale.ps1 -Action observe returns pod CPU. Run ./scale.ps1 -Action enable then run the autoscaling k6 case in a second terminal. Watch kubectl --context k3d-homecare -n homecare get hpa -w. Compare per-pod traffic. CPU target is 70% of 200m. Check pending pods and CPU saturation on the host before interpreting results. Disable with ./scale.ps1 -Action disable. During the recovery case, ./scale.ps1 -Action recovery deletes one lab gateway pod. Record elapsed time separately from externally observed outages.
+
+### Before using -WorkersVerified
+Default experiment is gateway only. This switch acknowledges manual verification, it does not implement locking. Do not enable replicas of business services until PostgreSQL and broker tests pass for the specific build. Test overlapping rollouts too.
+
+- Booking: race WarrantyClaimSlaWorker, acceptance and assignment sweeps on the same expired rows. Check generations, recovery operations and outbox deduplication.
+- Commerce: race UnpaidOrderExpiryJob with successful payment. Check one inventory release, no reversal of paid orders and replay-safe settlement.
+- Provider: verify assignment reservation under concurrency and organization outbox claim ownership. Recheck RPC load distribution across persistent connections.
+- Keep Household MaintenanceReminderWorker, MediaCleanupWorker and ReviewOutboxRelayWorker single replica pending reminder, cleanup and publisher confirmation replay tests. Audit all other @Scheduled methods, consumers, ACK/return handling and DB locks before widening scope.

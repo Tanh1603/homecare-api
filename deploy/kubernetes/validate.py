@@ -41,3 +41,9 @@ protected={r['id'] for r in routes if any(isinstance(f,dict) and f.get('name')==
                                          for f in r.get('filters',[]))}
 assert protected=={n+'-service-route' for n in ['provider','booking','household','notification','review','media']}
 assert not any('Retry' in str(r.get('filters')) for r in routes)
+for name in ('gateway','booking','commerce','provider'):
+    target=name+'-service'
+    h=yaml.safe_load((root/'hpa.yaml').read_text().replace('gateway-service',target))
+    assert h['metadata']['name']==h['spec']['scaleTargetRef']['name']==target
+    assert any(x['kind']=='Deployment' and x['metadata']['name']==target for x in items)
+    assert h['spec']['minReplicas']==1 and h['spec']['maxReplicas']==3
