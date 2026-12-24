@@ -287,28 +287,45 @@ docker logs --tail 100 homecare-ai-api
 docker logs --tail 100 caddy
 ```
 
-## 22. Start, Stop và Deallocate VM (Tiết kiệm Credit)
+## 22. Quản lý bật / tắt / deallocate VM ngay trong VS Code (Tiết kiệm Credit)
 
 ```powershell
-# Tắt hẳn (deallocate) để ngừng tính tiền compute VM
+# Bật VM khi cần test tích hợp, VNPAY IPN, demo hoặc bảo vệ KLTN
+az vm start --resource-group rg-homecare-dev --name vm-homecare-dev
+
+# Kiểm tra trạng thái hiện tại của VM
+az vm show --resource-group rg-homecare-dev --name vm-homecare-dev --show-details --query powerState --output tsv
+
+# Tắt hẳn (deallocate) để ngừng tính phí Compute VM
 az vm deallocate --resource-group rg-homecare-dev --name vm-homecare-dev
 
-# Bật lại khi cần demo/kiểm thử (container tự khởi động nhờ restart: unless-stopped)
-az vm start --resource-group rg-homecare-dev --name vm-homecare-dev
+# Kiểm tra tất cả VM trong subscription
+az vm list --show-details --query "[].{Name:name,Status:powerState,Size:hardwareProfile.vmSize}" --output table
 ```
 
-*(Lưu ý: khi VM deallocate, OS Disk 64 GiB và Static Public IP vẫn có thể phát sinh chi phí nhỏ — kiểm tra biểu phí thực tế trên Azure Portal.)*
+> **Lưu ý quan trọng:** Đừng chỉ chạy `sudo shutdown now` trong Ubuntu — VM ở trạng thái `Stopped (Allocated)` vẫn bị tính phí Compute. Luôn dùng `az vm deallocate`. Khi VM đã deallocate, Managed OS Disk 64 GiB và Standard Public IP vẫn có thể phát sinh chi phí nhỏ.
 
 ## 23. Backup, Restore & Persistence
 
 - **PostgreSQL:** Sao lưu & Point-in-Time Recovery quản lý trực tiếp trên Neon Console.
 - **VM Volumes (`caddy_data`, `caddy_config`):** Lưu chứng chỉ Let's Encrypt; không chạy `docker compose down -v`. Release manifest lưu độc lập tại `/opt/homecare/api/releases/{current,previous}.env` và `/opt/homecare/ai-agent/releases/{current,previous}.env`.
 
-## 24. Quản lý Chi phí & Budget Alert
+## 24. Auto-shutdown bằng IaC, Budget Alert & Checklist chi phí
 
-- Kiểm tra giá thực tế của `Standard_B4as_v2` và Standard SSD 64 GiB tại Azure Pricing Calculator trước khi tạo VM.
-- Thiết lập **Budget Alert** trên Azure Portal (**Cost Management + Billing → Budgets**): đặt ngưỡng cảnh báo 50% và 80% ngân sách tháng.
-- Bật sẵn auto-shutdown lúc **23:00 (UTC+7)** trong Bicep và deallocate VM khi không demo.
+- **Auto-shutdown quản lý bằng Git (`main.bicepparam`):** Mặc định tự tắt VM lúc **22:00 (`SE Asia Standard Time`, UTC+7)** và đọc email thông báo từ GitHub Environment Variable `AZURE_NOTIFICATION_EMAIL` (truyền tự động trong `azure-infrastructure.yml` hoặc đặt qua `bootstrap.ps1 -RoleScope infra -NotificationEmail <gmail>`). Nếu bỏ trống, VM vẫn tắt lúc 22:00 nhưng tắt thông báo email.
+- **Theo dõi chi phí:** Azure Portal → **Subscriptions → Azure for Students → Cost Management → Cost analysis** (Scope: `Azure for Students`, Date range: `This month`, Granularity: `Daily`, Group by: `Service name` hoặc `Resource`).
+- **Budget Alert:** Tạo Budget \$10/tháng với các ngưỡng cảnh báo email (nếu subscription mới chưa thấy mục **Budgets**, chờ tối đa 48 giờ hoặc kiểm tra đúng Directory/Scope).
+
+**Checklist trước khi tạo VM:**
+- Kiểm tra số dư credit Azure for Students, giữ Spending Limit, không nâng cấp Pay-As-You-Go.
+- Tạo Budget \$10/tháng + cấu hình ngưỡng cảnh báo email.
+- Đặt `AZURE_NOTIFICATION_EMAIL` trong GitHub Environment `azure-dev` của `homecare-api`.
+- Kiểm tra giá VM và quota tại `southeastasia`, chạy `preflight.ps1` và `Azure Infrastructure` (`what-if`).
+
+**Checklist sau khi tạo VM:**
+- Xác nhận Auto-shutdown lúc 22:00 và email thông báo trước khi tắt.
+- Xác nhận GitHub Actions bỏ qua an toàn khi VM đang `deallocated`.
+- Kiểm tra Cost Analysis sau 24 giờ và `az vm deallocate` sau mỗi phiên test/demo.
 
 ## 25. Dọn dẹp tài nguyên sau khi bảo vệ KLTN
 
