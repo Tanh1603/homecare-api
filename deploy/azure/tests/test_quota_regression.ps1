@@ -66,10 +66,18 @@ if args[:2] == ["vm", "list-usage"]:
 fail(f"Unhandled az args: {args}", 2)
 '@ | Set-Content -Path $MockPy -Encoding UTF8
 
+$IsWin = ($env:OS -eq "Windows_NT")
+$PathSep = [System.IO.Path]::PathSeparator
+if ($IsWin) {
 @"
 @echo off
 python "%~dp0mock_az.py" %*
 "@ | Set-Content -Path (Join-Path $MockBin "az.cmd") -Encoding ASCII
+} else {
+    $shAz = Join-Path $MockBin "az"
+    "#!/usr/bin/env sh`nexec python3 `"`$(dirname `"`$0`")/mock_az.py`" `"`$@`"`n" | Set-Content -Path $shAz -Encoding UTF8 -NoNewline
+    & chmod +x $shAz
+}
 
 $DefaultSkus = @{
     "Standard_B2as_v2" = @{ resourceType = "virtualMachines"; name = "Standard_B2as_v2"; family = "standardBasv2Family"; capabilities = @(@{ name = "vCPUs"; value = "2" }); restrictions = @() }
@@ -98,7 +106,7 @@ function Assert-True([bool]$Cond, [string]$Msg) {
 }
 
 $origPath = $env:PATH
-$env:PATH = "$MockBin;$origPath"
+$env:PATH = "$MockBin$PathSep$origPath"
 $env:MOCK_QUOTA_STATE = $StateFile
 
 try {
@@ -203,17 +211,8 @@ try {
     Assert-True ($m10 -match "AuthorizationFailed") "Case 10: must preserve actual Azure CLI stderr"
     Write-Host "PASS 10: Failed Azure CLI call preserves stderr and is not treated as ResourceNotFound"
 
-    # 11. Existing VM in deallocated state (active usage 0/6 -> startup requires 4 -> PASS; active usage 4/6 -> FAIL on startup)
-    Set-Case @{
-        vm = @{ location = "eastasia"; hardwareProfile = @{ vmSize = "Standard_B4as_v2" }; powerState = "VM deallocated" }
-        usage = @(
-            @{ name = @{ value = "cores" }; currentValue = 0; limit = 6 },
-            @{ name = @{ value = "standardBasv2Family" }; currentValue = 0; limit = 10 }
-        )
-    }
-    $r11a = Test-AzureVmQuota -SubscriptionId "sub-1" -ResourceGroup "rg-homecare-dev" -Location "eastasia" -VmName "vm-homecare-dev" -VmSize "Standard_B4as_v2"
-    Assert-True (-not $r11a.HasFailures) "Case 11a: deallocated VM with 0/6 used has room to start -> PASS"
-
+    # 11. Existing VM in deallocated state: Azure vCPU quota includes deallocated VM cores!
+    # Standard_B4as_v2 deallocated on 4/6 regional & 4/10 family -> additional required: 0 -> PASS
     Set-Case @{
         vm = @{ location = "eastasia"; hardwareProfile = @{ vmSize = "Standard_B4as_v2" }; powerState = "VM deallocated" }
         usage = @(
@@ -221,9 +220,13 @@ try {
             @{ name = @{ value = "standardBasv2Family" }; currentValue = 4; limit = 10 }
         )
     }
-    $r11b = Test-AzureVmQuota -SubscriptionId "sub-1" -ResourceGroup "rg-homecare-dev" -Location "eastasia" -VmName "vm-homecare-dev" -VmSize "Standard_B4as_v2"
-    Assert-True $r11b.HasFailures "Case 11b: deallocated VM with 4/6 used lacks 4 vCPUs to start -> FAIL"
-    Write-Host "PASS 11: Existing VM in deallocated state handled accurately"
+    $r11 = Test-AzureVmQuota -SubscriptionId "sub-1" -ResourceGroup "rg-homecare-dev" -Location "eastasia" -VmName "vm-homecare-dev" -VmSize "Standard_B4as_v2"
+    $m11 = ($r11.Findings | ForEach-Object { $_.Message }) -join "`n"
+    Assert-True (-not $r11.HasFailures) "Case 11: deallocated matching VM on 4/6 regional & 4/10 family must PASS (cores already counted in quota), got:`n$m11"
+    Assert-True ($m11 -match "Regional quota: 4/6 used, additional required: 0") "Case 11: expected Regional additional required: 0"
+    Assert-True ($m11 -match "standardBasv2Family\): 4/10 used, additional required: 0") "Case 11: expected Family additional required: 0"
+    Assert-True ($m11 -match "runtime capacity availability") "Case 11: should distinguish quota availability from runtime capacity availability"
+    Write-Host "PASS 11: Existing VM in deallocated state (4/6 regional, 4/10 family -> additional required: 0)"
 
     # 12. Azure Policy region restriction check
     Set-Case @{
