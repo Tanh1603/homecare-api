@@ -184,10 +184,13 @@ $subject = "repo:${GitHubOwner}/${GitHubRepo}:environment:${GitHubEnvironment}"
 
 if ($UseImmutableOidc) {
     $repoMeta = Invoke-CliJson "gh" @("api", "repos/$GitHubOwner/$GitHubRepo") -AllowFailure
-    if ($repoMeta.ExitCode -eq 0 -and $repoMeta.Data -and $repoMeta.Data.id) {
+    if ($repoMeta.ExitCode -eq 0 -and $repoMeta.Data -and $repoMeta.Data.id -and $repoMeta.Data.owner -and $repoMeta.Data.owner.id) {
+        $ownerLogin = if ($repoMeta.Data.owner.login) { $repoMeta.Data.owner.login } else { $GitHubOwner }
+        $repoName = if ($repoMeta.Data.name) { $repoMeta.Data.name } else { $GitHubRepo }
         $ownerId = $repoMeta.Data.owner.id
         $repoId = $repoMeta.Data.id
-        $subject = "repository_owner_id:${ownerId}:repository_id:${repoId}:environment:${GitHubEnvironment}"
+        # GitHub Actions immutable OIDC subject format: repo:<owner>@<owner_id>/<repo>@<repo_id>:environment:<env>
+        $subject = "repo:${ownerLogin}@${ownerId}/${repoName}@${repoId}:environment:${GitHubEnvironment}"
         Write-Host "  Using immutable OIDC subject: $subject"
     } else {
         Write-Warning "Could not query GitHub repo/owner numeric IDs; falling back to legacy OIDC subject."
@@ -310,6 +313,40 @@ if ($RoleScope -ne "infra" -and $identity) {
                 }
             } else {
                 Add-Result "Skipped" "RoleAssignment:$kvRole on $kvScope (WhatIf)"
+            }
+        }
+    }
+}
+
+# Grant VM System-Assigned Managed Identity read access (Key Vault Secrets User) on Key Vault
+# Done here instead of main.bicep so the infra OIDC identity only needs Contributor (never Owner).
+if ($KeyVaultName) {
+    $vmInfo = Invoke-CliJson "az" @("vm", "show", "--resource-group", $ResourceGroup, "--name", $VmName, "-o", "json") -AllowFailure
+    $vmPrincipalId = if ($vmInfo.ExitCode -eq 0 -and $vmInfo.Data -and $vmInfo.Data.identity) { $vmInfo.Data.identity.principalId } else { $null }
+    if ($vmPrincipalId) {
+        $kvScope = "$rgScope/providers/Microsoft.KeyVault/vaults/$KeyVaultName"
+        $vmKvRole = "Key Vault Secrets User"
+        $vmKvRolesRes = Invoke-CliJson "az" @("role", "assignment", "list", "--assignee-object-id", $vmPrincipalId, "--scope", $kvScope, "-o", "json") -AllowFailure
+        $hasVmKvRole = ($vmKvRolesRes.ExitCode -eq 0 -and $vmKvRolesRes.Data -and (@($vmKvRolesRes.Data) | Where-Object { $_.roleDefinitionName -eq $vmKvRole }))
+        if ($hasVmKvRole) {
+            Add-Result "Reused" "RoleAssignment:$vmKvRole for VM '$VmName' on $kvScope"
+        } else {
+            if ($PSCmdlet.ShouldProcess($kvScope, "Assign '$vmKvRole' to VM '$VmName' Managed Identity")) {
+                $vmKvAssign = Invoke-Cli "az" @(
+                    "role", "assignment", "create",
+                    "--assignee-object-id", $vmPrincipalId,
+                    "--assignee-principal-type", "ServicePrincipal",
+                    "--role", $vmKvRole,
+                    "--scope", $kvScope,
+                    "-o", "none"
+                ) -AllowFailure
+                if ($vmKvAssign.ExitCode -eq 0) {
+                    Add-Result "Created" "RoleAssignment:$vmKvRole for VM '$VmName' on $kvScope"
+                } else {
+                    Add-Result "Failed" "RoleAssignment:$vmKvRole for VM '$VmName' ($($vmKvAssign.Output))"
+                }
+            } else {
+                Add-Result "Skipped" "RoleAssignment:$vmKvRole for VM '$VmName' on $kvScope (WhatIf)"
             }
         }
     }

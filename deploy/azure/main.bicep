@@ -257,12 +257,9 @@ resource autoShutdown 'Microsoft.DevTestLab/schedules@2018-09-15' = if (enableAu
   }
 }
 
-// Key Vault for secure secret delivery (GitHub Actions -> Key Vault -> VM Managed Identity)
-var keyVaultSecretsUserRoleId = subscriptionResourceId(
-  'Microsoft.Authorization/roleDefinitions',
-  '4633458b-17de-408a-b874-0445c86b69e6'
-)
-
+// Key Vault for secure secret delivery (GitHub Actions -> Key Vault -> VM Managed Identity).
+// Note: RBAC role assignment (Key Vault Secrets User for vm.identity.principalId) is granted by
+// deploy/azure/bootstrap.ps1 after provisioning so the infra OIDC identity stays least-privilege Contributor.
 resource keyVault 'Microsoft.KeyVault/vaults@2023-07-01' = {
   name: keyVaultName
   location: location
@@ -280,17 +277,8 @@ resource keyVault 'Microsoft.KeyVault/vaults@2023-07-01' = {
   }
 }
 
-resource vmKeyVaultSecretsUser 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(keyVault.id, vm.id, keyVaultSecretsUserRoleId)
-  scope: keyVault
-  properties: {
-    roleDefinitionId: keyVaultSecretsUserRoleId
-    principalId: vm.identity.principalId
-    principalType: 'ServicePrincipal'
-  }
-}
-
 output vmName string = vm.name
+output vmPrincipalId string = vm.identity.principalId
 output publicIpAddress string = publicIp.properties.ipAddress
 output fqdn string = publicIp.properties.dnsSettings.fqdn
 output resourceGroupName string = resourceGroup().name

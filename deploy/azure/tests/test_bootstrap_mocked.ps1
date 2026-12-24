@@ -95,7 +95,11 @@ if tool == "az":
     if args[:2] == ["vm", "show"]:
         vm_name = args[args.index("--name") + 1]
         if state.get("vm_exists") and vm_name == state.get("vm_name", "vm-homecare-dev"):
-            ok({"id": f"/subscriptions/{state['account']['id']}/resourceGroups/rg-homecare-dev/providers/Microsoft.Compute/virtualMachines/{vm_name}", "name": vm_name})
+            ok({
+                "id": f"/subscriptions/{state['account']['id']}/resourceGroups/rg-homecare-dev/providers/Microsoft.Compute/virtualMachines/{vm_name}",
+                "name": vm_name,
+                "identity": {"principalId": "vm-principal-9999"},
+            })
         fail("VM not found", 3)
     if args[:3] == ["role", "assignment", "list"]:
         a_flag = "--assignee-object-id" if "--assignee-object-id" in args else "--assignee"
@@ -162,7 +166,7 @@ elif tool == "gh":
             repo = endpoint.split("/environments/")[0].replace("repos/", "", 1)
             ok({"secrets": state["gh_secrets"].get(repo, [])})
         if method == "GET" and endpoint.startswith("repos/") and "/environments/" not in endpoint:
-            ok("123456789")
+            ok({"id": 456789, "name": "homecare-api", "owner": {"id": 123456, "login": "Tanh1603"}})
         fail(f"Unhandled gh api: {args}", 2)
     if args[:2] == ["variable", "list"]:
         repo = args[args.index("--repo") + 1]
@@ -357,7 +361,23 @@ try {
     Assert-True ($out8 -notmatch 'secret-eureka') "sync-env.ps1 must never print secret values"
     Write-Host "PASS: Test 8 (sync-env.ps1 validation, -WhatIf, and stdin upload)"
 
-    Write-Host "`nALL 8 BOOTSTRAP/PREFLIGHT/SYNC-ENV MOCKED TESTS PASSED."
+    Write-Host "=== Test 9: -UseImmutableOidc uses repo:OWNER@OWNER_ID/REPO@REPO_ID:environment:ENV & VM gets Key Vault Secrets User ==="
+    Reset-MockState -Overrides @{
+        rgs = @('rg-homecare-dev')
+        vm_exists = $true
+        keyvaults = @(@{ name = 'kv-hc-dev-12345678' })
+    }
+    $out9 = & $BootstrapScript -RoleScope api-deploy -GitHubRepo homecare-api -IdentityName id-homecare-api-deploy-dev -UseImmutableOidc *>&1 | Out-String
+    $st9 = Get-MockState
+    $ficSub9 = $st9.fics.'id-homecare-api-deploy-dev'[0].subject
+    Assert-True ($ficSub9 -eq 'repo:Tanh1603@123456/homecare-api@456789:environment:azure-dev') "Unexpected immutable OIDC subject: $ficSub9"
+    $vmKvRole9 = $st9.roles | Where-Object { $_.assignee -eq 'vm-principal-9999' -and $_.role -eq 'Key Vault Secrets User' }
+    Assert-True ($null -ne $vmKvRole9) "VM System-Assigned Managed Identity must receive Key Vault Secrets User on Key Vault"
+    $bicepText = Get-Content -Path (Join-Path $AzureDir 'main.bicep') -Raw
+    Assert-True ($bicepText -notmatch 'Microsoft\.Authorization/roleAssignments') "main.bicep must not create roleAssignments (Contributor lacks roleAssignments/write)"
+    Write-Host "PASS: Test 9 (immutable OIDC subject format & post-provision VM Key Vault RBAC)"
+
+    Write-Host "`nALL 9 BOOTSTRAP/PREFLIGHT/SYNC-ENV MOCKED TESTS PASSED."
 }
 finally {
     $env:PATH = $origPath
