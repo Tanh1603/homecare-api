@@ -34,6 +34,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
@@ -43,6 +44,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class ServiceCategoryService {
+    @Autowired(required = false)
+    private CategoryCache categoryCache;
 
     private static final Pattern CODE_PATTERN = Pattern.compile("^[A-Z0-9_]{2,50}$");
     private static final int MAX_WORKMANSHIP_LIMIT = 3650;
@@ -234,6 +237,10 @@ public class ServiceCategoryService {
 
     @Transactional(readOnly = true)
     public List<ServiceCategoryResponse> listActiveCategories() {
+        return categoryCache == null ? loadActive() : categoryCache.read(this::loadActive);
+    }
+
+    private List<ServiceCategoryResponse> loadActive() {
         List<ServiceCategoryEntity> active = categoryRepository.findByActiveTrueOrderByDisplayOrderAscNameAsc();
         Map<UUID, List<CategoryRequirementResponse>> reqsByCat = loadRequirementsByCategory(active);
         return active.stream()
@@ -348,6 +355,7 @@ public class ServiceCategoryService {
                 saved = categoryRepository.save(saved);
             }
         }
+        if (categoryCache != null) categoryCache.invalidateAfterCommit();
         return toAdminResponse(saved, savedReqs.stream().map(CategoryRequirementResponse::from).toList());
     }
 
@@ -457,6 +465,7 @@ public class ServiceCategoryService {
             reconciliationService.reconcileCategoryOfferings(
                     saved.getCode(), "CATEGORY_POLICY_UPDATED", saved.getPolicyVersion(), now);
         }
+        if (categoryCache != null) categoryCache.invalidateAfterCommit();
         return toAdminResponse(saved, finalReqs.stream().map(CategoryRequirementResponse::from).toList());
     }
 
@@ -479,6 +488,7 @@ public class ServiceCategoryService {
             reconciliationService.reconcileCategoryOfferings(
                     saved.getCode(), "CATEGORY_POLICY_UPDATED", saved.getPolicyVersion(), now);
         }
+        if (categoryCache != null) categoryCache.invalidateAfterCommit();
         return toAdminResponse(saved, reqs);
     }
 
