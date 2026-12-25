@@ -28,9 +28,8 @@ from pathlib import Path
 
 import yaml
 
-ROOT = Path(__file__).resolve().parents[4]
-API_WF = ROOT / "homecare-api" / ".github" / "workflows" / "deploy-azure.yml"
-AI_WF = ROOT / "homecare-ai-agent" / ".github" / "workflows" / "deploy-azure.yml"
+API_ROOT = Path(__file__).resolve().parents[3]
+API_WF = API_ROOT / ".github" / "workflows" / "deploy-azure.yml"
 
 
 def find_bash() -> str:
@@ -209,12 +208,5 @@ if __name__ == "__main__":
         ["compose.azure.yml", "Caddyfile", "deploy.sh", "rollback.sh", "healthcheck.sh"],
         is_ai=False,
     )
-    verify_workflow_wrapper(
-        "homecare-ai-agent",
-        AI_WF,
-        "HOMECARE_AI_DIR",
-        ["compose.azure.yml", "deploy.sh", "rollback.sh", "healthcheck.sh"],
-        is_ai=True,
-    )
     test_nonzero_remote_status_propagation()
-    print("\nALL REMOTE WRAPPER REGRESSION TESTS PASSED.")
+    print("\nALL HOMECARE-API REMOTE WRAPPER REGRESSION TESTS PASSED.")

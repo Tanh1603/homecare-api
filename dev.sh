@@ -147,13 +147,14 @@ port_listening() {
     fi
 }
 stop_windows_service() {
-    local svc=$1
+    local svc=$1 repo_name
+    repo_name=$(basename "$ROOT")
 
     powershell.exe -NoProfile -Command "
         Get-CimInstance Win32_Process |
             Where-Object {
                 \$_.Name -eq 'java.exe' -and
-                \$_.CommandLine -match 'homecare-api.*${svc}-service.*\.jar'
+                \$_.CommandLine -match '${repo_name}.*${svc}-service.*\.jar'
             } |
             ForEach-Object {
                 Write-Host \"Stopping ${svc}-service PID: \$(\$_.ProcessId)\"

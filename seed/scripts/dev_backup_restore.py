@@ -302,7 +302,6 @@ def create_dev_backup(
         shutil.copy2(journeys_manifest_path, dst_j)
         manifest_snapshots["journeysManifest"] = dst_j.name
 
-    workspace = API_ROOT.parent
     manifest: dict[str, Any] = {
         "backupName": clean_name,
         "createdAtUtc": datetime.now(timezone.utc).isoformat(),
@@ -313,9 +312,6 @@ def create_dev_backup(
         "manifestSnapshots": manifest_snapshots,
         "gitShas": {
             "homecare-api": _git_sha(API_ROOT),
-            "homecare-ai-agent": _git_sha(workspace / "homecare-ai-agent"),
-            "homecare-web": _git_sha(workspace / "homecare-web"),
-            "homecare-mobile": _git_sha(workspace / "homecare-mobile"),
         },
         "authUserMapping": _extract_auth_mapping(seed_manifest_path),
         "mediaReferences": _extract_media_refs(seed_manifest_path),

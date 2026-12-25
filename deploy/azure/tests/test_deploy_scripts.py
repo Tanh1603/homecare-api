@@ -1,24 +1,26 @@
-"""Automated tests for Azure deployment shell scripts & remote exit verification.
+"""Automated tests for homecare-api Azure deployment shell scripts & workflows.
 
-Runs without touching any real Azure VM or Docker daemon by mocking `docker` in PATH
-(when bash is available) and validating script logic, `.env` parsing with `&` in Neon URLs,
-immutable tag validation, `RUN_AI_MIGRATIONS=false`, failure propagation, and workflow YAML.
+Self-contained inside homecare-api (no sibling repository required).
+Mocks `docker` in PATH and spins up a local IMDS/Key Vault HTTP stub to validate
+bash syntax, `.env` parsing with `&` in Neon URLs, immutable tag validation,
+Key Vault atomic sync & empty-overwrite guard, and workflow YAML invariants.
 """
 
 from __future__ import annotations
 
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
+from pathlib import Path
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
-from pathlib import Path
+import threading
 
-ROOT = Path(__file__).resolve().parents[4]
-API_AZURE_DIR = ROOT / "homecare-api" / "deploy" / "azure"
-AI_AZURE_DIR = ROOT / "homecare-ai-agent" / "deploy" / "azure"
+API_ROOT = Path(__file__).resolve().parents[3]
+API_AZURE_DIR = API_ROOT / "deploy" / "azure"
+API_WORKFLOWS_DIR = API_ROOT / ".github" / "workflows"
 
 
 def parse_remote_exit(raw_json: str) -> tuple[int, str]:
@@ -37,7 +39,7 @@ def test_remote_exit_parser() -> None:
     rc, _ = parse_remote_exit(ok_payload)
     assert rc == 0, f"Expected 0, got {rc}"
 
-    fail_payload = json.dumps({"value": [{"message": "[ERROR] migration failed\nHOMECARE_REMOTE_EXIT=2\n"}]})
+    fail_payload = json.dumps({"value": [{"message": "[ERROR] deploy failed\nHOMECARE_REMOTE_EXIT=2\n"}]})
     rc, _ = parse_remote_exit(fail_payload)
     assert rc == 2, f"Expected 2, got {rc}"
 
@@ -51,18 +53,14 @@ def test_workflow_yaml_and_guards() -> None:
     import yaml
 
     workflow_files = [
-        ROOT / "homecare-api" / ".github" / "workflows" / "azure-infrastructure.yml",
-        ROOT / "homecare-api" / ".github" / "workflows" / "publish-images.yml",
-        ROOT / "homecare-api" / ".github" / "workflows" / "deploy-azure.yml",
-        ROOT / "homecare-ai-agent" / ".github" / "workflows" / "publish-image.yml",
-        ROOT / "homecare-ai-agent" / ".github" / "workflows" / "deploy-azure.yml",
+        API_WORKFLOWS_DIR / "azure-infrastructure.yml",
+        API_WORKFLOWS_DIR / "publish-images.yml",
+        API_WORKFLOWS_DIR / "deploy-azure.yml",
     ]
     for wf in workflow_files:
-        text = wf.read_text(encoding="utf-8")
-        doc = yaml.safe_load(text)
+        doc = yaml.safe_load(wf.read_text(encoding="utf-8"))
         assert isinstance(doc, dict) and "jobs" in doc, f"Invalid workflow YAML: {wf}"
 
-        # Ensure no raw ${{ inputs.* }} is interpolated inside shell `run:` blocks
         for job_name, job in doc["jobs"].items():
             for step in job.get("steps", []):
                 run_cmd = step.get("run", "")
@@ -70,58 +68,35 @@ def test_workflow_yaml_and_guards() -> None:
                     f"Untrusted inline inputs interpolation in {wf.name} job={job_name} step={step.get('name')}"
                 )
 
-    # Verify broken workflow_run chaining is removed and replaced by workflow_call
-    for deploy_wf in [
-        ROOT / "homecare-api" / ".github" / "workflows" / "deploy-azure.yml",
-        ROOT / "homecare-ai-agent" / ".github" / "workflows" / "deploy-azure.yml",
-    ]:
-        doc = yaml.safe_load(deploy_wf.read_text(encoding="utf-8"))
-        triggers = doc.get("on", doc.get(True, {}))
-        assert "workflow_call" in triggers, f"Missing workflow_call in {deploy_wf}"
-        assert "workflow_dispatch" in triggers, f"Missing workflow_dispatch in {deploy_wf}"
-        assert "workflow_run" not in triggers, f"Broken workflow_run still present in {deploy_wf}"
+    deploy_wf = API_WORKFLOWS_DIR / "deploy-azure.yml"
+    doc = yaml.safe_load(deploy_wf.read_text(encoding="utf-8"))
+    triggers = doc.get("on", doc.get(True, {}))
+    assert "workflow_call" in triggers, f"Missing workflow_call in {deploy_wf}"
+    assert "workflow_dispatch" in triggers, f"Missing workflow_dispatch in {deploy_wf}"
+    assert "workflow_run" not in triggers, f"Broken workflow_run still present in {deploy_wf}"
 
-    # Verify AI workflow fixed the `inputs.run_ai_migrations || true` bug
-    ai_deploy_text = (ROOT / "homecare-ai-agent" / ".github" / "workflows" / "deploy-azure.yml").read_text(
-        encoding="utf-8"
-    )
-    assert "inputs.run_ai_migrations || true" not in ai_deploy_text
-    assert 'INPUT_RUN_MIGRATIONS}" == "false"' in ai_deploy_text
-
-    # Verify no `source "${ENV_FILE}"` remains in any Azure deploy/healthcheck script
     for sh in [
         API_AZURE_DIR / "deploy.sh",
         API_AZURE_DIR / "rollback.sh",
         API_AZURE_DIR / "healthcheck.sh",
-        AI_AZURE_DIR / "deploy.sh",
-        AI_AZURE_DIR / "rollback.sh",
-        AI_AZURE_DIR / "healthcheck.sh",
     ]:
         content = sh.read_text(encoding="utf-8")
         assert 'source "${ENV_FILE}"' not in content, f"Unsafe source of ENV_FILE in {sh}"
         assert 'source "${PREV_MANIFEST}"' not in content, f"Unsafe source of PREV_MANIFEST in {sh}"
 
-    # Verify AZURE_ENV_FILE is NEVER passed in Run Command --parameters
-    for deploy_wf in [
-        ROOT / "homecare-api" / ".github" / "workflows" / "deploy-azure.yml",
-        ROOT / "homecare-ai-agent" / ".github" / "workflows" / "deploy-azure.yml",
-    ]:
-        wf_text = deploy_wf.read_text(encoding="utf-8")
-        assert "az keyvault secret set" in wf_text, f"Missing Key Vault sync in {deploy_wf}"
-        assert "--file" in wf_text, f"Key Vault secret set must use --file (never --value arg) in {deploy_wf}"
-        rc_section = wf_text.split("az vm run-command invoke", 1)[1]
-        assert "AZURE_ENV_FILE" not in rc_section, f"Secret AZURE_ENV_FILE referenced in Run Command section of {deploy_wf}"
+    wf_text = deploy_wf.read_text(encoding="utf-8")
+    assert "az keyvault secret set" in wf_text, f"Missing Key Vault sync in {deploy_wf}"
+    assert "--file" in wf_text, f"Key Vault secret set must use --file in {deploy_wf}"
+    rc_section = wf_text.split("az vm run-command invoke", 1)[1]
+    assert "AZURE_ENV_FILE" not in rc_section, f"Secret AZURE_ENV_FILE referenced in Run Command section of {deploy_wf}"
 
-    # Verify every `${VAR:?required}` in compose.azure.yml (except runtime image tags) is validated in sync-env.ps1, deploy.sh, and deploy-azure.yml
-    for label, az_dir, wf_path, runtime_tags in [
-        ("api", API_AZURE_DIR, ROOT / "homecare-api" / ".github" / "workflows" / "deploy-azure.yml", {"BACKEND_IMAGE_TAG"}),
-        ("ai", AI_AZURE_DIR, ROOT / "homecare-ai-agent" / ".github" / "workflows" / "deploy-azure.yml", {"AI_IMAGE_TAG"}),
-    ]:
-        compose_req = set(re.findall(r"\$\{([A-Z][A-Z0-9_]*):\?", (az_dir / "compose.azure.yml").read_text(encoding="utf-8"))) - runtime_tags
-        for check_path in [az_dir / "sync-env.ps1", az_dir / "deploy.sh", wf_path]:
-            txt = check_path.read_text(encoding="utf-8")
-            missing = sorted(k for k in compose_req if k not in txt)
-            assert not missing, f"[{label}] {check_path.name} missing required compose vars: {missing}"
+    compose_req = set(
+        re.findall(r"\$\{([A-Z][A-Z0-9_]*):\?", (API_AZURE_DIR / "compose.azure.yml").read_text(encoding="utf-8"))
+    ) - {"BACKEND_IMAGE_TAG"}
+    for check_path in [API_AZURE_DIR / "sync-env.ps1", API_AZURE_DIR / "deploy.sh", deploy_wf]:
+        txt = check_path.read_text(encoding="utf-8")
+        missing = sorted(k for k in compose_req if k not in txt)
+        assert not missing, f"[api] {check_path.name} missing required compose vars: {missing}"
 
     print("PASS: test_workflow_yaml_and_guards")
 
@@ -153,21 +128,16 @@ def test_bash_scripts_execution() -> None:
         print("SKIP: No working bash found on host")
         return
 
-    all_scripts = [
+    for sh in [
         API_AZURE_DIR / "deploy.sh",
         API_AZURE_DIR / "rollback.sh",
         API_AZURE_DIR / "healthcheck.sh",
-        AI_AZURE_DIR / "deploy.sh",
-        AI_AZURE_DIR / "rollback.sh",
-        AI_AZURE_DIR / "healthcheck.sh",
-    ]
-    for sh in all_scripts:
+    ]:
         r = subprocess.run([bash, "-n", str(sh)], capture_output=True, text=True)
         assert r.returncode == 0, f"bash -n failed for {sh}: {r.stderr}"
-    print("PASS: bash -n syntax check (all 6 scripts)")
+    print("PASS: bash -n syntax check (all 3 homecare-api scripts)")
 
-    # Functional execution tests using mocked `docker` binary in temp PATH
-    with tempfile.TemporaryDirectory(prefix="homecare-sh-test-") as td:
+    with tempfile.TemporaryDirectory(prefix="homecare-api-sh-test-") as td:
         tmp = Path(td)
         mock_bin = tmp / "bin"
         mock_bin.mkdir()
@@ -177,10 +147,6 @@ def test_bash_scripts_execution() -> None:
         mock_docker.write_text(
             "#!/usr/bin/env bash\n"
             'echo "$*" >> "${MOCK_DOCKER_LOG}"\n'
-            'if [[ "${MOCK_FAIL_MIGRATE:-false}" == "true" && "$*" == *"ai-migrate"* ]]; then\n'
-            '  echo "alembic error" >&2\n'
-            "  exit 17\n"
-            "fi\n"
             'if [[ "$1" == "inspect" ]]; then\n'
             '  echo "healthy"\n'
             "  exit 0\n"
@@ -194,38 +160,68 @@ def test_bash_scripts_execution() -> None:
         )
         os.chmod(mock_docker, 0o755)
 
-        ai_dir = tmp / "ai-agent"
-        ai_dir.mkdir()
-        shutil.copy(AI_AZURE_DIR / "deploy.sh", ai_dir / "deploy.sh")
-        shutil.copy(AI_AZURE_DIR / "rollback.sh", ai_dir / "rollback.sh")
-        shutil.copy(AI_AZURE_DIR / "healthcheck.sh", ai_dir / "healthcheck.sh")
-        shutil.copy(AI_AZURE_DIR / "compose.azure.yml", ai_dir / "compose.azure.yml")
+        mock_jq = mock_bin / "jq"
+        mock_jq.write_text(
+            "#!/usr/bin/env bash\n"
+            'python -c "import json,sys; d=json.load(sys.stdin); k=sys.argv[1].lstrip(\'.\'); v=d.get(k); sys.exit(1) if v is None else sys.stdout.write(str(v))" "$2"\n',
+            encoding="utf-8",
+            newline="\n",
+        )
+        os.chmod(mock_jq, 0o755)
 
-        # .env with unquoted `&` in Neon URL (would execute `touch pwned` if sourced!)
+        api_dir = tmp / "api"
+        api_dir.mkdir()
+        for fname in ("deploy.sh", "rollback.sh", "compose.azure.yml", "Caddyfile"):
+            shutil.copy(API_AZURE_DIR / fname, api_dir / fname)
+        # Stub healthcheck.sh so functional test focuses on deploy.sh without hitting live HTTPS
+        (api_dir / "healthcheck.sh").write_text("#!/usr/bin/env bash\necho HEALTH_OK\nexit 0\n", encoding="utf-8", newline="\n")
+        os.chmod(api_dir / "healthcheck.sh", 0o755)
+
         pwn_marker = tmp / "pwned"
-        env_file = ai_dir / ".env"
-        valid_ai_env = (
+        env_file = api_dir / ".env"
+        valid_api_env = (
             "GHCR_OWNER=tanh1603\n"
-            "AI_DATABASE_URL=postgresql+asyncpg://u:p@ep.neon.tech/homecare_ai?sslmode=require&channel_binding=require\n"
-            "AI_REDIS_URL=rediss://default:pw@redis.aivencloud.com:1234/0\n"
-            "AI_RABBITMQ_URL=amqps://u:pw@host.cloudamqp.com/vhost\n"
-            "AI_JWT_ISSUER=https://demo.supabase.co/auth/v1\n"
-            "AI_JWKS_URL=https://demo.supabase.co/auth/v1/.well-known/jwks.json\n"
-            "AI_GATEWAY_URL=http://gateway:8080\n"
-            "AI_GATEWAY_SECRET=shared-secret-value\n"
-            "LLM_PROVIDER=openai-compatible\n"
-            "LLM_MODEL=gemini-3.1-flash-lite\n"
-            "LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/\n"
-            "LLM_API_KEY=llm-demo-key\n"
+            "HOMECARE_DOMAIN=homecare-api-uit.eastasia.cloudapp.azure.com\n"
+            "EUREKA_USERNAME=eureka\n"
+            "EUREKA_PASSWORD=eureka-pw\n"
+            "REDIS_URL=rediss://default:pw@redis.aivencloud.com:1234/0\n"
+            "RABBITMQ_URL=amqps://u:pw@host.cloudamqp.com/vhost\n"
+            "INTERNAL_GATEWAY_SECRET=gw-secret\n"
+            "INTERNAL_WORKLOAD_TOKEN=wl-token\n"
+            "CORS_ALLOWED_ORIGINS=https://homecare.example.com\n"
+            "HOUSEHOLD_DB_URL=jdbc:postgresql://ep.neon.tech/household_db?sslmode=require&channel_binding=require\n"
+            "HOUSEHOLD_DB_USER=u\n"
+            "HOUSEHOLD_DB_PASSWORD=p\n"
+            "PROVIDER_DB_URL=jdbc:postgresql://ep.neon.tech/provider_db?sslmode=require\n"
+            "PROVIDER_DB_USER=u\n"
+            "PROVIDER_DB_PASSWORD=p\n"
+            "BOOKING_DB_URL=jdbc:postgresql://ep.neon.tech/booking_db?sslmode=require\n"
+            "BOOKING_DB_USER=u\n"
+            "BOOKING_DB_PASSWORD=p\n"
+            "COMMERCE_DB_URL=jdbc:postgresql://ep.neon.tech/commerce_db?sslmode=require\n"
+            "COMMERCE_DB_USER=u\n"
+            "COMMERCE_DB_PASSWORD=p\n"
+            "REVIEW_DB_URL=jdbc:postgresql://ep.neon.tech/review_db?sslmode=require\n"
+            "REVIEW_DB_USER=u\n"
+            "REVIEW_DB_PASSWORD=p\n"
+            "NOTIFICATION_DB_URL=jdbc:postgresql://ep.neon.tech/notification_db?sslmode=require\n"
+            "NOTIFICATION_DB_USER=u\n"
+            "NOTIFICATION_DB_PASSWORD=p\n"
+            "MEDIA_DB_URL=jdbc:postgresql://ep.neon.tech/media_db?sslmode=require\n"
+            "MEDIA_DB_USER=u\n"
+            "MEDIA_DB_PASSWORD=p\n"
+            "SUPABASE_URL=https://demo.supabase.co\n"
+            "SUPABASE_SECRET_KEY=sb-secret\n"
+            "SUPABASE_JWKS_URI=https://demo.supabase.co/auth/v1/.well-known/jwks.json\n"
+            "SUPABASE_JWT_ISSUER=https://demo.supabase.co/auth/v1\n"
+            "VNPAY_TMN_CODE=HOMECARE01\n"
+            "VNPAY_HASH_SECRET=vnpay-secret\n"
+            "VNPAY_RETURN_URL=https://homecare.example.com/payment-result\n"
             f"DANGEROUS_TEST=foo&touch {pwn_marker.as_posix()}\n"
             "GHCR_USERNAME=tanh1603\n"
             "GHCR_READ_TOKEN=ghp_dummy_token_not_logged\n"
         )
-        env_file.write_text(valid_ai_env, encoding="utf-8", newline="\n")
-
-        # Spin up a tiny local HTTP server so REAL `curl` exercises IMDS + Key Vault sync end-to-end
-        from http.server import BaseHTTPRequestHandler, HTTPServer
-        import threading
+        env_file.write_text(valid_api_env, encoding="utf-8", newline="\n")
 
         kv_state = {"secret_value": ""}
 
@@ -240,7 +236,7 @@ def test_bash_scripts_execution() -> None:
                     self.send_response(200)
                     self.end_headers()
                     self.wfile.write(body)
-                elif self.path.startswith("/secrets/homecare-ai-env"):
+                elif self.path.startswith("/secrets/homecare-api-env"):
                     assert self.headers.get("Authorization") == "Bearer mock-imds-token"
                     body = json.dumps({"value": kv_state["secret_value"]}).encode("utf-8")
                     self.send_response(200)
@@ -252,19 +248,8 @@ def test_bash_scripts_execution() -> None:
 
         server = HTTPServer(("127.0.0.1", 0), MockAzureHandler)
         port = server.server_address[1]
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
+        threading.Thread(target=server.serve_forever, daemon=True).start()
 
-        mock_jq = mock_bin / "jq"
-        mock_jq.write_text(
-            "#!/usr/bin/env bash\n"
-            'python -c "import json,sys; d=json.load(sys.stdin); k=sys.argv[1].lstrip(\'.\'); v=d.get(k); sys.exit(1) if v is None else sys.stdout.write(str(v))" "$2"\n',
-            encoding="utf-8",
-            newline="\n",
-        )
-        os.chmod(mock_jq, 0o755)
-
-        # Convert Windows paths to POSIX paths for Git Bash
         def to_bash_path(p: Path) -> str:
             s = p.resolve().as_posix()
             if len(s) >= 2 and s[1] == ":":
@@ -274,104 +259,49 @@ def test_bash_scripts_execution() -> None:
         base_env = os.environ.copy()
         base_env["PATH"] = f"{str(mock_bin)}{os.pathsep}{base_env.get('PATH', '')}"
         base_env["MOCK_DOCKER_LOG"] = to_bash_path(docker_log)
-        base_env["HOMECARE_AI_DIR"] = to_bash_path(ai_dir)
-        base_env["HOMECARE_AI_ENV_FILE"] = to_bash_path(env_file)
+        base_env["HOMECARE_API_DIR"] = to_bash_path(api_dir)
+        base_env["HOMECARE_API_ENV_FILE"] = to_bash_path(env_file)
 
         # 1. Reject `latest` tag
-        r_latest = subprocess.run(
-            [bash, to_bash_path(ai_dir / "deploy.sh"), "latest"],
-            env=base_env,
-            capture_output=True,
-            text=True,
-        )
+        r_latest = subprocess.run([bash, to_bash_path(api_dir / "deploy.sh"), "latest"], env=base_env, capture_output=True, text=True)
         assert r_latest.returncode != 0, "Expected `latest` tag to be rejected"
         assert not pwn_marker.exists(), ".env was evaluated as Bash!"
 
         # 2. Reject injected tag
-        r_inj = subprocess.run(
-            [bash, to_bash_path(ai_dir / "deploy.sh"), "sha-abcdef123456;id"],
-            env=base_env,
-            capture_output=True,
-            text=True,
-        )
+        r_inj = subprocess.run([bash, to_bash_path(api_dir / "deploy.sh"), "sha-abcdef123456;id"], env=base_env, capture_output=True, text=True)
         assert r_inj.returncode != 0, "Expected injected tag to be rejected"
 
-        # 3. RUN_AI_MIGRATIONS=false skips ai-migrate and succeeds with `&` in .env
-        docker_log.write_text("", encoding="utf-8")
-        env_nomig = base_env.copy()
-        env_nomig["RUN_AI_MIGRATIONS"] = "false"
-        r_nomig = subprocess.run(
-            [bash, to_bash_path(ai_dir / "deploy.sh"), "sha-abcdef123456"],
-            env=env_nomig,
-            capture_output=True,
-            text=True,
-        )
-        assert r_nomig.returncode == 0, f"Expected success with RUN_AI_MIGRATIONS=false: {r_nomig.stderr}"
+        # 3. Valid deploy succeeds with `&` in Neon URL and zero secret leakage
+        r_ok = subprocess.run([bash, to_bash_path(api_dir / "deploy.sh"), "sha-abcdef123456"], env=base_env, capture_output=True, text=True)
+        assert r_ok.returncode == 0, f"Expected deploy success: {r_ok.stderr}"
         assert not pwn_marker.exists(), ".env was evaluated as Bash!"
-        assert "ghp_dummy_token_not_logged" not in (r_nomig.stdout + r_nomig.stderr), "Secret leaked to logs!"
-        log_text = docker_log.read_text(encoding="utf-8")
-        assert "ai-migrate" not in log_text, f"ai-migrate should be skipped when RUN_AI_MIGRATIONS=false: {log_text}"
-        assert "up -d ai-api ai-worker" in log_text
+        assert "ghp_dummy_token_not_logged" not in (r_ok.stdout + r_ok.stderr), "Secret leaked to logs!"
+        assert "sha-abcdef123456" in (api_dir / "releases" / "current.env").read_text(encoding="utf-8")
 
-        # 4. Failed migration aborts before `up -d` and propagates non-zero exit code
-        docker_log.write_text("", encoding="utf-8")
-        env_failmig = base_env.copy()
-        env_failmig["RUN_AI_MIGRATIONS"] = "true"
-        env_failmig["MOCK_FAIL_MIGRATE"] = "true"
-        r_failmig = subprocess.run(
-            [bash, to_bash_path(ai_dir / "deploy.sh"), "sha-111111222222"],
-            env=env_failmig,
-            capture_output=True,
-            text=True,
-        )
-        assert r_failmig.returncode == 17, f"Expected migration exit 17, got {r_failmig.returncode}"
-        log_fail = docker_log.read_text(encoding="utf-8")
-        assert "up -d ai-api ai-worker" not in log_fail, "Should not start runtime after migration failure"
-        # current.env should still point to the previous healthy tag, not the failed tag
-        assert "sha-abcdef123456" in (ai_dir / "releases" / "current.env").read_text(encoding="utf-8")
-
-        # 5. Key Vault sync with empty secret MUST fail and preserve existing valid .env untouched!
+        # 4. Empty Key Vault secret fails and preserves existing .env untouched
         kv_state["secret_value"] = ""
         env_kv_empty = base_env.copy()
         env_kv_empty["AZURE_KEY_VAULT_NAME"] = "kv-hc-dev-12345678"
-        env_kv_empty["AZURE_KEY_VAULT_SECRET_NAME"] = "homecare-ai-env"
+        env_kv_empty["AZURE_KEY_VAULT_SECRET_NAME"] = "homecare-api-env"
         env_kv_empty["AZURE_IMDS_ENDPOINT"] = f"http://127.0.0.1:{port}/imds"
         env_kv_empty["AZURE_KEY_VAULT_BASE_URL"] = f"http://127.0.0.1:{port}"
-        r_kv_empty = subprocess.run(
-            [bash, to_bash_path(ai_dir / "deploy.sh"), "sha-abcdef123456"],
-            env=env_kv_empty,
-            capture_output=True,
-            text=True,
-        )
+        r_kv_empty = subprocess.run([bash, to_bash_path(api_dir / "deploy.sh"), "sha-abcdef123456"], env=env_kv_empty, capture_output=True, text=True)
         assert r_kv_empty.returncode != 0, "Expected empty Key Vault secret to fail"
-        assert env_file.read_text(encoding="utf-8") == valid_ai_env, (
-            "Existing valid .env was overwritten by empty Key Vault response!"
-        )
+        assert env_file.read_text(encoding="utf-8") == valid_api_env, "Existing valid .env was overwritten!"
 
-        # 6. Key Vault sync with valid secret atomically replaces .env
-        updated_env = valid_ai_env.replace("LLM_MODEL=gemini-3.1-flash-lite", "LLM_MODEL=gemini-3.1-flash-updated")
-        kv_state["secret_value"] = updated_env
-        env_kv_ok = base_env.copy()
-        env_kv_ok["AZURE_KEY_VAULT_NAME"] = "kv-hc-dev-12345678"
-        env_kv_ok["AZURE_KEY_VAULT_SECRET_NAME"] = "homecare-ai-env"
-        env_kv_ok["AZURE_IMDS_ENDPOINT"] = f"http://127.0.0.1:{port}/imds"
-        env_kv_ok["AZURE_KEY_VAULT_BASE_URL"] = f"http://127.0.0.1:{port}"
-        env_kv_ok["RUN_AI_MIGRATIONS"] = "false"
-        r_kv_ok = subprocess.run(
-            [bash, to_bash_path(ai_dir / "deploy.sh"), "sha-abcdef123456"],
-            env=env_kv_ok,
-            capture_output=True,
-            text=True,
-        )
+        # 5. Valid Key Vault secret atomically replaces .env
+        kv_state["secret_value"] = valid_api_env.replace("VNPAY_TMN_CODE=HOMECARE01", "VNPAY_TMN_CODE=HOMECARE02")
+        env_kv_ok = env_kv_empty.copy()
+        r_kv_ok = subprocess.run([bash, to_bash_path(api_dir / "deploy.sh"), "sha-abcdef123456"], env=env_kv_ok, capture_output=True, text=True)
         server.shutdown()
         assert r_kv_ok.returncode == 0, f"Expected Key Vault sync success: {r_kv_ok.stderr}"
-        assert "gemini-3.1-flash-updated" in env_file.read_text(encoding="utf-8")
+        assert "VNPAY_TMN_CODE=HOMECARE02" in env_file.read_text(encoding="utf-8")
 
-        print("PASS: bash functional tests (& in .env, tag validation, RUN_AI_MIGRATIONS=false, failure propagation, Key Vault atomic sync & empty-overwrite guard)")
+        print("PASS: homecare-api bash functional tests (& in .env, tag validation, Key Vault atomic sync & empty-overwrite guard)")
 
 
 if __name__ == "__main__":
     test_remote_exit_parser()
     test_workflow_yaml_and_guards()
     test_bash_scripts_execution()
-    print("\nALL DEPLOY SCRIPT & WORKFLOW TESTS PASSED.")
+    print("\nALL HOMECARE-API DEPLOY SCRIPT & WORKFLOW TESTS PASSED.")

@@ -18,8 +18,8 @@ from pathlib import Path
 
 import yaml
 
-ROOT = Path(__file__).resolve().parents[4]
-CLOUD_INIT = ROOT / "homecare-api" / "deploy" / "azure" / "cloud-init.yml"
+API_ROOT = Path(__file__).resolve().parents[3]
+CLOUD_INIT = API_ROOT / "deploy" / "azure" / "cloud-init.yml"
 
 
 def extract_runcmd() -> str:
