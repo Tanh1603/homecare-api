@@ -23,9 +23,10 @@ services:
   postgres:
     container_name: postgres
     image: postgres:17-alpine
-    env_file:
-      - .env
     environment:
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-123456}
       POSTGRES_MULTIPLE_DATABASES: ${POSTGRES_MULTIPLE_DATABASES:-household_db,provider_db,booking_db,commerce_db,review_db,notification_db,media_db}
     ports:
       - "5432:5432"
@@ -52,8 +53,9 @@ services:
   rabbitmq:
     container_name: rabbitmq
     image: rabbitmq:4.0-management-alpine
-    env_file:
-      - .env
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-homecare}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:-123456}
     ports:
       - "5672:5672"
       - "15672:15672"
