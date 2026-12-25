@@ -16,6 +16,7 @@ def validate_observability() -> None:
         OBS_DIR / "prometheus" / "prometheus.yml",
         OBS_DIR / "prometheus" / "alerts.yml",
         OBS_DIR / "alertmanager" / "alertmanager.yml",
+        OBS_DIR / "loki" / "loki.yaml",
         OBS_DIR / "tempo" / "tempo.yaml",
         OBS_DIR / "grafana" / "provisioning" / "datasources" / "datasources.yml",
         OBS_DIR / "grafana" / "provisioning" / "dashboards" / "dashboards.yml",

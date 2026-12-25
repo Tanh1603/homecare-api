@@ -139,16 +139,14 @@ services:
   loki:
     profiles: ["telemetry", "observability"]
     image: grafana/loki:3.5.5
+    user: "0:0"
     command:
-      - -config.file=/etc/loki/local-config.yaml
-      - -auth.enabled=false
-      - -limits.retention-period=${LOKI_RETENTION:-24h}
-      - -compactor.retention-enabled=true
-      - -compactor.delete-request-store=filesystem
+      - -config.file=/etc/loki/loki.yaml
     ports:
       - "127.0.0.1:${LOKI_HOST_PORT:-3100}:3100"
     volumes:
-      - loki_data:/loki
+      - ./deploy/observability/loki/loki.yaml:/etc/loki/loki.yaml:ro
+      - loki_data:/tmp/loki
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3100/ready"]
       interval: 15s
@@ -166,6 +164,7 @@ services:
   tempo:
     profiles: ["telemetry", "observability"]
     image: grafana/tempo:2.8.2
+    user: "0:0"
     command:
       - -config.file=/etc/tempo/tempo.yaml
     ports:
