@@ -16,6 +16,7 @@ import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
@@ -82,13 +83,33 @@ class LabRateLimitFilter implements GlobalFilter, Ordered {
         return null;
     }
 
+    // shortcut: trusts rightmost X-Forwarded-For only from private/loopback peers (single Caddy/Ingress hop);
+    // switch to ForwardedHeaderTransformer + explicit trusted CIDRs if multi-hop proxies are added.
+    static String clientAddress(ServerHttpRequest request) {
+        var remote = request.getRemoteAddress();
+        if (remote == null) return "unknown";
+        var addr = remote.getAddress();
+        boolean trustedProxy = addr != null
+                && (addr.isLoopbackAddress() || addr.isSiteLocalAddress() || addr.isLinkLocalAddress());
+        if (trustedProxy) {
+            String xff = request.getHeaders().getFirst("X-Forwarded-For");
+            if (xff != null && !xff.isBlank()) {
+                String[] parts = xff.split(",");
+                for (int i = parts.length - 1; i >= 0; i--) {
+                    String hop = parts[i].trim();
+                    if (!hop.isEmpty()) return hop;
+                }
+            }
+        }
+        return remote.getHostString();
+    }
+
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
         var request = exchange.getRequest();
         String bucket = route(request.getMethod(), request.getPath().value());
         if (bucket == null) return chain.filter(exchange);
-        var remote = request.getRemoteAddress();
-        String address = remote == null ? "unknown" : remote.getHostString();
+        String address = clientAddress(request);
         int limit = quotas.limit(bucket);
         if (limit < 1) return Mono.error(new IllegalArgumentException("Expected positive rate"));
         return exchange.getPrincipal().map(Principal::getName).map(id -> "user:"+id)
