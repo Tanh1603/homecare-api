@@ -29,6 +29,18 @@
 | `spike` | `5 → 80 req/s` in `5s`, hold `15s` (`preAllocatedVUs: 80`) | 1,837 | `7.03 / 77.21 / 226.01` | 328.10 | `0.00%` | 0 | `PASS` |
 | `breakpoint` | Step-up `10 → 20 → 30 → 40 → 50 → 60 → 80 → 100 req/s` (`5s` ramp + `25s` hold/tier, mixed) | 11,475 | `13.87 / 72.09 / 254.63` | 760.42 | `0.00%` | 0 | `PASS` (Max Sustainable RPS `>= 100 req/s`) |
 
+### Isolated Mixed Read/Write (`mixed_rw` 80% Read / 15% `POST /bookings` / 5% `POST /orders` — 3-Run Median)
+
+- **Environment:** Isolated `HOMECARE_ENV=test` (`homecare-test-shared`, gateway `:18081`, local JWKS `e2e-jwks-test:18091`, 7 dedicated `*_test` DBs, `redis-test` DB `/1`, `rabbitmq-test` vhost `test`, `FCM_CREDENTIALS_JSON=""`, `VNPAY_REFUND_ENABLED=false`, `COMMERCE_COD_ENABLED=true`, `HOMECARE_QUOTA_ENABLED=false`, Hikari `POOL_MAX=10`, G1GC, full `bench.py reset` between runs).
+- **Workload:** `10 req/s` × `30s` measure (`10s` warmup excluded via `{phase:measure}`), 12 synthetic customers + addresses, 18 products (`100,000` stock/product), conflict-free booking slots across 54 materialized shift windows.
+
+| Run | Measured Reqs | Read / Bookings / Orders | P50 / P95 / P99 (ms) | Infra Err / Biz Reject / 429 | Dropped | Data Integrity |
+| --- | ---: | --- | --- | --- | ---: | --- |
+| `run-1` (cold JIT) | 301 | `241 / 45 / 15` | `122.02 / 2190.23 / 3691.12` | `0.00% / 0.00% / 0.00%` | 0 | `PASS` |
+| `run-2` | 301 | `241 / 45 / 15` | `26.00 / 649.37 / 1262.10` | `0.00% / 0.00% / 0.00%` | 0 | `PASS` |
+| `run-3` | 301 | `241 / 45 / 15` | `26.95 / 430.93 / 863.69` | `0.00% / 0.00% / 0.00%` | 0 | `PASS` |
+| **Median (3 runs)** | **301** | **`241 / 45 / 15`** | **`26.95 / 649.37 / 1262.10`** | **`0.00% / 0.00% / 0.00%`** | **0** | **`PASS` (45 bookings, 15 COD orders, 0 violations)** |
+
 ### Experiment Matrix Status (A–G)
 
 | Experiment | Target | Status | P50 / P95 / P99 | Error Rate | Notes |

@@ -5,11 +5,15 @@ for (const name of Object.keys(loads)) {
   const k8sPlan = plan(name, 'k8s')
   assert.equal(k8sPlan.url, 'http://127.0.0.1:18080/api/v1')
   assert.equal(k8sPlan.scenarios.measure.tags.phase, 'measure')
+
+  const testComposePlan = plan(name, 'compose-test')
+  assert.equal(testComposePlan.url, 'http://127.0.0.1:18081/api/v1')
+
   assert.throws(() => plan(name, 'azure'))
 }
 assert.throws(() => plan('unknown', 'compose'))
 
-// smoke and write scenarios skip warmup while keeping measure tag
+// smoke and legacy write scenarios skip warmup while keeping measure tag
 for (const noWarmup of ['smoke', 'booking', 'commerce']) {
   const p = plan(noWarmup, 'k8s')
   assert.equal(p.scenarios.warmup, undefined, `${noWarmup} must not run warmup`)
@@ -17,19 +21,19 @@ for (const noWarmup of ['smoke', 'booking', 'commerce']) {
   assert.equal(p.scenarios.measure.tags.phase, 'measure')
 }
 
-// baseline separates warmup from measure
-const baseline = plan('baseline', 'compose')
-assert.equal(baseline.url, 'http://127.0.0.1:8080/api/v1')
-assert.equal(baseline.scenarios.warmup.tags.phase, 'warmup')
-assert.equal(baseline.scenarios.measure.startTime, '15s')
-assert.equal(baseline.scenarios.measure.executor, 'constant-arrival-rate')
-assert.equal(baseline.strictSlo, true)
+// mixed_rw and breakpoint_rw are write scenarios with isolated warmup
+const mixedRw = plan('mixed_rw', 'compose-test', { rate: 40, duration: '3m', warmupDuration: '20s' })
+assert.equal(mixedRw.isWrite, true)
+assert.equal(mixedRw.scenarios.warmup.duration, '20s')
+assert.equal(mixedRw.scenarios.measure.startTime, '20s')
+assert.equal(mixedRw.scenarios.measure.rate, 40)
+assert.equal(mixedRw.scenarios.measure.duration, '3m')
 
-// breakpoint uses flat step-up plateaus (5s ramp + 25s hold per tier)
-const bp = plan('breakpoint', 'compose')
-assert.equal(bp.scenarios.measure.executor, 'ramping-arrival-rate')
-assert.equal(bp.scenarios.measure.stages.length, 16)
-assert.deepEqual(bp.scenarios.measure.stages.slice(0, 4), [
+const bpRw = plan('breakpoint_rw', 'compose-test')
+assert.equal(bpRw.isWrite, true)
+assert.equal(bpRw.scenarios.measure.executor, 'ramping-arrival-rate')
+assert.equal(bpRw.scenarios.measure.stages.length, 16)
+assert.deepEqual(bpRw.scenarios.measure.stages.slice(0, 4), [
   { duration: '5s', target: 10 },
   { duration: '25s', target: 10 },
   { duration: '5s', target: 20 },
