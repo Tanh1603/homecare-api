@@ -26,8 +26,8 @@ import org.springframework.security.web.server.SecurityWebFilterChain;
 @Configuration
 @EnableWebFluxSecurity
 public class GatewaySecurityConfig {
-    @Value("${homecare.lab.metrics:false}")
-    private boolean labMetrics;
+    @Value("${homecare.observability.metrics-public:${homecare.lab.metrics:false}}")
+    private boolean metricsPublic;
 
     @Bean
     public SecurityWebFilterChain springSecurityFilterChain(
@@ -38,7 +38,7 @@ public class GatewaySecurityConfig {
                 .authorizeExchange(exchanges -> exchanges
                         .pathMatchers("/internal/**").denyAll()
                         .pathMatchers(HttpMethod.GET, "/actuator/health").permitAll()
-                        .pathMatchers(HttpMethod.GET, labMetrics
+                        .pathMatchers(HttpMethod.GET, metricsPublic
                                 ? new String[]{"/actuator/health/readiness", "/actuator/health/liveness", "/actuator/prometheus"}
                                 : new String[]{"/actuator/health"}).permitAll()
                         .pathMatchers(HttpMethod.OPTIONS, "/api/v1/ai/conversations/*/runs/*/stream").permitAll()
