@@ -1,22 +1,30 @@
-const WARMUP_DURATION = '15s'
+const DEFAULT_WARMUP_DURATION = '15s'
 const BREAKPOINT_TIERS = [10, 20, 30, 40, 50, 60, 80, 100]
+const BREAKPOINT_RW_TIERS = [10, 20, 30, 40, 50, 60, 80, 100]
 
-function buildBreakpointStages() {
-  return BREAKPOINT_TIERS.flatMap((rps) => [
-    { duration: '5s', target: rps },
-    { duration: '25s', target: rps },
+const TARGET_PORTS = {
+  compose: 8080,
+  'compose-test': 18081,
+  k8s: 18080,
+}
+
+function buildStepStages(tiers, ramp = '5s', hold = '25s') {
+  return tiers.flatMap((rps) => [
+    { duration: ramp, target: rps },
+    { duration: hold, target: rps },
   ])
 }
 
 export const loads = {
   smoke: {
     executor: 'constant-arrival-rate',
-    rate: 2,
+    rate: 5,
     duration: '10s',
-    preAllocatedVUs: 2,
-    maxVUs: 4,
+    preAllocatedVUs: 5,
+    maxVUs: 10,
     warmup: false,
     strictSlo: true,
+    write: false,
   },
   baseline: {
     executor: 'constant-arrival-rate',
@@ -26,6 +34,7 @@ export const loads = {
     maxVUs: 30,
     warmup: true,
     strictSlo: true,
+    write: false,
   },
   catalog: {
     executor: 'constant-arrival-rate',
@@ -35,6 +44,7 @@ export const loads = {
     maxVUs: 50,
     warmup: true,
     strictSlo: true,
+    write: false,
   },
   search: {
     executor: 'constant-arrival-rate',
@@ -44,6 +54,7 @@ export const loads = {
     maxVUs: 45,
     warmup: true,
     strictSlo: true,
+    write: false,
   },
   load: {
     executor: 'constant-arrival-rate',
@@ -53,6 +64,7 @@ export const loads = {
     maxVUs: 80,
     warmup: true,
     strictSlo: true,
+    write: false,
   },
   mixed: {
     executor: 'constant-arrival-rate',
@@ -62,6 +74,17 @@ export const loads = {
     maxVUs: 75,
     warmup: true,
     strictSlo: true,
+    write: false,
+  },
+  mixed_rw: {
+    executor: 'constant-arrival-rate',
+    rate: 25,
+    duration: '2m',
+    preAllocatedVUs: 30,
+    maxVUs: 100,
+    warmup: true,
+    strictSlo: true,
+    write: true,
   },
   booking: {
     executor: 'constant-arrival-rate',
@@ -71,6 +94,7 @@ export const loads = {
     maxVUs: 5,
     warmup: false,
     strictSlo: true,
+    write: true,
   },
   commerce: {
     executor: 'constant-arrival-rate',
@@ -80,15 +104,27 @@ export const loads = {
     maxVUs: 5,
     warmup: false,
     strictSlo: true,
+    write: true,
   },
   breakpoint: {
     executor: 'ramping-arrival-rate',
     startRate: 10,
-    stages: buildBreakpointStages(),
+    stages: buildStepStages(BREAKPOINT_TIERS),
     preAllocatedVUs: 40,
     maxVUs: 150,
     warmup: true,
     strictSlo: false,
+    write: false,
+  },
+  breakpoint_rw: {
+    executor: 'ramping-arrival-rate',
+    startRate: 10,
+    stages: buildStepStages(BREAKPOINT_RW_TIERS),
+    preAllocatedVUs: 40,
+    maxVUs: 150,
+    warmup: true,
+    strictSlo: false,
+    write: true,
   },
   stress: {
     executor: 'ramping-arrival-rate',
@@ -102,6 +138,7 @@ export const loads = {
     maxVUs: 150,
     warmup: true,
     strictSlo: false,
+    write: false,
   },
   spike: {
     executor: 'ramping-arrival-rate',
@@ -115,6 +152,7 @@ export const loads = {
     maxVUs: 120,
     warmup: true,
     strictSlo: false,
+    write: false,
   },
   soak: {
     executor: 'constant-arrival-rate',
@@ -124,6 +162,7 @@ export const loads = {
     maxVUs: 75,
     warmup: true,
     strictSlo: true,
+    write: false,
   },
   autoscaling: {
     executor: 'ramping-arrival-rate',
@@ -137,6 +176,7 @@ export const loads = {
     maxVUs: 120,
     warmup: true,
     strictSlo: false,
+    write: false,
   },
   recovery: {
     executor: 'constant-arrival-rate',
@@ -146,21 +186,29 @@ export const loads = {
     maxVUs: 30,
     warmup: true,
     strictSlo: false,
+    write: false,
   },
 }
 
-export function plan(name, target) {
-  if (!Object.hasOwn(loads, name) || !['compose', 'k8s'].includes(target)) {
+export function plan(name, target, overrides = {}) {
+  if (!Object.hasOwn(loads, name) || !Object.hasOwn(TARGET_PORTS, target)) {
     throw Error('Unknown test')
   }
   const spec = loads[name]
+  const warmupDuration = overrides.warmupDuration || DEFAULT_WARMUP_DURATION
+  const useWarmup = overrides.warmup !== undefined ? Boolean(overrides.warmup) : spec.warmup
+  const rate = overrides.rate ? Number(overrides.rate) : spec.rate
+  const duration = overrides.duration || spec.duration
+  const maxVUs = overrides.maxVUs ? Number(overrides.maxVUs) : spec.maxVUs
+  const preAllocatedVUs = Math.min(maxVUs, overrides.preAllocatedVUs ? Number(overrides.preAllocatedVUs) : spec.preAllocatedVUs)
+
   const scenarios = {}
-  if (spec.warmup) {
+  if (useWarmup) {
     scenarios.warmup = {
       executor: 'constant-arrival-rate',
       rate: 5,
       timeUnit: '1s',
-      duration: WARMUP_DURATION,
+      duration: warmupDuration,
       preAllocatedVUs: 5,
       maxVUs: 10,
       tags: { phase: 'warmup', scenario_name: name },
@@ -169,14 +217,14 @@ export function plan(name, target) {
   const measure = {
     executor: spec.executor,
     timeUnit: '1s',
-    preAllocatedVUs: spec.preAllocatedVUs,
-    maxVUs: spec.maxVUs,
-    startTime: spec.warmup ? WARMUP_DURATION : '0s',
+    preAllocatedVUs,
+    maxVUs,
+    startTime: useWarmup ? warmupDuration : '0s',
     tags: { phase: 'measure', scenario_name: name },
   }
   if (spec.executor === 'constant-arrival-rate') {
-    measure.rate = spec.rate
-    measure.duration = spec.duration
+    measure.rate = rate
+    measure.duration = duration
   } else {
     measure.startRate = spec.startRate
     measure.stages = spec.stages
@@ -186,7 +234,8 @@ export function plan(name, target) {
   return {
     scenarios,
     strictSlo: spec.strictSlo,
-    minFixtures: spec.preAllocatedVUs,
-    url: 'http://127.0.0.1:' + (target === 'compose' ? 8080 : 18080) + '/api/v1',
+    isWrite: spec.write,
+    minFixtures: preAllocatedVUs,
+    url: `http://127.0.0.1:${TARGET_PORTS[target]}/api/v1`,
   }
 }

@@ -1,18 +1,55 @@
 import exec from 'k6/execution'
 import http from 'k6/http'
 import { check } from 'k6'
+import { Counter, Rate } from 'k6/metrics'
 import { plan } from './scenarios.mjs'
 
 const name = __ENV.HC_CASE
-const { url, scenarios, strictSlo, minFixtures } = plan(name, __ENV.HC_TARGET)
-const write = ['booking', 'commerce'].includes(name)
-const fixtures = write ? JSON.parse(open('./fixtures.local.json')) : []
-if (write && (__ENV.HC_WRITES !== 'local-only' || __ENV.HC_TARGET !== 'k8s' || fixtures.length < minFixtures)) {
-  throw Error('Writes require isolated k8s and a fixture per VU')
+const target = __ENV.HC_TARGET
+const overrides = {
+  rate: __ENV.HC_RATE ? Number(__ENV.HC_RATE) : undefined,
+  duration: __ENV.HC_DURATION || undefined,
+  warmupDuration: __ENV.HC_WARMUP || undefined,
+  maxVUs: __ENV.HC_MAX_VUS ? Number(__ENV.HC_MAX_VUS) : undefined,
 }
+const { url, scenarios, strictSlo, isWrite, minFixtures } = plan(name, target, overrides)
+const isMixedRw = ['mixed_rw', 'breakpoint_rw'].includes(name)
+const isLegacyWrite = ['booking', 'commerce'].includes(name)
+const allowedWriteTargets = ['k8s', 'compose-test']
+
+const rawFixtures = isWrite ? JSON.parse(open(__ENV.HC_FIXTURES || './fixtures.local.json')) : null
+if (isWrite) {
+  if (__ENV.HC_WRITES !== 'local-only' || !allowedWriteTargets.includes(target)) {
+    throw Error('Writes require isolated k8s or compose-test target with HC_WRITES=local-only')
+  }
+  if (isLegacyWrite && (!Array.isArray(rawFixtures) || rawFixtures.length < minFixtures)) {
+    throw Error('Legacy booking/commerce writes require a fixture array entry per VU')
+  }
+  if (
+    isMixedRw &&
+    (!rawFixtures ||
+      !Array.isArray(rawFixtures.customers) ||
+      rawFixtures.customers.length === 0 ||
+      !Array.isArray(rawFixtures.services) ||
+      rawFixtures.services.length === 0 ||
+      !Array.isArray(rawFixtures.products) ||
+      rawFixtures.products.length === 0)
+  ) {
+    throw Error('mixed_rw/breakpoint_rw require prepared fixtures.local.json with customers, services, and products')
+  }
+}
+
+export const hcReadReqs = new Counter('hc_read_reqs')
+export const hcWriteReqs = new Counter('hc_write_reqs')
+export const hcBookingCreated = new Counter('hc_booking_created')
+export const hcOrderCreated = new Counter('hc_order_created')
+export const hcInfraErrors = new Rate('hc_infra_errors')
+export const hcBusinessRejections = new Rate('hc_business_rejections')
+export const hcRateLimited = new Rate('hc_rate_limited')
 
 const errorBudget = strictSlo ? 'rate<0.01' : 'rate<0.05'
 const checkBudget = strictSlo ? 'rate>0.99' : 'rate>0.95'
+const abortOnP95 = name === 'breakpoint' || name === 'breakpoint_rw'
 
 export const options = {
   scenarios,
@@ -22,49 +59,182 @@ export const options = {
     'http_reqs{phase:measure}': ['count>0'],
     'http_req_failed{phase:measure}': [{ threshold: errorBudget, abortOnFail: true, delayAbortEval: '10s' }],
     'http_req_duration{phase:measure}': [
-      { threshold: 'p(95)<1000', abortOnFail: name === 'breakpoint', delayAbortEval: '10s' },
+      { threshold: 'p(95)<1000', abortOnFail: abortOnP95, delayAbortEval: '10s' },
     ],
     'checks{phase:measure}': [checkBudget],
+    'hc_infra_errors{phase:measure}': [{ threshold: errorBudget, abortOnFail: true, delayAbortEval: '10s' }],
   },
 }
 
-const MIXED_CASES = ['mixed', 'stress', 'soak', 'breakpoint', 'autoscaling']
+const MIXED_READ_CASES = ['mixed', 'stress', 'soak', 'breakpoint', 'autoscaling']
+const RUN_ID = __ENV.HC_RUN || 'local'
+// Precompute 54 future 2h slots strictly inside materialized shift windows (01:00-05:00 & 06:00-11:00 UTC) with buffer margin
+const BOOKING_SLOTS = (() => {
+  const slots = []
+  const now = new Date()
+  const base = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0)
+  for (let d = 0; d < 27; d++) {
+    for (const offsetMinutes of [90, 390]) { // 01:30-03:30 UTC and 06:30-08:30 UTC
+      const startMs = base + d * 86400000 + offsetMinutes * 60000
+      slots.push({
+        preferredStart: new Date(startMs).toISOString(),
+        preferredEnd: new Date(startMs + 120 * 60000).toISOString(),
+      })
+    }
+  }
+  return slots
+})()
+
+function nextBookingWindow(iter) {
+  // Each 100-iter wave has 15 bookings (buckets 80..94) -> monotonic 0, 1, 2... across all VUs
+  const bookingSeq = Math.floor(iter / 100) * 15 + Math.max(0, (iter % 100) - 80)
+  return BOOKING_SLOTS[bookingSeq % BOOKING_SLOTS.length]
+}
+
+function recordOutcome(res, phase, kind, op) {
+  const tags = { phase, op }
+  const status = res.status
+  const isInfraErr = status === 0 || status >= 500
+  const is429 = status === 429
+  const isBizReject = status >= 400 && status < 500 && status !== 429
+
+  hcInfraErrors.add(isInfraErr, tags)
+  hcRateLimited.add(is429, tags)
+  hcBusinessRejections.add(isBizReject, tags)
+
+  if (phase === 'measure') {
+    if (kind === 'read') hcReadReqs.add(1, tags)
+    else hcWriteReqs.add(1, tags)
+  }
+
+  let bodyOk = false
+  if (status >= 200 && status < 300) {
+    try {
+      bodyOk = res.json('success') === true
+    } catch {
+      bodyOk = false
+    }
+  }
+  if (phase === 'measure' && bodyOk) {
+    if (op === 'post_booking' && status === 201) hcBookingCreated.add(1, tags)
+    if (op === 'post_order' && status === 201) hcOrderCreated.add(1, tags)
+  }
+  return check(res, { success: () => bodyOk }, { phase, op })
+}
+
+function executeMixedRw(phase) {
+  const iter = exec.scenario.iterationInTest
+  const bucket = iter % 100
+  const customers = rawFixtures.customers
+  const services = rawFixtures.services
+  const products = rawFixtures.products
+  const cust = customers[iter % customers.length]
+  const svc = services[iter % services.length]
+  const prod = products[iter % products.length]
+  const baseParams = { timeout: '8s', tags: { scenario_name: name, phase } }
+
+  // Warmup only runs lightweight reads so warmup never mutates DB state
+  if (phase === 'warmup') {
+    const res = http.get(url + '/service-categories', baseParams)
+    return recordOutcome(res, phase, 'read', 'warmup_categories')
+  }
+
+  if (bucket < 10) {
+    return recordOutcome(http.get(url + '/service-categories', baseParams), phase, 'read', 'get_categories')
+  }
+  if (bucket < 30) {
+    const q = bucket % 2 === 0 ? '/services' : '/services?keyword=AC'
+    return recordOutcome(http.get(url + q, baseParams), phase, 'read', 'get_services')
+  }
+  if (bucket < 40) {
+    return recordOutcome(http.get(`${url}/services/${svc.id}`, baseParams), phase, 'read', 'get_service_detail')
+  }
+  if (bucket < 50) {
+    return recordOutcome(http.get(url + '/providers', baseParams), phase, 'read', 'get_providers')
+  }
+  if (bucket < 60) {
+    return recordOutcome(http.get(url + '/products', baseParams), phase, 'read', 'get_products')
+  }
+  if (bucket < 70) {
+    return recordOutcome(http.get(`${url}/products/${prod.id}`, baseParams), phase, 'read', 'get_product_detail')
+  }
+  if (bucket < 75) {
+    const authParams = { ...baseParams, headers: { Authorization: 'Bearer ' + cust.token } }
+    return recordOutcome(http.get(url + '/bookings?size=10', authParams), phase, 'read', 'get_booking_history')
+  }
+  if (bucket < 80) {
+    const authParams = { ...baseParams, headers: { Authorization: 'Bearer ' + cust.token } }
+    return recordOutcome(http.get(url + '/orders?size=10', authParams), phase, 'read', 'get_order_history')
+  }
+  if (bucket < 95) {
+    const key = `k6-b-${RUN_ID}-${__VU}-${iter}`
+    const slot = nextBookingWindow(iter)
+    const payload = {
+      serviceId: svc.id,
+      serviceAddressId: cust.addressId,
+      preferredStart: slot.preferredStart,
+      preferredEnd: slot.preferredEnd,
+      notes: `k6-bench-${RUN_ID}`,
+      clientRequestId: key,
+    }
+    const writeParams = {
+      ...baseParams,
+      headers: {
+        Authorization: 'Bearer ' + cust.token,
+        'Content-Type': 'application/json',
+        'Idempotency-Key': key,
+      },
+    }
+    return recordOutcome(http.post(url + '/bookings', JSON.stringify(payload), writeParams), phase, 'write', 'post_booking')
+  }
+
+  // 95..99 -> 5% POST /orders (COD only — zero VNPay side-effects)
+  const key = `k6-o-${RUN_ID}-${__VU}-${iter}`
+  const payload = {
+    items: [{ productId: prod.id, quantity: 1 }],
+    shippingAddressId: cust.addressId,
+    paymentMethod: 'COD',
+  }
+  const writeParams = {
+    ...baseParams,
+    headers: {
+      Authorization: 'Bearer ' + cust.token,
+      'Content-Type': 'application/json',
+      'Idempotency-Key': key,
+    },
+  }
+  return recordOutcome(http.post(url + '/orders', JSON.stringify(payload), writeParams), phase, 'write', 'post_order')
+}
 
 export default function () {
   const phase = exec.scenario.name === 'warmup' ? 'warmup' : 'measure'
+  if (isMixedRw) {
+    executeMixedRw(phase)
+    return
+  }
+
   const params = { timeout: '8s', tags: { scenario_name: name, phase } }
-  let res
-  if (write) {
-    const f = fixtures[(__VU - 1) % fixtures.length]
+  if (isLegacyWrite) {
+    const f = rawFixtures[(__VU - 1) % rawFixtures.length]
     const body = f?.[name]?.[__ITER]
     if (!body || !f.token) exec.test.abort('Out of local fixtures')
     params.headers = {
       Authorization: 'Bearer ' + f.token,
       'Content-Type': 'application/json',
-      'Idempotency-Key': __ENV.HC_RUN + '-' + name + '-' + __VU + '-' + __ITER,
+      'Idempotency-Key': RUN_ID + '-' + name + '-' + __VU + '-' + __ITER,
     }
-    res = http.post(url + (name === 'booking' ? '/bookings' : '/orders'), JSON.stringify(body), params)
-  } else {
-    const routes = ['/service-categories', '/services', '/products']
-    const path =
-      name === 'search'
-        ? '/services?keyword=Daikin'
-        : MIXED_CASES.includes(name)
-          ? routes[exec.scenario.iterationInTest % routes.length]
-          : routes[0]
-    res = http.get(url + path, params)
+    const res = http.post(url + (name === 'booking' ? '/bookings' : '/orders'), JSON.stringify(body), params)
+    recordOutcome(res, phase, 'write', name === 'booking' ? 'post_booking' : 'post_order')
+    return
   }
-  check(
-    res,
-    {
-      success: (r) => {
-        try {
-          return r.status >= 200 && r.status < 300 && r.json('success') === true
-        } catch {
-          return false
-        }
-      },
-    },
-    { phase },
-  )
+
+  const routes = ['/service-categories', '/services', '/products']
+  const path =
+    name === 'search'
+      ? '/services?keyword=Daikin'
+      : MIXED_READ_CASES.includes(name)
+        ? routes[exec.scenario.iterationInTest % routes.length]
+        : routes[0]
+  const res = http.get(url + path, params)
+  recordOutcome(res, phase, 'read', 'read_catalog')
 }

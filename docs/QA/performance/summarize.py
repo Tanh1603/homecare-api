@@ -11,27 +11,57 @@ def _pick_metric(metrics, base_name):
     return metrics.get(tagged) or metrics[base_name]
 
 
+def _counter_count(metrics, name):
+    return int((metrics.get(f'{name}{{phase:measure}}') or metrics.get(name) or {}).get('count', 0))
+
+
+def _rate_value(metrics, name):
+    return float((metrics.get(f'{name}{{phase:measure}}') or metrics.get(name) or {}).get('value', 0.0))
+
+
+def extract_run(path):
+    m = json.loads(Path(path).read_text(encoding='utf-8-sig'))['metrics']
+    reqs = _pick_metric(m, 'http_reqs')
+    duration = _pick_metric(m, 'http_req_duration')
+    failed = _pick_metric(m, 'http_req_failed')
+    checks = _pick_metric(m, 'checks')
+    dropped = int(m.get('dropped_iterations', {}).get('count', 0))
+    if reqs['count'] <= 0:
+        raise ValueError('Empty run')
+    return {
+        'rps': reqs['rate'],
+        'reqs': int(reqs['count']),
+        'p50_ms': duration['med'],
+        'p95_ms': duration['p(95)'],
+        'p99_ms': duration['p(99)'],
+        'max_ms': duration.get('max', duration['p(99)']),
+        'failure_ratio': failed['value'],
+        'check_ratio': checks['value'],
+        'dropped_iterations': dropped,
+        'read_reqs': _counter_count(m, 'hc_read_reqs'),
+        'write_reqs': _counter_count(m, 'hc_write_reqs'),
+        'bookings_created': _counter_count(m, 'hc_booking_created'),
+        'orders_created': _counter_count(m, 'hc_order_created'),
+        'infra_error_ratio': _rate_value(m, 'hc_infra_errors'),
+        'business_rejection_ratio': _rate_value(m, 'hc_business_rejections'),
+        'rate_limited_ratio': _rate_value(m, 'hc_rate_limited'),
+    }
+
+
 def summary(paths):
     if len(paths) < 3 or len({p.resolve() for p in paths}) != len(paths):
         raise ValueError('Need three distinct runs of one scenario')
     rows = []
     for path in paths:
-        m = json.loads(path.read_text(encoding='utf-8-sig'))['metrics']
-        reqs = _pick_metric(m, 'http_reqs')
-        duration = _pick_metric(m, 'http_req_duration')
-        failed = _pick_metric(m, 'http_req_failed')
-        checks = _pick_metric(m, 'checks')
-        dropped = m.get('dropped_iterations', {}).get('count', 0)
-        if reqs['count'] <= 0:
-            raise ValueError('Empty run')
+        r = extract_run(path)
         rows.append([
-            reqs['rate'],
-            duration['med'],
-            duration['p(95)'],
-            duration['p(99)'],
-            failed['value'],
-            checks['value'],
-            dropped,
+            r['rps'],
+            r['p50_ms'],
+            r['p95_ms'],
+            r['p99_ms'],
+            r['failure_ratio'],
+            r['check_ratio'],
+            r['dropped_iterations'],
         ])
     return [statistics.median(values) for values in zip(*rows)]
 
