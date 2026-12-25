@@ -27,20 +27,15 @@ if ([string]::IsNullOrWhiteSpace($EnvFile)) {
     $EnvFile = if (Test-Path $localEnv) { $localEnv } else { Join-Path $e2eDir ".env.e2e.example" }
 }
 
-function Resolve-SiblingPath([string]$EnvVar, [string]$DefaultRel) {
-    $override = [Environment]::GetEnvironmentVariable($EnvVar)
-    $rel = if ([string]::IsNullOrWhiteSpace($override)) { $DefaultRel } else { $override }
-    if ([System.IO.Path]::IsPathRooted($rel)) { return $rel }
-    return [System.IO.Path]::GetFullPath((Join-Path $apiRoot $rel))
-}
-
 function Resolve-PythonExe() {
-    $aiDir = Resolve-SiblingPath "HOMECARE_AI_AGENT_DIR" "../homecare-ai-agent"
-    $venvPy = Join-Path $aiDir ".venv\Scripts\python.exe"
-    if (Test-Path $venvPy) { return $venvPy }
-    $cmd = Get-Command python -ErrorAction SilentlyContinue
-    if ($cmd) { return $cmd.Source }
-    throw "Python 3 executable not found for E2E seed/scenario runner."
+    if (-not [string]::IsNullOrWhiteSpace($env:E2E_PYTHON_EXE) -and (Test-Path $env:E2E_PYTHON_EXE)) {
+        return $env:E2E_PYTHON_EXE
+    }
+    foreach ($name in @("python", "python3")) {
+        $cmd = Get-Command $name -ErrorAction SilentlyContinue
+        if ($cmd) { return $cmd.Source }
+    }
+    throw "Python 3 executable not found for E2E seed/scenario runner (install python3 or set E2E_PYTHON_EXE)."
 }
 
 function Invoke-Preflight([switch]$ForCleanup, [switch]$RequireExternalSupabase, [switch]$RequireExternalVnpay) {
@@ -92,14 +87,8 @@ function Get-RepoRevision([string]$Name, [string]$Path) {
 }
 
 function Get-AllRepoRevisions() {
-    $mobileDir = Resolve-SiblingPath "HOMECARE_MOBILE_DIR" "../homecare-mobile"
-    $webDir = Resolve-SiblingPath "HOMECARE_WEB_DIR" "../homecare-web"
-    $aiDir = Resolve-SiblingPath "HOMECARE_AI_AGENT_DIR" "../homecare-ai-agent"
     return @(
-        (Get-RepoRevision "homecare-api" $apiRoot),
-        (Get-RepoRevision "homecare-mobile" $mobileDir),
-        (Get-RepoRevision "homecare-web" $webDir),
-        (Get-RepoRevision "homecare-ai-agent" $aiDir)
+        (Get-RepoRevision "homecare-api" $apiRoot)
     )
 }
 
@@ -265,7 +254,6 @@ switch ($Command) {
         Invoke-Preflight
         $runId = "reg-" + [DateTimeOffset]::UtcNow.ToString("yyyyMMdd-HHmmss") + "-" + ([Guid]::NewGuid().ToString("N").Substring(0, 6))
         $startedAt = [DateTimeOffset]::UtcNow.ToString("o")
-        $aiDir = Resolve-SiblingPath "HOMECARE_AI_AGENT_DIR" "../homecare-ai-agent"
         $results = New-Object System.Collections.Generic.List[hashtable]
 
         function Add-RegResult([string]$Name, [string]$Status, [int]$ExitCode, [string]$Detail, [string]$CommandStr) {
@@ -293,16 +281,8 @@ switch ($Command) {
                 Add-RegResult "regression-booking-provider" $(if ($LASTEXITCODE -eq 0) { "PASS" } else { "FAIL" }) $LASTEXITCODE "booking & provider unit tests" "gradlew :services:booking-service:test :services:provider-service:test"
             } finally { Pop-Location }
         }
-        if ($Suite -in @("ai-agent", "all")) {
-            if (-not (Test-Path $aiDir)) {
-                Add-RegResult "regression-ai-agent" "BLOCKED" 2 "Sibling repository homecare-ai-agent missing" "pytest -q"
-            } else {
-                Push-Location $aiDir
-                try {
-                    & .\.venv\Scripts\python.exe -m pytest -q
-                    Add-RegResult "regression-ai-agent" $(if ($LASTEXITCODE -eq 0) { "PASS" } else { "FAIL" }) $LASTEXITCODE "homecare-ai-agent pytest suite" "python -m pytest -q"
-                } finally { Pop-Location }
-            }
+        if ($Suite -eq "ai-agent") {
+            Add-RegResult "regression-ai-agent" "BLOCKED" 2 "Run pytest directly in the independent homecare-ai-agent repository" "pytest -q"
         }
 
         $agg = Compute-OverallStatus $results

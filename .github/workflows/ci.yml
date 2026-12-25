@@ -38,6 +38,12 @@ jobs:
         run: python3 seed/scripts/validate_catalog.py
       - name: Run seed guard, idempotency, and crash-recovery unit tests
         run: python3 -m unittest discover -s seed/tests -v
+      - name: Run Azure deployment & cloud-init regression tests
+        run: |
+          pip install --quiet PyYAML
+          python3 deploy/azure/tests/test_cloud_init.py
+          python3 deploy/azure/tests/test_deploy_scripts.py
+          python3 deploy/azure/tests/test_remote_wrapper.py
 
   verify:
     name: Test, integration test and package

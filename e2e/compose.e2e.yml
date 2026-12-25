@@ -345,9 +345,7 @@ services:
 
   ai-api:
     profiles: ["ai", "full"]
-    build:
-      context: ${E2E_AI_BUILD_CONTEXT:-../../homecare-ai-agent}
-      dockerfile: Dockerfile
+    image: ${E2E_AI_IMAGE:-ghcr.io/tanh1603/homecare-ai-agent:latest}
     command:
       - sh
       - -c
@@ -391,9 +389,7 @@ services:
 
   ai-worker:
     profiles: ["ai", "full"]
-    build:
-      context: ${E2E_AI_BUILD_CONTEXT:-../../homecare-ai-agent}
-      dockerfile: Dockerfile
+    image: ${E2E_AI_IMAGE:-ghcr.io/tanh1603/homecare-ai-agent:latest}
     command: ["python", "-m", "homecare_ai.worker"]
     environment:
       APP_ENV: test
