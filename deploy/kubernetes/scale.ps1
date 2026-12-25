@@ -9,7 +9,9 @@ function Invoke-Cluster {
 $name="$Service-service"
 switch ($Action) {
     enable {
-        if ($Service -ne 'gateway' -and !$WorkersVerified) { throw 'See scheduler checklist before enabling service replicas' }
+        if ($Service -ne 'gateway' -and !$WorkersVerified) {
+            throw 'Business service HPA blocked: verify distributed locking/idempotency for scheduled workers (UnpaidOrderExpiryJob, WarrantyClaimSlaWorker, MaintenanceReminderWorker, MediaCleanupWorker, ReviewOutboxRelayWorker, ScheduleMaterializationWorker, CredentialExpiryWorker, OrganizationOutboxRelayWorker) before passing -WorkersVerified'
+        }
         Invoke-Cluster top pod -l "app=$name"
         $spec=(Get-Content "$PSScriptRoot/hpa.yaml" -Raw).Replace('gateway-service',$name)
         foreach ($mode in 'server','none') {

@@ -4,9 +4,9 @@
 #   docker compose --env-file .env.dev  -f compose.app.yml up -d --build
 #   docker compose --env-file .env.test -f compose.app.yml up -d --build
 #   docker compose --env-file .env.prod -f compose.app.yml up -d --build
-# Requires external Docker network `homecare-shared` (created by compose.infra.yml).
+# Requires external Docker network `${HOMECARE_NETWORK_NAME:-homecare-shared}` (created per env).
 # Variable naming is aligned with deploy/azure/compose.azure.yml.
-name: homecare-backend
+name: homecare-backend-${HOMECARE_ENV:?HOMECARE_ENV required (dev|test|prod)}
 
 x-java-common: &java-common
   restart: unless-stopped
@@ -366,7 +366,7 @@ services:
       MEDIA_URL: lb://media-service
       AI_URL: ${AI_URL:-http://homecare-ai-api:8000}
     ports:
-      - "8080:8080"
+      - "${GATEWAY_HOST_PORT:-8080}:8080"
     depends_on:
       discovery-service:
         condition: service_healthy
@@ -399,4 +399,4 @@ services:
 networks:
   shared:
     external: true
-    name: homecare-shared
+    name: ${HOMECARE_NETWORK_NAME:-homecare-shared}

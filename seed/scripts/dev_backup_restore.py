@@ -234,7 +234,8 @@ def _running_dev_writers(
         if name in DEV_APP_WRITER_CONTAINERS
         or (
             name.startswith("homecare-backend-")
-            and not name.startswith("homecare-backend-discovery-service-")
+            and not name.startswith("homecare-backend-test-")
+            and "-discovery-service-" not in name
         )
     )
 
