@@ -9,6 +9,10 @@ function Run {
 function K { Run kubectl --context k3d-homecare -n homecare @args }
 $manifest=Run python "$PSScriptRoot/render.py" $Tag
 if ($Build) {
+    $repoRoot = (Resolve-Path "$PSScriptRoot/../..").Path
+    $gradlew = if ($IsWindows -or $env:OS -eq 'Windows_NT') { "$repoRoot/gradlew.bat" } else { "$repoRoot/gradlew" }
+    Push-Location $repoRoot
+    try { Run $gradlew bootJar --no-daemon --max-workers=2 -x test } finally { Pop-Location }
     foreach ($svc in ($manifest | ConvertFrom-Json).items) {
         if ($svc.kind -ne 'Deployment') { continue }
         $image=$svc.spec.template.spec.containers[0].image

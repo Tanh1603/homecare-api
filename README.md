@@ -28,10 +28,17 @@ Copy-Item .env.dev.example .env.dev
 docker compose --env-file .env.dev -f compose.app.yml up -d --build
 ```
 
-Switch to `TEST` or `PROD` by changing `--env-file`:
+Switch to isolated `TEST` (dedicated `homecare-test-shared` network, `*_test` DBs, RabbitMQ `/test` vhost, and local `e2e-jwks` auth stub — safe side-by-side with DEV):
 
 ```powershell
-docker compose --env-file .env.test -f compose.app.yml up -d
+docker network create homecare-test-shared
+docker compose --env-file .env.test --profile test -f compose.infra.yml up -d
+docker compose --env-file .env.test -f compose.app.yml up -d --build
+```
+
+Switch to `PROD`:
+
+```powershell
 docker compose --env-file .env.prod -f compose.app.yml up -d
 ```
 

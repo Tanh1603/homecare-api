@@ -62,4 +62,40 @@ class CategoryCacheTest {
             TransactionSynchronizationManager.clearSynchronization();
         }
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void invalidateAfterCommitDoesNotRotateWhenTransactionRollsBack() {
+        var redis = mock(StringRedisTemplate.class);
+        ValueOperations<String, String> ops = mock(ValueOperations.class);
+        when(redis.opsForValue()).thenReturn(ops);
+        var cache = new CategoryCache(redis, new ObjectMapper(), new SimpleMeterRegistry(), Duration.ofMinutes(1));
+
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            cache.invalidateAfterCommit();
+            TransactionSynchronizationManager.getSynchronizations()
+                    .forEach(s -> s.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK));
+            verify(ops, never()).set(anyString(), anyString());
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void cacheWriteFailureAfterMissStillReturnsLoadedItems() {
+        var redis = mock(StringRedisTemplate.class);
+        ValueOperations<String, String> ops = mock(ValueOperations.class);
+        when(redis.opsForValue()).thenReturn(ops);
+        when(ops.get(anyString())).thenReturn(null);
+        org.mockito.Mockito.doThrow(new IllegalStateException("redis write failed"))
+                .when(ops).set(anyString(), anyString(), org.mockito.ArgumentMatchers.any(Duration.class));
+
+        var registry = new SimpleMeterRegistry();
+        var cache = new CategoryCache(redis, new ObjectMapper(), registry, Duration.ofMinutes(1));
+        assertEquals(List.of(), cache.read(List::of));
+        assertEquals(1.0, registry.get("homecare.category.cache").tag("outcome", "miss").counter().count());
+        assertEquals(1.0, registry.get("homecare.category.cache").tag("outcome", "error").counter().count());
+    }
 }
