@@ -64,4 +64,6 @@ python tests/test_env_profiles.py -v
 
 See also:
 - `HELP.md` — `./dev.sh` CLI reference and fast local Docker tips.
+- `docs/platform/operations.md` — Platform architecture, local observability (`compose.observability.yml`, `dev.ps1`), Kubernetes Kustomize overlays, and feature flags.
+- `docs/platform/current-state.md`, `docs/platform/database-optimization.md`, `docs/platform/distributed-reliability.md`, `docs/platform/performance-methodology.md`, `docs/platform/performance-results.md`.
 - `deploy/azure/README.md` — Azure DEV deployment and Key Vault secret sync.
