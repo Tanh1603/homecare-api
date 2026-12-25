@@ -7,17 +7,15 @@ resources:
 configMapGenerator:
   - name: homecare-platform-config
     namespace: homecare
+    behavior: merge
     literals:
       - HOMECARE_ENV=prod
-      - EUREKA_ENABLED=false
       - HOMECARE_SECURITY_ENFORCE_GATEWAY=true
       - AUTH_BLACKLIST_FAIL_CLOSED=true
       - HOMECARE_QUOTA_ENABLED=true
       - HOMECARE_CACHE_CATEGORIES=true
       - HOMECARE_OBSERVABILITY_METRICS_PUBLIC=false
-      - FLYWAY_ENABLED=true
-      - JPA_DDL_AUTO=validate
-      - SERVER_SHUTDOWN=graceful
+      - SPRING_PROFILES_ACTIVE=resilience
 
 patches:
   - target:

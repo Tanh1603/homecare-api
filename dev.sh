@@ -314,7 +314,8 @@ case "${targets[0],,}" in
     infra)
         local_env=$(resolve_compose_env)
         ensure_network "$local_env"
-        exec compose_cmd "$local_env" -f compose.infra.yml up -d
+        compose_cmd "$local_env" -f compose.infra.yml up -d
+        exit $?
         ;;
     app)
         local_env="${env_file:-.env.dev}"
@@ -325,17 +326,20 @@ case "${targets[0],,}" in
     monitoring)
         local_env=$(resolve_compose_env)
         ensure_network "$local_env"
-        exec compose_cmd "$local_env" -f compose.observability.yml --profile monitoring up -d
+        compose_cmd "$local_env" -f compose.observability.yml --profile monitoring up -d
+        exit $?
         ;;
     telemetry)
         local_env=$(resolve_compose_env)
         ensure_network "$local_env"
-        exec compose_cmd "$local_env" -f compose.observability.yml --profile telemetry up -d
+        compose_cmd "$local_env" -f compose.observability.yml --profile telemetry up -d
+        exit $?
         ;;
     observability)
         local_env=$(resolve_compose_env)
         ensure_network "$local_env"
-        exec compose_cmd "$local_env" -f compose.observability.yml --profile observability up -d
+        compose_cmd "$local_env" -f compose.observability.yml --profile observability up -d
+        exit $?
         ;;
     full)
         local_env="${env_file:-.env.dev}"
@@ -355,9 +359,11 @@ case "${targets[0],,}" in
         svc="${targets[1]:-}"
         [[ -n "$svc" ]] || die 'Usage: ./dev.sh compose-logs <service> [-f] [-n N]'
         if "$follow"; then
-            exec compose_cmd "$local_env" -f compose.app.yml logs --tail "$lines" -f "$svc"
+            compose_cmd "$local_env" -f compose.app.yml logs --tail "$lines" -f "$svc"
+        else
+            compose_cmd "$local_env" -f compose.app.yml logs --tail "$lines" "$svc"
         fi
-        exec compose_cmd "$local_env" -f compose.app.yml logs --tail "$lines" "$svc"
+        exit $?
         ;;
     compose-stop)
         local_env=$(resolve_compose_env)
@@ -368,11 +374,13 @@ case "${targets[0],,}" in
         ;;
     infra-stop)
         local_env=$(resolve_compose_env)
-        exec compose_cmd "$local_env" -f compose.infra.yml stop
+        compose_cmd "$local_env" -f compose.infra.yml stop
+        exit $?
         ;;
     observability-stop)
         local_env=$(resolve_compose_env)
-        exec compose_cmd "$local_env" -f compose.observability.yml --profile observability stop
+        compose_cmd "$local_env" -f compose.observability.yml --profile observability stop
+        exit $?
         ;;
     status)
         show_status

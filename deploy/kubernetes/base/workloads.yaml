@@ -32,7 +32,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
       - name: gateway-service
-        image: ghcr.io/tanh1603/homecare-gateway-service:sha-000000000000
+        image: ghcr.io/tanh1603/homecare-gateway-service:REPLACE_IMAGE_TAG
         imagePullPolicy: IfNotPresent
         ports:
         - name: management
@@ -109,7 +109,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
       - name: household-service
-        image: ghcr.io/tanh1603/homecare-household-service:sha-000000000000
+        image: ghcr.io/tanh1603/homecare-household-service:REPLACE_IMAGE_TAG
         imagePullPolicy: IfNotPresent
         ports:
         - name: management
@@ -192,7 +192,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
       - name: provider-service
-        image: ghcr.io/tanh1603/homecare-provider-service:sha-000000000000
+        image: ghcr.io/tanh1603/homecare-provider-service:REPLACE_IMAGE_TAG
         imagePullPolicy: IfNotPresent
         ports:
         - name: management
@@ -275,7 +275,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
       - name: booking-service
-        image: ghcr.io/tanh1603/homecare-booking-service:sha-000000000000
+        image: ghcr.io/tanh1603/homecare-booking-service:REPLACE_IMAGE_TAG
         imagePullPolicy: IfNotPresent
         ports:
         - name: management
@@ -358,7 +358,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
       - name: commerce-service
-        image: ghcr.io/tanh1603/homecare-commerce-service:sha-000000000000
+        image: ghcr.io/tanh1603/homecare-commerce-service:REPLACE_IMAGE_TAG
         imagePullPolicy: IfNotPresent
         ports:
         - name: management
@@ -439,7 +439,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
       - name: review-service
-        image: ghcr.io/tanh1603/homecare-review-service:sha-000000000000
+        image: ghcr.io/tanh1603/homecare-review-service:REPLACE_IMAGE_TAG
         imagePullPolicy: IfNotPresent
         ports:
         - name: management
@@ -518,7 +518,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
       - name: notification-service
-        image: ghcr.io/tanh1603/homecare-notification-service:sha-000000000000
+        image: ghcr.io/tanh1603/homecare-notification-service:REPLACE_IMAGE_TAG
         imagePullPolicy: IfNotPresent
         ports:
         - name: management
@@ -599,7 +599,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
       - name: media-service
-        image: ghcr.io/tanh1603/homecare-media-service:sha-000000000000
+        image: ghcr.io/tanh1603/homecare-media-service:REPLACE_IMAGE_TAG
         imagePullPolicy: IfNotPresent
         ports:
         - name: management

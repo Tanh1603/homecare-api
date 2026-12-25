@@ -53,7 +53,21 @@ def validate_kustomize_overlays() -> None:
         for res in doc.get("resources", []):
             target = (kust.parent / res).resolve()
             assert target.exists(), f"Missing resource '{res}' referenced by {kust}"
-    print("PASS: validated Kustomize base + local/test/prod overlays")
+    base_kust = (K8S_DIR / "base" / "kustomization.yaml").read_text(encoding="utf-8")
+    for required in (
+        "MANAGEMENT_SERVER_PORT=9091",
+        "MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE=health,info,prometheus",
+        "MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED=true",
+        "PROVIDER_URL=http://provider-service:8083",
+        "BOOKING_URL=http://booking-service:8084",
+        "COMMERCE_URL=http://commerce-service:8085",
+        "HOUSEHOLD_URL=http://household-service:8082",
+        "PROVIDER_GRPC_ADDRESS=static://provider-service:9083",
+    ):
+        assert required in base_kust, f"base/kustomization.yaml missing {required}"
+    workloads = (K8S_DIR / "base" / "workloads.yaml").read_text(encoding="utf-8")
+    assert "sha-000000000000" not in workloads, "Hardcoded fake SHA placeholder must not exist in workloads.yaml"
+    print("PASS: validated Kustomize base + local/test/prod overlays + management/DNS config")
 
 
 if __name__ == "__main__":
