@@ -33,7 +33,13 @@ API_WF = API_ROOT / ".github" / "workflows" / "deploy-azure.yml"
 
 
 def find_bash() -> str:
-    for cand in (r"C:\Program Files\Git\bin\bash.exe", r"C:\Program Files\Git\usr\bin\bash.exe", shutil.which("bash")):
+    candidates: list[str | None] = []
+    git_exe = shutil.which("git")
+    if git_exe:
+        git_root = Path(git_exe).resolve().parents[1]
+        candidates.extend([str(git_root / "bin" / "bash.exe"), str(git_root / "usr" / "bin" / "bash.exe")])
+    candidates.append(shutil.which("bash"))
+    for cand in candidates:
         if not cand or not Path(cand).exists() or "System32" in cand:
             continue
         r = subprocess.run([cand, "-c", "echo ok"], capture_output=True, text=True, timeout=5)
