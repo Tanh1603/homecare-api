@@ -22,6 +22,7 @@ class ComposeConfigValidationTest {
                 .doesNotContain("8761:8761")
                 .contains("discovery-service:")
                 .doesNotContain("env_file:")
+                .doesNotContain("container_name:")
                 .contains("environment:")
                 .contains("HOMECARE_ENV:")
                 .contains("BOOKING_URL: lb://booking-service")

@@ -228,7 +228,15 @@ def _running_dev_writers(
         for line in proc.stdout.decode("utf-8", errors="replace").splitlines()
         if line.strip()
     }
-    return sorted(running.intersection(DEV_APP_WRITER_CONTAINERS))
+    return sorted(
+        name
+        for name in running
+        if name in DEV_APP_WRITER_CONTAINERS
+        or (
+            name.startswith("homecare-backend-")
+            and not name.startswith("homecare-backend-discovery-service-")
+        )
+    )
 
 
 def create_dev_backup(
