@@ -44,6 +44,16 @@ jobs:
           python3 deploy/azure/tests/test_cloud_init.py
           python3 deploy/azure/tests/test_deploy_scripts.py
           python3 deploy/azure/tests/test_remote_wrapper.py
+      - name: Validate observability stack, Kustomize overlays, and Docker Compose profiles
+        run: |
+          python3 deploy/observability/validate_observability.py
+          docker compose -f compose.infra.yml config -q
+          docker compose -f compose.observability.yml --profile monitoring config -q
+          docker compose -f compose.observability.yml --profile telemetry config -q
+          docker compose -f compose.observability.yml --profile observability config -q
+          docker compose --env-file .env.dev.example  -f compose.app.yml config -q
+          docker compose --env-file .env.test.example -f compose.app.yml config -q
+          docker compose --env-file .env.prod.example -f compose.app.yml config -q
 
   verify:
     name: Test, integration test and package

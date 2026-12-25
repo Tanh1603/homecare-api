@@ -1,0 +1,61 @@
+"""Static validation for Docker Compose observability configs, Grafana dashboards, and Kustomize overlays."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import yaml
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+OBS_DIR = REPO_ROOT / "deploy" / "observability"
+K8S_DIR = REPO_ROOT / "deploy" / "kubernetes"
+
+
+def validate_observability() -> None:
+    yaml_files = [
+        OBS_DIR / "prometheus" / "prometheus.yml",
+        OBS_DIR / "prometheus" / "alerts.yml",
+        OBS_DIR / "alertmanager" / "alertmanager.yml",
+        OBS_DIR / "tempo" / "tempo.yaml",
+        OBS_DIR / "grafana" / "provisioning" / "datasources" / "datasources.yml",
+        OBS_DIR / "grafana" / "provisioning" / "dashboards" / "dashboards.yml",
+    ]
+    for path in yaml_files:
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        assert isinstance(doc, dict), f"Invalid YAML object: {path}"
+
+    alerts = yaml.safe_load((OBS_DIR / "prometheus" / "alerts.yml").read_text(encoding="utf-8"))
+    rules = alerts["groups"][0]["rules"]
+    assert len(rules) >= 9, f"Expected >= 9 alert rules, found {len(rules)}"
+
+    alloy_cfg = (OBS_DIR / "alloy" / "config.alloy").read_text(encoding="utf-8")
+    assert "otelcol.receiver.otlp" in alloy_cfg
+    assert "stage.drop" in alloy_cfg, "Alloy pipeline must redact/drop sensitive log lines"
+
+    dashboards = sorted((OBS_DIR / "grafana" / "dashboards").glob("*.json"))
+    assert len(dashboards) == 9, f"Expected 9 Grafana dashboards, found {len(dashboards)}"
+    uids: set[str] = set()
+    for db in dashboards:
+        data = json.loads(db.read_text(encoding="utf-8"))
+        assert data.get("uid") and data["uid"] not in uids, f"Missing or duplicate UID in {db.name}"
+        uids.add(data["uid"])
+        assert data.get("panels"), f"Empty panels in {db.name}"
+    print(f"PASS: validated {len(yaml_files)} observability YAMLs, Alloy config, and {len(dashboards)} Grafana dashboards")
+
+
+def validate_kustomize_overlays() -> None:
+    for overlay in ("base", "overlays/local", "overlays/test", "overlays/prod"):
+        kust = K8S_DIR / overlay / "kustomization.yaml"
+        assert kust.is_file(), f"Missing {kust}"
+        doc = yaml.safe_load(kust.read_text(encoding="utf-8"))
+        assert doc.get("kind") == "Kustomization", f"Invalid Kustomization kind in {kust}"
+        for res in doc.get("resources", []):
+            target = (kust.parent / res).resolve()
+            assert target.exists(), f"Missing resource '{res}' referenced by {kust}"
+    print("PASS: validated Kustomize base + local/test/prod overlays")
+
+
+if __name__ == "__main__":
+    validate_observability()
+    validate_kustomize_overlays()
+    print("\nALL PLATFORM CONFIG VALIDATIONS PASSED.")

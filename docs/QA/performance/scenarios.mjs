@@ -1,5 +1,6 @@
 export const loads = {
-  smoke: [1, '10s'], catalog: [10, '1m'], search: [10, '1m'],
+  smoke: [1, '10s'], baseline: [5, '1m'], load: [20, '2m'],
+  catalog: [10, '1m'], search: [10, '1m'],
   booking: [5, '30s'], commerce: [5, '30s'], mixed: [10, '2m'],
   stress: [50, '2m'], spike: [50, '10s'], soak: [20, '30m'],
   autoscaling: [30, '5m'], recovery: [5, '3m'],
