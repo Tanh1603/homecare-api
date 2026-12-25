@@ -15,19 +15,20 @@ scrape_configs:
     static_configs:
       - targets: ["127.0.0.1:9090"]
 
+  # Scrapes private internal management port 9091 (never published to host)
   - job_name: homecare-services
     metrics_path: /actuator/prometheus
     static_configs:
       - targets:
-          - gateway:8080
-          - household-service:8082
-          - provider-service:8083
-          - booking-service:8084
-          - commerce-service:8085
-          - review-service:8086
-          - notification-service:8087
-          - media-service:8088
-          - discovery-service:8761
+          - gateway:9091
+          - household-service:9091
+          - provider-service:9091
+          - booking-service:9091
+          - commerce-service:9091
+          - review-service:9091
+          - notification-service:9091
+          - media-service:9091
+          - discovery-service:9091
 
   - job_name: postgres-exporter
     static_configs:

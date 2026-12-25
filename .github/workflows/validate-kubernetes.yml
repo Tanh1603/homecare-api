@@ -11,13 +11,31 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - uses: actions/cache@v4
+        with:
+          path: /tmp/kubeconform-cache
+          key: kubeconform-schemas-1.32.0
       - run: |
-          pip install PyYAML
+          pip install --quiet PyYAML
+          mkdir -p /tmp/kubeconform-cache
           cd deploy/kubernetes
           python validate.py
           python render.py lab-test > /tmp/lab.json
           go install github.com/yannh/kubeconform/cmd/kubeconform@v0.7.0
-          "$(go env GOPATH)/bin/kubeconform" -strict -summary *.yaml observability/config.yaml /tmp/lab.json
+          KUBECONFORM="$(go env GOPATH)/bin/kubeconform"
+          validate_with_retry() {
+            local attempt=1
+            while [ "$attempt" -le 3 ]; do
+              if "$KUBECONFORM" -strict -summary -kubernetes-version 1.32.0 -n 2 -cache /tmp/kubeconform-cache "$@"; then
+                return 0
+              fi
+              echo "kubeconform attempt $attempt failed; retrying in 5s..."
+              sleep 5
+              attempt=$((attempt + 1))
+            done
+            return 1
+          }
+          validate_with_retry *.yaml observability/config.yaml base/namespaces.yaml base/workloads.yaml base/ingress.yaml base/gateway-hpa.yaml base/gateway-pdb.yaml base/network-policies.yaml /tmp/lab.json
       - run: |
           cd docs/QA/performance
           node test.mjs
