@@ -280,45 +280,110 @@ select_services() {
         if [[ ${requested[$svc]:-0} == 1 ]]; then selected+=("$svc"); fi
     done
 }
+resolve_compose_env() {
+    local f="${env_file:-.env.dev}"
+    [[ -f "$f" ]] && printf '%s\n' "$f" || printf '\n'
+}
+
+resolve_network_name() {
+    local f=$1 net="homecare-shared"
+    if [[ -n "$f" && -f "$f" ]]; then
+        local parsed
+        parsed=$(grep -E '^[[:space:]]*HOMECARE_NETWORK_NAME=' "$f" | tail -n 1 | cut -d= -f2- | tr -d '"\r ')
+        [[ -n "$parsed" ]] && net="$parsed"
+    fi
+    printf '%s\n' "${HOMECARE_NETWORK_NAME:-$net}"
+}
+
 ensure_network() {
-    local net="${HOMECARE_NETWORK_NAME:-homecare-shared}"
+    local net
+    net=$(resolve_network_name "${1:-}")
     docker network inspect "$net" >/dev/null 2>&1 || docker network create "$net" >/dev/null
+}
+
+compose_cmd() {
+    local f=$1; shift
+    if [[ -n "$f" && -f "$f" ]]; then
+        docker compose --env-file "$f" "$@"
+    else
+        docker compose "$@"
+    fi
 }
 
 case "${targets[0],,}" in
     infra)
-        ensure_network
-        exec docker compose -f compose.infra.yml up -d
+        local_env=$(resolve_compose_env)
+        ensure_network "$local_env"
+        exec compose_cmd "$local_env" -f compose.infra.yml up -d
         ;;
     app)
-        ensure_network
         local_env="${env_file:-.env.dev}"
         [[ -f "$local_env" ]] || die "Missing $local_env (copy from .env.dev.example or pass --env-file)"
+        ensure_network "$local_env"
         exec docker compose --env-file "$local_env" -f compose.app.yml up -d
         ;;
     monitoring)
-        ensure_network
-        exec docker compose -f compose.observability.yml --profile monitoring up -d
+        local_env=$(resolve_compose_env)
+        ensure_network "$local_env"
+        exec compose_cmd "$local_env" -f compose.observability.yml --profile monitoring up -d
         ;;
     telemetry)
-        ensure_network
-        exec docker compose -f compose.observability.yml --profile telemetry up -d
+        local_env=$(resolve_compose_env)
+        ensure_network "$local_env"
+        exec compose_cmd "$local_env" -f compose.observability.yml --profile telemetry up -d
         ;;
     observability)
-        ensure_network
-        exec docker compose -f compose.observability.yml --profile observability up -d
+        local_env=$(resolve_compose_env)
+        ensure_network "$local_env"
+        exec compose_cmd "$local_env" -f compose.observability.yml --profile observability up -d
         ;;
     full)
-        ensure_network
         local_env="${env_file:-.env.dev}"
         [[ -f "$local_env" ]] || die "Missing $local_env (copy from .env.dev.example or pass --env-file)"
-        docker compose -f compose.infra.yml up -d
+        ensure_network "$local_env"
+        docker compose --env-file "$local_env" -f compose.infra.yml up -d
         docker compose --env-file "$local_env" -f compose.app.yml up -d
-        exec docker compose -f compose.observability.yml --profile observability up -d
+        exec docker compose --env-file "$local_env" -f compose.observability.yml --profile observability up -d
         ;;
-    infra-stop) exec docker compose -f compose.infra.yml stop ;;
-    observability-stop) exec docker compose -f compose.observability.yml --profile observability stop ;;
-    status) show_status; exit 0 ;;
+    compose-status)
+        local_env=$(resolve_compose_env)
+        net=$(resolve_network_name "$local_env")
+        exec docker ps --filter "network=$net" --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
+        ;;
+    compose-logs)
+        local_env=$(resolve_compose_env)
+        svc="${targets[1]:-}"
+        [[ -n "$svc" ]] || die 'Usage: ./dev.sh compose-logs <service> [-f] [-n N]'
+        if "$follow"; then
+            exec compose_cmd "$local_env" -f compose.app.yml logs --tail "$lines" -f "$svc"
+        fi
+        exec compose_cmd "$local_env" -f compose.app.yml logs --tail "$lines" "$svc"
+        ;;
+    compose-stop)
+        local_env=$(resolve_compose_env)
+        compose_cmd "$local_env" -f compose.observability.yml --profile observability stop || true
+        [[ -n "$local_env" ]] && docker compose --env-file "$local_env" -f compose.app.yml stop || true
+        compose_cmd "$local_env" -f compose.infra.yml stop || true
+        exit 0
+        ;;
+    infra-stop)
+        local_env=$(resolve_compose_env)
+        exec compose_cmd "$local_env" -f compose.infra.yml stop
+        ;;
+    observability-stop)
+        local_env=$(resolve_compose_env)
+        exec compose_cmd "$local_env" -f compose.observability.yml --profile observability stop
+        ;;
+    status)
+        show_status
+        local_env=$(resolve_compose_env)
+        net=$(resolve_network_name "$local_env")
+        if command -v docker >/dev/null 2>&1; then
+            echo "--- Docker Compose ($net) ---"
+            docker ps --filter "network=$net" --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}' 2>/dev/null || true
+        fi
+        exit 0
+        ;;
     logs)
         ((${#targets[@]} == 2)) || die 'Usage: ./dev.sh logs <service> [-f] [-Lines N]'
         svc=$(resolve "${targets[1]}") || exit 1

@@ -57,10 +57,13 @@ services:
   rabbitmq:
     container_name: ${RABBITMQ_CONTAINER_NAME:-rabbitmq}
     image: rabbitmq:4.0-management-alpine
+    command: ["sh", "-c", "rabbitmq-plugins enable --offline rabbitmq_prometheus >/dev/null 2>&1 || true; exec docker-entrypoint.sh rabbitmq-server"]
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-homecare}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:-change_me_local_mq_password}
       RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_DEFAULT_VHOST:-/}
+    expose:
+      - "15692"
     ports:
       - "127.0.0.1:${RABBITMQ_HOST_PORT:-5672}:5672"
       - "127.0.0.1:${RABBITMQ_MGMT_HOST_PORT:-15672}:15672"

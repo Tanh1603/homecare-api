@@ -3,6 +3,8 @@ kind: Kustomization
 
 resources:
   - namespaces.yaml
+  - workloads.yaml
+  - ingress.yaml
   - gateway-hpa.yaml
   - gateway-pdb.yaml
   - network-policies.yaml
