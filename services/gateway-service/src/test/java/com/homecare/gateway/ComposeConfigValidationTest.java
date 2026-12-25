@@ -12,7 +12,7 @@ class ComposeConfigValidationTest {
         String infra = Files.readString(Path.of("../../compose.infra.yml"));
         String script = Files.readString(Path.of("../../docker/postgres/init-multiple-dbs.sh"));
         String app = Files.readString(Path.of("../../compose.app.yml"));
-        assertThat(infra).contains("rabbitmq:").contains("init-multiple-dbs.sh");
+        assertThat(infra).contains("rabbitmq:").contains("init-multiple-dbs.sh").doesNotContain("env_file:");
         assertThat(script).contains("household_db", "provider_db",
                 "booking_db", "commerce_db", "review_db", "notification_db", "media_db");
 
@@ -21,9 +21,16 @@ class ComposeConfigValidationTest {
                 .contains("- \"9083\"")
                 .doesNotContain("8761:8761")
                 .contains("discovery-service:")
-                .doesNotContain("required: false")
-                .doesNotContain("environment:");
-        assertThat(app.split("required: true", -1).length - 1).isEqualTo(9);
+                .doesNotContain("env_file:")
+                .contains("environment:")
+                .contains("HOMECARE_ENV:")
+                .contains("BOOKING_URL: lb://booking-service")
+                .contains("REVIEW_URL: lb://review-service")
+                .contains("MEDIA_URL: lb://media-service");
+
+        assertThat(Files.readString(Path.of("../../.env.dev.example"))).contains("HOMECARE_ENV=dev");
+        assertThat(Files.readString(Path.of("../../.env.test.example"))).contains("HOMECARE_ENV=test");
+        assertThat(Files.readString(Path.of("../../.env.prod.example"))).contains("HOMECARE_ENV=prod");
 
         String review = app.substring(app.indexOf("\n  review-service:"), app.indexOf("\n  notification-service:"));
         assertThat(review).doesNotContain("commerce-service:\n").doesNotContain("container_name:");

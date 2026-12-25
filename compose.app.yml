@@ -247,7 +247,6 @@ services:
 
   review-service:
     <<: *java-common
-    container_name: review-service
     build:
       context: .
       dockerfile: Dockerfile
