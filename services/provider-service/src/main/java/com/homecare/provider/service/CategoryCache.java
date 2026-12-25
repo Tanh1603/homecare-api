@@ -6,6 +6,8 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -37,7 +39,17 @@ class CategoryCache {
         metrics.counter("homecare.category.cache", "outcome", outcome).increment();
     }
 
+    Duration ttlWithJitter() {
+        long ms = ttl.toMillis();
+        if (ms <= 10) {
+            return ttl;
+        }
+        long jitter = ThreadLocalRandom.current().nextLong(0, Math.max(1, ms / 10));
+        return Duration.ofMillis(ms + jitter);
+    }
+
     List<ServiceCategoryResponse> read(Supplier<List<ServiceCategoryResponse>> loader) {
+        long start = System.nanoTime();
         String key;
         try {
             String generation = redis.opsForValue().get(VERSION);
@@ -46,6 +58,8 @@ class CategoryCache {
             if (json != null) {
                 var items = mapper.readValue(json, ServiceCategoryResponse[].class);
                 count("hit");
+                metrics.timer("homecare.category.cache.duration", "outcome", "hit")
+                        .record(System.nanoTime() - start, TimeUnit.NANOSECONDS);
                 return Arrays.asList(items);
             }
         } catch (RuntimeException unavailable) {
@@ -55,10 +69,12 @@ class CategoryCache {
         count("miss");
         var items = loader.get();
         try {
-            redis.opsForValue().set(key, mapper.writeValueAsString(items), ttl);
+            redis.opsForValue().set(key, mapper.writeValueAsString(items), ttlWithJitter());
         } catch (RuntimeException unavailable) {
             count("error");
         }
+        metrics.timer("homecare.category.cache.duration", "outcome", "miss")
+                .record(System.nanoTime() - start, TimeUnit.NANOSECONDS);
         return items;
     }
 

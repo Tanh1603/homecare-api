@@ -98,4 +98,30 @@ class CategoryCacheTest {
         assertEquals(1.0, registry.get("homecare.category.cache").tag("outcome", "miss").counter().count());
         assertEquals(1.0, registry.get("homecare.category.cache").tag("outcome", "error").counter().count());
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void cacheHitServesCachedPayloadWithoutCallingLoaderAndAddsBoundedJitter() {
+        var redis = mock(StringRedisTemplate.class);
+        ValueOperations<String, String> ops = mock(ValueOperations.class);
+        when(redis.opsForValue()).thenReturn(ops);
+        when(ops.get("hc:local:categories:v1:generation")).thenReturn("gen-42");
+        when(ops.get("hc:local:categories:v1:gen-42")).thenReturn("[]");
+
+        var registry = new SimpleMeterRegistry();
+        var ttl = Duration.ofMinutes(5);
+        var cache = new CategoryCache(redis, new ObjectMapper(), registry, ttl);
+
+        var loaded = cache.read(() -> {
+            throw new AssertionError("Loader must not be called on cache hit");
+        });
+        assertEquals(List.of(), loaded);
+        assertEquals(1.0, registry.get("homecare.category.cache").tag("outcome", "hit").counter().count());
+        assertEquals(1L, registry.get("homecare.category.cache.duration").tag("outcome", "hit").timer().count());
+
+        var jittered = cache.ttlWithJitter();
+        org.junit.jupiter.api.Assertions.assertTrue(
+                jittered.compareTo(ttl) >= 0 && jittered.compareTo(ttl.plusSeconds(30)) <= 0,
+                "TTL jitter must stay within [ttl, ttl + 10%]");
+    }
 }

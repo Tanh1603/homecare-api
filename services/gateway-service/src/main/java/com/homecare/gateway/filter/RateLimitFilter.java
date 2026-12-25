@@ -25,27 +25,45 @@ import reactor.core.publisher.Mono;
 
 @Component
 @ConditionalOnProperty(name = "homecare.quota.enabled", havingValue = "true")
-@EnableConfigurationProperties(LabRateLimitFilter.Quotas.class)
-class LabRateLimitFilter implements GlobalFilter, Ordered {
+@EnableConfigurationProperties(RateLimitFilter.Quotas.class)
+public class RateLimitFilter implements GlobalFilter, Ordered {
     @ConfigurationProperties("homecare.quota")
-    record Quotas(Map<String, Integer> limits, List<String> trustedProxies) {
-        int limit(String route) {
+    public record Quotas(
+            Map<String, Integer> limits,
+            Map<String, Integer> bursts,
+            List<String> trustedProxies,
+            List<String> failOpenBuckets) {
+
+        public int limit(String route) {
             int fallback = switch (route) {
-                case "catalog", "admin" -> 120;
+                case "catalog", "admin", "read" -> 120;
                 case "search" -> 60;
+                case "auth", "upload" -> 20;
+                case "ai" -> 15;
                 default -> 10;
             };
             return limits == null ? fallback : limits.getOrDefault(route, fallback);
         }
+
+        public int burst(String route) {
+            int rate = limit(route);
+            return bursts == null ? rate : bursts.getOrDefault(route, rate);
+        }
+
+        public boolean isFailOpen(String route) {
+            return failOpenBuckets != null && failOpenBuckets.contains(route);
+        }
     }
 
-    // One atomic update per request. Redis time avoids skew between gateway replicas.
+    // Atomic Redis token bucket with configurable rate (req/min) and burst capacity.
+    // Redis server TIME avoids clock skew across multiple Gateway replicas.
     private static final RedisScript<Long> TAKE = RedisScript.of("""
         local rate = tonumber(ARGV[1])
+        local burst = tonumber(ARGV[2])
         local time = redis.call('TIME')
         local now = time[1]*1000 + math.floor(time[2]/1000)
         local prev = redis.call('HMGET', KEYS[1], 'balance', 'updated')
-        local tokens = math.min(rate, (tonumber(prev[1]) or rate)
+        local tokens = math.min(burst, (tonumber(prev[1]) or burst)
             + math.max(0, now-(tonumber(prev[2]) or now))*rate/60000)
         local wait = 0
         if tokens >= 1 then tokens = tokens-1
@@ -59,41 +77,72 @@ class LabRateLimitFilter implements GlobalFilter, Ordered {
     private final MeterRegistry metrics;
     private final Quotas quotas;
 
-    LabRateLimitFilter(ReactiveStringRedisTemplate redis, MeterRegistry metrics, Quotas quotas) {
+    public RateLimitFilter(ReactiveStringRedisTemplate redis, MeterRegistry metrics, Quotas quotas) {
         this.redis = redis;
         this.metrics = metrics;
         this.quotas = quotas;
     }
 
     @Override
-    public int getOrder() { return -50; }
+    public int getOrder() {
+        return -50;
+    }
 
-    static String route(HttpMethod method, String path) {
-        if (!path.startsWith("/api/v1/") || HttpMethod.OPTIONS.equals(method)) return null;
-        String p = path.substring(8);
-        if (p.startsWith("admin/")) return "admin";
-        if (HttpMethod.GET.equals(method)) {
-            if (p.equals("products") || p.equals("services")) return "search";
-            if (p.startsWith("service-categories") || p.startsWith("products/") ||
-                    p.startsWith("services/") || p.startsWith("providers/")) return "catalog";
+    public static String route(HttpMethod method, String path) {
+        if (path == null || !path.startsWith("/api/v1/") || HttpMethod.OPTIONS.equals(method)) {
+            return null;
         }
-        if (!HttpMethod.POST.equals(method)) return null;
-        if (p.equals("bookings") || p.equals("service-requests")) return "booking";
-        if (p.equals("orders")) return "checkout";
-        if (p.startsWith("ai/")) return "ai";
-        if (p.startsWith("media")) return "upload";
+        String p = path.substring(8);
+        if (p.equals("payments/vnpay/ipn") || p.endsWith("/stream")) {
+            return null;
+        }
+        if (p.startsWith("admin/")) {
+            return "admin";
+        }
+        if (HttpMethod.GET.equals(method)) {
+            if (p.equals("products") || p.equals("services")) {
+                return "search";
+            }
+            if (p.startsWith("service-categories")
+                    || p.startsWith("products/")
+                    || p.startsWith("services/")
+                    || p.startsWith("providers/")) {
+                return "catalog";
+            }
+            return "read";
+        }
+        if (!HttpMethod.POST.equals(method)) {
+            return null;
+        }
+        if (p.startsWith("auth/") || p.equals("organizations")) {
+            return "auth";
+        }
+        if (p.equals("bookings") || p.equals("service-requests")) {
+            return "booking";
+        }
+        if (p.equals("orders")) {
+            return "checkout";
+        }
+        if (p.startsWith("ai/")) {
+            return "ai";
+        }
+        if (p.startsWith("media")) {
+            return "upload";
+        }
         return null;
     }
 
-    static String clientAddress(ServerHttpRequest request) {
+    public static String clientAddress(ServerHttpRequest request) {
         return clientAddress(request, List.of());
     }
 
     // Trusts rightmost X-Forwarded-For from explicit trustedProxies when configured,
     // or from private/loopback peers (single Caddy/Ingress hop) by default.
-    static String clientAddress(ServerHttpRequest request, List<String> trustedProxies) {
+    public static String clientAddress(ServerHttpRequest request, List<String> trustedProxies) {
         var remote = request.getRemoteAddress();
-        if (remote == null) return "unknown";
+        if (remote == null) {
+            return "unknown";
+        }
         String host = remote.getHostString();
         boolean trustedProxy;
         if (trustedProxies != null && !trustedProxies.isEmpty()) {
@@ -109,7 +158,9 @@ class LabRateLimitFilter implements GlobalFilter, Ordered {
                 String[] parts = xff.split(",");
                 for (int i = parts.length - 1; i >= 0; i--) {
                     String hop = parts[i].trim();
-                    if (!hop.isEmpty()) return hop;
+                    if (!hop.isEmpty()) {
+                        return hop;
+                    }
                 }
             }
         }
@@ -120,20 +171,37 @@ class LabRateLimitFilter implements GlobalFilter, Ordered {
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
         var request = exchange.getRequest();
         String bucket = route(request.getMethod(), request.getPath().value());
-        if (bucket == null) return chain.filter(exchange);
+        if (bucket == null) {
+            return chain.filter(exchange);
+        }
         String address = clientAddress(request, quotas.trustedProxies());
         int limit = quotas.limit(bucket);
-        if (limit < 1) return Mono.error(new IllegalArgumentException("Expected positive rate"));
-        return exchange.getPrincipal().map(Principal::getName).map(id -> "user:" + id)
+        int burst = quotas.burst(bucket);
+        if (limit < 1 || burst < 1) {
+            return Mono.error(new IllegalArgumentException("Expected positive rate and burst"));
+        }
+        return exchange.getPrincipal()
+                .map(Principal::getName)
+                .map(id -> "user:" + id)
                 .defaultIfEmpty("peer:" + address)
-                .flatMap(id -> redis.execute(TAKE, List.of("hc:lab:quota:" + bucket + ":" + id),
-                        List.of(Integer.toString(limit))).single())
+                .flatMap(id -> redis.execute(
+                        TAKE,
+                        List.of("hc:quota:" + bucket + ":" + id),
+                        List.of(Integer.toString(limit), Integer.toString(burst)))
+                        .single())
                 .timeout(Duration.ofSeconds(1))
                 .onErrorReturn(-1L)
                 .flatMap(wait -> {
-                    if (wait == 0) return chain.filter(exchange);
-                    var response = exchange.getResponse();
+                    if (wait == 0) {
+                        metrics.counter("homecare.quota.allowed", "bucket", bucket).increment();
+                        return chain.filter(exchange);
+                    }
                     boolean unavailable = wait < 0;
+                    if (unavailable && quotas.isFailOpen(bucket)) {
+                        metrics.counter("homecare.quota.fail_open", "bucket", bucket).increment();
+                        return chain.filter(exchange);
+                    }
+                    var response = exchange.getResponse();
                     HttpStatus status = unavailable ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.TOO_MANY_REQUESTS;
                     String errorCode = unavailable ? "SERVICE_UNAVAILABLE" : "RATE_LIMIT_EXCEEDED";
                     String message = unavailable
