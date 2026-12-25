@@ -63,16 +63,24 @@ class CategoryCache {
     }
 
     void invalidateAfterCommit() {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            rotateGeneration();
+            return;
+        }
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
-                try {
-                    // Late readers can only repopulate the previous generation.
-                    redis.opsForValue().set(VERSION, UUID.randomUUID().toString());
-                } catch (RuntimeException unavailable) {
-                    count("error");
-                }
+                rotateGeneration();
             }
         });
+    }
+
+    private void rotateGeneration() {
+        try {
+            // Late readers can only repopulate the previous generation.
+            redis.opsForValue().set(VERSION, UUID.randomUUID().toString());
+        } catch (RuntimeException unavailable) {
+            count("error");
+        }
     }
 }
