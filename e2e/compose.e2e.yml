@@ -345,7 +345,7 @@ services:
 
   ai-api:
     profiles: ["ai", "full"]
-    image: ${E2E_AI_IMAGE:-ghcr.io/tanh1603/homecare-ai-agent:latest}
+    image: ${E2E_AI_IMAGE:-homecare/ai-agent:dev}
     command:
       - sh
       - -c
@@ -389,7 +389,7 @@ services:
 
   ai-worker:
     profiles: ["ai", "full"]
-    image: ${E2E_AI_IMAGE:-ghcr.io/tanh1603/homecare-ai-agent:latest}
+    image: ${E2E_AI_IMAGE:-homecare/ai-agent:dev}
     command: ["python", "-m", "homecare_ai.worker"]
     environment:
       APP_ENV: test

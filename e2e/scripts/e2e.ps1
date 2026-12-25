@@ -116,6 +116,23 @@ switch ($Command) {
     }
     "start" {
         Invoke-Preflight
+        if ($Profile -in @("full", "ai")) {
+            $aiImage = $env:E2E_AI_IMAGE
+            if ([string]::IsNullOrWhiteSpace($aiImage) -and (Test-Path $EnvFile)) {
+                $line = Get-Content $EnvFile | Where-Object { $_ -match '^\s*E2E_AI_IMAGE=' } | Select-Object -Last 1
+                if ($line) { $aiImage = ($line -split '=', 2)[1].Trim().Trim('"').Trim("'") }
+            }
+            if ([string]::IsNullOrWhiteSpace($aiImage) -or $aiImage.EndsWith(":latest")) {
+                throw "E2E profile '$Profile' requires a concrete E2E_AI_IMAGE (e.g. ghcr.io/tanh1603/homecare-ai-agent:sha-<12> or local homecare/ai-agent:dev; ':latest' is not published). Use '-Profile core' to run homecare-api without AI."
+            }
+            docker image inspect $aiImage 2>$null | Out-Null
+            if ($LASTEXITCODE -ne 0) {
+                docker pull $aiImage
+                if ($LASTEXITCODE -ne 0) {
+                    throw "AI image '$aiImage' is not available locally and could not be pulled. Build locally or set E2E_AI_IMAGE to a valid published tag, or run '-Profile core'."
+                }
+            }
+        }
         docker compose -p homecare-e2e -f $composeFile --env-file $EnvFile --profile $Profile up -d --wait
         if ($LASTEXITCODE -ne 0) { throw "Failed to start homecare-e2e stack (profile=$Profile)." }
         Write-Output "Started homecare-e2e profile '$Profile' (all healthchecks passing)."
