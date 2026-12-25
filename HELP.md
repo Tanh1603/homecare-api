@@ -75,22 +75,24 @@
 | -n         | --lines             | Số dòng log              |
 | -h         | --help              | Hướng dẫn               |
 
-# 12. Build & chạy Docker nhanh với `Dockerfile.fast`
+# 12. Build & chạy Docker với `compose.app.yml` và Centralized Env Profiles
 
-`compose.app.yml` mặc định build bằng `Dockerfile` (chạy Gradle bên trong container nên chậm). Khi chỉ sửa vài service hoặc đã có Gradle cache trên máy, build JAR ở local rồi đóng gói bằng `Dockerfile.fast` để không phải chờ:
+`Dockerfile` đóng gói trực tiếp JAR build ở local và `compose.app.yml` hỗ trợ `--env-file` với 3 profile tập trung tại root: `.env.dev`, `.env.test`, `.env.prod` (copy từ `.env.{dev,test,prod}.example`, xem chi tiết trong `README.md`):
 
 ```powershell
-# 1. Build JAR trên máy (cả repo hoặc riêng 1 service)
+# 1. Copy template env (không commit file .env thật)
+Copy-Item .env.dev.example .env.dev
+
+# 2. Build JAR trên máy (cả repo hoặc riêng 1 service)
 Set-Location c:\Projects\homecare\homecare-api
 .\gradlew.bat bootJar --no-daemon
 # Hoặc chỉ 1 service:
 .\gradlew.bat :services:provider-service:bootJar --no-daemon
 
-# 2. Build image nhanh từ JAR đã có (ví dụ: provider-service)
-docker build -f Dockerfile.fast --build-arg SERVICE=provider-service -t homecare/provider-service:dev .
-
-# 3. Chạy container không build lại qua compose
-docker compose -f compose.app.yml up -d --no-build provider-service
+# 3. Chạy toàn bộ stack với compose.app.yml
+docker compose --env-file .env.dev -f compose.app.yml up -d --build
+# Hoặc build lại 1 service:
+docker compose --env-file .env.dev -f compose.app.yml up -d --build provider-service
 ```
 
-> Nếu build nhiều service cùng lúc, lặp bước `docker build` cho từng `SERVICE` (`discovery-service`, `household-service`, `provider-service`, `booking-service`, `commerce-service`, `review-service`, `notification-service`, `media-service`, `gateway`) rồi chạy `docker compose -f compose.app.yml up -d --no-build`.
+> Đổi môi trường bằng cách thay `--env-file .env.test` hoặc `--env-file .env.prod`. Docker Compose chỉ đọc biến từ `--env-file` để tránh rò rỉ biến DEV từ `./services/<service>/.env` sang TEST/PROD; còn `./dev.sh` vẫn tiếp tục dùng `./services/<service>/.env` như cũ.
