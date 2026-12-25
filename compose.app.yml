@@ -14,7 +14,7 @@ x-java-common: &java-common
     - shared
   environment: &java-common-env
     HOMECARE_ENV: ${HOMECARE_ENV:?HOMECARE_ENV required (dev|test|prod)}
-    JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:+UseSerialGC -Xms128m -Xmx384m -XX:MaxMetaspaceSize=256m -XX:+ExitOnOutOfMemoryError}
+    JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:+UseG1GC -XX:MaxGCPauseMillis=100 -Xms128m -Xmx384m -XX:MaxMetaspaceSize=256m -XX:+ExitOnOutOfMemoryError}
     EUREKA_ENABLED: ${EUREKA_ENABLED:-true}
     EUREKA_REGISTER_WITH_EUREKA: "true"
     EUREKA_FETCH_REGISTRY: "true"
@@ -62,7 +62,7 @@ services:
     image: homecare/discovery-service:${HOMECARE_IMAGE_TAG:-dev}
     environment:
       HOMECARE_ENV: ${HOMECARE_ENV:?HOMECARE_ENV required (dev|test|prod)}
-      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:+UseSerialGC -Xms128m -Xmx384m -XX:MaxMetaspaceSize=256m -XX:+ExitOnOutOfMemoryError}
+      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:+UseG1GC -XX:MaxGCPauseMillis=100 -Xms128m -Xmx384m -XX:MaxMetaspaceSize=256m -XX:+ExitOnOutOfMemoryError}
       SERVER_PORT: "8761"
       EUREKA_HOSTNAME: discovery-service
       EUREKA_USERNAME: ${EUREKA_USERNAME:?EUREKA_USERNAME required}
@@ -89,7 +89,7 @@ services:
       resources:
         limits:
           cpus: '0.50'
-          memory: 384M
+          memory: 512M
         reservations:
           cpus: '0.10'
           memory: 192M
@@ -128,7 +128,7 @@ services:
       resources:
         limits:
           cpus: '0.75'
-          memory: 512M
+          memory: 768M
         reservations:
           cpus: '0.15'
           memory: 256M
@@ -171,7 +171,7 @@ services:
       resources:
         limits:
           cpus: '0.75'
-          memory: 512M
+          memory: 768M
         reservations:
           cpus: '0.15'
           memory: 256M
@@ -219,7 +219,7 @@ services:
       resources:
         limits:
           cpus: '0.75'
-          memory: 512M
+          memory: 768M
         reservations:
           cpus: '0.15'
           memory: 256M
@@ -265,7 +265,7 @@ services:
       resources:
         limits:
           cpus: '0.75'
-          memory: 512M
+          memory: 768M
         reservations:
           cpus: '0.15'
           memory: 256M
@@ -300,7 +300,7 @@ services:
       resources:
         limits:
           cpus: '0.75'
-          memory: 512M
+          memory: 768M
         reservations:
           cpus: '0.15'
           memory: 256M
@@ -333,7 +333,7 @@ services:
       resources:
         limits:
           cpus: '0.75'
-          memory: 512M
+          memory: 768M
         reservations:
           cpus: '0.15'
           memory: 256M
@@ -371,7 +371,7 @@ services:
       resources:
         limits:
           cpus: '0.75'
-          memory: 512M
+          memory: 768M
         reservations:
           cpus: '0.15'
           memory: 256M
@@ -385,7 +385,7 @@ services:
     image: homecare/gateway-service:${HOMECARE_IMAGE_TAG:-dev}
     environment:
       HOMECARE_ENV: ${HOMECARE_ENV:?HOMECARE_ENV required (dev|test|prod)}
-      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:+UseSerialGC -Xms128m -Xmx384m -XX:MaxMetaspaceSize=256m -XX:+ExitOnOutOfMemoryError}
+      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:+UseG1GC -XX:MaxGCPauseMillis=100 -Xms128m -Xmx384m -XX:MaxMetaspaceSize=256m -XX:+ExitOnOutOfMemoryError}
       SERVER_PORT: "8080"
       REDIS_URL: ${REDIS_URL:?REDIS_URL required}
       SUPABASE_JWKS_URI: ${SUPABASE_JWKS_URI:?SUPABASE_JWKS_URI required}
@@ -449,7 +449,7 @@ services:
       resources:
         limits:
           cpus: '0.50'
-          memory: 400M
+          memory: 640M
         reservations:
           cpus: '0.10'
           memory: 200M
