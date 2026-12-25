@@ -38,6 +38,25 @@ def test_static_posix_guards() -> None:
     print("PASS: cloud-init static POSIX checks")
 
 
+def git_root_dir() -> Path | None:
+    git_exe = shutil.which("git")
+    return Path(git_exe).resolve().parents[1] if git_exe else None
+
+
+def find_git_sh_candidates() -> list[str]:
+    candidates: list[str] = []
+    git_root = git_root_dir()
+    if git_root:
+        for rel in ("bin/sh.exe", "usr/bin/sh.exe"):
+            p = git_root / rel
+            if p.exists():
+                candidates.append(str(p))
+    sh_exe = shutil.which("sh")
+    if sh_exe and "System32" not in sh_exe:
+        candidates.append(sh_exe)
+    return candidates
+
+
 def find_posix_shell() -> tuple[list[str], str]:
     """Return (command_prefix, label) for a POSIX shell. Prefers dash."""
     dash = shutil.which("dash")
@@ -62,7 +81,7 @@ def find_posix_shell() -> tuple[list[str], str]:
                 if dash_chk.returncode == 0 and dash_chk.stdout.strip() == "ok":
                     return [docker, "run", "--rm", "-i", img, "dash"], f"docker dash ({img})"
 
-    for cand in (r"C:\Program Files\Git\bin\sh.exe", r"C:\Program Files\Git\usr\bin\sh.exe"):
+    for cand in find_git_sh_candidates():
         if Path(cand).exists():
             r = subprocess.run([cand, "--posix", "-c", "echo ok"], capture_output=True, text=True)
             if r.returncode == 0 and r.stdout.strip() == "ok":
@@ -137,7 +156,7 @@ def test_posix_syntax_and_mocked_execution() -> None:
 
         # Only run local host functional test if not docker-only shell
         local_sh = None
-        for cand in (shutil.which("dash"), r"C:\Program Files\Git\bin\sh.exe", r"C:\Program Files\Git\usr\bin\sh.exe"):
+        for cand in [shutil.which("dash"), *find_git_sh_candidates()]:
             if cand and Path(cand).exists():
                 local_sh = [cand] if "dash" in cand else [cand, "--posix"]
                 break
@@ -170,12 +189,23 @@ def test_posix_syntax_and_mocked_execution() -> None:
         )
         os.chmod(no_docker_bin / "apt-get", 0o755)
 
+        # Keep PATH minimal so host /usr/bin/docker (e.g. GitHub Actions ubuntu-latest) is never picked up
+        git_root = git_root_dir() if os.name == "nt" else None
+        git_usr_bin = (git_root / "usr" / "bin") if git_root else None
+        if git_usr_bin and git_usr_bin.exists():
+            safe_sys_bin = git_usr_bin
+        else:
+            safe_sys_bin = tmp / "sys_bin"
+            safe_sys_bin.mkdir()
+            for tool in ("sh", "dash", "install", "chmod", "mkdir", "cp", "rm"):
+                found = shutil.which(tool)
+                if found:
+                    (safe_sys_bin / tool).symlink_to(found)
+
         def run_case(bin_dir: Path, extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
             call_log.write_text("", encoding="utf-8")
             env = os.environ.copy()
-            # Keep PATH minimal so host Docker Desktop is never picked up as an installed VM docker
-            git_usr_bin = Path(r"C:\Program Files\Git\usr\bin")
-            env["PATH"] = f"{str(bin_dir)}{os.pathsep}{str(git_usr_bin)}" if git_usr_bin.exists() else f"{str(bin_dir)}{os.pathsep}/usr/bin{os.pathsep}/bin"
+            env["PATH"] = f"{str(bin_dir)}{os.pathsep}{str(safe_sys_bin)}"
             env["MOCK_LOG"] = to_posix(call_log)
             if extra_env:
                 env.update(extra_env)
