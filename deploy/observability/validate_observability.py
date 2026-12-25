@@ -70,7 +70,44 @@ def validate_kustomize_overlays() -> None:
     print("PASS: validated Kustomize base + local/test/prod overlays + management/DNS config")
 
 
+def validate_compose_runtime() -> None:
+    obs_compose = yaml.safe_load((REPO_ROOT / "compose.observability.yml").read_text(encoding="utf-8"))
+    alloy_hc = obs_compose["services"]["alloy"]["healthcheck"]["test"]
+    hc_str = " ".join(alloy_hc) if isinstance(alloy_hc, list) else str(alloy_hc)
+    assert "wget" not in hc_str, "grafana/alloy image does not ship wget; use bash /dev/tcp readiness probe"
+    assert "/-/ready" in hc_str, "alloy healthcheck must probe /-/ready"
+
+    app_compose_text = (REPO_ROOT / "compose.app.yml").read_text(encoding="utf-8")
+    app_compose = yaml.safe_load(app_compose_text)
+    assert "-XX:+UseSerialGC" not in app_compose_text, (
+        "compose.app.yml must not default to UseSerialGC (causes multi-second STW pauses under load/OTel)"
+    )
+    for svc_name in (
+        "household-service",
+        "provider-service",
+        "booking-service",
+        "commerce-service",
+        "review-service",
+        "notification-service",
+        "media-service",
+    ):
+        mem = str(app_compose["services"][svc_name]["deploy"]["resources"]["limits"]["memory"])
+        assert mem.endswith("M") and int(mem[:-1]) >= 768, (
+            f"{svc_name} memory limit '{mem}' is too tight for JVM + OpenTelemetry agent (need >= 768M)"
+        )
+    gw_mem = str(app_compose["services"]["gateway"]["deploy"]["resources"]["limits"]["memory"])
+    assert gw_mem.endswith("M") and int(gw_mem[:-1]) >= 640, (
+        f"gateway memory limit '{gw_mem}' is too tight for Netty + OTel agent (need >= 640M)"
+    )
+    disc_mem = str(app_compose["services"]["discovery-service"]["deploy"]["resources"]["limits"]["memory"])
+    assert disc_mem.endswith("M") and int(disc_mem[:-1]) >= 512, (
+        f"discovery-service memory limit '{disc_mem}' is too tight for Eureka + OTel agent (need >= 512M)"
+    )
+    print("PASS: validated compose.observability.yml (Alloy healthcheck) and compose.app.yml (memory/GC headroom)")
+
+
 if __name__ == "__main__":
     validate_observability()
     validate_kustomize_overlays()
+    validate_compose_runtime()
     print("\nALL PLATFORM CONFIG VALIDATIONS PASSED.")

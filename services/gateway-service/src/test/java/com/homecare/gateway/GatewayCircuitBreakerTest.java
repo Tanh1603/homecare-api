@@ -14,6 +14,10 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
@@ -32,6 +36,7 @@ class GatewayCircuitBreakerTest {
     private static HttpServer providerUpstream;
     private static HttpServer householdUpstream;
     private static final AtomicInteger providerStatus = new AtomicInteger(503);
+    private static final AtomicInteger providerDelayMs = new AtomicInteger(0);
 
     @LocalServerPort
     private int port;
@@ -47,7 +52,16 @@ class GatewayCircuitBreakerTest {
     @DynamicPropertySource
     static void registerUpstreams(DynamicPropertyRegistry registry) throws IOException {
         providerUpstream = HttpServer.create(new InetSocketAddress(0), 0);
+        providerUpstream.setExecutor(Executors.newCachedThreadPool());
         providerUpstream.createContext("/", exchange -> {
+            int delay = providerDelayMs.get();
+            if (delay > 0) {
+                try {
+                    Thread.sleep(delay);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
             int code = providerStatus.get();
             byte[] body = ("{\"success\":" + (code == 200) + "}").getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json");
@@ -86,6 +100,7 @@ class GatewayCircuitBreakerTest {
 
     @Test
     void circuitOpensOnDownstream503PreservesCommerceAndAiAndRecoversToClosed() throws Exception {
+        providerDelayMs.set(0);
         // Verify CircuitBreaker attached to provider-service-route, NOT commerce or ai
         boolean providerHasCb = gatewayProperties.getRoutes().stream()
                 .filter(r -> "provider-service-route".equals(r.getId()))
@@ -123,6 +138,32 @@ class GatewayCircuitBreakerTest {
             assertEquals(200, r.statusCode());
         }
         assertEquals(CircuitBreaker.State.CLOSED, cb.getState(), "Circuit must close after healthy half-open probes");
+    }
+
+    @Test
+    void handlesMoreThanDefault25ConcurrentCallsWithoutBulkhead500() throws Exception {
+        CircuitBreaker cb = circuitBreakerRegistry.circuitBreaker("provider-service-route");
+        cb.reset();
+        providerStatus.set(200);
+        providerDelayMs.set(150);
+        try {
+            int concurrency = 40;
+            List<CompletableFuture<HttpResponse<String>>> futures = new ArrayList<>(concurrency);
+            for (int i = 0; i < concurrency; i++) {
+                HttpRequest req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/v1/service-categories"))
+                        .GET()
+                        .build();
+                futures.add(client.sendAsync(req, HttpResponse.BodyHandlers.ofString()));
+            }
+            List<Integer> statuses = futures.stream()
+                    .map(CompletableFuture::join)
+                    .map(HttpResponse::statusCode)
+                    .toList();
+            long okCount = statuses.stream().filter(s -> s == 200).count();
+            assertEquals(concurrency, okCount, "All 40 concurrent calls must succeed without BulkheadFullException 500, got statuses: " + statuses);
+        } finally {
+            providerDelayMs.set(0);
+        }
     }
 
     private HttpResponse<String> get(String path) throws Exception {

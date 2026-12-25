@@ -18,6 +18,11 @@ resilience4j:
     configs:
       default:
         timeoutDuration: ${RESILIENCE_TIME_LIMITER_TIMEOUT:10s}
+  bulkhead:
+    configs:
+      default:
+        maxConcurrentCalls: ${RESILIENCE_BULKHEAD_MAX_CONCURRENT:100}
+        maxWaitDuration: ${RESILIENCE_BULKHEAD_MAX_WAIT:200ms}
 
 spring:
   cloud:
