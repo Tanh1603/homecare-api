@@ -1,0 +1,10 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: gateway-service
+  namespace: homecare
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: gateway-service

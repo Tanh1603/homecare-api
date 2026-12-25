@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+
+configMapGenerator:
+  - name: homecare-platform-config
+    namespace: homecare
+    literals:
+      - HOMECARE_ENV=dev
+      - EUREKA_ENABLED=false
+      - HOMECARE_QUOTA_ENABLED=false
+      - HOMECARE_CACHE_CATEGORIES=false
+      - HOMECARE_OBSERVABILITY_METRICS_PUBLIC=true
+      - SERVER_SHUTDOWN=graceful
