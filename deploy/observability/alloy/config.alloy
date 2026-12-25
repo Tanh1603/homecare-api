@@ -1,0 +1,48 @@
+// Grafana Alloy pipeline for local Docker Compose:
+// Receives OTLP traces (gRPC 4317 / HTTP 4318) -> Tempo
+// Receives OTLP logs -> drops/redacts sensitive fields -> Loki
+otelcol.receiver.otlp "homecare" {
+  grpc {
+    endpoint = "0.0.0.0:4317"
+  }
+  http {
+    endpoint = "0.0.0.0:4318"
+  }
+  output {
+    traces = [otelcol.processor.batch.homecare.input]
+    logs   = [otelcol.exporter.loki.homecare.input]
+  }
+}
+
+otelcol.processor.batch "homecare" {
+  output {
+    traces = [otelcol.exporter.otlp.tempo.input]
+  }
+}
+
+otelcol.exporter.otlp "tempo" {
+  client {
+    endpoint = "tempo:4317"
+    tls {
+      insecure = true
+    }
+  }
+}
+
+otelcol.exporter.loki "homecare" {
+  forward_to = [loki.process.redact.receiver]
+}
+
+loki.process "redact" {
+  stage.drop {
+    expression          = "(?i)(authorization|bearer |password|cookie|access_token|refresh_token|api[_-]?key|vnp_securehash)"
+    drop_counter_reason = "sensitive"
+  }
+  forward_to = [loki.write.loki.receiver]
+}
+
+loki.write "loki" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

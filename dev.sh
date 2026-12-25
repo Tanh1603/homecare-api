@@ -280,12 +280,44 @@ select_services() {
         if [[ ${requested[$svc]:-0} == 1 ]]; then selected+=("$svc"); fi
     done
 }
+ensure_network() {
+    local net="${HOMECARE_NETWORK_NAME:-homecare-shared}"
+    docker network inspect "$net" >/dev/null 2>&1 || docker network create "$net" >/dev/null
+}
+
 case "${targets[0],,}" in
     infra)
-        docker network inspect homecare-shared >/dev/null 2>&1 || docker network create homecare-shared >/dev/null
+        ensure_network
         exec docker compose -f compose.infra.yml up -d
         ;;
+    app)
+        ensure_network
+        local_env="${env_file:-.env.dev}"
+        [[ -f "$local_env" ]] || die "Missing $local_env (copy from .env.dev.example or pass --env-file)"
+        exec docker compose --env-file "$local_env" -f compose.app.yml up -d
+        ;;
+    monitoring)
+        ensure_network
+        exec docker compose -f compose.observability.yml --profile monitoring up -d
+        ;;
+    telemetry)
+        ensure_network
+        exec docker compose -f compose.observability.yml --profile telemetry up -d
+        ;;
+    observability)
+        ensure_network
+        exec docker compose -f compose.observability.yml --profile observability up -d
+        ;;
+    full)
+        ensure_network
+        local_env="${env_file:-.env.dev}"
+        [[ -f "$local_env" ]] || die "Missing $local_env (copy from .env.dev.example or pass --env-file)"
+        docker compose -f compose.infra.yml up -d
+        docker compose --env-file "$local_env" -f compose.app.yml up -d
+        exec docker compose -f compose.observability.yml --profile observability up -d
+        ;;
     infra-stop) exec docker compose -f compose.infra.yml stop ;;
+    observability-stop) exec docker compose -f compose.observability.yml --profile observability stop ;;
     status) show_status; exit 0 ;;
     logs)
         ((${#targets[@]} == 2)) || die 'Usage: ./dev.sh logs <service> [-f] [-Lines N]'
