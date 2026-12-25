@@ -1,0 +1,96 @@
+{
+  "uid": "hc-redis",
+  "title": "6. Redis & Application Cache",
+  "schemaVersion": 39,
+  "refresh": "15s",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Redis Memory Used (bytes)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homecare-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "redis_memory_used_bytes"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Redis Keyspace Hits vs Misses",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homecare-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(redis_keyspace_hits_total[2m]) or rate(redis_keyspace_misses_total[2m])"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Category Cache Outcomes (hit/miss/error)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homecare-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(outcome)(rate(homecare_category_cache_total[2m]))"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Redis Evicted Keys",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homecare-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(redis_evicted_keys_total[2m])"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,96 @@
+{
+  "uid": "hc-business",
+  "title": "8. Business Operations",
+  "schemaVersion": 39,
+  "refresh": "15s",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Booking POST Throughput",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homecare-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(status)(rate(http_server_requests_seconds_count{uri=\"/api/v1/bookings\",method=\"POST\"}[5m]))"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Commerce Order POST Throughput",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homecare-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(status)(rate(http_server_requests_seconds_count{uri=\"/api/v1/orders\",method=\"POST\"}[5m]))"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "VNPAY IPN Callback Throughput",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homecare-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(status)(rate(http_server_requests_seconds_count{uri=\"/api/v1/payments/vnpay/ipn\"}[5m]))"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Rate Limit Denials by Bucket",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homecare-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(bucket)(increase(homecare_quota_denied_total[15m]))"
+        }
+      ]
+    }
+  ]
+}

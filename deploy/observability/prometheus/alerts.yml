@@ -1,0 +1,81 @@
+groups:
+  - name: homecare-platform-alerts
+    rules:
+      - alert: HomeCareServiceDown
+        expr: up{job="homecare-services"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "HomeCare service {{ $labels.instance }} is unavailable"
+
+      - alert: HomeCareHighHttp5xxRate
+        expr: >
+          sum by (application, instance) (rate(http_server_requests_seconds_count{status=~"5.."}[5m]))
+          /
+          clamp_min(sum by (application, instance) (rate(http_server_requests_seconds_count[5m])), 0.001)
+          > 0.05
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "HTTP 5xx error rate above 5% on {{ $labels.instance }}"
+
+      - alert: HomeCareHighP95Latency
+        expr: >
+          histogram_quantile(0.95, sum by (le, instance) (rate(http_server_requests_seconds_bucket[5m]))) > 1.0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "HTTP P95 latency above 1s on {{ $labels.instance }}"
+
+      - alert: HomeCareHikariPoolSaturation
+        expr: >
+          hikaricp_connections_active / clamp_min(hikaricp_connections_max, 1) > 0.85
+          or hikaricp_connections_pending > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "HikariCP connection pool saturated on {{ $labels.instance }}"
+
+      - alert: HomeCareRabbitMQBacklog
+        expr: sum by (queue) (rabbitmq_queue_messages_ready) > 500
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "RabbitMQ queue {{ $labels.queue }} backlog exceeds 500 messages"
+
+      - alert: HomeCareRedisMemoryPressure
+        expr: redis_memory_used_bytes / clamp_min(redis_memory_max_bytes, 1) > 0.85 and redis_memory_max_bytes > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Redis memory usage above 85%"
+
+      - alert: HomeCareCircuitBreakerOpen
+        expr: resilience4j_circuitbreaker_state{state="open"} == 1
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Circuit breaker {{ $labels.name }} is OPEN"
+
+      - alert: HomeCareMonitoringTargetMissing
+        expr: up{job=~"postgres-exporter|redis-exporter|rabbitmq"} == 0
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Infrastructure exporter {{ $labels.job }} is down"
+
+      - alert: HomeCarePodRestarts
+        expr: increase(kube_pod_container_status_restarts_total{namespace="homecare"}[10m]) > 2
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Pod {{ $labels.pod }} restarted >2 times in 10m"
