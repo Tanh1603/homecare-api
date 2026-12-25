@@ -4,7 +4,7 @@
 #   docker compose -f compose.observability.yml --profile telemetry up -d
 #   docker compose -f compose.observability.yml --profile monitoring --profile telemetry up -d
 # Requires external Docker network `${HOMECARE_NETWORK_NAME:-homecare-shared}`.
-name: homecare-observability
+name: homecare-observability-${HOMECARE_ENV:-dev}
 
 services:
   # ==================== Monitoring Profile ====================
