@@ -18,7 +18,7 @@ x-java-common: &java-common
     EUREKA_ENABLED: ${EUREKA_ENABLED:-true}
     EUREKA_REGISTER_WITH_EUREKA: "true"
     EUREKA_FETCH_REGISTRY: "true"
-    EUREKA_PREFER_IP: "false"
+    EUREKA_PREFER_IP: "true"
     EUREKA_URL: http://${EUREKA_USERNAME:?EUREKA_USERNAME required}:${EUREKA_PASSWORD:?EUREKA_PASSWORD required}@discovery-service:8761/eureka/
     REDIS_URL: ${REDIS_URL:?REDIS_URL required}
     RABBITMQ_URL: ${RABBITMQ_URL:?RABBITMQ_URL required}
@@ -39,7 +39,6 @@ x-java-common: &java-common
 
 services:
   discovery-service:
-    container_name: discovery-service
     build:
       context: .
       dockerfile: Dockerfile
@@ -75,7 +74,6 @@ services:
 
   household-service:
     <<: *java-common
-    container_name: household-service
     build:
       context: .
       dockerfile: Dockerfile
@@ -86,7 +84,6 @@ services:
       <<: *java-common-env
       SERVER_PORT: "8082"
       HOUSEHOLD_GRPC_PORT: "9082"
-      EUREKA_INSTANCE_HOSTNAME: household-service
       DB_URL: ${HOUSEHOLD_DB_URL:?HOUSEHOLD_DB_URL required}
       DB_USER: ${HOUSEHOLD_DB_USER:?HOUSEHOLD_DB_USER required}
       DB_PASSWORD: ${HOUSEHOLD_DB_PASSWORD:?HOUSEHOLD_DB_PASSWORD required}
@@ -112,7 +109,6 @@ services:
 
   provider-service:
     <<: *java-common
-    container_name: provider-service
     build:
       context: .
       dockerfile: Dockerfile
@@ -123,7 +119,6 @@ services:
       <<: *java-common-env
       SERVER_PORT: "8083"
       PROVIDER_GRPC_PORT: "9083"
-      EUREKA_INSTANCE_HOSTNAME: provider-service
       DB_URL: ${PROVIDER_DB_URL:?PROVIDER_DB_URL required}
       DB_USER: ${PROVIDER_DB_USER:?PROVIDER_DB_USER required}
       DB_PASSWORD: ${PROVIDER_DB_PASSWORD:?PROVIDER_DB_PASSWORD required}
@@ -153,7 +148,6 @@ services:
 
   booking-service:
     <<: *java-common
-    container_name: booking-service
     build:
       context: .
       dockerfile: Dockerfile
@@ -164,7 +158,6 @@ services:
       <<: *java-common-env
       SERVER_PORT: "8084"
       BOOKING_GRPC_PORT: "9084"
-      EUREKA_INSTANCE_HOSTNAME: booking-service
       DB_URL: ${BOOKING_DB_URL:?BOOKING_DB_URL required}
       DB_USER: ${BOOKING_DB_USER:?BOOKING_DB_USER required}
       DB_PASSWORD: ${BOOKING_DB_PASSWORD:?BOOKING_DB_PASSWORD required}
@@ -201,7 +194,6 @@ services:
 
   commerce-service:
     <<: *java-common
-    container_name: commerce-service
     build:
       context: .
       dockerfile: Dockerfile
@@ -212,7 +204,6 @@ services:
       <<: *java-common-env
       SERVER_PORT: "8085"
       COMMERCE_GRPC_PORT: "9085"
-      EUREKA_INSTANCE_HOSTNAME: commerce-service
       DB_URL: ${COMMERCE_DB_URL:?COMMERCE_DB_URL required}
       DB_USER: ${COMMERCE_DB_USER:?COMMERCE_DB_USER required}
       DB_PASSWORD: ${COMMERCE_DB_PASSWORD:?COMMERCE_DB_PASSWORD required}
@@ -256,7 +247,6 @@ services:
     environment:
       <<: *java-common-env
       SERVER_PORT: "8086"
-      EUREKA_INSTANCE_HOSTNAME: review-service
       DB_URL: ${REVIEW_DB_URL:?REVIEW_DB_URL required}
       DB_USER: ${REVIEW_DB_USER:?REVIEW_DB_USER required}
       DB_PASSWORD: ${REVIEW_DB_PASSWORD:?REVIEW_DB_PASSWORD required}
@@ -281,7 +271,6 @@ services:
 
   notification-service:
     <<: *java-common
-    container_name: notification-service
     build:
       context: .
       dockerfile: Dockerfile
@@ -291,7 +280,6 @@ services:
     environment:
       <<: *java-common-env
       SERVER_PORT: "8087"
-      EUREKA_INSTANCE_HOSTNAME: notification-service
       DB_URL: ${NOTIFICATION_DB_URL:?NOTIFICATION_DB_URL required}
       DB_USER: ${NOTIFICATION_DB_USER:?NOTIFICATION_DB_USER required}
       DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?NOTIFICATION_DB_PASSWORD required}
@@ -314,7 +302,6 @@ services:
 
   media-service:
     <<: *java-common
-    container_name: media-service
     build:
       context: .
       dockerfile: Dockerfile
@@ -325,7 +312,6 @@ services:
       <<: *java-common-env
       SERVER_PORT: "8088"
       MEDIA_GRPC_PORT: "9088"
-      EUREKA_INSTANCE_HOSTNAME: media-service
       DB_URL: ${MEDIA_DB_URL:?MEDIA_DB_URL required}
       DB_USER: ${MEDIA_DB_USER:?MEDIA_DB_USER required}
       DB_PASSWORD: ${MEDIA_DB_PASSWORD:?MEDIA_DB_PASSWORD required}
@@ -351,7 +337,6 @@ services:
           memory: 256M
 
   gateway:
-    container_name: api-gateway
     build:
       context: .
       dockerfile: Dockerfile
