@@ -36,11 +36,13 @@ jobs:
             return 1
           }
           validate_with_retry *.yaml observability/config.yaml base/namespaces.yaml base/workloads.yaml base/ingress.yaml base/gateway-hpa.yaml base/gateway-pdb.yaml base/network-policies.yaml /tmp/lab.json
+          kubectl kustomize overlays/prod | sed 's/REPLACE_IMAGE_TAG/sha-111111111111/g' > /tmp/prod-overlay.yaml
+          validate_with_retry /tmp/prod-overlay.yaml
       - run: |
           cd docs/QA/performance
           node test.mjs
           node --input-type=module --check < run.js
-          python -m unittest test_summary
+          python -m unittest test_summary test_bench test_k8s_scaling
       - shell: pwsh
         run: |
           Get-ChildItem deploy/kubernetes,docs/QA/performance -Recurse -Filter *.ps1 | ForEach-Object {

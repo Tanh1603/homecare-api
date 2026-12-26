@@ -34,6 +34,13 @@ x-java-common: &java-common
     BOOKING_GRPC_ADDRESS: static://booking-service:9084
     COMMERCE_GRPC_ADDRESS: static://commerce-service:9085
     MEDIA_GRPC_ADDRESS: static://media-service:9088
+    # Internal management port (never exposed publicly via Caddy; scraped by opt-in Azure Prometheus)
+    MANAGEMENT_SERVER_PORT: ${MANAGEMENT_SERVER_PORT:-9091}
+    MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: ${MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE:-health,prometheus}
+    MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED: "true"
+    MANAGEMENT_METRICS_DISTRIBUTION_SLO_HTTP_SERVER_REQUESTS: "50ms,100ms,250ms,500ms,1s,2500ms,5s"
+    HOMECARE_OBSERVABILITY_METRICS_PUBLIC: ${HOMECARE_OBSERVABILITY_METRICS_PUBLIC:-false}
+    OTEL_ENABLED: ${OTEL_ENABLED:-false}
 
 services:
   # ==================== 1. Service Discovery ====================
@@ -46,8 +53,12 @@ services:
       EUREKA_HOSTNAME: discovery-service
       EUREKA_USERNAME: ${EUREKA_USERNAME:?EUREKA_USERNAME required}
       EUREKA_PASSWORD: ${EUREKA_PASSWORD:?EUREKA_PASSWORD required}
+      MANAGEMENT_SERVER_PORT: ${MANAGEMENT_SERVER_PORT:-9091}
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: ${MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE:-health,prometheus}
+      HOMECARE_OBSERVABILITY_METRICS_PUBLIC: ${HOMECARE_OBSERVABILITY_METRICS_PUBLIC:-false}
+      OTEL_ENABLED: ${OTEL_ENABLED:-false}
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8761/actuator/health || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9091/actuator/health || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 10
@@ -80,7 +91,7 @@ services:
       discovery-service:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8082/actuator/health || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9091/actuator/health || exit 1"]
       interval: 20s
       timeout: 5s
       retries: 10
@@ -109,11 +120,13 @@ services:
       SUPABASE_TECHNICIAN_ROLE_ID: ${SUPABASE_TECHNICIAN_ROLE_ID:-00000000-0000-0000-0001-000000000003}
       ORGANIZATION_OUTBOX_POLL_MS: ${ORGANIZATION_OUTBOX_POLL_MS:-30000}
       MEDIA_RECONCILE_POLL_MS: ${MEDIA_RECONCILE_POLL_MS:-900000}
+      HOMECARE_CACHE_CATEGORIES: ${HOMECARE_CACHE_CATEGORIES:-true}
+      HOMECARE_CACHE_TTL: ${HOMECARE_CACHE_TTL:-PT5M}
     depends_on:
       discovery-service:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8083/actuator/health || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9091/actuator/health || exit 1"]
       interval: 20s
       timeout: 5s
       retries: 10
@@ -154,7 +167,7 @@ services:
       household-service:
         condition: service_started
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8084/actuator/health || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9091/actuator/health || exit 1"]
       interval: 20s
       timeout: 5s
       retries: 10
@@ -194,7 +207,7 @@ services:
       provider-service:
         condition: service_started
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8085/actuator/health || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9091/actuator/health || exit 1"]
       interval: 20s
       timeout: 5s
       retries: 10
@@ -224,7 +237,7 @@ services:
       booking-service:
         condition: service_started
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8086/actuator/health || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9091/actuator/health || exit 1"]
       interval: 20s
       timeout: 5s
       retries: 10
@@ -252,7 +265,7 @@ services:
       discovery-service:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8087/actuator/health || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9091/actuator/health || exit 1"]
       interval: 20s
       timeout: 5s
       retries: 10
@@ -284,7 +297,7 @@ services:
       discovery-service:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8088/actuator/health || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9091/actuator/health || exit 1"]
       interval: 20s
       timeout: 5s
       retries: 10
@@ -321,6 +334,15 @@ services:
       MEDIA_URL: lb://media-service
       # Python AI Agent does not register with Eureka; resolved over shared Docker network `homecare-network`
       AI_URL: http://ai-api:8000
+      # Platform feature flags: resilience circuit breakers, Redis rate limiting, private metrics
+      SPRING_PROFILES_ACTIVE: ${GATEWAY_SPRING_PROFILES:-resilience}
+      HOMECARE_QUOTA_ENABLED: ${HOMECARE_QUOTA_ENABLED:-true}
+      HOMECARE_OBSERVABILITY_METRICS_PUBLIC: ${HOMECARE_OBSERVABILITY_METRICS_PUBLIC:-false}
+      MANAGEMENT_SERVER_PORT: ${MANAGEMENT_SERVER_PORT:-9091}
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: ${MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE:-health,prometheus}
+      MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED: "true"
+      MANAGEMENT_METRICS_DISTRIBUTION_SLO_HTTP_SERVER_REQUESTS: "50ms,100ms,250ms,500ms,1s,2500ms,5s"
+      OTEL_ENABLED: ${OTEL_ENABLED:-false}
     depends_on:
       discovery-service:
         condition: service_healthy
@@ -339,7 +361,7 @@ services:
       media-service:
         condition: service_started
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/actuator/health || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9091/actuator/health || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 10

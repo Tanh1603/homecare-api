@@ -1,0 +1,133 @@
+name: Deploy Kubernetes to Azure (Manual)
+
+# S15 & S16 — Manual Kubernetes deployment & rollback workflow for Azure.
+# Uses OIDC -> Azure Key Vault -> K8s Secrets (zero plaintext secrets in repo),
+# private GHCR imagePullSecret, immutable sha-* tags, and automatic rollout undo on failure.
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Operation to execute"
+        required: true
+        default: "deploy"
+        type: choice
+        options:
+          - deploy
+          - rollback
+      image_tag:
+        description: "Pinned immutable GHCR tag (e.g. sha-abcdef123456; ignored for rollback)"
+        required: false
+        default: ""
+        type: string
+      dry_run:
+        description: "Render and validate without mutating the cluster"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: homecare-api-k8s-azure
+  cancel-in-progress: false
+
+jobs:
+  kubernetes-azure:
+    runs-on: ubuntu-latest
+    environment: azure-dev
+    env:
+      ACTION: ${{ inputs.action }}
+      IMAGE_TAG: ${{ inputs.image_tag }}
+      DRY_RUN: ${{ inputs.dry_run }}
+      AZURE_KEY_VAULT_NAME: ${{ vars.AZURE_KEY_VAULT_NAME }}
+      KUBE_CONTEXT: ${{ vars.AZURE_KUBE_CONTEXT }}
+      GHCR_OWNER: ${{ vars.GHCR_OWNER }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Validate inputs and immutable tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${ACTION}" == "deploy" ]]; then
+            if [[ ! "${IMAGE_TAG}" =~ ^sha-[a-f0-9]{7,40}$ ]]; then
+              echo "[ERROR] Refused: image_tag must be a pinned immutable sha-* tag." >&2
+              exit 1
+            fi
+          fi
+
+      - name: Render and verify Kustomize prod overlay (offline check)
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${IMAGE_TAG:-sha-111111111111}"
+          owner="${GHCR_OWNER:-tanh1603}"
+          kubectl kustomize deploy/kubernetes/overlays/prod \
+            | sed "s|ghcr.io/tanh1603/homecare-\([a-z-]*\):REPLACE_IMAGE_TAG|ghcr.io/${owner}/homecare-\1:${tag}|g" \
+            > /tmp/prod-rendered.yaml
+          if grep -Eq 'REPLACE_IMAGE_TAG|sha-000000000000' /tmp/prod-rendered.yaml; then
+            echo "[ERROR] Unresolved image tag placeholder in rendered manifest." >&2
+            exit 1
+          fi
+          echo "[OK] Kustomize overlays/prod rendered cleanly."
+
+      - name: Azure Login (OIDC)
+        if: env.DRY_RUN != 'true'
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sync Key Vault secrets and GHCR pull secret to Kubernetes
+        if: env.DRY_RUN != 'true' && env.ACTION == 'deploy'
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          tmp_env="$(mktemp)"
+          trap 'rm -f "${tmp_env}"' EXIT
+          az keyvault secret download \
+            --vault-name "${AZURE_KEY_VAULT_NAME}" \
+            --name "homecare-api-env" \
+            --file "${tmp_env}"
+          test -s "${tmp_env}"
+
+          kubectl --context "${KUBE_CONTEXT}" create namespace homecare --dry-run=client -o yaml \
+            | kubectl --context "${KUBE_CONTEXT}" apply -f -
+
+          kubectl --context "${KUBE_CONTEXT}" -n homecare create secret generic homecare-app-secrets \
+            --from-env-file="${tmp_env}" --dry-run=client -o yaml \
+            | kubectl --context "${KUBE_CONTEXT}" apply -f -
+
+          ghcr_user="$(grep -E '^GHCR_USERNAME=' "${tmp_env}" | tail -n1 | cut -d= -f2- | tr -d '\r"')"
+          ghcr_token="$(grep -E '^GHCR_READ_TOKEN=' "${tmp_env}" | tail -n1 | cut -d= -f2- | tr -d '\r"')"
+          kubectl --context "${KUBE_CONTEXT}" -n homecare create secret docker-registry ghcr-pull-secret \
+            --docker-server=ghcr.io \
+            --docker-username="${ghcr_user}" \
+            --docker-password="${ghcr_token}" \
+            --dry-run=client -o yaml \
+            | kubectl --context "${KUBE_CONTEXT}" apply -f -
+
+      - name: Apply prod overlay with automatic rollback on failure
+        if: env.DRY_RUN != 'true' && env.ACTION == 'deploy'
+        shell: pwsh
+        run: |
+          try {
+            & ./deploy/kubernetes/apply-kustomize.ps1 -Overlay prod -Tag $env:IMAGE_TAG -RegistryOwner ($env:GHCR_OWNER ?? "tanh1603") -KubeContext $env:KUBE_CONTEXT
+          } catch {
+            Write-Warning "Deployment failed; initiating automatic Kubernetes rollback..."
+            & ./deploy/kubernetes/apply-kustomize.ps1 -Overlay prod -Rollback -KubeContext $env:KUBE_CONTEXT
+            throw
+          }
+
+      - name: Manual rollback
+        if: env.DRY_RUN != 'true' && env.ACTION == 'rollback'
+        shell: pwsh
+        run: |
+          & ./deploy/kubernetes/apply-kustomize.ps1 -Overlay prod -Rollback -KubeContext $env:KUBE_CONTEXT

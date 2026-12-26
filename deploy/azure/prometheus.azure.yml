@@ -1,0 +1,23 @@
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+scrape_configs:
+  - job_name: homecare-java-services
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets:
+          - api-gateway:9091
+          - discovery-service:9091
+          - household-service:9091
+          - provider-service:9091
+          - booking-service:9091
+          - commerce-service:9091
+          - review-service:9091
+          - notification-service:9091
+          - media-service:9091
+
+  - job_name: cadvisor
+    static_configs:
+      - targets:
+          - azure-cadvisor:8080

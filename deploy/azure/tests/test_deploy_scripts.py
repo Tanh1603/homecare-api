@@ -134,10 +134,12 @@ def test_bash_scripts_execution() -> None:
         API_AZURE_DIR / "deploy.sh",
         API_AZURE_DIR / "rollback.sh",
         API_AZURE_DIR / "healthcheck.sh",
+        API_AZURE_DIR / "vm-audit.sh",
+        API_AZURE_DIR / "verify-backup-restore.sh",
     ]:
         r = subprocess.run([bash, "-n", str(sh)], capture_output=True, text=True)
         assert r.returncode == 0, f"bash -n failed for {sh}: {r.stderr}"
-    print("PASS: bash -n syntax check (all 3 homecare-api scripts)")
+    print("PASS: bash -n syntax check (all 5 homecare-api scripts)")
 
     with tempfile.TemporaryDirectory(prefix="homecare-api-sh-test-") as td:
         tmp = Path(td)
@@ -309,8 +311,55 @@ def test_bash_scripts_execution() -> None:
         print("PASS: homecare-api bash functional tests (& in .env, tag validation, Key Vault atomic sync & empty-overwrite guard)")
 
 
+def test_phase2_azure_readiness_guards() -> None:
+    import yaml
+
+    # S10/S11: Feature flags & internal management port in compose.azure.yml
+    compose_txt = (API_AZURE_DIR / "compose.azure.yml").read_text(encoding="utf-8")
+    for required_flag in (
+        "HOMECARE_CACHE_CATEGORIES",
+        "HOMECARE_CACHE_TTL",
+        "HOMECARE_QUOTA_ENABLED",
+        "GATEWAY_SPRING_PROFILES:-resilience",
+        "MANAGEMENT_SERVER_PORT",
+    ):
+        assert required_flag in compose_txt, f"Missing S10/S11 flag in compose.azure.yml: {required_flag}"
+
+    # S13: Neon DB connection pool budget across 7 API services (steady <= 25)
+    pool_defaults = [int(v) for v in re.findall(r"SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE:\s*\$\{[A-Z0-9_]+:-(\d+)\}", compose_txt)]
+    assert len(pool_defaults) == 7, f"Expected 7 service DB pools, found {len(pool_defaults)}"
+    assert sum(pool_defaults) <= 25, f"DB connection pool sum {sum(pool_defaults)} exceeds steady budget 25"
+
+    # S12: Opt-in lightweight monitoring overlay stays <= 1024M and localhost-only
+    mon_doc = yaml.safe_load((API_AZURE_DIR / "compose.monitoring.azure.yml").read_text(encoding="utf-8"))
+    total_mon_mb = 0
+    for svc_name, svc in mon_doc.get("services", {}).items():
+        for port_map in svc.get("ports", []):
+            assert str(port_map).startswith("127.0.0.1:"), f"Monitoring service {svc_name} must bind 127.0.0.1 only: {port_map}"
+        mem = str(svc.get("deploy", {}).get("resources", {}).get("limits", {}).get("memory", "0M"))
+        assert mem.endswith("M"), f"Expected M unit for {svc_name} memory limit: {mem}"
+        total_mon_mb += int(mem[:-1])
+    assert total_mon_mb <= 1024, f"Monitoring overlay memory {total_mon_mb}M exceeds 1024M lightweight budget"
+
+    # S22: verify-backup-restore.sh must never source .env
+    backup_txt = (API_AZURE_DIR / "verify-backup-restore.sh").read_text(encoding="utf-8")
+    assert 'source "${ENV_FILE}"' not in backup_txt, "Unsafe source of ENV_FILE in verify-backup-restore.sh"
+    assert "pg_restore --list" in backup_txt, "verify-backup-restore.sh must verify archive TOC"
+
+    # S16: Kubernetes Azure CI/CD workflow invariants
+    k8s_wf = yaml.safe_load((API_WORKFLOWS_DIR / "deploy-kubernetes-azure.yml").read_text(encoding="utf-8"))
+    triggers = k8s_wf.get("on", k8s_wf.get(True, {}))
+    assert list(triggers.keys()) == ["workflow_dispatch"], "deploy-kubernetes-azure.yml must be manual workflow_dispatch only"
+    assert triggers["workflow_dispatch"]["inputs"]["dry_run"]["default"] is True, "dry_run must default to true"
+    for job in k8s_wf["jobs"].values():
+        for step in job.get("steps", []):
+            assert "${{ inputs." not in step.get("run", ""), "Untrusted inline inputs interpolation in deploy-kubernetes-azure.yml"
+    print(f"PASS: test_phase2_azure_readiness_guards (pools={sum(pool_defaults)}, monitoring={total_mon_mb}M)")
+
+
 if __name__ == "__main__":
     test_remote_exit_parser()
     test_workflow_yaml_and_guards()
     test_bash_scripts_execution()
+    test_phase2_azure_readiness_guards()
     print("\nALL HOMECARE-API DEPLOY SCRIPT & WORKFLOW TESTS PASSED.")

@@ -1,0 +1,97 @@
+name: homecare-monitoring-azure
+
+# S12 — Opt-in lightweight monitoring overlay for Azure VM (Standard_B4as_v2: 4 vCPU, 16 GiB RAM).
+# Total memory limit: 768 MiB (Prometheus 384M + Grafana 256M + cAdvisor 128M).
+# Binds ONLY to 127.0.0.1 (zero public exposure; access via SSH port-forward).
+# No Tempo, Loki, or Alloy on DEV VM to preserve CPU/RAM/disk headroom.
+# Usage:
+#   docker compose --env-file /opt/homecare/api/.env -f /opt/homecare/api/compose.monitoring.azure.yml up -d
+
+services:
+  prometheus:
+    container_name: azure-prometheus
+    image: prom/prometheus:v3.2.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-72h}
+      - --storage.tsdb.retention.size=${PROMETHEUS_RETENTION_SIZE:-1GB}
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./prometheus.azure.yml:/etc/prometheus/prometheus.yml:ro
+      - azure_prometheus_data:/prometheus
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/-/healthy"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.35'
+          memory: 384M
+    networks:
+      - homecare
+
+  grafana:
+    container_name: azure-grafana
+    image: grafana/grafana:11.5.2
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD required when starting monitoring}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    ports:
+      - "127.0.0.1:3001:3000"
+    volumes:
+      - azure_grafana_data:/var/lib/grafana
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 256M
+    networks:
+      - homecare
+
+  cadvisor:
+    container_name: azure-cadvisor
+    image: gcr.io/cadvisor/cadvisor:v0.51.0
+    command:
+      - --housekeeping_interval=30s
+      - --docker_only=true
+      - --store_container_labels=false
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.15'
+          memory: 128M
+    networks:
+      - homecare
+
+volumes:
+  azure_prometheus_data:
+    driver: local
+  azure_grafana_data:
+    driver: local
+
+networks:
+  homecare:
+    external: true
+    name: homecare-network

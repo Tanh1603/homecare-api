@@ -1,6 +1,11 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
+# S14 & S15 — Azure production-ready Kustomize overlay (reuses base/ as single source).
+# Runtime secrets (Neon DB URLs, Aiven Redis TLS, CloudAMQP AMQPS, Supabase, VNPAY, internal secrets)
+# are synced from Azure Key Vault (`homecare-api-env`) into Secret `homecare-app-secrets` at deploy time.
+# Private GHCR pulls use Secret `ghcr-pull-secret` (synced by deploy-kubernetes-azure.yml).
+
 resources:
   - ../../base
 
@@ -14,10 +19,18 @@ configMapGenerator:
       - AUTH_BLACKLIST_FAIL_CLOSED=true
       - HOMECARE_QUOTA_ENABLED=true
       - HOMECARE_CACHE_CATEGORIES=true
+      - HOMECARE_CACHE_TTL=PT5M
       - HOMECARE_OBSERVABILITY_METRICS_PUBLIC=false
       - SPRING_PROFILES_ACTIVE=resilience
+      - FLYWAY_ENABLED=true
+      - JPA_DDL_AUTO=validate
+      - SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE=0
+      - VNPAY_REFUND_ENABLED=false
+      - COMMERCE_COD_ENABLED=true
+      - OTEL_ENABLED=false
 
 patches:
+  # VM-appropriate Gateway HPA sizing for Standard_B4as_v2 (4 vCPU, 16 GiB RAM)
   - target:
       kind: HorizontalPodAutoscaler
       name: gateway-service
@@ -27,4 +40,32 @@ patches:
         value: 2
       - op: replace
         path: /spec/maxReplicas
-        value: 5
+        value: 3
+
+  # Private GHCR pull secret attached to all 8 microservice Deployments
+  - target:
+      kind: Deployment
+      namespace: homecare
+    patch: |-
+      - op: add
+        path: /spec/template/spec/imagePullSecrets
+        value:
+          - name: ghcr-pull-secret
+
+  # Azure public TLS Ingress (host + TLS certificate secret managed on cluster)
+  - target:
+      kind: Ingress
+      name: homecare-api
+    patch: |-
+      - op: add
+        path: /spec/ingressClassName
+        value: traefik
+      - op: add
+        path: /spec/tls
+        value:
+          - hosts:
+              - homecare-api-uit.eastasia.cloudapp.azure.com
+            secretName: homecare-api-tls
+      - op: add
+        path: /spec/rules/0/host
+        value: homecare-api-uit.eastasia.cloudapp.azure.com
