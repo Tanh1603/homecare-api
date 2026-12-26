@@ -24,6 +24,9 @@ import com.homecare.commerce.dto.CartDtos.CartResponse;
 import com.homecare.commerce.dto.CartDtos.SetCartInstallationRequest;
 import com.homecare.commerce.dto.CartDtos.UpdateCartItemRequest;
 import com.homecare.commerce.service.CartDomainService;
+import com.homecare.common.error.CommonErrorCode;
+import com.homecare.common.error.DomainException;
+import com.homecare.common.security.ActorContext;
 import com.homecare.common.security.ActorContextResolver;
 import com.homecare.common.security.RbacConstants;
 import com.homecare.common.web.ApiMessages;
@@ -45,8 +48,12 @@ public class CartController {
     private final ServletApiResponseFactory responseFactory;
 
     private static String customerId(Jwt jwt, String rawOrgId) {
-        return ActorContextResolver.resolvePersonalOnly(jwt, ActorContextResolver.parseOrganizationId(rawOrgId))
-                .userId();
+        ActorContext actor = ActorContextResolver.resolvePersonalOnly(
+                jwt, ActorContextResolver.parseOrganizationId(rawOrgId));
+        if (!actor.globalRoles().isEmpty() && !actor.hasGlobalRole(RbacConstants.ROLE_CUSTOMER)) {
+            throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN);
+        }
+        return actor.userId();
     }
 
     private ResponseEntity<ApiResponse<CartResponse>> okWithEtag(CartResponse cart, HttpServletRequest request) {
@@ -96,8 +103,9 @@ public class CartController {
     public ResponseEntity<ApiResponse<CartResponse>> clearCart(
             @AuthenticationPrincipal Jwt jwt,
             @RequestHeader(value = RbacConstants.HEADER_ORGANIZATION_ID, required = false) String rawOrgId,
+            @RequestParam(required = false) Long expectedVersion,
             HttpServletRequest request) {
-        return okWithEtag(cartService.clearCart(customerId(jwt, rawOrgId)), request);
+        return okWithEtag(cartService.clearCart(customerId(jwt, rawOrgId), expectedVersion), request);
     }
 
     @PutMapping("/installation")

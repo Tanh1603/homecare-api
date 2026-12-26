@@ -187,12 +187,16 @@ public class CartDomainService {
     }
 
     @Transactional
-    public CartResponse clearCart(String customerId) {
+    public CartResponse clearCart(String customerId, Long expectedVersion) {
         Optional<CartEntity> found = cartRepository.findByCustomerId(customerId);
         if (found.isEmpty()) {
+            if (expectedVersion != null && expectedVersion != 0L) {
+                throw new DomainException(CommerceErrorCode.CART_VERSION_CONFLICT);
+            }
             return emptyCartResponse();
         }
         CartEntity cart = found.get();
+        verifyVersion(cart, expectedVersion);
         cartItemRepository.deleteByCartId(cart.getId());
         cart.setMerchantId(null);
         cart.setInstallationOfferingId(null);
