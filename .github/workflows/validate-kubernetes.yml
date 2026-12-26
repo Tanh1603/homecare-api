@@ -1,0 +1,52 @@
+name: Local lab manifests
+on:
+  pull_request:
+    paths: ['docs/QA/performance/**', 'deploy/kubernetes/**', '.github/workflows/validate-kubernetes.yml']
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/cache@v4
+        with:
+          path: /tmp/kubeconform-cache
+          key: kubeconform-schemas-1.32.0
+      - run: |
+          pip install --quiet PyYAML
+          mkdir -p /tmp/kubeconform-cache
+          cd deploy/kubernetes
+          python validate.py
+          python render.py lab-test > /tmp/lab.json
+          go install github.com/yannh/kubeconform/cmd/kubeconform@v0.7.0
+          KUBECONFORM="$(go env GOPATH)/bin/kubeconform"
+          validate_with_retry() {
+            local attempt=1
+            while [ "$attempt" -le 3 ]; do
+              if "$KUBECONFORM" -strict -summary -kubernetes-version 1.32.0 -n 2 -cache /tmp/kubeconform-cache "$@"; then
+                return 0
+              fi
+              echo "kubeconform attempt $attempt failed; retrying in 5s..."
+              sleep 5
+              attempt=$((attempt + 1))
+            done
+            return 1
+          }
+          validate_with_retry *.yaml observability/config.yaml base/namespaces.yaml base/workloads.yaml base/ingress.yaml base/gateway-hpa.yaml base/gateway-pdb.yaml base/network-policies.yaml /tmp/lab.json
+          kubectl kustomize overlays/prod | sed 's/REPLACE_IMAGE_TAG/sha-111111111111/g' > /tmp/prod-overlay.yaml
+          validate_with_retry /tmp/prod-overlay.yaml
+      - run: |
+          cd docs/QA/performance
+          node test.mjs
+          node --input-type=module --check < run.js
+          python -m unittest test_summary test_bench test_k8s_scaling
+      - shell: pwsh
+        run: |
+          Get-ChildItem deploy/kubernetes,docs/QA/performance -Recurse -Filter *.ps1 | ForEach-Object {
+            $parseErrors=$null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName,[ref]$null,[ref]$parseErrors)
+            if ($parseErrors) { throw ($parseErrors | Out-String) }
+          }

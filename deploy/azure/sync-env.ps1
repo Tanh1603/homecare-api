@@ -90,7 +90,11 @@ foreach ($line in ($normalized -split "`n")) {
         throw "Invalid syntax in $EnvFile at line $lineNo (expected KEY=VALUE)."
     }
     $key = $line.Substring(0, $eqIdx).Trim()
-    $val = $line.Substring($eqIdx + 1)
+    $val = $line.Substring($eqIdx + 1).Trim()
+    if (($val.StartsWith('"') -and $val.EndsWith('"') -and $val.Length -ge 2) -or
+        ($val.StartsWith("'") -and $val.EndsWith("'") -and $val.Length -ge 2)) {
+        $val = $val.Substring(1, $val.Length - 2)
+    }
     if ($key -notmatch '^[A-Za-z_][A-Za-z0-9_]*$') {
         throw "Invalid environment variable name '$key' in $EnvFile at line $lineNo."
     }
@@ -115,6 +119,29 @@ if ($missing.Count -gt 0) {
 }
 if ($placeholders.Count -gt 0) {
     throw "Unreplaced template placeholders detected for keys: $($placeholders -join ', ')"
+}
+
+if ($parsed.ContainsKey("GRAFANA_CLOUD_ENABLED") -and $parsed["GRAFANA_CLOUD_ENABLED"].Trim() -eq "true") {
+    foreach ($gk in @("GRAFANA_CLOUD_PROMETHEUS_URL", "GRAFANA_CLOUD_PROMETHEUS_USERNAME", "GRAFANA_CLOUD_ACCESS_POLICY_TOKEN")) {
+        if (-not $parsed.ContainsKey($gk) -or [string]::IsNullOrWhiteSpace($parsed[$gk])) {
+            throw "GRAFANA_CLOUD_ENABLED=true requires $gk in $EnvFile"
+        }
+    }
+    if ($parsed["GRAFANA_CLOUD_PROMETHEUS_URL"].Trim() -notmatch '^https://') {
+        throw "GRAFANA_CLOUD_PROMETHEUS_URL must be an https:// endpoint in $EnvFile"
+    }
+    $tracesOn = $parsed.ContainsKey("GRAFANA_CLOUD_TRACES_ENABLED") -and $parsed["GRAFANA_CLOUD_TRACES_ENABLED"].Trim() -eq "true"
+    $logsOn = $parsed.ContainsKey("GRAFANA_CLOUD_LOGS_ENABLED") -and $parsed["GRAFANA_CLOUD_LOGS_ENABLED"].Trim() -eq "true"
+    if ($tracesOn -or $logsOn) {
+        foreach ($ok in @("GRAFANA_CLOUD_OTLP_ENDPOINT", "GRAFANA_CLOUD_OTLP_USERNAME")) {
+            if (-not $parsed.ContainsKey($ok) -or [string]::IsNullOrWhiteSpace($parsed[$ok])) {
+                throw "GRAFANA_CLOUD_TRACES_ENABLED/LOGS_ENABLED requires $ok in $EnvFile"
+            }
+        }
+        if ($parsed["GRAFANA_CLOUD_OTLP_ENDPOINT"].Trim() -notmatch '^https://') {
+            throw "GRAFANA_CLOUD_OTLP_ENDPOINT must be an https:// endpoint in $EnvFile"
+        }
+    }
 }
 
 Write-Host "Validated $EnvFile ($($parsed.Count) keys; all $($RequiredKeys.Count) required keys present, 0 placeholders)." -ForegroundColor Green

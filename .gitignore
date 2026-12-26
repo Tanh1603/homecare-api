@@ -8,15 +8,20 @@ build/
 .env
 .env.*
 !.env.example
+!.env.dev.example
+!.env.test.example
+!.env.prod.example
 !.env.docker.example
 !.env.local.example
 **/.env
 **/.env.*
 !**/.env.example
+!**/.env.dev.example
+!**/.env.test.example
+!**/.env.prod.example
 !**/.env.docker.example
 !**/.env.local.example
 !**/.env.e2e.example
-!**/.env.dev.example
 !**/.env.azure.example
 
 # Azure deployment secrets, keys, and local release manifests

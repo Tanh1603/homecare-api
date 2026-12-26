@@ -1,0 +1,58 @@
+name: homecare-monitoring-azure
+
+# S12 — Opt-in single-container Grafana Alloy collector for Grafana Cloud on Azure VM.
+# Replaces self-hosted Prometheus/Grafana/cAdvisor on Azure VM (~256 MiB RAM, 0.35 vCPU).
+# - Zero public ports exposed (admin :12345 bound to 127.0.0.1 inside container; OTLP :4317/:4318 private network only).
+# - Reads Grafana Cloud token from mounted read-only secret file (never exposed in container env/docker inspect).
+# - Collects genuine Azure VM host metrics via read-only /host/{proc,sys,rootfs} mounts (no privileged mode, no Docker socket).
+# Usage:
+#   docker compose --env-file /opt/homecare/api/.env -f /opt/homecare/api/compose.monitoring.azure.yml up -d
+
+services:
+  alloy:
+    container_name: alloy
+    image: grafana/alloy:v1.10.2
+    command:
+      - run
+      - --storage.path=/var/lib/alloy/data
+      - --server.http.listen-addr=127.0.0.1:12345
+      - --disable-reporting
+      - /etc/alloy/config.alloy
+    environment:
+      GRAFANA_CLOUD_PROMETHEUS_URL: ${GRAFANA_CLOUD_PROMETHEUS_URL:?GRAFANA_CLOUD_PROMETHEUS_URL required when Grafana Cloud monitoring is enabled}
+      GRAFANA_CLOUD_PROMETHEUS_USERNAME: ${GRAFANA_CLOUD_PROMETHEUS_USERNAME:?GRAFANA_CLOUD_PROMETHEUS_USERNAME required when Grafana Cloud monitoring is enabled}
+      GRAFANA_CLOUD_OTLP_ENDPOINT: ${GRAFANA_CLOUD_OTLP_ENDPOINT:-https://otlp-gateway-prod-ap-southeast-1.grafana.net/otlp}
+      GRAFANA_CLOUD_OTLP_USERNAME: ${GRAFANA_CLOUD_OTLP_USERNAME:-}
+      GRAFANA_CLOUD_SCRAPE_INTERVAL: ${GRAFANA_CLOUD_SCRAPE_INTERVAL:-60s}
+      HOMECARE_OBSERVABILITY_ENV: ${HOMECARE_OBSERVABILITY_ENV:-azure-dev}
+      MANAGEMENT_SERVER_PORT: ${MANAGEMENT_SERVER_PORT:-9091}
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - ${HOMECARE_GRAFANA_TOKEN_FILE:-./.secrets/grafana_cloud_token}:/run/secrets/grafana_cloud_token:ro
+      - azure_alloy_data:/var/lib/alloy/data
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/host/rootfs:ro
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/12345 && printf 'GET /-/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: '0.35'
+          memory: 256M
+    networks:
+      - homecare
+
+volumes:
+  azure_alloy_data:
+    driver: local
+
+networks:
+  homecare:
+    external: true
+    name: homecare-network

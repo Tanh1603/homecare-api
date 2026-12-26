@@ -1,20 +1,85 @@
-name: homecare-backend
+# Centralized Docker Compose for HomeCare API (DEV / TEST / PROD profiles).
+# Prerequisite: .\gradlew.bat bootJar --no-daemon (Dockerfile packages prebuilt local JARs)
+# Usage:
+#   docker compose --env-file .env.dev  -f compose.app.yml up -d --build
+#   docker compose --env-file .env.test -f compose.app.yml up -d --build
+#   docker compose --env-file .env.prod -f compose.app.yml up -d --build
+# Requires external Docker network `${HOMECARE_NETWORK_NAME:-homecare-shared}` (created per env).
+# Variable naming is aligned with deploy/azure/compose.azure.yml.
+name: homecare-backend-${HOMECARE_ENV:?HOMECARE_ENV required (dev|test|prod)}
+
+x-java-common: &java-common
+  restart: unless-stopped
+  networks:
+    - shared
+  environment: &java-common-env
+    HOMECARE_ENV: ${HOMECARE_ENV:?HOMECARE_ENV required (dev|test|prod)}
+    JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:+UseG1GC -XX:MaxGCPauseMillis=100 -Xms128m -Xmx384m -XX:MaxMetaspaceSize=256m -XX:+ExitOnOutOfMemoryError}
+    EUREKA_ENABLED: ${EUREKA_ENABLED:-true}
+    EUREKA_REGISTER_WITH_EUREKA: "true"
+    EUREKA_FETCH_REGISTRY: "true"
+    EUREKA_PREFER_IP: "true"
+    EUREKA_URL: http://${EUREKA_USERNAME:?EUREKA_USERNAME required}:${EUREKA_PASSWORD:?EUREKA_PASSWORD required}@discovery-service:8761/eureka/
+    REDIS_URL: ${REDIS_URL:?REDIS_URL required}
+    RABBITMQ_URL: ${RABBITMQ_URL:?RABBITMQ_URL required}
+    SUPABASE_JWKS_URI: ${SUPABASE_JWKS_URI:?SUPABASE_JWKS_URI required}
+    INTERNAL_GATEWAY_SECRET: ${INTERNAL_GATEWAY_SECRET:?INTERNAL_GATEWAY_SECRET required}
+    INTERNAL_WORKLOAD_TOKEN: ${INTERNAL_WORKLOAD_TOKEN:?INTERNAL_WORKLOAD_TOKEN required}
+    HOMECARE_SECURITY_ENFORCE_GATEWAY: ${HOMECARE_SECURITY_ENFORCE_GATEWAY:?HOMECARE_SECURITY_ENFORCE_GATEWAY required}
+    FLYWAY_ENABLED: ${FLYWAY_ENABLED:-true}
+    JPA_DDL_AUTO: ${JPA_DDL_AUTO:-validate}
+    SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: ${HIKARI_MIN_IDLE:-0}
+    SPRING_DATASOURCE_HIKARI_IDLE_TIMEOUT: ${HIKARI_IDLE_TIMEOUT_MS:-60000}
+    SPRING_DATASOURCE_HIKARI_MAX_LIFETIME: ${HIKARI_MAX_LIFETIME_MS:-300000}
+    HOUSEHOLD_GRPC_ADDRESS: static://household-service:9082
+    PROVIDER_GRPC_ADDRESS: static://provider-service:9083
+    BOOKING_GRPC_ADDRESS: static://booking-service:9084
+    COMMERCE_GRPC_ADDRESS: static://commerce-service:9085
+    MEDIA_GRPC_ADDRESS: static://media-service:9088
+    # Internal management port (never published to host; scraped by Prometheus on shared network)
+    MANAGEMENT_SERVER_PORT: ${MANAGEMENT_SERVER_PORT:-9091}
+    MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: ${MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE:-health,info,prometheus}
+    MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED: "true"
+    MANAGEMENT_METRICS_DISTRIBUTION_SLO_HTTP_SERVER_REQUESTS: "50ms,100ms,250ms,500ms,1s,2500ms,5s"
+    MANAGEMENT_METRICS_TAGS_ENVIRONMENT: ${HOMECARE_ENV:?HOMECARE_ENV required (dev|test|prod)}
+    # Opt-in OpenTelemetry tracing & log shipping to Alloy (zero overhead when OTEL_ENABLED=false)
+    OTEL_ENABLED: ${OTEL_ENABLED:-false}
+    OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://alloy:4318}
+    OTEL_EXPORTER_OTLP_PROTOCOL: ${OTEL_EXPORTER_OTLP_PROTOCOL:-http/protobuf}
+    OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER:-otlp}
+    OTEL_LOGS_EXPORTER: ${OTEL_LOGS_EXPORTER:-otlp}
+    OTEL_METRICS_EXPORTER: none
+    OTEL_RESOURCE_ATTRIBUTES: deployment.environment=${HOMECARE_ENV:?HOMECARE_ENV required (dev|test|prod)}
+    LOGGING_STRUCTURED_FORMAT_CONSOLE: ${LOGGING_STRUCTURED_FORMAT_CONSOLE:-}
+
 services:
   discovery-service:
-    container_name: discovery-service
     build:
       context: .
       dockerfile: Dockerfile
       args:
         SERVICE: discovery-service
-    image: homecare/discovery-service:dev
-    env_file:
-      - path: ./services/discovery-service/.env
-        required: true
+    image: homecare/discovery-service:${HOMECARE_IMAGE_TAG:-dev}
+    environment:
+      HOMECARE_ENV: ${HOMECARE_ENV:?HOMECARE_ENV required (dev|test|prod)}
+      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:+UseG1GC -XX:MaxGCPauseMillis=100 -Xms128m -Xmx384m -XX:MaxMetaspaceSize=256m -XX:+ExitOnOutOfMemoryError}
+      SERVER_PORT: "8761"
+      EUREKA_HOSTNAME: discovery-service
+      EUREKA_USERNAME: ${EUREKA_USERNAME:?EUREKA_USERNAME required}
+      EUREKA_PASSWORD: ${EUREKA_PASSWORD:?EUREKA_PASSWORD required}
+      MANAGEMENT_SERVER_PORT: ${MANAGEMENT_SERVER_PORT:-9091}
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: ${MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE:-health,info,prometheus}
+      HOMECARE_OBSERVABILITY_METRICS_PUBLIC: ${HOMECARE_OBSERVABILITY_METRICS_PUBLIC:-true}
+      OTEL_ENABLED: ${OTEL_ENABLED:-false}
+      OTEL_SERVICE_NAME: discovery-service
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://alloy:4318}
+      OTEL_EXPORTER_OTLP_PROTOCOL: ${OTEL_EXPORTER_OTLP_PROTOCOL:-http/protobuf}
+      OTEL_METRICS_EXPORTER: none
     expose:
       - "8761"
+      - "9091"
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8761/actuator/health || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9091/actuator/health || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -24,7 +89,7 @@ services:
       resources:
         limits:
           cpus: '0.50'
-          memory: 384M
+          memory: 512M
         reservations:
           cpus: '0.10'
           memory: 192M
@@ -32,79 +97,117 @@ services:
       - shared
 
   household-service:
-    container_name: household-service
+    <<: *java-common
     build:
       context: .
       dockerfile: Dockerfile
       args:
         SERVICE: household-service
-    image: homecare/household-service:dev
-    env_file:
-      - path: ./services/household-service/.env
-        required: true
+    image: homecare/household-service:${HOMECARE_IMAGE_TAG:-dev}
+    environment:
+      <<: *java-common-env
+      SERVER_PORT: "8082"
+      HOUSEHOLD_GRPC_PORT: "9082"
+      OTEL_SERVICE_NAME: household-service
+      DB_URL: ${HOUSEHOLD_DB_URL:?HOUSEHOLD_DB_URL required}
+      DB_USER: ${HOUSEHOLD_DB_USER:?HOUSEHOLD_DB_USER required}
+      DB_PASSWORD: ${HOUSEHOLD_DB_PASSWORD:?HOUSEHOLD_DB_PASSWORD required}
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: ${HOUSEHOLD_DB_POOL_MAX:-5}
+      MAINTENANCE_POLL_MS: ${MAINTENANCE_POLL_MS:-60000}
+      MEDIA_RECONCILE_POLL_MS: ${MEDIA_RECONCILE_POLL_MS:-300000}
     expose:
       - "8082"
       - "9082"
+      - "9091"
     depends_on:
       discovery-service:
         condition: service_healthy
       provider-service:
         condition: service_started
-    restart: unless-stopped
     deploy:
       resources:
         limits:
           cpus: '0.75'
-          memory: 512M
+          memory: 768M
         reservations:
           cpus: '0.15'
           memory: 256M
-    networks:
-      - shared
 
   provider-service:
-    container_name: provider-service
+    <<: *java-common
     build:
       context: .
       dockerfile: Dockerfile
       args:
         SERVICE: provider-service
-    image: homecare/provider-service:dev
-    env_file:
-      - path: ./services/provider-service/.env
-        required: true
+    image: homecare/provider-service:${HOMECARE_IMAGE_TAG:-dev}
+    environment:
+      <<: *java-common-env
+      SERVER_PORT: "8083"
+      PROVIDER_GRPC_PORT: "9083"
+      OTEL_SERVICE_NAME: provider-service
+      HOMECARE_CACHE_CATEGORIES: ${HOMECARE_CACHE_CATEGORIES:-false}
+      HOMECARE_CACHE_TTL: ${HOMECARE_CACHE_TTL:-PT5M}
+      DB_URL: ${PROVIDER_DB_URL:?PROVIDER_DB_URL required}
+      DB_USER: ${PROVIDER_DB_USER:?PROVIDER_DB_USER required}
+      DB_PASSWORD: ${PROVIDER_DB_PASSWORD:?PROVIDER_DB_PASSWORD required}
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: ${PROVIDER_DB_POOL_MAX:-5}
+      SUPABASE_URL: ${SUPABASE_URL:?SUPABASE_URL required}
+      SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY:?SUPABASE_SECRET_KEY required}
+      SUPABASE_ORGANIZATION_ROLE_ID: ${SUPABASE_ORGANIZATION_ROLE_ID:-00000000-0000-0000-0001-000000000002}
+      SUPABASE_TECHNICIAN_ROLE_ID: ${SUPABASE_TECHNICIAN_ROLE_ID:-00000000-0000-0000-0001-000000000003}
+      ORGANIZATION_EVIDENCE_BUCKET: ${ORGANIZATION_EVIDENCE_BUCKET:-organization-evidence}
+      USER_BLACKLIST_TTL: ${USER_BLACKLIST_TTL:-PT24H}
+      ORGANIZATION_OUTBOX_POLL_MS: ${ORGANIZATION_OUTBOX_POLL_MS:-10000}
+      MEDIA_RECONCILE_POLL_MS: ${MEDIA_RECONCILE_POLL_MS:-300000}
     expose:
       - "8083"
       - "9083"
+      - "9091"
     depends_on:
       discovery-service:
         condition: service_healthy
-    restart: unless-stopped
     deploy:
       resources:
         limits:
           cpus: '0.75'
-          memory: 512M
+          memory: 768M
         reservations:
           cpus: '0.15'
           memory: 256M
-    networks:
-      - shared
 
   booking-service:
-    container_name: booking-service
+    <<: *java-common
     build:
       context: .
       dockerfile: Dockerfile
       args:
         SERVICE: booking-service
-    image: homecare/booking-service:dev
-    env_file:
-      - path: ./services/booking-service/.env
-        required: true
+    image: homecare/booking-service:${HOMECARE_IMAGE_TAG:-dev}
+    environment:
+      <<: *java-common-env
+      SERVER_PORT: "8084"
+      BOOKING_GRPC_PORT: "9084"
+      OTEL_SERVICE_NAME: booking-service
+      DB_URL: ${BOOKING_DB_URL:?BOOKING_DB_URL required}
+      DB_USER: ${BOOKING_DB_USER:?BOOKING_DB_USER required}
+      DB_PASSWORD: ${BOOKING_DB_PASSWORD:?BOOKING_DB_PASSWORD required}
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: ${BOOKING_DB_POOL_MAX:-5}
+      SUPABASE_URL: ${SUPABASE_URL:?SUPABASE_URL required}
+      SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY:?SUPABASE_SECRET_KEY required}
+      BOOKING_EVIDENCE_BUCKET: ${BOOKING_EVIDENCE_BUCKET:-booking-work-evidence}
+      OUTBOX_RELAY_INTERVAL_MS: ${BOOKING_OUTBOX_POLL_MS:-10000}
+      BOOKINGS_RECOVERY_POLL_MS: ${BOOKINGS_RECOVERY_POLL_MS:-15000}
+      ASSIGNMENT_OFFER_SWEEP_POLL_MS: ${ASSIGNMENT_OFFER_SWEEP_POLL_MS:-30000}
+      BOOKING_ACCEPTANCE_TIMER_POLL_MS: ${BOOKING_ACCEPTANCE_TIMER_POLL_MS:-60000}
+      BOOKING_WARRANTY_CLAIM_SLA_POLL_MS: ${BOOKING_WARRANTY_CLAIM_SLA_POLL_MS:-60000}
+      DISPUTE_SLA_POLL_MS: ${DISPUTE_SLA_POLL_MS:-60000}
+      SERVICE_REQUEST_TTL_POLL_MS: ${SERVICE_REQUEST_TTL_POLL_MS:-60000}
+      MEDIA_RECONCILE_POLL_MS: ${MEDIA_RECONCILE_POLL_MS:-300000}
     expose:
       - "8084"
       - "9084"
+      - "9091"
     depends_on:
       discovery-service:
         condition: service_healthy
@@ -112,148 +215,218 @@ services:
         condition: service_started
       household-service:
         condition: service_started
-    restart: unless-stopped
     deploy:
       resources:
         limits:
           cpus: '0.75'
-          memory: 512M
+          memory: 768M
         reservations:
           cpus: '0.15'
           memory: 256M
-    networks:
-      - shared
 
   commerce-service:
-    container_name: commerce-service
+    <<: *java-common
     build:
       context: .
       dockerfile: Dockerfile
       args:
         SERVICE: commerce-service
-    image: homecare/commerce-service:dev
-    env_file:
-      - path: ./services/commerce-service/.env
-        required: true
+    image: homecare/commerce-service:${HOMECARE_IMAGE_TAG:-dev}
+    environment:
+      <<: *java-common-env
+      SERVER_PORT: "8085"
+      COMMERCE_GRPC_PORT: "9085"
+      OTEL_SERVICE_NAME: commerce-service
+      DB_URL: ${COMMERCE_DB_URL:?COMMERCE_DB_URL required}
+      DB_USER: ${COMMERCE_DB_USER:?COMMERCE_DB_USER required}
+      DB_PASSWORD: ${COMMERCE_DB_PASSWORD:?COMMERCE_DB_PASSWORD required}
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: ${COMMERCE_DB_POOL_MAX:-5}
+      COMMERCE_COD_ENABLED: ${COMMERCE_COD_ENABLED:-true}
+      COMMERCE_ALLOW_EXCHANGE_RETURNS: ${COMMERCE_ALLOW_EXCHANGE_RETURNS:-false}
+      COMMERCE_MANUAL_REFUND_CLAIM_ENABLED: ${COMMERCE_MANUAL_REFUND_CLAIM_ENABLED:-true}
+      VNPAY_TMN_CODE: ${VNPAY_TMN_CODE:?VNPAY_TMN_CODE required}
+      VNPAY_HASH_SECRET: ${VNPAY_HASH_SECRET:?VNPAY_HASH_SECRET required}
+      VNPAY_PAY_URL: ${VNPAY_PAY_URL:?VNPAY_PAY_URL required}
+      VNPAY_RETURN_URL: ${VNPAY_RETURN_URL:?VNPAY_RETURN_URL required}
+      VNPAY_REFUND_ENABLED: ${VNPAY_REFUND_ENABLED:-false}
+      OUTBOX_RELAY_INTERVAL_MS: ${COMMERCE_OUTBOX_POLL_MS:-10000}
+      ORDERS_EXPIRY_POLL_MS: ${ORDERS_EXPIRY_POLL_MS:-60000}
+      MEDIA_RECONCILE_POLL_MS: ${MEDIA_RECONCILE_POLL_MS:-300000}
     expose:
       - "8085"
       - "9085"
+      - "9091"
     depends_on:
       discovery-service:
         condition: service_healthy
       provider-service:
         condition: service_started
-    restart: unless-stopped
     deploy:
       resources:
         limits:
           cpus: '0.75'
-          memory: 512M
+          memory: 768M
         reservations:
           cpus: '0.15'
           memory: 256M
-    networks:
-      - shared
 
   review-service:
+    <<: *java-common
     build:
       context: .
       dockerfile: Dockerfile
       args:
         SERVICE: review-service
-    image: homecare/review-service:dev
-    env_file:
-      - path: ./services/review-service/.env
-        required: true
+    image: homecare/review-service:${HOMECARE_IMAGE_TAG:-dev}
+    environment:
+      <<: *java-common-env
+      SERVER_PORT: "8086"
+      OTEL_SERVICE_NAME: review-service
+      DB_URL: ${REVIEW_DB_URL:?REVIEW_DB_URL required}
+      DB_USER: ${REVIEW_DB_USER:?REVIEW_DB_USER required}
+      DB_PASSWORD: ${REVIEW_DB_PASSWORD:?REVIEW_DB_PASSWORD required}
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: ${REVIEW_DB_POOL_MAX:-3}
+      HOMECARE_OUTBOX_RELAY_ENABLED: "true"
+      HOMECARE_OUTBOX_RELAY_INTERVAL_MS: ${REVIEW_OUTBOX_POLL_MS:-10000}
     expose:
       - "8086"
+      - "9091"
     depends_on:
       discovery-service:
         condition: service_healthy
       booking-service:
         condition: service_started
-    restart: unless-stopped
     deploy:
       resources:
         limits:
           cpus: '0.75'
-          memory: 512M
+          memory: 768M
         reservations:
           cpus: '0.15'
           memory: 256M
-    networks:
-      - shared
 
   notification-service:
-    container_name: notification-service
+    <<: *java-common
     build:
       context: .
       dockerfile: Dockerfile
       args:
         SERVICE: notification-service
-    image: homecare/notification-service:dev
-    env_file:
-      - path: ./services/notification-service/.env
-        required: true
+    image: homecare/notification-service:${HOMECARE_IMAGE_TAG:-dev}
+    environment:
+      <<: *java-common-env
+      SERVER_PORT: "8087"
+      OTEL_SERVICE_NAME: notification-service
+      DB_URL: ${NOTIFICATION_DB_URL:?NOTIFICATION_DB_URL required}
+      DB_USER: ${NOTIFICATION_DB_USER:?NOTIFICATION_DB_USER required}
+      DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?NOTIFICATION_DB_PASSWORD required}
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: ${NOTIFICATION_DB_POOL_MAX:-3}
+      FCM_CREDENTIALS_JSON: ${FCM_CREDENTIALS_JSON:-}
+      FCM_CREDENTIALS_PATH: ${FCM_CREDENTIALS_PATH:-}
     expose:
       - "8087"
+      - "9091"
     depends_on:
       discovery-service:
         condition: service_healthy
-    restart: unless-stopped
     deploy:
       resources:
         limits:
           cpus: '0.75'
-          memory: 512M
+          memory: 768M
         reservations:
           cpus: '0.15'
           memory: 256M
-    networks:
-      - shared
 
   media-service:
-    container_name: media-service
+    <<: *java-common
     build:
       context: .
       dockerfile: Dockerfile
       args:
         SERVICE: media-service
-    image: homecare/media-service:dev
-    env_file:
-      - path: ./services/media-service/.env
-        required: true
+    image: homecare/media-service:${HOMECARE_IMAGE_TAG:-dev}
+    environment:
+      <<: *java-common-env
+      SERVER_PORT: "8088"
+      MEDIA_GRPC_PORT: "9088"
+      OTEL_SERVICE_NAME: media-service
+      DB_URL: ${MEDIA_DB_URL:?MEDIA_DB_URL required}
+      DB_USER: ${MEDIA_DB_USER:?MEDIA_DB_USER required}
+      DB_PASSWORD: ${MEDIA_DB_PASSWORD:?MEDIA_DB_PASSWORD required}
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: ${MEDIA_DB_POOL_MAX:-3}
+      SUPABASE_URL: ${SUPABASE_URL:?SUPABASE_URL required}
+      SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY:?SUPABASE_SECRET_KEY required}
+      MEDIA_PUBLIC_BUCKET: ${MEDIA_PUBLIC_BUCKET:-public-catalog}
+      MEDIA_STAGING_BUCKET: ${MEDIA_STAGING_BUCKET:-media-staging}
+      MEDIA_CLEANUP_POLL_MS: ${MEDIA_CLEANUP_POLL_MS:-900000}
     expose:
       - "8088"
       - "9088"
+      - "9091"
     depends_on:
       discovery-service:
         condition: service_healthy
-    restart: unless-stopped
     deploy:
       resources:
         limits:
           cpus: '0.75'
-          memory: 512M
+          memory: 768M
         reservations:
           cpus: '0.15'
           memory: 256M
-    networks:
-      - shared
 
   gateway:
-    container_name: api-gateway
     build:
       context: .
       dockerfile: Dockerfile
       args:
         SERVICE: gateway-service
-    image: homecare/gateway-service:dev
-    env_file:
-      - path: ./services/gateway-service/.env
-        required: true
+    image: homecare/gateway-service:${HOMECARE_IMAGE_TAG:-dev}
+    environment:
+      HOMECARE_ENV: ${HOMECARE_ENV:?HOMECARE_ENV required (dev|test|prod)}
+      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:+UseG1GC -XX:MaxGCPauseMillis=100 -Xms128m -Xmx384m -XX:MaxMetaspaceSize=256m -XX:+ExitOnOutOfMemoryError}
+      SERVER_PORT: "8080"
+      REDIS_URL: ${REDIS_URL:?REDIS_URL required}
+      SUPABASE_JWKS_URI: ${SUPABASE_JWKS_URI:?SUPABASE_JWKS_URI required}
+      SUPABASE_JWT_ISSUER: ${SUPABASE_JWT_ISSUER:?SUPABASE_JWT_ISSUER required}
+      SUPABASE_JWT_AUDIENCE: ${SUPABASE_JWT_AUDIENCE:-authenticated}
+      AUTH_BLACKLIST_FAIL_CLOSED: ${AUTH_BLACKLIST_FAIL_CLOSED:?AUTH_BLACKLIST_FAIL_CLOSED required}
+      INTERNAL_GATEWAY_SECRET: ${INTERNAL_GATEWAY_SECRET:?INTERNAL_GATEWAY_SECRET required}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:?CORS_ALLOWED_ORIGINS required}
+      EUREKA_ENABLED: ${EUREKA_ENABLED:-true}
+      EUREKA_INSTANCE_HOSTNAME: gateway
+      EUREKA_URL: http://${EUREKA_USERNAME:?EUREKA_USERNAME required}:${EUREKA_PASSWORD:?EUREKA_PASSWORD required}@discovery-service:8761/eureka/
+      HOUSEHOLD_URL: lb://household-service
+      PROVIDER_URL: lb://provider-service
+      BOOKING_URL: lb://booking-service
+      COMMERCE_URL: lb://commerce-service
+      REVIEW_URL: lb://review-service
+      NOTIFICATION_URL: lb://notification-service
+      MEDIA_URL: lb://media-service
+      AI_URL: ${AI_URL:-http://homecare-ai-api:8000}
+      # Platform feature flags (opt-in; backward-compatible defaults)
+      SPRING_PROFILES_ACTIVE: ${GATEWAY_SPRING_PROFILES:-}
+      HOMECARE_QUOTA_ENABLED: ${HOMECARE_QUOTA_ENABLED:-false}
+      HOMECARE_OBSERVABILITY_METRICS_PUBLIC: ${HOMECARE_OBSERVABILITY_METRICS_PUBLIC:-true}
+      MANAGEMENT_SERVER_PORT: ${MANAGEMENT_SERVER_PORT:-9091}
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: ${MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE:-health,info,prometheus}
+      MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED: "true"
+      MANAGEMENT_METRICS_DISTRIBUTION_SLO_HTTP_SERVER_REQUESTS: "50ms,100ms,250ms,500ms,1s,2500ms,5s"
+      MANAGEMENT_METRICS_TAGS_ENVIRONMENT: ${HOMECARE_ENV:?HOMECARE_ENV required (dev|test|prod)}
+      OTEL_ENABLED: ${OTEL_ENABLED:-false}
+      OTEL_SERVICE_NAME: gateway-service
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://alloy:4318}
+      OTEL_EXPORTER_OTLP_PROTOCOL: ${OTEL_EXPORTER_OTLP_PROTOCOL:-http/protobuf}
+      OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER:-otlp}
+      OTEL_LOGS_EXPORTER: ${OTEL_LOGS_EXPORTER:-otlp}
+      OTEL_METRICS_EXPORTER: none
+      OTEL_RESOURCE_ATTRIBUTES: deployment.environment=${HOMECARE_ENV:?HOMECARE_ENV required (dev|test|prod)}
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: ${LOGGING_STRUCTURED_FORMAT_CONSOLE:-}
+    expose:
+      - "9091"
     ports:
-      - "8080:8080"
+      - "${GATEWAY_HOST_PORT:-8080}:8080"
     depends_on:
       discovery-service:
         condition: service_healthy
@@ -276,7 +449,7 @@ services:
       resources:
         limits:
           cpus: '0.50'
-          memory: 400M
+          memory: 640M
         reservations:
           cpus: '0.10'
           memory: 200M
@@ -286,4 +459,4 @@ services:
 networks:
   shared:
     external: true
-    name: homecare-shared
+    name: ${HOMECARE_NETWORK_NAME:-homecare-shared}

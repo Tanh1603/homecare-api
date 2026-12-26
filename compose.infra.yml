@@ -1,10 +1,14 @@
-name: homecare-infra
+# Local Infrastructure Compose (DEV default; isolated TEST via `--env-file .env.test --profile test`)
+# DEV:  docker compose -f compose.infra.yml up -d
+# TEST: docker compose --env-file .env.test --profile test -f compose.infra.yml up -d
+name: homecare-infra-${HOMECARE_ENV:-dev}
+
 services:
   redis:
-    container_name: redis
+    container_name: ${REDIS_CONTAINER_NAME:-redis}
     image: redis:7-alpine
     ports:
-      - "6379:6379"
+      - "127.0.0.1:${REDIS_HOST_PORT:-6379}:6379"
     volumes:
       - redis_data:/data
     command: redis-server --appendonly yes
@@ -21,14 +25,15 @@ services:
       - shared
 
   postgres:
-    container_name: postgres
+    container_name: ${POSTGRES_CONTAINER_NAME:-postgres}
     image: postgres:17-alpine
-    env_file:
-      - .env
     environment:
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_local_pg_password}
       POSTGRES_MULTIPLE_DATABASES: ${POSTGRES_MULTIPLE_DATABASES:-household_db,provider_db,booking_db,commerce_db,review_db,notification_db,media_db}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./docker/postgres/init-multiple-dbs.sh:/docker-entrypoint-initdb.d/init-multiple-dbs.sh:ro
@@ -50,13 +55,18 @@ services:
       - shared
 
   rabbitmq:
-    container_name: rabbitmq
+    container_name: ${RABBITMQ_CONTAINER_NAME:-rabbitmq}
     image: rabbitmq:4.0-management-alpine
-    env_file:
-      - .env
+    command: ["sh", "-c", "rabbitmq-plugins enable --offline rabbitmq_prometheus >/dev/null 2>&1 || true; exec docker-entrypoint.sh rabbitmq-server"]
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-homecare}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:-change_me_local_mq_password}
+      RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_DEFAULT_VHOST:-/}
+    expose:
+      - "15692"
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "127.0.0.1:${RABBITMQ_HOST_PORT:-5672}:5672"
+      - "127.0.0.1:${RABBITMQ_MGMT_HOST_PORT:-15672}:15672"
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
     healthcheck:
@@ -76,6 +86,29 @@ services:
     networks:
       - shared
 
+  # Local JWKS auth stub for isolated TEST profile (reuses existing e2e/scripts/e2e_jwks_server.py)
+  e2e-jwks:
+    profiles: ["test"]
+    container_name: ${JWKS_CONTAINER_NAME:-e2e-jwks-test}
+    image: python:3.12-slim-bookworm
+    command: ["python", "/app/e2e_jwks_server.py"]
+    environment:
+      PORT: "8090"
+      E2E_JWT_ISSUER: ${SUPABASE_JWT_ISSUER:-http://e2e-jwks:8090/auth/v1}
+      E2E_JWT_AUDIENCE: ${SUPABASE_JWT_AUDIENCE:-authenticated}
+    volumes:
+      - ./e2e/scripts/e2e_jwks_server.py:/app/e2e_jwks_server.py:ro
+    ports:
+      - "127.0.0.1:${JWKS_HOST_PORT:-18091}:8090"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - shared
+
 volumes:
   postgres_data:
     driver: local
@@ -87,4 +120,4 @@ volumes:
 networks:
   shared:
     external: true
-    name: homecare-shared
+    name: ${HOMECARE_NETWORK_NAME:-homecare-shared}

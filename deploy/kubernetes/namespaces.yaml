@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: homecare
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: homecare-infra
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring

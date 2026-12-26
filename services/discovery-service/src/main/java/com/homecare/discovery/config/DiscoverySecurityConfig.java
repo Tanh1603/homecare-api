@@ -48,12 +48,19 @@ public class DiscoverySecurityConfig {
     }
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain securityFilterChain(
+            HttpSecurity http,
+            @Value("${homecare.observability.metrics-public:${homecare.lab.metrics:false}}") boolean metricsPublic)
+            throws Exception {
         http
                 .csrf(csrf -> csrf.ignoringRequestMatchers("/eureka/**"))
-                .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
-                        .anyRequest().hasRole("EUREKA_ADMIN"))
+                .authorizeHttpRequests(auth -> {
+                    auth.requestMatchers("/actuator/health", "/actuator/health/**").permitAll();
+                    if (metricsPublic) {
+                        auth.requestMatchers("/actuator/prometheus").permitAll();
+                    }
+                    auth.anyRequest().hasRole("EUREKA_ADMIN");
+                })
                 .httpBasic(Customizer.withDefaults());
         return http.build();
     }

@@ -12,6 +12,8 @@ DEPLOY_DIR="${HOMECARE_API_DIR:-/opt/homecare/api}"
 ENV_FILE="${HOMECARE_API_ENV_FILE:-${DEPLOY_DIR}/.env}"
 RELEASE_DIR="${DEPLOY_DIR}/releases"
 COMPOSE_FILE="${DEPLOY_DIR}/compose.azure.yml"
+MONITORING_COMPOSE_FILE="${DEPLOY_DIR}/compose.monitoring.azure.yml"
+GRAFANA_TOKEN_FILE="${DEPLOY_DIR}/.secrets/grafana_cloud_token"
 AZURE_KEY_VAULT_NAME="${AZURE_KEY_VAULT_NAME:-}"
 AZURE_KEY_VAULT_SECRET_NAME="${AZURE_KEY_VAULT_SECRET_NAME:-}"
 
@@ -103,6 +105,55 @@ validate_env_file() {
     echo "[ERROR] Unreplaced template placeholders in '${file}' for keys: ${placeholders[*]}" >&2
     return 1
   fi
+
+  local gc_enabled
+  gc_enabled="$(read_env_value "${file}" "GRAFANA_CLOUD_ENABLED")"
+  if [[ "${gc_enabled}" == "true" ]]; then
+    local gc_prom_url gc_prom_user gc_token gc_otlp_url gc_otlp_user gc_traces gc_logs
+    gc_prom_url="$(read_env_value "${file}" "GRAFANA_CLOUD_PROMETHEUS_URL")"
+    gc_prom_user="$(read_env_value "${file}" "GRAFANA_CLOUD_PROMETHEUS_USERNAME")"
+    gc_token="$(read_env_value "${file}" "GRAFANA_CLOUD_ACCESS_POLICY_TOKEN")"
+    gc_otlp_url="$(read_env_value "${file}" "GRAFANA_CLOUD_OTLP_ENDPOINT")"
+    gc_otlp_user="$(read_env_value "${file}" "GRAFANA_CLOUD_OTLP_USERNAME")"
+    gc_traces="$(read_env_value "${file}" "GRAFANA_CLOUD_TRACES_ENABLED")"
+    gc_logs="$(read_env_value "${file}" "GRAFANA_CLOUD_LOGS_ENABLED")"
+
+    if [[ -z "${gc_prom_url}" || -z "${gc_prom_user}" || -z "${gc_token}" ]]; then
+      echo "[ERROR] GRAFANA_CLOUD_ENABLED=true requires GRAFANA_CLOUD_PROMETHEUS_URL, GRAFANA_CLOUD_PROMETHEUS_USERNAME, and GRAFANA_CLOUD_ACCESS_POLICY_TOKEN." >&2
+      return 1
+    fi
+    if [[ ! "${gc_prom_url}" =~ ^https:// ]]; then
+      echo "[ERROR] GRAFANA_CLOUD_PROMETHEUS_URL must be an https:// endpoint." >&2
+      return 1
+    fi
+    if [[ "${gc_traces}" == "true" || "${gc_logs}" == "true" ]]; then
+      if [[ -z "${gc_otlp_url}" || -z "${gc_otlp_user}" ]]; then
+        echo "[ERROR] GRAFANA_CLOUD_TRACES_ENABLED/LOGS_ENABLED requires GRAFANA_CLOUD_OTLP_ENDPOINT and GRAFANA_CLOUD_OTLP_USERNAME." >&2
+        return 1
+      fi
+      if [[ ! "${gc_otlp_url}" =~ ^https:// ]]; then
+        echo "[ERROR] GRAFANA_CLOUD_OTLP_ENDPOINT must be an https:// endpoint." >&2
+        return 1
+      fi
+    fi
+  fi
+}
+
+sync_grafana_token_file() {
+  local token
+  token="$(read_env_value "${ENV_FILE}" "GRAFANA_CLOUD_ACCESS_POLICY_TOKEN")"
+  if [[ -z "${token}" ]]; then
+    echo "[ERROR] Cannot write empty Grafana Cloud token file." >&2
+    return 1
+  fi
+  umask 077
+  mkdir -p "${DEPLOY_DIR}/.secrets"
+  local tmp_tok
+  tmp_tok="$(mktemp "${DEPLOY_DIR}/.secrets/.tok.XXXXXX")"
+  printf '%s' "${token}" > "${tmp_tok}"
+  chmod 600 "${tmp_tok}"
+  mv -f "${tmp_tok}" "${GRAFANA_TOKEN_FILE}"
+  chmod 600 "${GRAFANA_TOKEN_FILE}"
 }
 
 sync_env_from_keyvault() {
@@ -197,6 +248,28 @@ fi
 echo "[INFO] Validating homecare-api Docker Compose config..."
 docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" config -q
 
+GRAFANA_CLOUD_ENABLED="$(read_env_value "${ENV_FILE}" "GRAFANA_CLOUD_ENABLED")"
+if [[ "${GRAFANA_CLOUD_ENABLED}" == "true" ]]; then
+  if [[ ! -f "${MONITORING_COMPOSE_FILE}" ]]; then
+    echo "[ERROR] GRAFANA_CLOUD_ENABLED=true but missing ${MONITORING_COMPOSE_FILE}" >&2
+    exit 1
+  fi
+  sync_grafana_token_file
+  echo "[INFO] Validating Grafana Cloud Alloy monitoring Compose config..."
+  HOMECARE_GRAFANA_TOKEN_FILE="${GRAFANA_TOKEN_FILE}" \
+    docker compose --env-file "${ENV_FILE}" -f "${MONITORING_COMPOSE_FILE}" config -q
+  echo "[INFO] Starting/recreating Grafana Alloy collector (ensures rotated token mount is active)..."
+  HOMECARE_GRAFANA_TOKEN_FILE="${GRAFANA_TOKEN_FILE}" \
+    docker compose --env-file "${ENV_FILE}" -f "${MONITORING_COMPOSE_FILE}" up -d --force-recreate alloy
+else
+  # Automatically stop Alloy when Grafana Cloud is disabled (preserve WAL volume; fail if stop fails)
+  if docker inspect alloy >/dev/null 2>&1; then
+    echo "[INFO] GRAFANA_CLOUD_ENABLED!=true; stopping Alloy collector (preserving WAL volume)..."
+    docker stop alloy >/dev/null
+    echo "[OK] Alloy collector stopped."
+  fi
+fi
+
 echo "[INFO] Pulling backend images (tag=${BACKEND_IMAGE_TAG})..."
 docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" pull
 
@@ -211,6 +284,15 @@ docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" up -d \
 echo "[INFO] Running homecare-api healthcheck..."
 HOMECARE_API_DIR="${DEPLOY_DIR}" HOMECARE_API_ENV_FILE="${ENV_FILE}" \
   bash "${DEPLOY_DIR}/healthcheck.sh"
+
+if [[ "${GRAFANA_CLOUD_ENABLED}" == "true" ]]; then
+  # Non-blocking Alloy local readiness check (transient Grafana Cloud outage never fails app deployment)
+  if docker exec alloy bash -c "exec 3<>/dev/tcp/127.0.0.1/12345 && printf 'GET /-/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 && grep -q '200 OK' <&3" >/dev/null 2>&1; then
+    echo "[OK] Grafana Alloy local readiness (/-/ready) verified."
+  else
+    echo "[WARN] Grafana Alloy local readiness not yet healthy; core API remains unaffected."
+  fi
+fi
 
 cat > "${RELEASE_DIR}/current.env" <<EOF
 BACKEND_IMAGE_TAG=${BACKEND_IMAGE_TAG}

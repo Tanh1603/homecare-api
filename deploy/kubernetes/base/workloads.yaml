@@ -1,0 +1,647 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway-service
+  namespace: homecare
+spec:
+  selector:
+    app: gateway-service
+  ports:
+  - name: http
+    port: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway-service
+  namespace: homecare
+spec:
+  selector:
+    matchLabels: &id001
+      app: gateway-service
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
+      containers:
+      - name: gateway-service
+        image: ghcr.io/tanh1603/homecare-gateway-service:REPLACE_IMAGE_TAG
+        imagePullPolicy: IfNotPresent
+        ports:
+        - name: management
+          containerPort: 9091
+        envFrom:
+        - configMapRef:
+            name: homecare-platform-config
+        - secretRef:
+            name: homecare-app-secrets
+        env:
+        - name: SERVER_PORT
+          value: '8080'
+        startupProbe:
+          httpGet:
+            path: /actuator/health/liveness
+            port: 9091
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 60
+        readinessProbe:
+          httpGet:
+            path: /actuator/health/readiness
+            port: 9091
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+        livenessProbe:
+          httpGet:
+            path: /actuator/health/liveness
+            port: 9091
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 6
+        resources:
+          requests:
+            cpu: 200m
+            memory: 384Mi
+          limits:
+            memory: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: household-service
+  namespace: homecare
+spec:
+  selector:
+    app: household-service
+  ports:
+  - name: http
+    port: 8082
+  - name: grpc
+    port: 9082
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: household-service
+  namespace: homecare
+spec:
+  selector:
+    matchLabels: &id001
+      app: household-service
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
+      containers:
+      - name: household-service
+        image: ghcr.io/tanh1603/homecare-household-service:REPLACE_IMAGE_TAG
+        imagePullPolicy: IfNotPresent
+        ports:
+        - name: management
+          containerPort: 9091
+        envFrom:
+        - configMapRef:
+            name: homecare-platform-config
+        - secretRef:
+            name: homecare-app-secrets
+        env:
+        - name: SERVER_PORT
+          value: '8082'
+        - name: SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE
+          value: '3'
+        - name: HOUSEHOLD_GRPC_PORT
+          value: '9082'
+        - name: DB_URL
+          value: jdbc:postgresql://postgres.homecare-infra:5432/household_db
+        startupProbe:
+          httpGet:
+            path: /actuator/health/liveness
+            port: 9091
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 60
+        readinessProbe:
+          httpGet:
+            path: /actuator/health/readiness
+            port: 9091
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+        livenessProbe:
+          httpGet:
+            path: /actuator/health/liveness
+            port: 9091
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 6
+        resources:
+          requests:
+            cpu: 200m
+            memory: 384Mi
+          limits:
+            memory: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: provider-service
+  namespace: homecare
+spec:
+  selector:
+    app: provider-service
+  ports:
+  - name: http
+    port: 8083
+  - name: grpc
+    port: 9083
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: provider-service
+  namespace: homecare
+spec:
+  selector:
+    matchLabels: &id001
+      app: provider-service
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
+      containers:
+      - name: provider-service
+        image: ghcr.io/tanh1603/homecare-provider-service:REPLACE_IMAGE_TAG
+        imagePullPolicy: IfNotPresent
+        ports:
+        - name: management
+          containerPort: 9091
+        envFrom:
+        - configMapRef:
+            name: homecare-platform-config
+        - secretRef:
+            name: homecare-app-secrets
+        env:
+        - name: SERVER_PORT
+          value: '8083'
+        - name: SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE
+          value: '3'
+        - name: PROVIDER_GRPC_PORT
+          value: '9083'
+        - name: DB_URL
+          value: jdbc:postgresql://postgres.homecare-infra:5432/provider_db
+        startupProbe:
+          httpGet:
+            path: /actuator/health/liveness
+            port: 9091
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 60
+        readinessProbe:
+          httpGet:
+            path: /actuator/health/readiness
+            port: 9091
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+        livenessProbe:
+          httpGet:
+            path: /actuator/health/liveness
+            port: 9091
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 6
+        resources:
+          requests:
+            cpu: 200m
+            memory: 384Mi
+          limits:
+            memory: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: booking-service
+  namespace: homecare
+spec:
+  selector:
+    app: booking-service
+  ports:
+  - name: http
+    port: 8084
+  - name: grpc
+    port: 9084
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: booking-service
+  namespace: homecare
+spec:
+  selector:
+    matchLabels: &id001
+      app: booking-service
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
+      containers:
+      - name: booking-service
+        image: ghcr.io/tanh1603/homecare-booking-service:REPLACE_IMAGE_TAG
+        imagePullPolicy: IfNotPresent
+        ports:
+        - name: management
+          containerPort: 9091
+        envFrom:
+        - configMapRef:
+            name: homecare-platform-config
+        - secretRef:
+            name: homecare-app-secrets
+        env:
+        - name: SERVER_PORT
+          value: '8084'
+        - name: SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE
+          value: '5'
+        - name: BOOKING_GRPC_PORT
+          value: '9084'
+        - name: DB_URL
+          value: jdbc:postgresql://postgres.homecare-infra:5432/booking_db
+        startupProbe:
+          httpGet:
+            path: /actuator/health/liveness
+            port: 9091
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 60
+        readinessProbe:
+          httpGet:
+            path: /actuator/health/readiness
+            port: 9091
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+        livenessProbe:
+          httpGet:
+            path: /actuator/health/liveness
+            port: 9091
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 6
+        resources:
+          requests:
+            cpu: 200m
+            memory: 384Mi
+          limits:
+            memory: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: commerce-service
+  namespace: homecare
+spec:
+  selector:
+    app: commerce-service
+  ports:
+  - name: http
+    port: 8085
+  - name: grpc
+    port: 9085
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: commerce-service
+  namespace: homecare
+spec:
+  selector:
+    matchLabels: &id001
+      app: commerce-service
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
+      containers:
+      - name: commerce-service
+        image: ghcr.io/tanh1603/homecare-commerce-service:REPLACE_IMAGE_TAG
+        imagePullPolicy: IfNotPresent
+        ports:
+        - name: management
+          containerPort: 9091
+        envFrom:
+        - configMapRef:
+            name: homecare-platform-config
+        - secretRef:
+            name: homecare-app-secrets
+        env:
+        - name: SERVER_PORT
+          value: '8085'
+        - name: SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE
+          value: '5'
+        - name: COMMERCE_GRPC_PORT
+          value: '9085'
+        - name: DB_URL
+          value: jdbc:postgresql://postgres.homecare-infra:5432/commerce_db
+        startupProbe:
+          httpGet:
+            path: /actuator/health/liveness
+            port: 9091
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 60
+        readinessProbe:
+          httpGet:
+            path: /actuator/health/readiness
+            port: 9091
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+        livenessProbe:
+          httpGet:
+            path: /actuator/health/liveness
+            port: 9091
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 6
+        resources:
+          requests:
+            cpu: 200m
+            memory: 384Mi
+          limits:
+            memory: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: review-service
+  namespace: homecare
+spec:
+  selector:
+    app: review-service
+  ports:
+  - name: http
+    port: 8086
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: review-service
+  namespace: homecare
+spec:
+  selector:
+    matchLabels: &id001
+      app: review-service
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
+      containers:
+      - name: review-service
+        image: ghcr.io/tanh1603/homecare-review-service:REPLACE_IMAGE_TAG
+        imagePullPolicy: IfNotPresent
+        ports:
+        - name: management
+          containerPort: 9091
+        envFrom:
+        - configMapRef:
+            name: homecare-platform-config
+        - secretRef:
+            name: homecare-app-secrets
+        env:
+        - name: SERVER_PORT
+          value: '8086'
+        - name: SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE
+          value: '2'
+        - name: DB_URL
+          value: jdbc:postgresql://postgres.homecare-infra:5432/review_db
+        startupProbe:
+          httpGet:
+            path: /actuator/health/liveness
+            port: 9091
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 60
+        readinessProbe:
+          httpGet:
+            path: /actuator/health/readiness
+            port: 9091
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+        livenessProbe:
+          httpGet:
+            path: /actuator/health/liveness
+            port: 9091
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 6
+        resources:
+          requests:
+            cpu: 200m
+            memory: 384Mi
+          limits:
+            memory: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: notification-service
+  namespace: homecare
+spec:
+  selector:
+    app: notification-service
+  ports:
+  - name: http
+    port: 8087
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notification-service
+  namespace: homecare
+spec:
+  selector:
+    matchLabels: &id001
+      app: notification-service
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
+      containers:
+      - name: notification-service
+        image: ghcr.io/tanh1603/homecare-notification-service:REPLACE_IMAGE_TAG
+        imagePullPolicy: IfNotPresent
+        ports:
+        - name: management
+          containerPort: 9091
+        envFrom:
+        - configMapRef:
+            name: homecare-platform-config
+        - secretRef:
+            name: homecare-app-secrets
+        env:
+        - name: SERVER_PORT
+          value: '8087'
+        - name: SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE
+          value: '2'
+        - name: DB_URL
+          value: jdbc:postgresql://postgres.homecare-infra:5432/notification_db
+        startupProbe:
+          httpGet:
+            path: /actuator/health/liveness
+            port: 9091
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 60
+        readinessProbe:
+          httpGet:
+            path: /actuator/health/readiness
+            port: 9091
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+        livenessProbe:
+          httpGet:
+            path: /actuator/health/liveness
+            port: 9091
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 6
+        resources:
+          requests:
+            cpu: 200m
+            memory: 384Mi
+          limits:
+            memory: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: media-service
+  namespace: homecare
+spec:
+  selector:
+    app: media-service
+  ports:
+  - name: http
+    port: 8088
+  - name: grpc
+    port: 9088
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: media-service
+  namespace: homecare
+spec:
+  selector:
+    matchLabels: &id001
+      app: media-service
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
+      containers:
+      - name: media-service
+        image: ghcr.io/tanh1603/homecare-media-service:REPLACE_IMAGE_TAG
+        imagePullPolicy: IfNotPresent
+        ports:
+        - name: management
+          containerPort: 9091
+        envFrom:
+        - configMapRef:
+            name: homecare-platform-config
+        - secretRef:
+            name: homecare-app-secrets
+        env:
+        - name: SERVER_PORT
+          value: '8088'
+        - name: SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE
+          value: '2'
+        - name: MEDIA_GRPC_PORT
+          value: '9088'
+        - name: DB_URL
+          value: jdbc:postgresql://postgres.homecare-infra:5432/media_db
+        startupProbe:
+          httpGet:
+            path: /actuator/health/liveness
+            port: 9091
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 60
+        readinessProbe:
+          httpGet:
+            path: /actuator/health/readiness
+            port: 9091
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+        livenessProbe:
+          httpGet:
+            path: /actuator/health/liveness
+            port: 9091
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 6
+        resources:
+          requests:
+            cpu: 200m
+            memory: 384Mi
+          limits:
+            memory: 1Gi

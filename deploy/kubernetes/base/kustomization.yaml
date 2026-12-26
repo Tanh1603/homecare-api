@@ -1,0 +1,41 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - namespaces.yaml
+  - workloads.yaml
+  - ingress.yaml
+  - gateway-hpa.yaml
+  - gateway-pdb.yaml
+  - network-policies.yaml
+
+configMapGenerator:
+  - name: homecare-platform-config
+    namespace: homecare
+    literals:
+      - EUREKA_ENABLED=false
+      - SERVER_SHUTDOWN=graceful
+      - FLYWAY_ENABLED=true
+      - JPA_DDL_AUTO=validate
+      - JAVA_TOOL_OPTIONS=-XX:+UseSerialGC -Xms128m -Xmx384m -XX:MaxMetaspaceSize=256m -XX:+ExitOnOutOfMemoryError
+      - SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE=0
+      - MANAGEMENT_SERVER_PORT=9091
+      - MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE=health,info,prometheus
+      - MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED=true
+      - MANAGEMENT_ENDPOINT_HEALTH_PROBES_ADD_ADDITIONAL_PATHS=true
+      - MANAGEMENT_METRICS_DISTRIBUTION_SLO_HTTP_SERVER_REQUESTS=50ms,100ms,250ms,500ms,1s,2500ms,5s
+      # Kubernetes Service DNS routes (required when EUREKA_ENABLED=false)
+      - GATEWAY_URL=http://gateway-service:8080
+      - HOUSEHOLD_URL=http://household-service:8082
+      - PROVIDER_URL=http://provider-service:8083
+      - BOOKING_URL=http://booking-service:8084
+      - COMMERCE_URL=http://commerce-service:8085
+      - REVIEW_URL=http://review-service:8086
+      - NOTIFICATION_URL=http://notification-service:8087
+      - MEDIA_URL=http://media-service:8088
+      - AI_URL=http://ai-api.homecare-infra:8000
+      - HOUSEHOLD_GRPC_ADDRESS=static://household-service:9082
+      - PROVIDER_GRPC_ADDRESS=static://provider-service:9083
+      - BOOKING_GRPC_ADDRESS=static://booking-service:9084
+      - COMMERCE_GRPC_ADDRESS=static://commerce-service:9085
+      - MEDIA_GRPC_ADDRESS=static://media-service:9088

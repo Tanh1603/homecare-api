@@ -38,6 +38,23 @@ jobs:
         run: python3 seed/scripts/validate_catalog.py
       - name: Run seed guard, idempotency, and crash-recovery unit tests
         run: python3 -m unittest discover -s seed/tests -v
+      - name: Run Azure deployment & cloud-init regression tests
+        run: |
+          pip install --quiet PyYAML
+          python3 deploy/azure/tests/test_cloud_init.py
+          python3 deploy/azure/tests/test_deploy_scripts.py
+          python3 deploy/azure/tests/test_remote_wrapper.py
+      - name: Validate observability stack, Kustomize overlays, dev.sh, and Docker Compose profiles
+        run: |
+          python3 deploy/observability/validate_observability.py
+          python3 tests/test_dev_sh.py
+          docker compose -f compose.infra.yml config -q
+          docker compose -f compose.observability.yml --profile monitoring config -q
+          docker compose -f compose.observability.yml --profile telemetry config -q
+          docker compose -f compose.observability.yml --profile observability config -q
+          docker compose --env-file .env.dev.example  -f compose.app.yml config -q
+          docker compose --env-file .env.test.example -f compose.app.yml config -q
+          docker compose --env-file .env.prod.example -f compose.app.yml config -q
 
   verify:
     name: Test, integration test and package

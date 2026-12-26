@@ -1,0 +1,96 @@
+{
+  "uid": "hc-postgres",
+  "title": "5. PostgreSQL",
+  "schemaVersion": 39,
+  "refresh": "15s",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "PostgreSQL Active Connections",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homecare-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "pg_stat_activity_count"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Transactions Committed vs Rolled Back",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homecare-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(pg_stat_database_xact_commit[2m]) or rate(pg_stat_database_xact_rollback[2m])"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Tuples Fetched Rate",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homecare-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(pg_stat_database_tup_fetched[2m])"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "HikariCP Acquire P95 (s)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "homecare-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by(le, instance)(rate(hikaricp_connections_acquire_seconds_bucket[2m])))"
+        }
+      ]
+    }
+  ]
+}

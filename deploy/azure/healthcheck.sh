@@ -31,8 +31,13 @@ read_env_value() {
 }
 
 HOMECARE_DOMAIN=""
+MANAGEMENT_PORT="9091"
 if [[ -f "${ENV_FILE}" ]]; then
   HOMECARE_DOMAIN="$(read_env_value "${ENV_FILE}" "HOMECARE_DOMAIN")"
+  env_mgmt_port="$(read_env_value "${ENV_FILE}" "MANAGEMENT_SERVER_PORT")"
+  if [[ -n "${env_mgmt_port}" ]]; then
+    MANAGEMENT_PORT="${env_mgmt_port}"
+  fi
 fi
 
 CONTAINERS=(
@@ -71,8 +76,8 @@ while true; do
   sleep 5
 done
 
-docker exec api-gateway curl -fsS http://127.0.0.1:8080/actuator/health >/dev/null
-echo "[OK] API Gateway /actuator/health is UP."
+docker exec api-gateway curl -fsS "http://127.0.0.1:${MANAGEMENT_PORT}/actuator/health" >/dev/null
+echo "[OK] API Gateway /actuator/health is UP (port ${MANAGEMENT_PORT})."
 
 if [[ -n "${HOMECARE_DOMAIN}" ]]; then
   curl -fsS --max-time 10 "https://${HOMECARE_DOMAIN}/healthz" | grep -qx "ok"

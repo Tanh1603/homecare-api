@@ -28,13 +28,18 @@ from pathlib import Path
 
 import yaml
 
-ROOT = Path(__file__).resolve().parents[4]
-API_WF = ROOT / "homecare-api" / ".github" / "workflows" / "deploy-azure.yml"
-AI_WF = ROOT / "homecare-ai-agent" / ".github" / "workflows" / "deploy-azure.yml"
+API_ROOT = Path(__file__).resolve().parents[3]
+API_WF = API_ROOT / ".github" / "workflows" / "deploy-azure.yml"
 
 
 def find_bash() -> str:
-    for cand in (r"C:\Program Files\Git\bin\bash.exe", r"C:\Program Files\Git\usr\bin\bash.exe", shutil.which("bash")):
+    candidates: list[str | None] = []
+    git_exe = shutil.which("git")
+    if git_exe:
+        git_root = Path(git_exe).resolve().parents[1]
+        candidates.extend([str(git_root / "bin" / "bash.exe"), str(git_root / "usr" / "bin" / "bash.exe")])
+    candidates.append(shutil.which("bash"))
+    for cand in candidates:
         if not cand or not Path(cand).exists() or "System32" in cand:
             continue
         r = subprocess.run([cand, "-c", "echo ok"], capture_output=True, text=True, timeout=5)
@@ -206,15 +211,18 @@ if __name__ == "__main__":
         "homecare-api",
         API_WF,
         "HOMECARE_API_DIR",
-        ["compose.azure.yml", "Caddyfile", "deploy.sh", "rollback.sh", "healthcheck.sh"],
+        [
+            "compose.azure.yml",
+            "compose.monitoring.azure.yml",
+            "alloy/config.alloy",
+            "Caddyfile",
+            "deploy.sh",
+            "rollback.sh",
+            "healthcheck.sh",
+            "vm-audit.sh",
+            "verify-backup-restore.sh",
+        ],
         is_ai=False,
     )
-    verify_workflow_wrapper(
-        "homecare-ai-agent",
-        AI_WF,
-        "HOMECARE_AI_DIR",
-        ["compose.azure.yml", "deploy.sh", "rollback.sh", "healthcheck.sh"],
-        is_ai=True,
-    )
     test_nonzero_remote_status_propagation()
-    print("\nALL REMOTE WRAPPER REGRESSION TESTS PASSED.")
+    print("\nALL HOMECARE-API REMOTE WRAPPER REGRESSION TESTS PASSED.")
