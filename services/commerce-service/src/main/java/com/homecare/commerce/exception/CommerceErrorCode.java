@@ -17,6 +17,10 @@ public enum CommerceErrorCode implements ApiErrorCodeContract {
     RETURN_QUANTITY_EXCEEDED(HttpStatus.CONFLICT, "error.return.quantity-exceeded", "Requested return quantity exceeds purchased line quantity."),
     RETURN_WINDOW_EXPIRED(HttpStatus.CONFLICT, "error.return.window-expired", "Return window has expired."),
     RETURN_ALREADY_RESOLVED(HttpStatus.CONFLICT, "error.return.already-resolved", "Return request is already resolved."),
+    CART_ITEM_NOT_FOUND(HttpStatus.NOT_FOUND, "error.cart.item-not-found", "Cart item not found."),
+    MIXED_MERCHANT_CART(HttpStatus.CONFLICT, "error.cart.mixed-merchant", "All items in a cart must belong to the same merchant."),
+    CART_VERSION_CONFLICT(HttpStatus.CONFLICT, "error.cart.version-conflict", "Cart was modified by another session. Please refresh and try again."),
+    CART_INSTALLATION_INVALID(HttpStatus.CONFLICT, "error.cart.installation-invalid", "Installation offering requires exactly one installable product in the cart."),
     HOUSEHOLD_SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "error.commerce.household-unavailable", "Household service is unavailable.");
 
     private final HttpStatus status;

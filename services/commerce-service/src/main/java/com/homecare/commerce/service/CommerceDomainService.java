@@ -131,6 +131,7 @@ public class CommerceDomainService {
     private final CommerceMediaAdapter commerceMediaAdapter;
     private final InstallationRefundRepository installationRefundRepository;
     private final PartsClaimOperationRepository partsClaimOperationRepository;
+    private final CartDomainService cartDomainService;
 
     private Pageable pageRequest(int page, int size, String sort, boolean products) {
         PageResponse.validate(page, size);
@@ -834,6 +835,7 @@ public class CommerceDomainService {
 
         orderLineRepository.saveAll(linesToSave);
         reservationRepository.saveAll(reservationsToSave);
+        cartDomainService.reconcileAfterOrder(buyerProfileId, linesToSave, request.installOfferingId());
         publishDomainEvent(DomainEventContracts.ORDER_CREATED, savedOrder);
         return toOrderResponse(savedOrder);
     }

@@ -45,6 +45,12 @@ public class GatewaySecurityConfig {
                         .pathMatchers("/api/v1/payments/vnpay/ipn").permitAll()
                         .pathMatchers(
                                 HttpMethod.GET,
+                                "/api/v1/providers/current",
+                                "/api/v1/providers/current/**",
+                                "/api/v1/providers/*/manage-profile",
+                                "/api/v1/providers/*/credentials",
+                                "/api/v1/providers/*/technician-credentials",
+                                "/api/v1/providers/*/eligibility",
                                 "/api/v1/technicians/me",
                                 "/api/v1/technicians/me/**",
                                 "/api/v1/technicians/*/schedules",
@@ -53,20 +59,28 @@ public class GatewaySecurityConfig {
                                 "/api/v1/technicians/*/weekly-schedules",
                                 "/api/v1/technicians/*/weekly-schedules/**",
                                 "/api/v1/technicians/*/schedule-exceptions",
-                                "/api/v1/technicians/*/schedule-exceptions/**")
+                                "/api/v1/technicians/*/schedule-exceptions/**",
+                                "/api/v1/technicians/*/credentials",
+                                "/api/v1/technicians/*/credentials/**",
+                                "/api/v1/technicians/*/eligibility")
                         .authenticated()
                         .pathMatchers(
                                 HttpMethod.GET,
                                 "/api/v1/service-categories",
-                                "/api/v1/service-categories/**",
+                                "/api/v1/service-categories/*",
                                 "/api/v1/services",
-                                "/api/v1/services/**",
+                                "/api/v1/services/*",
                                 "/api/v1/providers",
-                                "/api/v1/providers/**",
+                                "/api/v1/providers/*",
+                                "/api/v1/providers/*/service-reviews",
+                                "/api/v1/providers/*/service-reviews/summary",
                                 "/api/v1/technicians",
-                                "/api/v1/technicians/**",
+                                "/api/v1/technicians/*",
                                 "/api/v1/products",
-                                "/api/v1/products/**")
+                                "/api/v1/products/*",
+                                "/api/v1/products/compatible",
+                                "/api/v1/products/*/reviews",
+                                "/api/v1/products/*/reviews/summary")
                         .permitAll()
                         .pathMatchers(
                                 "/swagger-ui.html",
