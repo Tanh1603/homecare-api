@@ -4,6 +4,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Instant;
 import java.util.List;
@@ -24,6 +29,9 @@ import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
 
 import com.homecare.commerce.controller.CartController;
 import com.homecare.commerce.dto.CartDtos.AddCartItemRequest;
@@ -47,6 +55,7 @@ import com.homecare.common.web.CorrelationIdSupport;
 @ActiveProfiles("test")
 class CartSecurityAndConcurrencyIntegrationTest {
 
+    @Autowired private WebApplicationContext webApplicationContext;
     @Autowired private CartController cartController;
     @Autowired private CartDomainService cartService;
     @Autowired private CartRepository cartRepository;
@@ -195,11 +204,16 @@ class CartSecurityAndConcurrencyIntegrationTest {
                     return "OK";
                 } catch (DomainException ex) {
                     return ex.errorCode();
-                } catch (DataIntegrityViolationException | OptimisticLockingFailureException expected) {
-                    // Verified by CartController @ExceptionHandler -> CART_VERSION_CONFLICT (409)
-                    DomainException mapped = assertThrows(DomainException.class,
-                            () -> cartController.handleConcurrencyConflict(expected));
-                    return mapped.errorCode();
+                } catch (DataIntegrityViolationException expected) {
+                    MockHttpServletRequest mockReq = new MockHttpServletRequest();
+                    mockReq.setAttribute(CorrelationIdSupport.REQUEST_ATTRIBUTE, "corr-race");
+                    var resp = cartController.handleCartIntegrityConflict(expected, mockReq);
+                    return resp.getBody() != null ? resp.getBody().errorCode() : "ERR";
+                } catch (OptimisticLockingFailureException expected) {
+                    MockHttpServletRequest mockReq = new MockHttpServletRequest();
+                    mockReq.setAttribute(CorrelationIdSupport.REQUEST_ATTRIBUTE, "corr-race");
+                    var resp = cartController.handleOptimisticLockConflict(expected, mockReq);
+                    return resp.getBody() != null ? resp.getBody().errorCode() : "ERR";
                 }
             };
             Future<String> f1 = pool.submit(createTask);
@@ -271,5 +285,25 @@ class CartSecurityAndConcurrencyIntegrationTest {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    @Test
+    void httpMockMvcReturns409AndCartVersionConflictEnvelopeOnStaleVersion() throws Exception {
+        MockMvc mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext)
+                .apply(springSecurity())
+                .build();
+
+        String cust = "cust-http-409-" + UUID.randomUUID();
+        CartResponse c1 = cartService.addItem(cust, new AddCartItemRequest(productA1.getId(), 1, null, 0L, false));
+        long staleVersion = c1.version();
+        cartService.addItem(cust, new AddCartItemRequest(productA2.getId(), 1, null, staleVersion, false));
+
+        mockMvc.perform(delete("/api/v1/cart")
+                        .param("expectedVersion", String.valueOf(staleVersion))
+                        .with(jwt().jwt(j -> j.subject(cust).claim("roles", List.of("CUSTOMER")))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.code").value(409))
+                .andExpect(jsonPath("$.errorCode").value(CommerceErrorCode.CART_VERSION_CONFLICT.name()));
     }
 }

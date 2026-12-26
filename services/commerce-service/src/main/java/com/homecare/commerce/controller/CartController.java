@@ -5,6 +5,7 @@ import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -60,9 +61,41 @@ public class CartController {
         return actor.userId();
     }
 
-    @ExceptionHandler({DataIntegrityViolationException.class, OptimisticLockingFailureException.class})
-    public void handleConcurrencyConflict(RuntimeException ex) {
-        throw new DomainException(CommerceErrorCode.CART_VERSION_CONFLICT);
+    @ExceptionHandler(OptimisticLockingFailureException.class)
+    public ResponseEntity<ApiResponse<Void>> handleOptimisticLockConflict(
+            OptimisticLockingFailureException ex,
+            HttpServletRequest request) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(responseFactory.error(CommerceErrorCode.CART_VERSION_CONFLICT, null, request));
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ApiResponse<Void>> handleCartIntegrityConflict(
+            DataIntegrityViolationException ex,
+            HttpServletRequest request) {
+        if (isCartUniquenessConflict(ex)) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(responseFactory.error(CommerceErrorCode.CART_VERSION_CONFLICT, null, request));
+        }
+        throw ex;
+    }
+
+    private static boolean isCartUniquenessConflict(Throwable ex) {
+        Throwable cursor = ex;
+        while (cursor != null) {
+            String msg = cursor.getMessage();
+            if (msg != null) {
+                String lower = msg.toLowerCase();
+                if (lower.contains("uq_carts_customer")
+                        || lower.contains("uq_cart_items")
+                        || lower.contains("carts")
+                        || lower.contains("cart_items")) {
+                    return true;
+                }
+            }
+            cursor = cursor.getCause();
+        }
+        return false;
     }
 
     private ResponseEntity<ApiResponse<CartResponse>> okWithEtag(CartResponse cart, HttpServletRequest request) {
