@@ -51,24 +51,35 @@ const errorBudget = strictSlo ? 'rate<0.01' : 'rate<0.05'
 const checkBudget = strictSlo ? 'rate>0.99' : 'rate>0.95'
 const abortOnP95 = name === 'breakpoint' || name === 'breakpoint_rw'
 
+const thresholds = {
+  'http_reqs{phase:measure}': ['count>0'],
+  'http_req_failed{phase:measure}': [{ threshold: errorBudget, abortOnFail: true, delayAbortEval: '10s' }],
+  'http_req_duration{phase:measure}': [
+    { threshold: 'p(95)<1000', abortOnFail: abortOnP95, delayAbortEval: '10s' },
+  ],
+  'checks{phase:measure}': [checkBudget],
+  'hc_infra_errors{phase:measure}': [{ threshold: errorBudget, abortOnFail: true, delayAbortEval: '10s' }],
+  // Ensure phase:measure sub-metrics are always emitted in --summary-export JSON
+  'hc_business_rejections{phase:measure}': ['rate>=0'],
+  'hc_rate_limited{phase:measure}': ['rate>=0'],
+  'hc_read_reqs{phase:measure}': ['count>=0'],
+  'hc_write_reqs{phase:measure}': ['count>=0'],
+  'hc_booking_created{phase:measure}': ['count>=0'],
+  'hc_order_created{phase:measure}': ['count>=0'],
+}
+
 export const options = {
   scenarios,
   maxRedirects: 0,
   summaryTrendStats: ['avg', 'med', 'p(95)', 'p(99)', 'max'],
-  thresholds: {
-    'http_reqs{phase:measure}': ['count>0'],
-    'http_req_failed{phase:measure}': [{ threshold: errorBudget, abortOnFail: true, delayAbortEval: '10s' }],
-    'http_req_duration{phase:measure}': [
-      { threshold: 'p(95)<1000', abortOnFail: abortOnP95, delayAbortEval: '10s' },
-    ],
-    'checks{phase:measure}': [checkBudget],
-    'hc_infra_errors{phase:measure}': [{ threshold: errorBudget, abortOnFail: true, delayAbortEval: '10s' }],
-  },
+  thresholds,
 }
 
 const MIXED_READ_CASES = ['mixed', 'stress', 'soak', 'breakpoint', 'autoscaling']
 const RUN_ID = __ENV.HC_RUN || 'local'
-// Precompute 54 future 2h slots strictly inside materialized shift windows (01:00-05:00 & 06:00-11:00 UTC) with buffer margin
+
+// Precompute 54 future 2h slots strictly inside materialized shift windows (01:00-05:00 & 06:00-11:00 UTC) with buffer margin.
+// Partition disjointly: [0..43] for measure phase, [44..53] for warmup phase so warmup writes never collide with measure slots.
 const BOOKING_SLOTS = (() => {
   const slots = []
   const now = new Date()
@@ -85,10 +96,17 @@ const BOOKING_SLOTS = (() => {
   return slots
 })()
 
-function nextBookingWindow(iter) {
+const MEASURE_SLOTS = BOOKING_SLOTS.slice(0, 44)
+const WARMUP_SLOTS = BOOKING_SLOTS.slice(44)
+
+function nextBookingWindow(iter, phase) {
+  if (phase === 'warmup') {
+    const seq = Math.floor(iter / 10)
+    return WARMUP_SLOTS[seq % WARMUP_SLOTS.length]
+  }
   // Each 100-iter wave has 15 bookings (buckets 80..94) -> monotonic 0, 1, 2... across all VUs
   const bookingSeq = Math.floor(iter / 100) * 15 + Math.max(0, (iter % 100) - 80)
-  return BOOKING_SLOTS[bookingSeq % BOOKING_SLOTS.length]
+  return MEASURE_SLOTS[bookingSeq % MEASURE_SLOTS.length]
 }
 
 function recordOutcome(res, phase, kind, op) {
@@ -102,10 +120,8 @@ function recordOutcome(res, phase, kind, op) {
   hcRateLimited.add(is429, tags)
   hcBusinessRejections.add(isBizReject, tags)
 
-  if (phase === 'measure') {
-    if (kind === 'read') hcReadReqs.add(1, tags)
-    else hcWriteReqs.add(1, tags)
-  }
+  if (kind === 'read') hcReadReqs.add(1, tags)
+  else hcWriteReqs.add(1, tags)
 
   let bodyOk = false
   if (status >= 200 && status < 300) {
@@ -115,16 +131,60 @@ function recordOutcome(res, phase, kind, op) {
       bodyOk = false
     }
   }
-  if (phase === 'measure' && bodyOk) {
+  if (bodyOk) {
     if (op === 'post_booking' && status === 201) hcBookingCreated.add(1, tags)
     if (op === 'post_order' && status === 201) hcOrderCreated.add(1, tags)
   }
   return check(res, { success: () => bodyOk }, { phase, op })
 }
 
+function executeWarmupMixedRw(iter, cust, svc, prod, baseParams) {
+  // Representative read + write warmup (60% read, 20% booking, 20% order) using isolated k6-warmup-<RUN_ID> prefix
+  // and disjoint WARMUP_SLOTS so JIT/Hikari/gRPC/RabbitMQ write paths warm up without polluting measure reconciliation.
+  const bucket = iter % 10
+  if (bucket < 2) return recordOutcome(http.get(url + '/service-categories', baseParams), 'warmup', 'read', 'warmup_categories')
+  if (bucket < 4) return recordOutcome(http.get(url + '/services', baseParams), 'warmup', 'read', 'warmup_services')
+  if (bucket < 6) return recordOutcome(http.get(url + '/products', baseParams), 'warmup', 'read', 'warmup_products')
+  if (bucket < 8) {
+    const key = `k6-warmup-${RUN_ID}-b-${__VU}-${iter}`
+    const slot = nextBookingWindow(iter, 'warmup')
+    const payload = {
+      serviceId: svc.id,
+      serviceAddressId: cust.addressId,
+      preferredStart: slot.preferredStart,
+      preferredEnd: slot.preferredEnd,
+      notes: `k6-warmup-${RUN_ID}`,
+      clientRequestId: key,
+    }
+    const writeParams = {
+      ...baseParams,
+      headers: {
+        Authorization: 'Bearer ' + cust.token,
+        'Content-Type': 'application/json',
+        'Idempotency-Key': key,
+      },
+    }
+    return recordOutcome(http.post(url + '/bookings', JSON.stringify(payload), writeParams), 'warmup', 'write', 'post_booking')
+  }
+  const key = `k6-warmup-${RUN_ID}-o-${__VU}-${iter}`
+  const payload = {
+    items: [{ productId: prod.id, quantity: 1 }],
+    shippingAddressId: cust.addressId,
+    paymentMethod: 'COD',
+  }
+  const writeParams = {
+    ...baseParams,
+    headers: {
+      Authorization: 'Bearer ' + cust.token,
+      'Content-Type': 'application/json',
+      'Idempotency-Key': key,
+    },
+  }
+  return recordOutcome(http.post(url + '/orders', JSON.stringify(payload), writeParams), 'warmup', 'write', 'post_order')
+}
+
 function executeMixedRw(phase) {
   const iter = exec.scenario.iterationInTest
-  const bucket = iter % 100
   const customers = rawFixtures.customers
   const services = rawFixtures.services
   const products = rawFixtures.products
@@ -133,12 +193,11 @@ function executeMixedRw(phase) {
   const prod = products[iter % products.length]
   const baseParams = { timeout: '8s', tags: { scenario_name: name, phase } }
 
-  // Warmup only runs lightweight reads so warmup never mutates DB state
   if (phase === 'warmup') {
-    const res = http.get(url + '/service-categories', baseParams)
-    return recordOutcome(res, phase, 'read', 'warmup_categories')
+    return executeWarmupMixedRw(iter, cust, svc, prod, baseParams)
   }
 
+  const bucket = iter % 100
   if (bucket < 10) {
     return recordOutcome(http.get(url + '/service-categories', baseParams), phase, 'read', 'get_categories')
   }
@@ -167,14 +226,14 @@ function executeMixedRw(phase) {
     return recordOutcome(http.get(url + '/orders?size=10', authParams), phase, 'read', 'get_order_history')
   }
   if (bucket < 95) {
-    const key = `k6-b-${RUN_ID}-${__VU}-${iter}`
-    const slot = nextBookingWindow(iter)
+    const key = `k6-measure-${RUN_ID}-b-${__VU}-${iter}`
+    const slot = nextBookingWindow(iter, 'measure')
     const payload = {
       serviceId: svc.id,
       serviceAddressId: cust.addressId,
       preferredStart: slot.preferredStart,
       preferredEnd: slot.preferredEnd,
-      notes: `k6-bench-${RUN_ID}`,
+      notes: `k6-measure-${RUN_ID}`,
       clientRequestId: key,
     }
     const writeParams = {
@@ -189,7 +248,7 @@ function executeMixedRw(phase) {
   }
 
   // 95..99 -> 5% POST /orders (COD only — zero VNPay side-effects)
-  const key = `k6-o-${RUN_ID}-${__VU}-${iter}`
+  const key = `k6-measure-${RUN_ID}-o-${__VU}-${iter}`
   const payload = {
     items: [{ productId: prod.id, quantity: 1 }],
     shippingAddressId: cust.addressId,
@@ -221,7 +280,7 @@ export default function () {
     params.headers = {
       Authorization: 'Bearer ' + f.token,
       'Content-Type': 'application/json',
-      'Idempotency-Key': RUN_ID + '-' + name + '-' + __VU + '-' + __ITER,
+      'Idempotency-Key': `k6-measure-${RUN_ID}-${name}-${__VU}-${__ITER}`,
     }
     const res = http.post(url + (name === 'booking' ? '/bookings' : '/orders'), JSON.stringify(body), params)
     recordOutcome(res, phase, 'write', name === 'booking' ? 'post_booking' : 'post_order')
