@@ -40,7 +40,16 @@ x-java-common: &java-common
     MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED: "true"
     MANAGEMENT_METRICS_DISTRIBUTION_SLO_HTTP_SERVER_REQUESTS: "50ms,100ms,250ms,500ms,1s,2500ms,5s"
     HOMECARE_OBSERVABILITY_METRICS_PUBLIC: ${HOMECARE_OBSERVABILITY_METRICS_PUBLIC:-false}
+    # Opt-in OpenTelemetry export to private Alloy (metrics disabled to avoid duplicating Prometheus scrape)
     OTEL_ENABLED: ${OTEL_ENABLED:-false}
+    OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://alloy:4318}
+    OTEL_EXPORTER_OTLP_PROTOCOL: ${OTEL_EXPORTER_OTLP_PROTOCOL:-http/protobuf}
+    OTEL_METRICS_EXPORTER: none
+    OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER:-otlp}
+    OTEL_LOGS_EXPORTER: ${OTEL_LOGS_EXPORTER:-none}
+    OTEL_TRACES_SAMPLER: ${OTEL_TRACES_SAMPLER:-parentbased_traceidratio}
+    OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLER_ARG:-0.1}
+    OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=${HOMECARE_OBSERVABILITY_ENV:-azure-dev}
 
 services:
   # ==================== 1. Service Discovery ====================
@@ -57,8 +66,16 @@ services:
       MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: ${MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE:-health,prometheus}
       HOMECARE_OBSERVABILITY_METRICS_PUBLIC: ${HOMECARE_OBSERVABILITY_METRICS_PUBLIC:-false}
       OTEL_ENABLED: ${OTEL_ENABLED:-false}
+      OTEL_SERVICE_NAME: discovery-service
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://alloy:4318}
+      OTEL_EXPORTER_OTLP_PROTOCOL: ${OTEL_EXPORTER_OTLP_PROTOCOL:-http/protobuf}
+      OTEL_METRICS_EXPORTER: none
+      OTEL_LOGS_EXPORTER: ${OTEL_LOGS_EXPORTER:-none}
+      OTEL_TRACES_SAMPLER: ${OTEL_TRACES_SAMPLER:-parentbased_traceidratio}
+      OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLER_ARG:-0.1}
+      OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=${HOMECARE_OBSERVABILITY_ENV:-azure-dev}
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9091/actuator/health || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:$${MANAGEMENT_SERVER_PORT:-9091}/actuator/health || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 10
@@ -91,7 +108,7 @@ services:
       discovery-service:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9091/actuator/health || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:$${MANAGEMENT_SERVER_PORT:-9091}/actuator/health || exit 1"]
       interval: 20s
       timeout: 5s
       retries: 10
@@ -126,7 +143,7 @@ services:
       discovery-service:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9091/actuator/health || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:$${MANAGEMENT_SERVER_PORT:-9091}/actuator/health || exit 1"]
       interval: 20s
       timeout: 5s
       retries: 10
@@ -167,7 +184,7 @@ services:
       household-service:
         condition: service_started
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9091/actuator/health || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:$${MANAGEMENT_SERVER_PORT:-9091}/actuator/health || exit 1"]
       interval: 20s
       timeout: 5s
       retries: 10
@@ -207,7 +224,7 @@ services:
       provider-service:
         condition: service_started
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9091/actuator/health || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:$${MANAGEMENT_SERVER_PORT:-9091}/actuator/health || exit 1"]
       interval: 20s
       timeout: 5s
       retries: 10
@@ -237,7 +254,7 @@ services:
       booking-service:
         condition: service_started
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9091/actuator/health || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:$${MANAGEMENT_SERVER_PORT:-9091}/actuator/health || exit 1"]
       interval: 20s
       timeout: 5s
       retries: 10
@@ -265,7 +282,7 @@ services:
       discovery-service:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9091/actuator/health || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:$${MANAGEMENT_SERVER_PORT:-9091}/actuator/health || exit 1"]
       interval: 20s
       timeout: 5s
       retries: 10
@@ -297,7 +314,7 @@ services:
       discovery-service:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9091/actuator/health || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:$${MANAGEMENT_SERVER_PORT:-9091}/actuator/health || exit 1"]
       interval: 20s
       timeout: 5s
       retries: 10
@@ -343,6 +360,15 @@ services:
       MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED: "true"
       MANAGEMENT_METRICS_DISTRIBUTION_SLO_HTTP_SERVER_REQUESTS: "50ms,100ms,250ms,500ms,1s,2500ms,5s"
       OTEL_ENABLED: ${OTEL_ENABLED:-false}
+      OTEL_SERVICE_NAME: gateway-service
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://alloy:4318}
+      OTEL_EXPORTER_OTLP_PROTOCOL: ${OTEL_EXPORTER_OTLP_PROTOCOL:-http/protobuf}
+      OTEL_METRICS_EXPORTER: none
+      OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER:-otlp}
+      OTEL_LOGS_EXPORTER: ${OTEL_LOGS_EXPORTER:-none}
+      OTEL_TRACES_SAMPLER: ${OTEL_TRACES_SAMPLER:-parentbased_traceidratio}
+      OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLER_ARG:-0.1}
+      OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=${HOMECARE_OBSERVABILITY_ENV:-azure-dev}
     depends_on:
       discovery-service:
         condition: service_healthy
@@ -361,7 +387,7 @@ services:
       media-service:
         condition: service_started
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9091/actuator/health || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:$${MANAGEMENT_SERVER_PORT:-9091}/actuator/health || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 10

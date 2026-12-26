@@ -1,0 +1,194 @@
+// Grafana Alloy configuration for HomeCare Azure VM -> Grafana Cloud.
+// Single lightweight collector (<= 256 MiB RAM, <= 0.35 vCPU):
+// 1. Scrapes private Spring Boot /actuator/prometheus endpoints on internal port 9091.
+// 2. Collects genuine Azure VM host CPU/RAM/disk/network metrics via unix exporter (/host/{proc,sys,rootfs}).
+// 3. Receives OTLP HTTP/gRPC traces & logs from Java services over private homecare-network,
+//    redacts sensitive attributes/patterns, and forwards to Grafana Cloud OTLP Gateway.
+// Credentials are read from mounted read-only secret file /run/secrets/grafana_cloud_token (never env).
+
+local.file "grafana_cloud_token" {
+  filename  = "/run/secrets/grafana_cloud_token"
+  is_secret = true
+}
+
+// ==================== 1. Application Metrics (Spring Boot Actuator :9091) ====================
+
+prometheus.scrape "homecare_services" {
+  targets = [
+    { "__address__" = "gateway:" + coalesce(sys.env("MANAGEMENT_SERVER_PORT"), "9091"), "service" = "gateway-service" },
+    { "__address__" = "discovery-service:" + coalesce(sys.env("MANAGEMENT_SERVER_PORT"), "9091"), "service" = "discovery-service" },
+    { "__address__" = "household-service:" + coalesce(sys.env("MANAGEMENT_SERVER_PORT"), "9091"), "service" = "household-service" },
+    { "__address__" = "provider-service:" + coalesce(sys.env("MANAGEMENT_SERVER_PORT"), "9091"), "service" = "provider-service" },
+    { "__address__" = "booking-service:" + coalesce(sys.env("MANAGEMENT_SERVER_PORT"), "9091"), "service" = "booking-service" },
+    { "__address__" = "commerce-service:" + coalesce(sys.env("MANAGEMENT_SERVER_PORT"), "9091"), "service" = "commerce-service" },
+    { "__address__" = "review-service:" + coalesce(sys.env("MANAGEMENT_SERVER_PORT"), "9091"), "service" = "review-service" },
+    { "__address__" = "notification-service:" + coalesce(sys.env("MANAGEMENT_SERVER_PORT"), "9091"), "service" = "notification-service" },
+    { "__address__" = "media-service:" + coalesce(sys.env("MANAGEMENT_SERVER_PORT"), "9091"), "service" = "media-service" },
+  ]
+  metrics_path    = "/actuator/prometheus"
+  scrape_interval = coalesce(sys.env("GRAFANA_CLOUD_SCRAPE_INTERVAL"), "60s")
+  scrape_timeout  = "15s"
+  forward_to      = [prometheus.relabel.cardinality_guard.receiver]
+}
+
+// ==================== 2. Azure VM Host Metrics (CPU, RAM, Filesystem, Network) ====================
+
+prometheus.exporter.unix "azure_vm" {
+  procfs_path = "/host/proc"
+  sysfs_path  = "/host/sys"
+  rootfs_path = "/host/rootfs"
+  set_collectors = [
+    "cpu",
+    "filesystem",
+    "loadavg",
+    "meminfo",
+    "netdev",
+    "stat",
+    "uname",
+  ]
+}
+
+prometheus.scrape "azure_vm_host" {
+  targets         = prometheus.exporter.unix.azure_vm.targets
+  job_name        = "azure-vm-host"
+  scrape_interval = coalesce(sys.env("GRAFANA_CLOUD_SCRAPE_INTERVAL"), "60s")
+  scrape_timeout  = "15s"
+  forward_to      = [prometheus.relabel.cardinality_guard.receiver]
+}
+
+// Drop high-cardinality or PII labels before remote_write
+prometheus.relabel "cardinality_guard" {
+  rule {
+    action = "labeldrop"
+    regex  = "(customer_id|booking_id|order_id|email|phone|trace_id|access_token|user_id)"
+  }
+  forward_to = [prometheus.remote_write.grafana_cloud.receiver]
+}
+
+prometheus.remote_write "grafana_cloud" {
+  external_labels = {
+    environment = coalesce(sys.env("HOMECARE_OBSERVABILITY_ENV"), "azure-dev"),
+    deployment  = "azure-vm-compose",
+  }
+  endpoint {
+    url = sys.env("GRAFANA_CLOUD_PROMETHEUS_URL")
+    basic_auth {
+      username = sys.env("GRAFANA_CLOUD_PROMETHEUS_USERNAME")
+      password = local.file.grafana_cloud_token.content
+    }
+    queue_config {
+      capacity          = 5000
+      max_shards        = 4
+      min_shards        = 1
+      max_samples_per_send = 1000
+      batch_send_deadline  = "10s"
+      min_backoff       = "1s"
+      max_backoff       = "5m"
+    }
+  }
+}
+
+// ==================== 3. OTLP Traces & Sanitized Logs -> Grafana Cloud OTLP ====================
+
+otelcol.receiver.otlp "homecare" {
+  grpc {
+    endpoint = "0.0.0.0:4317"
+  }
+  http {
+    endpoint = "0.0.0.0:4318"
+  }
+  output {
+    traces = [otelcol.processor.memory_limiter.bounded.input]
+    logs   = [otelcol.processor.memory_limiter.bounded.input]
+  }
+}
+
+otelcol.processor.memory_limiter "bounded" {
+  check_interval = "5s"
+  limit          = "192MiB"
+  spike_limit    = "48MiB"
+  output {
+    traces = [otelcol.processor.transform.redact.input]
+    logs   = [otelcol.processor.filter.drop_sensitive_logs.input]
+  }
+}
+
+// Structured redaction of sensitive headers, credentials, and PII attributes before export
+otelcol.processor.transform "redact" {
+  error_mode = "ignore"
+  trace_statements {
+    context = "span"
+    statements = [
+      "delete_key(attributes, \"http.request.header.authorization\")",
+      "delete_key(attributes, \"http.request.header.cookie\")",
+      "delete_key(attributes, \"http.request.header.x_internal_gateway_secret\")",
+      "delete_key(attributes, \"http.request.header.x_internal_workload_token\")",
+      "delete_key(attributes, \"http.request.body\")",
+      "delete_key(attributes, \"http.response.body\")",
+      "delete_key(attributes, \"user.email\")",
+      "delete_key(attributes, \"user.phone\")",
+    ]
+  }
+  log_statements {
+    context = "log"
+    statements = [
+      "delete_key(attributes, \"authorization\")",
+      "delete_key(attributes, \"cookie\")",
+      "delete_key(attributes, \"password\")",
+      "delete_key(attributes, \"access_token\")",
+      "delete_key(attributes, \"refresh_token\")",
+      "delete_key(attributes, \"email\")",
+      "delete_key(attributes, \"phone\")",
+      "delete_key(attributes, \"address\")",
+    ]
+  }
+  output {
+    traces = [otelcol.processor.batch.homecare.input]
+    logs   = [otelcol.processor.batch.homecare.input]
+  }
+}
+
+otelcol.processor.filter "drop_sensitive_logs" {
+  error_mode = "ignore"
+  logs {
+    log_record = [
+      "IsMatch(body, \"(?i)(authorization|bearer |password|cookie|access_token|refresh_token|api[_-]?key|vnp_securehash|supabase_secret|glc_)\")",
+    ]
+  }
+  output {
+    logs = [otelcol.processor.transform.redact.input]
+  }
+}
+
+otelcol.processor.batch "homecare" {
+  send_batch_size     = 512
+  send_batch_max_size = 1024
+  timeout             = "5s"
+  output {
+    traces = [otelcol.exporter.otlphttp.grafana_cloud.input]
+    logs   = [otelcol.exporter.otlphttp.grafana_cloud.input]
+  }
+}
+
+otelcol.auth.basic "grafana_cloud_otlp" {
+  username = sys.env("GRAFANA_CLOUD_OTLP_USERNAME")
+  password = local.file.grafana_cloud_token.content
+}
+
+otelcol.exporter.otlphttp "grafana_cloud" {
+  client {
+    endpoint = sys.env("GRAFANA_CLOUD_OTLP_ENDPOINT")
+    auth     = otelcol.auth.basic.grafana_cloud_otlp.handler
+    timeout  = "15s"
+  }
+  sending_queue {
+    enabled    = true
+    queue_size = 256
+  }
+  retry_on_failure {
+    enabled          = true
+    initial_interval = "5s"
+    max_interval     = "60s"
+    max_elapsed_time = "300s"
+  }
+}
