@@ -526,7 +526,8 @@ def test_p0_restore_and_grafana_cloud_runtime_guards() -> None:
         r_gc_http = subprocess.run([bash, to_bash_path(api_dir / "deploy.sh"), "sha-abcdef123456"], env=dep_env, capture_output=True, text=True)
         assert r_gc_http.returncode != 0, "Expected non-HTTPS Grafana Cloud URL to fail"
 
-        # Valid Grafana Cloud config with Alloy readiness down -> core deploy STILL succeeds & token written to secret file
+        # Valid Grafana Cloud config with Alloy readiness down -> core deploy STILL succeeds, token written, Alloy force-recreated
+        cmd_log.write_text("", encoding="utf-8")
         (api_dir / ".env").write_text(
             valid_base + "GRAFANA_CLOUD_ENABLED=true\nGRAFANA_CLOUD_PROMETHEUS_URL=https://prometheus-prod.grafana.net/api/prom/push\n"
             "GRAFANA_CLOUD_PROMETHEUS_USERNAME=123456\nGRAFANA_CLOUD_ACCESS_POLICY_TOKEN=glc_mock_secret_value\n",
@@ -540,6 +541,16 @@ def test_p0_restore_and_grafana_cloud_runtime_guards() -> None:
         assert r_gc_ok.returncode == 0, f"Core deploy must succeed even when Alloy/Grafana Cloud unavailable: {r_gc_ok.stderr}"
         assert "glc_mock_secret_value" not in (r_gc_ok.stdout + r_gc_ok.stderr), "Grafana Cloud token leaked to logs!"
         assert (api_dir / ".secrets" / "grafana_cloud_token").read_text(encoding="utf-8") == "glc_mock_secret_value"
+        assert "--force-recreate alloy" in cmd_log.read_text(encoding="utf-8"), "Alloy must be force-recreated to pick up rotated token file"
+
+        # Disabling Grafana Cloud automatically stops existing Alloy container (preserving WAL volume)
+        cmd_log.write_text("", encoding="utf-8")
+        (api_dir / ".env").write_text(valid_base + "GRAFANA_CLOUD_ENABLED=false\n", encoding="utf-8", newline="\n")
+        r_gc_off = subprocess.run([bash, to_bash_path(api_dir / "deploy.sh"), "sha-abcdef123456"], env=dep_env, capture_output=True, text=True)
+        assert r_gc_off.returncode == 0, f"Deploy with Grafana Cloud disabled failed: {r_gc_off.stderr}"
+        off_log = cmd_log.read_text(encoding="utf-8")
+        assert "docker stop alloy" in off_log, "Disabling Grafana Cloud must stop existing Alloy container"
+        assert "down -v" not in off_log, "Disabling Grafana Cloud must preserve WAL volume"
 
     print("PASS: test_p0_restore_and_grafana_cloud_runtime_guards (9 mocked P0/Grafana Cloud execution cases)")
 

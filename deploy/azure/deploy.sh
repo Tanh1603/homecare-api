@@ -258,12 +258,16 @@ if [[ "${GRAFANA_CLOUD_ENABLED}" == "true" ]]; then
   echo "[INFO] Validating Grafana Cloud Alloy monitoring Compose config..."
   HOMECARE_GRAFANA_TOKEN_FILE="${GRAFANA_TOKEN_FILE}" \
     docker compose --env-file "${ENV_FILE}" -f "${MONITORING_COMPOSE_FILE}" config -q
-  echo "[INFO] Starting/updating Grafana Alloy collector..."
+  echo "[INFO] Starting/recreating Grafana Alloy collector (ensures rotated token mount is active)..."
   HOMECARE_GRAFANA_TOKEN_FILE="${GRAFANA_TOKEN_FILE}" \
-    docker compose --env-file "${ENV_FILE}" -f "${MONITORING_COMPOSE_FILE}" up -d alloy
-elif [[ "${GRAFANA_CLOUD_STOP_ON_DISABLE:-false}" == "true" && -f "${MONITORING_COMPOSE_FILE}" ]]; then
-  echo "[INFO] GRAFANA_CLOUD_ENABLED!=true and GRAFANA_CLOUD_STOP_ON_DISABLE=true; stopping Alloy (preserving WAL volume)..."
-  docker compose -f "${MONITORING_COMPOSE_FILE}" stop alloy >/dev/null 2>&1 || true
+    docker compose --env-file "${ENV_FILE}" -f "${MONITORING_COMPOSE_FILE}" up -d --force-recreate alloy
+else
+  # Automatically stop Alloy when Grafana Cloud is disabled (preserve WAL volume; fail if stop fails)
+  if docker inspect alloy >/dev/null 2>&1; then
+    echo "[INFO] GRAFANA_CLOUD_ENABLED!=true; stopping Alloy collector (preserving WAL volume)..."
+    docker stop alloy >/dev/null
+    echo "[OK] Alloy collector stopped."
+  fi
 fi
 
 echo "[INFO] Pulling backend images (tag=${BACKEND_IMAGE_TAG})..."
