@@ -8,43 +8,76 @@ import sys
 
 def _pick_metric(metrics, base_name):
     tagged = f'{base_name}{{phase:measure}}'
-    return metrics.get(tagged) or metrics[base_name]
+    if tagged in metrics:
+        return metrics[tagged]
+    if base_name in metrics:
+        return metrics[base_name]
+    raise ValueError(f'Missing required metric: {base_name}')
 
 
-def _counter_count(metrics, name):
-    return int((metrics.get(f'{name}{{phase:measure}}') or metrics.get(name) or {}).get('count', 0))
+def _optional_counter(metrics, name):
+    entry = metrics.get(f'{name}{{phase:measure}}') or metrics.get(name)
+    if entry is None or 'count' not in entry:
+        return None
+    return int(entry['count'])
 
 
-def _rate_value(metrics, name):
-    return float((metrics.get(f'{name}{{phase:measure}}') or metrics.get(name) or {}).get('value', 0.0))
+def _optional_rate(metrics, name):
+    entry = metrics.get(f'{name}{{phase:measure}}') or metrics.get(name)
+    if entry is None or 'value' not in entry:
+        return None
+    return float(entry['value'])
+
+
+def extract_thresholds(metrics):
+    """Extract per-threshold pass/fail boolean map from k6 summary-export metrics."""
+    outcomes = {}
+    for metric_name, data in metrics.items():
+        if not isinstance(data, dict):
+            continue
+        th = data.get('thresholds')
+        if isinstance(th, dict):
+            for expr, passed in th.items():
+                if isinstance(passed, dict):
+                    outcomes[f'{metric_name}:{expr}'] = bool(passed.get('ok', False))
+                else:
+                    outcomes[f'{metric_name}:{expr}'] = bool(passed)
+    return outcomes
 
 
 def extract_run(path):
-    m = json.loads(Path(path).read_text(encoding='utf-8-sig'))['metrics']
+    raw = json.loads(Path(path).read_text(encoding='utf-8-sig'))
+    if 'metrics' not in raw or not isinstance(raw['metrics'], dict):
+        raise ValueError(f'Invalid k6 summary export (missing metrics): {path}')
+    m = raw['metrics']
     reqs = _pick_metric(m, 'http_reqs')
     duration = _pick_metric(m, 'http_req_duration')
     failed = _pick_metric(m, 'http_req_failed')
     checks = _pick_metric(m, 'checks')
-    dropped = int(m.get('dropped_iterations', {}).get('count', 0))
-    if reqs['count'] <= 0:
+    # k6 omits dropped_iterations when zero; keep 0 only when metric absent, never mask required metrics
+    dropped = int(m['dropped_iterations']['count']) if 'dropped_iterations' in m and 'count' in m['dropped_iterations'] else 0
+    if reqs.get('count', 0) <= 0:
         raise ValueError('Empty run')
+    thresholds = extract_thresholds(m)
     return {
-        'rps': reqs['rate'],
+        'rps': float(reqs['rate']),
         'reqs': int(reqs['count']),
-        'p50_ms': duration['med'],
-        'p95_ms': duration['p(95)'],
-        'p99_ms': duration['p(99)'],
-        'max_ms': duration.get('max', duration['p(99)']),
-        'failure_ratio': failed['value'],
-        'check_ratio': checks['value'],
+        'p50_ms': float(duration['med']),
+        'p95_ms': float(duration['p(95)']),
+        'p99_ms': float(duration['p(99)']),
+        'max_ms': float(duration.get('max', duration['p(99)'])),
+        'failure_ratio': float(failed['value']),
+        'check_ratio': float(checks['value']),
         'dropped_iterations': dropped,
-        'read_reqs': _counter_count(m, 'hc_read_reqs'),
-        'write_reqs': _counter_count(m, 'hc_write_reqs'),
-        'bookings_created': _counter_count(m, 'hc_booking_created'),
-        'orders_created': _counter_count(m, 'hc_order_created'),
-        'infra_error_ratio': _rate_value(m, 'hc_infra_errors'),
-        'business_rejection_ratio': _rate_value(m, 'hc_business_rejections'),
-        'rate_limited_ratio': _rate_value(m, 'hc_rate_limited'),
+        'read_reqs': _optional_counter(m, 'hc_read_reqs'),
+        'write_reqs': _optional_counter(m, 'hc_write_reqs'),
+        'bookings_created': _optional_counter(m, 'hc_booking_created'),
+        'orders_created': _optional_counter(m, 'hc_order_created'),
+        'infra_error_ratio': _optional_rate(m, 'hc_infra_errors'),
+        'business_rejection_ratio': _optional_rate(m, 'hc_business_rejections'),
+        'rate_limited_ratio': _optional_rate(m, 'hc_rate_limited'),
+        'thresholds': thresholds,
+        'thresholds_ok': all(thresholds.values()) if thresholds else None,
     }
 
 

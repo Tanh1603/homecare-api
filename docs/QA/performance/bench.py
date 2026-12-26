@@ -2,13 +2,13 @@
 """Cross-platform isolated benchmark lifecycle CLI for HomeCare API (Option 1 — Local JWKS).
 
 Subcommands:
-  preflight  Validate loopback target, HOMECARE_ENV=test, zero cloud DBs, empty FCM, local JWKS.
+  preflight  Allowlist-validate isolated Compose-test or K8s runtime config before writes.
   prepare    Seed isolated test stack via e2e_seed.py, mint synthetic customers + addresses, top up stock.
-  run        Execute k6 scenario(s) (single or --runs 3 median), capture Prometheus snapshot, verify & report.
-  verify     Check isolated PostgreSQL databases for inventory, idempotency, booking & order integrity.
-  cleanup    Remove synthetic k6-* records and restore inventory in postgres-test only.
-  reset      Cleanup DB + flush redis-test DB /1 + purge rabbitmq-test /test queues.
-  report     Generate JSON, CSV, HTML, and Markdown reports from k6 summary exports + integrity results.
+  run        Execute k6 scenario(s) with verified reset, per-run reconciliation, threshold propagation & 4-format reports.
+  verify     Reconcile isolated PostgreSQL databases against expected k6 write counts and invariant checks.
+  cleanup    Remove synthetic k6-* records and restore inventory/schedule windows in verified postgres-test only.
+  reset      Cleanup DB + flush redis-test DB /1 + purge rabbitmq-test vhost test + verify clean baseline.
+  report     Generate JSON, CSV, HTML, and Markdown reports from k6 summary exports + per-run verdicts.
 """
 
 from __future__ import annotations
@@ -35,8 +35,35 @@ REPO_ROOT = PERF_DIR.parents[2]
 sys.path.insert(0, str(PERF_DIR))
 from summarize import extract_run  # noqa: E402
 
-FORBIDDEN_CLOUD_PATTERNS = ("neon.tech", "supabase.co", "azure.com", "amazonaws.com", "rds.amazonaws")
+PINNED_K6_IMAGE = "grafana/k6:2.4.0"
 BENCH_NAMESPACE = uuid.UUID("a1c2e3f4-5678-49ab-9cde-1234567890ab")
+BREAKPOINT_SCENARIOS = frozenset({"breakpoint", "breakpoint_rw"})
+WRITE_SCENARIOS = frozenset({"mixed_rw", "breakpoint_rw", "booking", "commerce"})
+
+APPROVED_COMPOSE_APP_PROJECT = "homecare-backend-test"
+APPROVED_COMPOSE_INFRA_PROJECT = "homecare-infra-test"
+APPROVED_TEST_PG_HOSTS = frozenset({"postgres", "postgres-test", "127.0.0.1", "localhost"})
+APPROVED_TEST_REDIS_HOSTS = frozenset({"redis", "redis-test", "127.0.0.1", "localhost"})
+APPROVED_TEST_RMQ_HOSTS = frozenset({"rabbitmq", "rabbitmq-test", "127.0.0.1", "localhost"})
+APPROVED_LOCAL_JWKS_HOSTS = frozenset({"e2e-jwks", "e2e-jwks-test", "auth", "auth.homecare-infra.svc.cluster.local", "127.0.0.1", "localhost"})
+APPROVED_K8S_PG_HOSTS = frozenset({"postgres", "postgres.homecare-infra.svc.cluster.local"})
+APPROVED_K8S_REDIS_HOSTS = frozenset({"redis", "redis.homecare-infra.svc.cluster.local"})
+APPROVED_K8S_RMQ_HOSTS = frozenset({"rabbitmq", "rabbitmq.homecare-infra.svc.cluster.local"})
+
+COMPOSE_TEST_SERVICE_DBS = {
+    "homecare-backend-test-booking-service-1": "booking_test",
+    "homecare-backend-test-commerce-service-1": "commerce_test",
+    "homecare-backend-test-provider-service-1": "provider_test",
+    "homecare-backend-test-household-service-1": "household_test",
+    "homecare-backend-test-notification-service-1": "notification_test",
+    "homecare-backend-test-review-service-1": "review_test",
+    "homecare-backend-test-media-service-1": "media_test",
+}
+
+COMPOSE_TEST_REQUIRED_CONTAINERS = (
+    "homecare-backend-test-gateway-1",
+    *COMPOSE_TEST_SERVICE_DBS.keys(),
+)
 
 DEFAULT_TEST_CFG = {
     "gateway_url": "http://127.0.0.1:18081",
@@ -48,25 +75,35 @@ DEFAULT_TEST_CFG = {
     "redis_db": "1",
     "rabbitmq_container": "rabbitmq-test",
     "rabbitmq_vhost": "test",
-    "gateway_container": "homecare-backend-test-gateway-1",
-    "booking_container": "homecare-backend-test-booking-service-1",
-    "commerce_container": "homecare-backend-test-commerce-service-1",
-    "notification_container": "homecare-backend-test-notification-service-1",
-    "provider_container": "homecare-backend-test-provider-service-1",
 }
 
 
-def _run(cmd: list[str], *, check: bool = True, capture: bool = True, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+def _run(
+    cmd: list[str],
+    *,
+    check: bool = True,
+    capture: bool = True,
+    cwd: Path | None = None,
+    env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         cmd,
         cwd=str(cwd or REPO_ROOT),
+        env=env,
         check=check,
         capture_output=capture,
         text=True,
     )
 
 
-def _http_json(url: str, *, method: str = "GET", body: dict[str, Any] | None = None, headers: dict[str, str] | None = None, timeout: int = 15) -> tuple[int, Any]:
+def _http_json(
+    url: str,
+    *,
+    method: str = "GET",
+    body: dict[str, Any] | None = None,
+    headers: dict[str, str] | None = None,
+    timeout: int = 15,
+) -> tuple[int, Any]:
     hdrs = {"Accept": "application/json", **(headers or {})}
     data = None
     if body is not None:
@@ -86,64 +123,197 @@ def _http_json(url: str, *, method: str = "GET", body: dict[str, Any] | None = N
         return exc.code, parsed
 
 
-def _inspect_container_env(container: str) -> dict[str, str]:
-    proc = _run(["docker", "inspect", "--format", "{{json .Config.Env}}", container], check=False)
+def parse_jdbc_url(url: str) -> tuple[str | None, str | None]:
+    """Parse JDBC PostgreSQL URL cleanly, ignoring query parameters (?sslmode=..., etc.)."""
+    raw = (url or "").strip()
+    if not raw:
+        return None, None
+    normalized = raw[5:] if raw.lower().startswith("jdbc:") else raw
+    parsed = urllib.parse.urlsplit(normalized)
+    host = parsed.hostname.lower() if parsed.hostname else None
+    db = parsed.path.lstrip("/").split("/")[0] if parsed.path else None
+    return host, (db or None)
+
+
+def _parse_generic_url(url: str) -> tuple[str | None, str | None]:
+    raw = (url or "").strip()
+    if not raw:
+        return None, None
+    parsed = urllib.parse.urlsplit(raw)
+    host = parsed.hostname.lower() if parsed.hostname else None
+    path = parsed.path.lstrip("/") if parsed.path else ""
+    return host, path
+
+
+def _inspect_container_meta(container: str) -> dict[str, Any]:
+    proc = _run(["docker", "inspect", container], check=False)
     if proc.returncode != 0:
         raise RuntimeError(f"Container '{container}' not found or Docker unavailable: {proc.stderr.strip()}")
-    items = json.loads(proc.stdout.strip() or "[]")
+    arr = json.loads(proc.stdout.strip() or "[]")
+    if not arr:
+        raise RuntimeError(f"Container '{container}' inspect returned empty payload")
+    cfg = arr[0].get("Config") or {}
     env: dict[str, str] = {}
-    for item in items:
+    for item in cfg.get("Env") or []:
         if "=" in item:
             k, v = item.split("=", 1)
             env[k] = v
-    return env
+    return {
+        "name": (arr[0].get("Name") or "").lstrip("/"),
+        "labels": cfg.get("Labels") or {},
+        "env": env,
+    }
 
 
-def validate_env_map(
-    container_envs: dict[str, dict[str, str]],
+def validate_compose_test_runtime(
+    container_meta: dict[str, dict[str, Any]],
     *,
     allow_writes: bool,
     require_quota_disabled: bool = False,
 ) -> list[str]:
-    """Pure validation helper (unit-testable without Docker) for runtime safety guardrails."""
+    """Explicit allowlist validation for isolated compose-test runtime (fail-closed)."""
     errors: list[str] = []
-    for cname, env in container_envs.items():
+    for req_name in COMPOSE_TEST_REQUIRED_CONTAINERS:
+        if req_name not in container_meta:
+            errors.append(f"Missing required container '{req_name}' in runtime inspection")
+            continue
+        meta = container_meta[req_name]
+        labels = meta.get("labels") or {}
+        env = meta.get("env") or {}
+
+        project = labels.get("com.docker.compose.project", "")
+        if project != APPROVED_COMPOSE_APP_PROJECT:
+            errors.append(f"{req_name}: com.docker.compose.project='{project}' (expected '{APPROVED_COMPOSE_APP_PROJECT}')")
+
         hc_env = env.get("HOMECARE_ENV", "")
-        if allow_writes and hc_env != "test":
-            errors.append(f"{cname}: HOMECARE_ENV='{hc_env}' (must be 'test' for write benchmarks)")
-        for k, v in env.items():
-            if "DB_URL" in k or k == "SPRING_DATASOURCE_URL":
-                low = v.lower()
-                for forbidden in FORBIDDEN_CLOUD_PATTERNS:
-                    if forbidden in low:
-                        errors.append(f"{cname}: {k} points to forbidden cloud host '{forbidden}'")
-                if allow_writes and low.endswith("_db"):
-                    errors.append(f"{cname}: {k} points to non-test database '{v}'")
-            if k in ("FCM_CREDENTIALS_JSON", "FCM_CREDENTIALS_PATH") and allow_writes and v.strip():
-                errors.append(f"{cname}: {k} must be empty during isolated write benchmarks")
-            if k == "SUPABASE_JWKS_URI" and allow_writes and "supabase.co" in v.lower():
-                errors.append(f"{cname}: SUPABASE_JWKS_URI points to cloud Supabase instead of local JWKS")
-            if k == "VNPAY_REFUND_ENABLED" and allow_writes and v.lower() == "true":
-                errors.append(f"{cname}: VNPAY_REFUND_ENABLED must be false during write benchmarks")
-            if k == "COMMERCE_COD_ENABLED" and allow_writes and v.lower() != "true":
-                errors.append(f"{cname}: COMMERCE_COD_ENABLED must be true for COD-only write benchmarks")
-            if k == "HOMECARE_QUOTA_ENABLED" and require_quota_disabled and v.lower() == "true":
-                errors.append(f"{cname}: HOMECARE_QUOTA_ENABLED=true conflicts with capacity/breakpoint benchmark")
+        if hc_env != "test":
+            errors.append(f"{req_name}: HOMECARE_ENV='{hc_env}' (must be 'test')")
+
+        # Validate JWKS URI on every container that declares it (and require on gateway)
+        jwks_uri = env.get("SUPABASE_JWKS_URI", "")
+        if req_name.endswith("-gateway-1") or jwks_uri:
+            jwks_host, _ = _parse_generic_url(jwks_uri)
+            if jwks_host not in APPROVED_LOCAL_JWKS_HOSTS:
+                errors.append(f"{req_name}: SUPABASE_JWKS_URI host '{jwks_host}' not in approved local JWKS hosts")
+
+        # Validate Redis URL (host + DB index 1)
+        redis_url = env.get("REDIS_URL", "")
+        if not redis_url:
+            errors.append(f"{req_name}: missing required REDIS_URL")
+        else:
+            r_host, r_db = _parse_generic_url(redis_url)
+            if r_host not in APPROVED_TEST_REDIS_HOSTS or r_db != DEFAULT_TEST_CFG["redis_db"]:
+                errors.append(f"{req_name}: REDIS_URL '{redis_url}' must target approved test Redis DB /{DEFAULT_TEST_CFG['redis_db']}")
+
+        # Validate RabbitMQ URL (non-gateway services)
+        if not req_name.endswith("-gateway-1"):
+            rmq_url = env.get("RABBITMQ_URL", "")
+            if not rmq_url:
+                errors.append(f"{req_name}: missing required RABBITMQ_URL")
+            else:
+                mq_host, mq_vhost = _parse_generic_url(rmq_url)
+                if mq_host not in APPROVED_TEST_RMQ_HOSTS or mq_vhost != DEFAULT_TEST_CFG["rabbitmq_vhost"]:
+                    errors.append(f"{req_name}: RABBITMQ_URL host='{mq_host}' vhost='{mq_vhost}' must target approved test RabbitMQ vhost '{DEFAULT_TEST_CFG['rabbitmq_vhost']}'")
+
+        # Validate PostgreSQL JDBC URL (exact host + exact per-service database name)
+        expected_db = COMPOSE_TEST_SERVICE_DBS.get(req_name)
+        if expected_db:
+            db_url = env.get("SPRING_DATASOURCE_URL") or env.get("DB_URL") or ""
+            if not db_url:
+                errors.append(f"{req_name}: missing required SPRING_DATASOURCE_URL/DB_URL")
+            else:
+                pg_host, pg_db = parse_jdbc_url(db_url)
+                if pg_host not in APPROVED_TEST_PG_HOSTS:
+                    errors.append(f"{req_name}: database host '{pg_host}' is not in approved disposable test hosts")
+                if pg_db != expected_db:
+                    errors.append(f"{req_name}: database name '{pg_db}' does not match expected '{expected_db}'")
+
+        # Service-specific side-effect guards
+        if req_name.endswith("-notification-service-1"):
+            if env.get("FCM_CREDENTIALS_JSON", "").strip() or env.get("FCM_CREDENTIALS_PATH", "").strip():
+                errors.append(f"{req_name}: FCM credentials must be empty in isolated benchmark stack")
+        if req_name.endswith("-commerce-service-1") and allow_writes:
+            if env.get("VNPAY_REFUND_ENABLED", "").lower() != "false":
+                errors.append(f"{req_name}: VNPAY_REFUND_ENABLED must be 'false' for write benchmarks")
+            if env.get("COMMERCE_COD_ENABLED", "").lower() != "true":
+                errors.append(f"{req_name}: COMMERCE_COD_ENABLED must be 'true' for COD-only write benchmarks")
+        if req_name.endswith("-gateway-1") and require_quota_disabled:
+            if env.get("HOMECARE_QUOTA_ENABLED", "").lower() == "true":
+                errors.append(f"{req_name}: HOMECARE_QUOTA_ENABLED=true conflicts with capacity/breakpoint benchmark")
+
+    return errors
+
+
+def validate_k8s_deployments(
+    deployments_payload: dict[str, Any],
+    *,
+    allow_writes: bool,
+    require_quota_disabled: bool = False,
+) -> list[str]:
+    """Equivalent fail-closed allowlist validation for isolated Kubernetes (k3d-homecare) write benchmarks."""
+    errors: list[str] = []
+    items = deployments_payload.get("items") or []
+    if not items:
+        return ["No deployments found in isolated k3d-homecare namespace 'homecare'"]
+
+    seen: set[str] = set()
+    for dep in items:
+        meta = dep.get("metadata") or {}
+        name = meta.get("name", "unknown")
+        ns = meta.get("namespace", "")
+        seen.add(name)
+        if ns != "homecare":
+            errors.append(f"k8s/{name}: namespace '{ns}' must be 'homecare'")
+        containers = ((dep.get("spec") or {}).get("template") or {}).get("spec", {}).get("containers") or []
+        env: dict[str, str] = {}
+        for c in containers:
+            for e in c.get("env") or []:
+                if "value" in e:
+                    env[e["name"]] = str(e["value"])
+        db_url = env.get("SPRING_DATASOURCE_URL") or env.get("DB_URL") or ""
+        if db_url:
+            pg_host, pg_db = parse_jdbc_url(db_url)
+            if pg_host not in APPROVED_K8S_PG_HOSTS:
+                errors.append(f"k8s/{name}: DB host '{pg_host}' not in approved k3d local Postgres hosts")
+            if not pg_db:
+                errors.append(f"k8s/{name}: missing database name in DB URL")
+        jwks_uri = env.get("SUPABASE_JWKS_URI", "")
+        if jwks_uri:
+            jwks_host, _ = _parse_generic_url(jwks_uri)
+            if jwks_host not in APPROVED_LOCAL_JWKS_HOSTS:
+                errors.append(f"k8s/{name}: SUPABASE_JWKS_URI host '{jwks_host}' not in approved local JWKS hosts")
+        if name == "notification-service" and (env.get("FCM_CREDENTIALS_JSON", "").strip() or env.get("FCM_CREDENTIALS_PATH", "").strip()):
+            errors.append("k8s/notification-service: FCM credentials must be empty")
+        if name == "commerce-service" and allow_writes:
+            if env.get("VNPAY_REFUND_ENABLED", "").lower() == "true":
+                errors.append("k8s/commerce-service: VNPAY_REFUND_ENABLED must be false")
+        if name == "gateway-service" and require_quota_disabled and env.get("HOMECARE_QUOTA_ENABLED", "").lower() == "true":
+            errors.append("k8s/gateway-service: HOMECARE_QUOTA_ENABLED=true conflicts with capacity benchmark")
+
+    for required in ("gateway-service", "booking-service", "commerce-service"):
+        if required not in seen:
+            errors.append(f"k8s: missing required deployment '{required}' in namespace 'homecare'")
     return errors
 
 
 def _psql_scalar(pg_container: str, pg_user: str, db: str, sql: str) -> str:
-    proc = _run(["docker", "exec", pg_container, "psql", "-U", pg_user, "-d", db, "-t", "-A", "-c", sql])
+    proc = _run(["docker", "exec", pg_container, "psql", "-U", pg_user, "-d", db, "-t", "-A", "-c", sql], check=True)
     return proc.stdout.strip()
 
 
 def _verify_test_pg_identity(pg_container: str, pg_user: str) -> None:
     if pg_container != "postgres-test":
         raise RuntimeError(f"Refusing DB operation on non-test container '{pg_container}' (must be 'postgres-test')")
+    meta = _inspect_container_meta(pg_container)
+    project = (meta.get("labels") or {}).get("com.docker.compose.project", "")
+    if project != APPROVED_COMPOSE_INFRA_PROJECT:
+        raise RuntimeError(
+            f"Refusing destructive DB operation: '{pg_container}' compose project is '{project}', expected '{APPROVED_COMPOSE_INFRA_PROJECT}'"
+        )
     dbs = _psql_scalar(pg_container, pg_user, "postgres", "SELECT datname FROM pg_database WHERE datname LIKE '%_test' ORDER BY 1;")
     db_list = [d.strip() for d in dbs.splitlines() if d.strip()]
-    if "booking_test" not in db_list or "commerce_test" not in db_list:
-        raise RuntimeError(f"Refusing DB operation: '{pg_container}' does not host booking_test & commerce_test (found: {db_list})")
+    if "booking_test" not in db_list or "commerce_test" not in db_list or "provider_test" not in db_list:
+        raise RuntimeError(f"Refusing DB operation: '{pg_container}' missing *_test databases (found: {db_list})")
 
 
 def cmd_preflight(args: argparse.Namespace) -> int:
@@ -153,17 +323,17 @@ def cmd_preflight(args: argparse.Namespace) -> int:
     if args.allow_writes and args.target == "compose":
         print("FAIL: write benchmarks are forbidden against DEV compose (:8080); use --target compose-test or k8s", file=sys.stderr)
         return 1
+
     if args.target == "compose-test":
-        containers = [
-            DEFAULT_TEST_CFG["gateway_container"],
-            DEFAULT_TEST_CFG["booking_container"],
-            DEFAULT_TEST_CFG["commerce_container"],
-            DEFAULT_TEST_CFG["notification_container"],
-            DEFAULT_TEST_CFG["provider_container"],
-        ]
-        envs = {c: _inspect_container_env(c) for c in containers}
-        errors = validate_env_map(
-            envs,
+        meta_map: dict[str, dict[str, Any]] = {}
+        for c in COMPOSE_TEST_REQUIRED_CONTAINERS:
+            try:
+                meta_map[c] = _inspect_container_meta(c)
+            except RuntimeError as exc:
+                print(f"FAIL: {exc}", file=sys.stderr)
+                return 1
+        errors = validate_compose_test_runtime(
+            meta_map,
             allow_writes=args.allow_writes,
             require_quota_disabled=args.require_quota_disabled,
         )
@@ -171,7 +341,6 @@ def cmd_preflight(args: argparse.Namespace) -> int:
             for e in errors:
                 print(f"FAIL: {e}", file=sys.stderr)
             return 1
-        # Verify loopback Gateway & local JWKS reachability
         status, _ = _http_json(f"{DEFAULT_TEST_CFG['gateway_url']}/api/v1/service-categories")
         if status != 200:
             print(f"FAIL: isolated gateway {DEFAULT_TEST_CFG['gateway_url']} returned HTTP {status}", file=sys.stderr)
@@ -181,6 +350,22 @@ def cmd_preflight(args: argparse.Namespace) -> int:
             if j_status != 200:
                 print(f"FAIL: local JWKS {DEFAULT_TEST_CFG['jwks_url']}/health returned HTTP {j_status}", file=sys.stderr)
                 return 1
+    elif args.target == "k8s" and args.allow_writes:
+        proc = _run(["kubectl", "--context", "k3d-homecare", "-n", "homecare", "get", "deploy", "-o", "json"], check=False)
+        if proc.returncode != 0:
+            print(f"FAIL: cannot verify isolated k3d-homecare cluster: {proc.stderr.strip()}", file=sys.stderr)
+            return 1
+        payload = json.loads(proc.stdout or "{}")
+        errors = validate_k8s_deployments(
+            payload,
+            allow_writes=True,
+            require_quota_disabled=args.require_quota_disabled,
+        )
+        if errors:
+            for e in errors:
+                print(f"FAIL: {e}", file=sys.stderr)
+            return 1
+
     print(f"PASS: preflight verified target={args.target} allow_writes={args.allow_writes}")
     return 0
 
@@ -264,24 +449,19 @@ def cmd_prepare(args: argparse.Namespace) -> int:
         }
         subprocess.run([sys.executable, str(seed_script)], cwd=str(REPO_ROOT), env=seed_env, check=True)
 
-    # Top up test product inventory so sustained POST /orders never hits false OUT_OF_STOCK
     _psql_scalar(
         pg,
         pg_user,
         "commerce_test",
         f"UPDATE inventories SET available_qty = {int(args.stock)}, reserved_qty = 0;",
     )
-    # Snapshot pristine schedule_windows once so reset restores un-split shift windows cleanly
     _psql_scalar(
         pg,
         pg_user,
         "provider_test",
-        """
-        CREATE TABLE IF NOT EXISTS _bench_schedule_windows_baseline AS TABLE schedule_windows;
-        """,
+        "CREATE TABLE IF NOT EXISTS _bench_schedule_windows_baseline AS TABLE schedule_windows;",
     )
 
-    # Query live catalog entities through Gateway
     _, cat_res = _http_json(f"{gw}/api/v1/service-categories")
     _, svc_res = _http_json(f"{gw}/api/v1/services?size=50")
     _, prod_res = _http_json(f"{gw}/api/v1/products?size=50")
@@ -350,9 +530,17 @@ def cmd_prepare(args: argparse.Namespace) -> int:
     return 0
 
 
-def run_integrity_checks(pg_container: str, pg_user: str) -> dict[str, Any]:
+def run_integrity_checks(
+    pg_container: str,
+    pg_user: str,
+    *,
+    run_id: str | None = None,
+    expected_bookings: int | None = None,
+    expected_orders: int | None = None,
+    require_expected: bool = True,
+) -> dict[str, Any]:
     _verify_test_pg_identity(pg_container, pg_user)
-    checks = {
+    violations = {
         "negative_inventory": int(
             _psql_scalar(pg_container, pg_user, "commerce_test", "SELECT count(*) FROM inventories WHERE available_qty < 0 OR reserved_qty < 0;")
         ),
@@ -392,33 +580,75 @@ def run_integrity_checks(pg_container: str, pg_user: str) -> dict[str, Any]:
             )
         ),
     }
-    totals = {
-        "bench_bookings_persisted": int(
-            _psql_scalar(pg_container, pg_user, "booking_test", "SELECT count(*) FROM bookings WHERE notes LIKE 'k6-bench-%';")
-        ),
-        "bench_orders_persisted": int(
-            _psql_scalar(pg_container, pg_user, "commerce_test", "SELECT count(*) FROM orders WHERE idempotency_key LIKE 'k6-%';")
-        ),
+
+    if run_id:
+        safe_rid = run_id.replace("'", "")
+        booking_where = f"notes = 'k6-measure-{safe_rid}'"
+        order_where = f"idempotency_key LIKE 'k6-measure-{safe_rid}-%' AND payment_method = 'COD'"
+    else:
+        booking_where = "(notes LIKE 'k6-measure-%' OR notes LIKE 'k6-bench-%')"
+        order_where = "(idempotency_key LIKE 'k6-measure-%' OR idempotency_key LIKE 'k6-o-%') AND payment_method = 'COD'"
+
+    persisted_bookings = int(
+        _psql_scalar(pg_container, pg_user, "booking_test", f"SELECT count(*) FROM bookings WHERE {booking_where};")
+    )
+    persisted_orders = int(
+        _psql_scalar(pg_container, pg_user, "commerce_test", f"SELECT count(*) FROM orders WHERE {order_where};")
+    )
+
+    reconciliation_errors: list[str] = []
+    if require_expected:
+        if expected_bookings is None:
+            reconciliation_errors.append("Missing expected hc_booking_created metric")
+        if expected_orders is None:
+            reconciliation_errors.append("Missing expected hc_order_created metric")
+    if expected_bookings is not None and persisted_bookings != expected_bookings:
+        reconciliation_errors.append(f"Booking count mismatch: expected={expected_bookings}, persisted={persisted_bookings}")
+    if expected_orders is not None and persisted_orders != expected_orders:
+        reconciliation_errors.append(f"Order count mismatch: expected={expected_orders}, persisted={persisted_orders}")
+
+    passed = all(v == 0 for v in violations.values()) and not reconciliation_errors
+    return {
+        "passed": passed,
+        "run_id": run_id,
+        "violations": violations,
+        "expected": {
+            "bookings": expected_bookings,
+            "orders": expected_orders,
+        },
+        "persisted": {
+            "bookings": persisted_bookings,
+            "orders": persisted_orders,
+        },
+        "reconciliation_errors": reconciliation_errors,
     }
-    passed = all(v == 0 for v in checks.values())
-    return {"passed": passed, "violations": checks, "persisted": totals}
 
 
 def cmd_verify(args: argparse.Namespace) -> int:
-    result = run_integrity_checks(DEFAULT_TEST_CFG["pg_container"], DEFAULT_TEST_CFG["pg_user"])
+    result = run_integrity_checks(
+        DEFAULT_TEST_CFG["pg_container"],
+        DEFAULT_TEST_CFG["pg_user"],
+        run_id=args.run_id,
+        expected_bookings=args.expected_bookings,
+        expected_orders=args.expected_orders,
+        require_expected=(args.expected_bookings is not None or args.expected_orders is not None),
+    )
     print(json.dumps(result, indent=2))
     return 0 if result["passed"] else 1
 
 
 def _cleanup_db(pg_container: str, pg_user: str, stock: int = 100000) -> None:
     _verify_test_pg_identity(pg_container, pg_user)
+    bench_filter = "notes LIKE 'k6-measure-%' OR notes LIKE 'k6-warmup-%' OR notes LIKE 'k6-bench-%'"
+    order_filter = "idempotency_key LIKE 'k6-%'"
+
     bench_booking_ids = [
         line.strip()
         for line in _psql_scalar(
             pg_container,
             pg_user,
             "booking_test",
-            "SELECT id::text FROM bookings WHERE notes LIKE 'k6-bench-%';",
+            f"SELECT id::text FROM bookings WHERE {bench_filter};",
         ).splitlines()
         if line.strip()
     ]
@@ -456,20 +686,20 @@ def _cleanup_db(pg_container: str, pg_user: str, stock: int = 100000) -> None:
         pg_container,
         pg_user,
         "booking_test",
-        """
-        DELETE FROM booking_payments WHERE booking_id IN (SELECT id FROM bookings WHERE notes LIKE 'k6-bench-%');
-        DELETE FROM warranty_commitment_snapshots WHERE booking_id IN (SELECT id FROM bookings WHERE notes LIKE 'k6-bench-%');
-        DELETE FROM warranty_activation_snapshots WHERE booking_id IN (SELECT id FROM bookings WHERE notes LIKE 'k6-bench-%');
-        DELETE FROM warranty_claims WHERE booking_id IN (SELECT id FROM bookings WHERE notes LIKE 'k6-bench-%')
-            OR rework_booking_id IN (SELECT id FROM bookings WHERE notes LIKE 'k6-bench-%');
-        DELETE FROM booking_parts_usage WHERE booking_id IN (SELECT id FROM bookings WHERE notes LIKE 'k6-bench-%');
-        DELETE FROM booking_parts_requests WHERE booking_id IN (SELECT id FROM bookings WHERE notes LIKE 'k6-bench-%');
-        DELETE FROM disputes WHERE booking_id IN (SELECT id FROM bookings WHERE notes LIKE 'k6-bench-%');
-        DELETE FROM booking_history WHERE booking_id IN (SELECT id FROM bookings WHERE notes LIKE 'k6-bench-%');
-        DELETE FROM booking_assignment_attempts WHERE booking_id IN (SELECT id FROM bookings WHERE notes LIKE 'k6-bench-%');
-        DELETE FROM booking_allocation_saga WHERE booking_id IN (SELECT id FROM bookings WHERE notes LIKE 'k6-bench-%');
-        DELETE FROM booking_outbox_events WHERE aggregate_id IN (SELECT id FROM bookings WHERE notes LIKE 'k6-bench-%');
-        DELETE FROM bookings WHERE notes LIKE 'k6-bench-%';
+        f"""
+        DELETE FROM booking_payments WHERE booking_id IN (SELECT id FROM bookings WHERE {bench_filter});
+        DELETE FROM warranty_commitment_snapshots WHERE booking_id IN (SELECT id FROM bookings WHERE {bench_filter});
+        DELETE FROM warranty_activation_snapshots WHERE booking_id IN (SELECT id FROM bookings WHERE {bench_filter});
+        DELETE FROM warranty_claims WHERE booking_id IN (SELECT id FROM bookings WHERE {bench_filter})
+            OR rework_booking_id IN (SELECT id FROM bookings WHERE {bench_filter});
+        DELETE FROM booking_parts_usage WHERE booking_id IN (SELECT id FROM bookings WHERE {bench_filter});
+        DELETE FROM booking_parts_requests WHERE booking_id IN (SELECT id FROM bookings WHERE {bench_filter});
+        DELETE FROM disputes WHERE booking_id IN (SELECT id FROM bookings WHERE {bench_filter});
+        DELETE FROM booking_history WHERE booking_id IN (SELECT id FROM bookings WHERE {bench_filter});
+        DELETE FROM booking_assignment_attempts WHERE booking_id IN (SELECT id FROM bookings WHERE {bench_filter});
+        DELETE FROM booking_allocation_saga WHERE booking_id IN (SELECT id FROM bookings WHERE {bench_filter});
+        DELETE FROM booking_outbox_events WHERE aggregate_id IN (SELECT id FROM bookings WHERE {bench_filter});
+        DELETE FROM bookings WHERE {bench_filter};
         """,
     )
     _psql_scalar(
@@ -477,15 +707,77 @@ def _cleanup_db(pg_container: str, pg_user: str, stock: int = 100000) -> None:
         pg_user,
         "commerce_test",
         f"""
-        DELETE FROM order_component_snapshots WHERE order_id IN (SELECT id FROM orders WHERE idempotency_key LIKE 'k6-%');
-        DELETE FROM inventory_reservation WHERE order_id IN (SELECT id FROM orders WHERE idempotency_key LIKE 'k6-%');
-        DELETE FROM payment_attempts WHERE order_id IN (SELECT id FROM orders WHERE idempotency_key LIKE 'k6-%');
-        DELETE FROM order_lines WHERE order_id IN (SELECT id FROM orders WHERE idempotency_key LIKE 'k6-%');
-        DELETE FROM commerce_outbox_events WHERE aggregate_id IN (SELECT id FROM orders WHERE idempotency_key LIKE 'k6-%');
-        DELETE FROM orders WHERE idempotency_key LIKE 'k6-%';
+        DELETE FROM order_component_snapshots WHERE order_id IN (SELECT id FROM orders WHERE {order_filter});
+        DELETE FROM inventory_reservation WHERE order_id IN (SELECT id FROM orders WHERE {order_filter});
+        DELETE FROM payment_attempts WHERE order_id IN (SELECT id FROM orders WHERE {order_filter});
+        DELETE FROM order_lines WHERE order_id IN (SELECT id FROM orders WHERE {order_filter});
+        DELETE FROM commerce_outbox_events WHERE aggregate_id IN (SELECT id FROM orders WHERE {order_filter});
+        DELETE FROM orders WHERE {order_filter};
         UPDATE inventories SET available_qty = {int(stock)}, reserved_qty = 0;
         """,
     )
+
+
+def perform_reset(stock: int = 100000) -> dict[str, Any]:
+    """Strict, verified reset of postgres-test, redis-test DB /1, and rabbitmq-test vhost test."""
+    pg = DEFAULT_TEST_CFG["pg_container"]
+    pg_user = DEFAULT_TEST_CFG["pg_user"]
+    errors: list[str] = []
+    checks: dict[str, Any] = {}
+
+    try:
+        _cleanup_db(pg, pg_user, stock=stock)
+        rem_bookings = int(
+            _psql_scalar(pg, pg_user, "booking_test", "SELECT count(*) FROM bookings WHERE notes LIKE 'k6-measure-%' OR notes LIKE 'k6-warmup-%' OR notes LIKE 'k6-bench-%';")
+        )
+        rem_orders = int(_psql_scalar(pg, pg_user, "commerce_test", "SELECT count(*) FROM orders WHERE idempotency_key LIKE 'k6-%';"))
+        bad_inv = int(_psql_scalar(pg, pg_user, "commerce_test", f"SELECT count(*) FROM inventories WHERE available_qty <> {int(stock)} OR reserved_qty <> 0;"))
+        checks["postgres"] = {"remaining_bookings": rem_bookings, "remaining_orders": rem_orders, "inventory_mismatch": bad_inv}
+        if rem_bookings != 0 or rem_orders != 0 or bad_inv != 0:
+            errors.append(f"PostgreSQL post-reset check failed: {checks['postgres']}")
+    except Exception as exc:
+        errors.append(f"PostgreSQL reset failed: {exc}")
+
+    # Strict Redis FLUSHDB + DBSIZE verification
+    flush = _run(["docker", "exec", DEFAULT_TEST_CFG["redis_container"], "redis-cli", "-n", DEFAULT_TEST_CFG["redis_db"], "FLUSHDB"], check=False)
+    if flush.returncode != 0:
+        errors.append(f"Redis FLUSHDB failed (rc={flush.returncode}): {flush.stderr.strip()}")
+    else:
+        dbsize = _run(["docker", "exec", DEFAULT_TEST_CFG["redis_container"], "redis-cli", "-n", DEFAULT_TEST_CFG["redis_db"], "DBSIZE"], check=False)
+        if dbsize.returncode != 0:
+            errors.append(f"Redis DBSIZE check failed (rc={dbsize.returncode}): {dbsize.stderr.strip()}")
+        else:
+            sz_str = dbsize.stdout.strip().split()[-1] if dbsize.stdout.strip() else "-1"
+            sz = int(sz_str) if sz_str.isdigit() else -1
+            checks["redis_dbsize"] = sz
+            if sz != 0:
+                errors.append(f"Redis DB /{DEFAULT_TEST_CFG['redis_db']} not empty after FLUSHDB (dbsize={sz})")
+
+    # Strict RabbitMQ purge + ready-message verification
+    vhost = DEFAULT_TEST_CFG["rabbitmq_vhost"]
+    q_proc = _run(["docker", "exec", DEFAULT_TEST_CFG["rabbitmq_container"], "rabbitmqctl", "list_queues", "-p", vhost, "-q", "--no-table-headers", "name"], check=False)
+    if q_proc.returncode != 0:
+        errors.append(f"RabbitMQ list_queues failed (rc={q_proc.returncode}): {q_proc.stderr.strip()}")
+    else:
+        queues = [line.strip() for line in q_proc.stdout.splitlines() if line.strip()]
+        for q in queues:
+            p_res = _run(["docker", "exec", DEFAULT_TEST_CFG["rabbitmq_container"], "rabbitmqctl", "purge_queue", "-p", vhost, q], check=False)
+            if p_res.returncode != 0:
+                errors.append(f"RabbitMQ purge_queue '{q}' failed (rc={p_res.returncode}): {p_res.stderr.strip()}")
+        rem_proc = _run(["docker", "exec", DEFAULT_TEST_CFG["rabbitmq_container"], "rabbitmqctl", "list_queues", "-p", vhost, "-q", "--no-table-headers", "name", "messages_ready"], check=False)
+        if rem_proc.returncode != 0:
+            errors.append(f"RabbitMQ post-purge check failed (rc={rem_proc.returncode}): {rem_proc.stderr.strip()}")
+        else:
+            pending: dict[str, int] = {}
+            for line in rem_proc.stdout.splitlines():
+                parts = line.strip().split()
+                if len(parts) == 2 and parts[1].isdigit() and int(parts[1]) > 0:
+                    pending[parts[0]] = int(parts[1])
+            checks["rabbitmq_pending"] = pending
+            if pending:
+                errors.append(f"RabbitMQ vhost '{vhost}' still has pending messages after purge: {pending}")
+
+    return {"passed": len(errors) == 0, "checks": checks, "errors": errors}
 
 
 def cmd_cleanup(args: argparse.Namespace) -> int:
@@ -495,22 +787,94 @@ def cmd_cleanup(args: argparse.Namespace) -> int:
 
 
 def cmd_reset(args: argparse.Namespace) -> int:
-    _cleanup_db(DEFAULT_TEST_CFG["pg_container"], DEFAULT_TEST_CFG["pg_user"], stock=int(args.stock))
-    # Flush isolated Redis DB /1
-    _run(["docker", "exec", DEFAULT_TEST_CFG["redis_container"], "redis-cli", "-n", DEFAULT_TEST_CFG["redis_db"], "FLUSHDB"], check=False)
-    # Purge isolated RabbitMQ /test queues (best effort)
-    q_proc = _run(
-        ["docker", "exec", DEFAULT_TEST_CFG["rabbitmq_container"], "rabbitmqctl", "list_queues", "-p", DEFAULT_TEST_CFG["rabbitmq_vhost"], "-q", "name"],
-        check=False,
-    )
-    if q_proc.returncode == 0:
-        for q in [line.strip() for line in q_proc.stdout.splitlines() if line.strip()]:
-            _run(
-                ["docker", "exec", DEFAULT_TEST_CFG["rabbitmq_container"], "rabbitmqctl", "purge_queue", "-p", DEFAULT_TEST_CFG["rabbitmq_vhost"], q],
-                check=False,
-            )
-    print("PASS: reset isolated postgres-test, redis-test DB /1, and rabbitmq-test /test queues")
+    result = perform_reset(stock=int(args.stock))
+    if not result["passed"]:
+        print(f"FAIL: reset verification failed: {result['errors']}", file=sys.stderr)
+        return 1
+    print(f"PASS: verified reset of postgres-test, redis-test DB /{DEFAULT_TEST_CFG['redis_db']}, and rabbitmq-test vhost '{DEFAULT_TEST_CFG['rabbitmq_vhost']}'")
     return 0
+
+
+def classify_k6_run(scenario: str, exit_code: int, metrics: dict[str, Any] | None) -> dict[str, Any]:
+    """Distinguish execution errors, threshold violations, and intentional breakpoint crossings."""
+    is_breakpoint = scenario in BREAKPOINT_SCENARIOS
+    if metrics is None:
+        return {
+            "status": "EXECUTION_ERROR",
+            "slo_passed": False,
+            "http_success": False,
+            "exit_ok": False,
+        }
+    http_success = metrics["failure_ratio"] == 0.0 and (metrics.get("infra_error_ratio") in (None, 0.0))
+    if exit_code == 0:
+        return {
+            "status": "PASSED",
+            "slo_passed": True,
+            "http_success": http_success,
+            "exit_ok": True,
+        }
+    if exit_code == 99:
+        if is_breakpoint:
+            return {
+                "status": "BREAKPOINT_REACHED",
+                "slo_passed": False,
+                "http_success": http_success,
+                "exit_ok": True,
+            }
+        return {
+            "status": "THRESHOLD_FAILED",
+            "slo_passed": False,
+            "http_success": http_success,
+            "exit_ok": False,
+        }
+    return {
+        "status": "EXECUTION_ERROR",
+        "slo_passed": False,
+        "http_success": http_success,
+        "exit_ok": False,
+    }
+
+
+def build_k6_command(
+    *,
+    runner: str,
+    k6_image: str,
+    out_dir: Path,
+    run_index: int,
+    env_vars: dict[str, str],
+) -> tuple[list[str], dict[str, str] | None]:
+    """Build identical workload command + env for --runner docker and --runner native."""
+    summary_name = f"run-{run_index}.json"
+    if runner == "docker":
+        env_flags: list[str] = []
+        for k, v in sorted(env_vars.items()):
+            env_flags.extend(["-e", f"{k}={v}"])
+        cmd = [
+            "docker", "run", "--rm", "--network=host",
+            "-v", f"{PERF_DIR}:/perf:ro",
+            "-v", f"{out_dir}:/out",
+            *env_flags,
+            k6_image, "run", "--no-color", "--quiet",
+            "--summary-export", f"/out/{summary_name}",
+            "/perf/run.js",
+        ]
+        return cmd, None
+    if runner == "native":
+        cmd = [
+            "k6", "run", "--no-color", "--quiet",
+            "--summary-export", str(out_dir / summary_name),
+            str(PERF_DIR / "run.js"),
+        ]
+        return cmd, {**os.environ, **env_vars}
+    raise ValueError(f"Unsupported runner: {runner}")
+
+
+def _detect_k6_version(runner: str, k6_image: str) -> str:
+    cmd = ["docker", "run", "--rm", k6_image, "version"] if runner == "docker" else ["k6", "version"]
+    proc = _run(cmd, check=False)
+    if proc.returncode == 0 and proc.stdout.strip():
+        return proc.stdout.strip().splitlines()[0]
+    return "unknown"
 
 
 def _collect_machine_specs() -> dict[str, Any]:
@@ -556,19 +920,25 @@ def _collect_prom_snapshot(prom_url: str) -> dict[str, Any]:
     }
 
 
+def _median_optional(values: list[float | int | None]) -> float | None:
+    present = [float(v) for v in values if v is not None]
+    if len(present) != len(values) or not present:
+        return None
+    return round(float(statistics.median(present)), 4)
+
+
 def build_report_bundle(
     out_dir: Path,
     *,
     scenario: str,
     target: str,
-    run_files: list[Path],
-    integrity: dict[str, Any] | None = None,
+    run_records: list[dict[str, Any]],
+    k6_version: str = "unknown",
     prom_snapshot: dict[str, Any] | None = None,
     env_summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
-    runs = [extract_run(p) for p in run_files]
-    keys = [
+    metric_keys = [
         "rps",
         "reqs",
         "p50_ms",
@@ -586,135 +956,252 @@ def build_report_bundle(
         "business_rejection_ratio",
         "rate_limited_ratio",
     ]
-    median = {k: round(float(statistics.median([r[k] for r in runs])), 4) for k in keys}
+    valid_metrics = [r["metrics"] for r in run_records if r.get("metrics")]
+    median = {k: _median_optional([m.get(k) for m in valid_metrics]) for k in metric_keys} if valid_metrics else {}
+
+    all_integrity_ok = all(r["integrity"]["passed"] for r in run_records if r.get("integrity") is not None)
+    has_integrity = any(r.get("integrity") is not None for r in run_records)
+    all_slo_ok = bool(run_records) and all(r.get("slo_passed") for r in run_records)
+    all_http_ok = bool(run_records) and all(r.get("http_success") for r in run_records)
+    all_exit_ok = bool(run_records) and all(r.get("exit_ok") for r in run_records)
+    overall_passed = all_exit_ok and (all_integrity_ok if has_integrity else True)
+
+    machine = _collect_machine_specs()
     bundle = {
         "scenario": scenario,
         "target": target,
-        "runCount": len(runs),
-        "machine": _collect_machine_specs(),
+        "k6Version": k6_version,
+        "runCount": len(run_records),
+        "overallPassed": overall_passed,
+        "allSloPassed": all_slo_ok,
+        "allHttpSuccess": all_http_ok,
+        "allIntegrityPassed": all_integrity_ok if has_integrity else None,
+        "machine": machine,
         "environment": env_summary or {},
         "median": median,
-        "runs": runs,
+        "runs": run_records,
         "prometheus": prom_snapshot or {},
-        "integrity": integrity or {"passed": None},
     }
 
     (out_dir / "summary.json").write_text(json.dumps(bundle, indent=2), encoding="utf-8")
 
+    csv_cols = ["run", "run_id", "exit_code", "status", "slo_passed", "http_success", "integrity_passed", *metric_keys]
     with (out_dir / "summary.csv").open("w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
-        writer.writerow(["run", *keys])
-        for idx, r in enumerate(runs, 1):
-            writer.writerow([f"run-{idx}", *[r[k] for k in keys]])
-        writer.writerow(["median", *[median[k] for k in keys]])
+        writer.writerow(csv_cols)
+        for r in run_records:
+            m = r.get("metrics") or {}
+            integ = r.get("integrity")
+            writer.writerow([
+                f"run-{r['run']}",
+                r.get("run_id", ""),
+                r.get("exit_code", ""),
+                r.get("status", ""),
+                r.get("slo_passed", ""),
+                r.get("http_success", ""),
+                integ["passed"] if isinstance(integ, dict) else "",
+                *[m.get(k, "") for k in metric_keys],
+            ])
+        writer.writerow(["median", "", "", "PASS" if overall_passed else "FAIL", all_slo_ok, all_http_ok, all_integrity_ok if has_integrity else "", *[median.get(k, "") for k in metric_keys]])
+
+    def _fmt(v: Any, suffix: str = "") -> str:
+        if v is None:
+            return "N/A"
+        if isinstance(v, float):
+            return f"{v:.2f}{suffix}"
+        return f"{v}{suffix}"
 
     md_lines = [
         f"# HomeCare Benchmark Report — `{scenario}` ({target})",
         "",
-        f"- **Git SHA:** `{bundle['machine']['gitSha']}`",
-        f"- **Machine:** `{bundle['machine']['cpuCount']} vCPU`, `{bundle['machine']['memoryGiB']} GiB RAM`",
-        f"- **Runs:** `{len(runs)}`",
-        f"- **Data Integrity:** `{'PASS' if (integrity or {}).get('passed') else 'FAIL/N/A'}`",
+        f"- **Git SHA:** `{machine['gitSha']}`",
+        f"- **k6 Version:** `{k6_version}`",
+        f"- **Machine:** `{machine['cpuCount']} vCPU`, `{machine['memoryGiB']} GiB RAM`",
+        f"- **Runs:** `{len(run_records)}`",
+        f"- **Overall Verdict:** `{'PASS' if overall_passed else 'FAIL'}` (HTTP Success: `{all_http_ok}`, SLO Compliance: `{all_slo_ok}`, Integrity: `{all_integrity_ok if has_integrity else 'N/A'}`)",
         "",
-        "## Median Results (`{phase:measure}`)",
+        "## Per-Run Breakdown (`{phase:measure}`)",
         "",
-        "| Metric | Median |",
-        "| --- | ---: |",
-        f"| Measured Requests | {int(median['reqs'])} |",
-        f"| Achieved RPS | {median['rps']:.2f} |",
-        f"| Read / Write Reqs | {int(median['read_reqs'])} / {int(median['write_reqs'])} |",
-        f"| Bookings Created / Orders Created | {int(median['bookings_created'])} / {int(median['orders_created'])} |",
-        f"| P50 / P95 / P99 / Max (ms) | {median['p50_ms']:.2f} / {median['p95_ms']:.2f} / {median['p99_ms']:.2f} / {median['max_ms']:.2f} |",
-        f"| HTTP Error / Infra Error / Biz Reject / 429 | {median['failure_ratio']*100:.2f}% / {median['infra_error_ratio']*100:.2f}% / {median['business_rejection_ratio']*100:.2f}% / {median['rate_limited_ratio']*100:.2f}% |",
-        f"| Dropped Iterations | {int(median['dropped_iterations'])} |",
+        "| Run | Exit | Status | HTTP OK | SLO OK | Integrity | Reqs | Read / Booking / Order | P50 / P95 / P99 (ms) | Dropped |",
+        "| --- | ---: | --- | :---: | :---: | :---: | ---: | --- | --- | ---: |",
     ]
-    md_text = "\n".join(md_lines) + "\n"
-    (out_dir / "report.md").write_text(md_text, encoding="utf-8")
+    for r in run_records:
+        m = r.get("metrics") or {}
+        integ = r.get("integrity")
+        integ_str = "PASS" if (integ and integ.get("passed")) else ("FAIL" if integ else "N/A")
+        md_lines.append(
+            f"| run-{r['run']} | {r.get('exit_code')} | `{r.get('status')}` | {r.get('http_success')} | {r.get('slo_passed')} | {integ_str} | "
+            f"{_fmt(m.get('reqs'))} | {_fmt(m.get('read_reqs'))} / {_fmt(m.get('bookings_created'))} / {_fmt(m.get('orders_created'))} | "
+            f"{_fmt(m.get('p50_ms'))} / {_fmt(m.get('p95_ms'))} / {_fmt(m.get('p99_ms'))} | {_fmt(m.get('dropped_iterations'))} |"
+        )
+    if median:
+        md_lines.extend([
+            "",
+            "## Median (`{phase:measure}`)",
+            "",
+            f"- **Achieved RPS:** `{_fmt(median.get('rps'))}`",
+            f"- **P50 / P95 / P99 / Max (ms):** `{_fmt(median.get('p50_ms'))} / {_fmt(median.get('p95_ms'))} / {_fmt(median.get('p99_ms'))} / {_fmt(median.get('max_ms'))}`",
+            f"- **Dropped Iterations:** `{_fmt(median.get('dropped_iterations'))}`",
+        ])
+    (out_dir / "report.md").write_text("\n".join(md_lines) + "\n", encoding="utf-8")
 
     html_doc = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>HomeCare Benchmark — {html_lib.escape(scenario)}</title>
-<style>body{{font-family:system-ui,sans-serif;max-width:960px;margin:2rem auto;padding:0 1rem}}table{{border-collapse:collapse;width:100%}}th,td{{border:1px solid #ddd;padding:8px;text-align:right}}th:first-child,td:first-child{{text-align:left}}</style>
+<style>body{{font-family:system-ui,sans-serif;max-width:1080px;margin:2rem auto;padding:0 1rem}}table{{border-collapse:collapse;width:100%}}th,td{{border:1px solid #ddd;padding:8px;text-align:right}}th:first-child,td:first-child{{text-align:left}}</style>
 </head><body><h1>HomeCare Benchmark — {html_lib.escape(scenario)} ({html_lib.escape(target)})</h1>
-<p>Git SHA: <code>{html_lib.escape(str(bundle['machine']['gitSha']))}</code> | Runs: {len(runs)} | Integrity: <strong>{'PASS' if (integrity or {}).get('passed') else 'FAIL/N/A'}</strong></p>
-<table><thead><tr><th>Run</th><th>Reqs</th><th>RPS</th><th>P50 ms</th><th>P95 ms</th><th>P99 ms</th><th>Bookings</th><th>Orders</th><th>Fail %</th><th>Dropped</th></tr></thead><tbody>
+<p>Git SHA: <code>{html_lib.escape(str(machine['gitSha']))}</code> | k6: <code>{html_lib.escape(k6_version)}</code> | Verdict: <strong>{'PASS' if overall_passed else 'FAIL'}</strong></p>
+<table><thead><tr><th>Run</th><th>Exit</th><th>Status</th><th>HTTP OK</th><th>SLO OK</th><th>Integrity</th><th>Reqs</th><th>P50 ms</th><th>P95 ms</th><th>P99 ms</th><th>Bookings</th><th>Orders</th><th>Dropped</th></tr></thead><tbody>
 """
-    for idx, r in enumerate(runs, 1):
-        html_doc += f"<tr><td>run-{idx}</td><td>{r['reqs']}</td><td>{r['rps']:.2f}</td><td>{r['p50_ms']:.2f}</td><td>{r['p95_ms']:.2f}</td><td>{r['p99_ms']:.2f}</td><td>{r['bookings_created']}</td><td>{r['orders_created']}</td><td>{r['failure_ratio']*100:.2f}%</td><td>{r['dropped_iterations']}</td></tr>\n"
-    html_doc += f"<tr><th>median</th><th>{int(median['reqs'])}</th><th>{median['rps']:.2f}</th><th>{median['p50_ms']:.2f}</th><th>{median['p95_ms']:.2f}</th><th>{median['p99_ms']:.2f}</th><th>{int(median['bookings_created'])}</th><th>{int(median['orders_created'])}</th><th>{median['failure_ratio']*100:.2f}%</th><th>{int(median['dropped_iterations'])}</th></tr>\n"
+    for r in run_records:
+        m = r.get("metrics") or {}
+        integ = r.get("integrity")
+        integ_str = "PASS" if (integ and integ.get("passed")) else ("FAIL" if integ else "N/A")
+        html_doc += (
+            f"<tr><td>run-{r['run']}</td><td>{r.get('exit_code')}</td><td>{html_lib.escape(str(r.get('status')))}</td>"
+            f"<td>{r.get('http_success')}</td><td>{r.get('slo_passed')}</td><td>{integ_str}</td>"
+            f"<td>{_fmt(m.get('reqs'))}</td><td>{_fmt(m.get('p50_ms'))}</td><td>{_fmt(m.get('p95_ms'))}</td><td>{_fmt(m.get('p99_ms'))}</td>"
+            f"<td>{_fmt(m.get('bookings_created'))}</td><td>{_fmt(m.get('orders_created'))}</td><td>{_fmt(m.get('dropped_iterations'))}</td></tr>\n"
+        )
     html_doc += "</tbody></table></body></html>\n"
     (out_dir / "report.html").write_text(html_doc, encoding="utf-8")
     return bundle
 
 
 def cmd_report(args: argparse.Namespace) -> int:
-    run_files = [Path(p) for p in args.files]
+    run_records = []
+    for idx, p in enumerate(args.files, 1):
+        m = extract_run(Path(p))
+        verdict = classify_k6_run(args.scenario, 0 if m.get("thresholds_ok", True) else 99, m)
+        run_records.append({
+            "run": idx,
+            "run_id": Path(p).stem,
+            "exit_code": 0 if verdict["slo_passed"] else 99,
+            **verdict,
+            "metrics": m,
+            "thresholds": m.get("thresholds", {}),
+            "integrity": None,
+            "reset": None,
+        })
     out_dir = Path(args.out_dir)
-    bundle = build_report_bundle(out_dir, scenario=args.scenario, target=args.target, run_files=run_files)
-    print(f"PASS: wrote summary.json, summary.csv, report.md, report.html in {out_dir} (median p95={bundle['median']['p95_ms']}ms)")
-    return 0
+    bundle = build_report_bundle(out_dir, scenario=args.scenario, target=args.target, run_records=run_records)
+    print(f"REPORT WRITTEN: {out_dir} (overallPassed={bundle['overallPassed']})")
+    return 0 if bundle["overallPassed"] else 1
 
 
 def cmd_run(args: argparse.Namespace) -> int:
-    is_write = args.scenario in ("mixed_rw", "breakpoint_rw", "booking", "commerce")
+    is_write = args.scenario in WRITE_SCENARIOS
     pf_args = argparse.Namespace(target=args.target, allow_writes=is_write, require_quota_disabled=not args.allow_quota)
     if cmd_preflight(pf_args) != 0:
         return 1
 
-    run_id = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
-    out_dir = PERF_DIR / "reports" / f"{args.target}-{args.scenario}-{run_id}"
+    batch_id = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
+    out_dir = PERF_DIR / "reports" / f"{args.target}-{args.scenario}-{batch_id}"
     out_dir.mkdir(parents=True, exist_ok=True)
     try:
         os.chmod(out_dir, 0o777)
     except OSError:
         pass
-    run_files: list[Path] = []
-    integrity: dict[str, Any] | None = None
+
+    k6_version = _detect_k6_version(args.runner, args.k6_image)
+    git_sha = _run(["git", "rev-parse", "--short", "HEAD"], check=False).stdout.strip() or "unknown"
+    run_records: list[dict[str, Any]] = []
+    abort_reason: str | None = None
 
     for idx in range(1, int(args.runs) + 1):
+        run_id = f"{batch_id}-r{idx}"
+        reset_result: dict[str, Any] | None = None
         if is_write and args.reset_between_runs and args.target == "compose-test":
-            cmd_reset(argparse.Namespace(stock=100000))
-        summary_file = out_dir / f"run-{idx}.json"
-        env_args = [
-            "-e", f"HC_CASE={args.scenario}",
-            "-e", f"HC_TARGET={args.target}",
-            "-e", f"HC_RUN={run_id}-r{idx}",
-            "-e", f"HC_WRITES={'local-only' if is_write else 'disabled'}",
-        ]
-        if args.rate:
-            env_args += ["-e", f"HC_RATE={args.rate}"]
-        if args.duration:
-            env_args += ["-e", f"HC_DURATION={args.duration}"]
-        if args.warmup:
-            env_args += ["-e", f"HC_WARMUP={args.warmup}"]
+            reset_result = perform_reset(stock=100000)
+            if not reset_result["passed"]:
+                abort_reason = f"Reset failed before run-{idx}: {reset_result['errors']}"
+                print(f"FAIL: {abort_reason}", file=sys.stderr)
+                break
 
-        print(f"=== Running {args.scenario} ({idx}/{args.runs}) against {args.target} ===")
-        if args.use_docker_k6:
-            net_flag = "--network=host"
-            cmd = [
-                "docker", "run", "--rm", net_flag,
-                "-v", f"{PERF_DIR}:/perf:ro",
-                "-v", f"{out_dir}:/out",
-                *env_args,
-                "grafana/k6:latest", "run", "--no-color", "--quiet",
-                "--summary-export", f"/out/run-{idx}.json",
-                "/perf/run.js",
-            ]
-        else:
-            cmd = ["k6", "run", "--no-color", "--quiet", "--summary-export", str(summary_file), str(PERF_DIR / "run.js")]
-        proc = _run(cmd, check=False, capture=False)
-        if not summary_file.exists():
-            print(f"FAIL: k6 did not emit {summary_file} (rc={proc.returncode})", file=sys.stderr)
-            return proc.returncode or 1
-        run_files.append(summary_file)
+        env_vars = {
+            "HC_CASE": args.scenario,
+            "HC_TARGET": args.target,
+            "HC_RUN": run_id,
+            "HC_WRITES": "local-only" if is_write else "disabled",
+        }
+        if args.rate is not None:
+            env_vars["HC_RATE"] = str(args.rate)
+        if args.duration:
+            env_vars["HC_DURATION"] = args.duration
+        if args.warmup:
+            env_vars["HC_WARMUP"] = args.warmup
+
+        cmd, proc_env = build_k6_command(
+            runner=args.runner,
+            k6_image=args.k6_image,
+            out_dir=out_dir,
+            run_index=idx,
+            env_vars=env_vars,
+        )
+        print(f"=== Running {args.scenario} ({idx}/{args.runs}) against {args.target} via {args.runner} ===")
+        proc = _run(cmd, check=False, capture=False, env=proc_env)
+        summary_file = out_dir / f"run-{idx}.json"
+        metrics = extract_run(summary_file) if summary_file.exists() else None
+        verdict = classify_k6_run(args.scenario, proc.returncode, metrics)
+
+        integrity: dict[str, Any] | None = None
         if is_write and args.target == "compose-test":
-            integrity = run_integrity_checks(DEFAULT_TEST_CFG["pg_container"], DEFAULT_TEST_CFG["pg_user"])
-            if not integrity["passed"]:
-                print(f"FAIL: data integrity violation after run-{idx}: {integrity}", file=sys.stderr)
-                return 1
+            exp_bookings = metrics.get("bookings_created") if metrics else None
+            exp_orders = metrics.get("orders_created") if metrics else None
+            integrity = run_integrity_checks(
+                DEFAULT_TEST_CFG["pg_container"],
+                DEFAULT_TEST_CFG["pg_user"],
+                run_id=run_id,
+                expected_bookings=exp_bookings,
+                expected_orders=exp_orders,
+                require_expected=True,
+            )
+
+        record = {
+            "run": idx,
+            "run_id": run_id,
+            "git_sha": git_sha,
+            "k6_version": k6_version,
+            "target_rps": args.rate,
+            "achieved_rps": metrics.get("rps") if metrics else None,
+            "exit_code": proc.returncode,
+            **verdict,
+            "thresholds": metrics.get("thresholds", {}) if metrics else {},
+            "reset": reset_result,
+            "integrity": integrity,
+            "expected_writes": integrity["expected"] if integrity else None,
+            "persisted_writes": integrity["persisted"] if integrity else None,
+            "metrics": metrics,
+        }
+        run_records.append(record)
+
+        if verdict["status"] == "EXECUTION_ERROR":
+            abort_reason = f"k6 execution error on run-{idx} (exit_code={proc.returncode})"
+            print(f"FAIL: {abort_reason}", file=sys.stderr)
+            break
+        if integrity is not None and not integrity["passed"]:
+            abort_reason = f"Data integrity violation on run-{idx}: {integrity['reconciliation_errors'] or integrity['violations']}"
+            print(f"FAIL: {abort_reason}", file=sys.stderr)
+            break
 
     prom = _collect_prom_snapshot(DEFAULT_TEST_CFG["prometheus_url"]) if args.target == "compose-test" else {}
-    bundle = build_report_bundle(out_dir, scenario=args.scenario, target=args.target, run_files=run_files, integrity=integrity, prom_snapshot=prom)
-    print(f"PASS: benchmark complete -> {out_dir}/report.md (median RPS={bundle['median']['rps']:.2f}, P95={bundle['median']['p95_ms']:.2f}ms)")
+    bundle = build_report_bundle(
+        out_dir,
+        scenario=args.scenario,
+        target=args.target,
+        run_records=run_records,
+        k6_version=k6_version,
+        prom_snapshot=prom,
+        env_summary={"runner": args.runner, "k6Image": args.k6_image if args.runner == "docker" else "native", "targetRps": args.rate, "duration": args.duration, "warmup": args.warmup},
+    )
+
+    if abort_reason:
+        print(f"FAIL: benchmark aborted ({abort_reason}) -> report saved at {out_dir}/report.md", file=sys.stderr)
+        return 1
+    if not bundle["overallPassed"]:
+        print(f"FAIL: required thresholds or integrity failed -> report saved at {out_dir}/report.md", file=sys.stderr)
+        return 99 if any(r["status"] == "THRESHOLD_FAILED" for r in run_records) else 1
+
+    print(f"PASS: benchmark complete -> {out_dir}/report.md (median P95={bundle['median'].get('p95_ms')}ms)")
     return 0
 
 
@@ -736,6 +1223,9 @@ def main() -> int:
     p_prep.set_defaults(func=cmd_prepare)
 
     p_ver = sub.add_parser("verify")
+    p_ver.add_argument("--run-id", default=None)
+    p_ver.add_argument("--expected-bookings", type=int, default=None)
+    p_ver.add_argument("--expected-orders", type=int, default=None)
     p_ver.set_defaults(func=cmd_verify)
 
     p_cln = sub.add_parser("cleanup")
@@ -762,7 +1252,8 @@ def main() -> int:
     p_run.add_argument("--warmup", default=None)
     p_run.add_argument("--reset-between-runs", action="store_true")
     p_run.add_argument("--allow-quota", action="store_true")
-    p_run.add_argument("--use-docker-k6", action="store_true", default=True)
+    p_run.add_argument("--runner", choices=["docker", "native"], default="docker")
+    p_run.add_argument("--k6-image", default=PINNED_K6_IMAGE)
     p_run.set_defaults(func=cmd_run)
 
     args = parser.parse_args()
