@@ -1,9 +1,24 @@
 # Phase 2 — Azure Deployment Readiness & Capacity Audit (S09–S16, S22)
 
-- **Branch:** `feat/kubernetes-runtime-scaling`
+- **Branch:** `feat/kubernetes-runtime-scaling` (PR #59)
 - **Target VM:** `vm-homecare-dev` (`Standard_B4as_v2` — **4 vCPU, 16 GiB RAM, 64 GiB Standard SSD**, `eastasia`)
+- **Primary Deployment Target:** Docker Compose on Azure VM (`deploy-azure.yml`)
+- **Primary Observability Platform:** **Grafana Cloud** via single lightweight `grafana/alloy:v1.10.2` collector ([azure-grafana-cloud.md](./azure-grafana-cloud.md))
 - **External Managed Services:** Neon PostgreSQL (7 API DBs + 1 AI DB), Aiven Redis/Valkey (TLS), CloudAMQP RabbitMQ (AMQPS), Supabase Auth & Storage, VNPAY Sandbox, Azure Key Vault.
-- **Verification Scope:** Offline IaC, script, Kustomize, and automated unit/regression verification (live Azure VM not started to preserve Azure for Students credits).
+
+---
+
+## Verification Status Matrix
+
+| Area | Status | Notes |
+|---|---|---|
+| Phase 1 Local K8s Scaling (S03–S07, S21) | **Runtime verified** | Local `k3d-homecare` & Docker Compose benchmarks ([phase1-kubernetes-scaling-report.md](./performance/phase1-kubernetes-scaling-report.md)) |
+| S09 VM Audit (`vm-audit.sh`) | **Implemented & Offline validated** | `bash -n` passed; **Requires live Azure verification** on `vm-homecare-dev` |
+| S10 & S11 Azure Feature Flags / Cache / Quota / Resilience | **Implemented & Offline validated** | `docker compose config -q` + IaC guards passed; **Requires live Azure verification** |
+| S12 Grafana Cloud via Alloy (`compose.monitoring.azure.yml` + `alloy/config.alloy`) | **Implemented & Offline validated** | `grafana/alloy:v1.10.2 validate` + `docker compose config -q` + mocked runtime tests passed; **Requires manual Grafana Cloud configuration** & live Azure verification |
+| S13 Neon PostgreSQL Connection Budget | **Implemented & Offline validated** | Enforced by automated test (`22` steady `<= 25`); **Requires live Azure verification** |
+| S22 Safe Backup & Isolated Restore (`verify-backup-restore.sh`) | **Implemented & Offline validated** | 6 mocked bash tests (`--network none` disposable container, external destinations rejected); **Requires live Azure verification** |
+| S14–S16 Kubernetes Azure (`overlays/prod` + `deploy-kubernetes-azure.yml`) | **Implemented & Offline validated (`NOT_CONFIGURED` for live Azure)** | `kubectl kustomize overlays/prod` validated; live mutation fail-closed until `AZURE_K8S_ENABLED=true`, kubeconfig, cluster identity & RBAC are configured |
 
 ---
 
@@ -15,9 +30,9 @@ Runbook script: [vm-audit.sh](../../deploy/azure/vm-audit.sh) (read-only; exits 
 |---|---:|---:|---|
 | `homecare-api-azure` (`compose.azure.yml`) | 10 | **6,528 MiB** (`6.38 GiB`) | Discovery `512M`, Household `768M`, Provider `768M`, Booking `1024M`, Commerce `1024M`, Review `512M`, Notification `512M`, Media `512M`, Gateway `768M`, Caddy `128M` |
 | `homecare-ai-azure` (external sibling repo) | 2 | **~2,048 MiB** (`2.00 GiB`) | `ai-api` + `ai-worker` on shared `homecare-network` |
-| Opt-in Monitoring (`compose.monitoring.azure.yml`) | 3 | **768 MiB** (`0.75 GiB`) | Prometheus `384M` + Grafana `256M` + cAdvisor `128M` (opt-in only) |
-| **Total Configured Ceiling** | **15** | **9,344 MiB (`9.13 GiB`)** | **57% of 16 GiB RAM**, leaving `~6.87 GiB` for Linux OS, page cache, and rolling container recreate |
-| **OS Disk Budget (64 GiB SSD)** | — | **~18–24 GiB typical** | Docker json-file log rotation capped at `3 × 10 MB = 30 MB/container` (`cloud-init.yml`), Prometheus TSDB capped at `1 GB` / `72h` |
+| Opt-in Grafana Alloy (`compose.monitoring.azure.yml`) | 1 | **256 MiB** (`0.25 GiB`) | Single `grafana/alloy:v1.10.2` container (`0.35 vCPU`), forwards to Grafana Cloud (replaces self-hosted Prometheus/Grafana/cAdvisor on VM) |
+| **Total Configured Ceiling** | **13** | **8,832 MiB (`8.63 GiB`)** | **54% of 16 GiB RAM**, leaving `~7.37 GiB` for Linux OS, page cache, and rolling container recreate |
+| **OS Disk Budget (64 GiB SSD)** | — | **~16–22 GiB typical** | Docker json-file log rotation capped at `3 × 10 MB = 30 MB/container` (`cloud-init.yml`); Alloy WAL bounded on persistent volume |
 
 ---
 
@@ -30,18 +45,20 @@ Synchronized across [compose.azure.yml](../../deploy/azure/compose.azure.yml), [
 | `HOMECARE_CACHE_CATEGORIES` / `HOMECARE_CACHE_TTL` | `provider-service` | `true` / `PT5M` | Redis catalog category cache (isolated from pricing, inventory, auth, booking) |
 | `HOMECARE_QUOTA_ENABLED` | `gateway` | `true` | Redis-backed distributed API rate limiting (fail-closed `503` on Redis outage; set `false` only during capacity benchmarks) |
 | `SPRING_PROFILES_ACTIVE` (`GATEWAY_SPRING_PROFILES`) | `gateway` | `resilience` | Activates Gateway Resilience4j circuit breakers (`application-resilience.yml`) |
-| `MANAGEMENT_SERVER_PORT` | All 9 Java services | `9091` | Internal-only actuator/Prometheus port (never routed publicly through Caddy) |
-| `HOMECARE_OBSERVABILITY_METRICS_PUBLIC` | All 9 Java services | `false` | Restricts `/actuator/prometheus` to internal network (`homecare-network`) |
-| `OTEL_ENABLED` | All 9 Java services | `false` | Zero tracing overhead on DEV VM unless explicitly opted in |
+| `MANAGEMENT_SERVER_PORT` | All 9 Java services | `9091` | Internal-only actuator/Prometheus port (never exposed publicly through Caddy; consistent across Compose healthchecks, `healthcheck.sh`, and Alloy scrape targets) |
+| `HOMECARE_OBSERVABILITY_METRICS_PUBLIC` | All 9 Java services | `false` | Restricts `/actuator/prometheus` to internal `homecare-network` |
+| `OTEL_ENABLED` / `OTEL_METRICS_EXPORTER` | All 9 Java services | `false` / `none` | Opt-in OTLP traces (`10%` sampling) to `http://alloy:4318`; OTLP metrics always disabled to prevent duplicating Prometheus scrape; logs disabled (`none`) until redaction verified |
+
+> **Cross-repo Read-Only Finding (`homecare-ai-agent`):** `homecare-ai-agent/deploy/azure/healthcheck.sh` (line 48) runs a non-blocking cross-stack probe against `http://gateway:8080/actuator/health`. After moving Gateway Actuator to internal port `9091`, that probe will log a non-blocking `[WARN]` while keeping the AI stack healthy. Update it to `http://gateway:9091/actuator/health` in a follow-up `homecare-ai-agent` PR (not modified here).
 
 ---
 
-## S12 — VM-Appropriate Lightweight Monitoring
+## S12 — Grafana Cloud Observability (Azure VM)
 
-Opt-in stack: [compose.monitoring.azure.yml](../../deploy/azure/compose.monitoring.azure.yml) + [prometheus.azure.yml](../../deploy/azure/prometheus.azure.yml).
-- **Footprint:** `768 MiB` RAM / `0.75 vCPU` total (`Prometheus 384M`, `Grafana 256M`, `cAdvisor 128M`); **no** Tempo, Loki, or Alloy on DEV VM.
-- **Security:** Bound strictly to `127.0.0.1:9090` and `127.0.0.1:3001` (zero public ports; access via SSH tunnel `ssh -L 3001:127.0.0.1:3001 homecare@<vm>`).
-- **Disk safety:** Prometheus TSDB retention capped at `72h` and `1GB`.
+See full step-by-step guide in [azure-grafana-cloud.md](./azure-grafana-cloud.md).
+- **Single container:** `grafana/alloy:v1.10.2` (`256 MiB` RAM, `0.35 vCPU`, zero public ports, non-privileged, no Docker socket).
+- **Secret isolation:** `deploy.sh` writes `GRAFANA_CLOUD_ACCESS_POLICY_TOKEN` atomically to `.secrets/grafana_cloud_token` (`chmod 600`) and mounts it read-only into Alloy only; backend Java containers never receive Grafana credentials.
+- **Fault isolation:** Transient Grafana Cloud unavailability never blocks core API startup or traffic serving.
 
 ---
 
@@ -64,17 +81,16 @@ Configured in `compose.azure.yml` & `.env.example` with `SPRING_DATASOURCE_HIKAR
 
 ---
 
-## S22 — Backup & Recovery Verification
+## S22 — Safe Backup & Isolated Recovery Verification
 
 Script: [verify-backup-restore.sh](../../deploy/azure/verify-backup-restore.sh)
-- Reads DB credentials safely from `/opt/homecare/api/.env` without sourcing `.env` as Bash.
-- Dumps all 7 Neon databases via `pg_dump --format=custom --no-owner --no-acl`.
-- Emits `backup-manifest.json` with per-database SHA-256 checksums and non-zero TOC entry counts (`pg_restore --list`).
-- Supports optional non-destructive restore drill (`HOMECARE_VERIFY_RESTORE_DB_URL=<disposable-db>`) using `--single-transaction` without ever touching live databases.
+- **Backup-only (default):** Dumps all 7 Neon databases via `pg_dump --format=custom --no-owner --no-acl`, generates SHA-256 `backup-manifest.json`, and validates non-empty TOC via `pg_restore --list`.
+- **Fail-closed destination guard:** Rejects `HOMECARE_VERIFY_RESTORE_DB_URL` before running any command — arbitrary external restore targets (Neon, Supabase, Azure DEV, production) are strictly forbidden.
+- **Opt-in isolated restore drill (`HOMECARE_ISOLATED_RESTORE_DRILL=true`):** Spawns a disposable `postgres:17-alpine` container with `--network none` and zero published ports, verifies `NetworkMode=none`, restores into a generated database, asserts user table count > 0, and always removes only the container created by the current run on EXIT/RETURN.
 
 ---
 
-## S14, S15 & S16 — Kubernetes Azure Prod Overlay, GHCR/Key Vault & CI/CD Rollback
+## S14, S15 & S16 — Kubernetes Azure (`NOT_CONFIGURED` for Live Deployment)
 
-- **S14 & S15 ([overlays/prod/kustomization.yaml](../../deploy/kubernetes/overlays/prod/kustomization.yaml)):** Single-source Kustomize overlay extending `base/` with Azure flags (`HOMECARE_QUOTA_ENABLED=true`, `HOMECARE_CACHE_CATEGORIES=true`, `SPRING_PROFILES_ACTIVE=resilience`), VM-sized Gateway HPA (`minReplicas: 2`, `maxReplicas: 3`), private GHCR `imagePullSecrets: [{name: ghcr-pull-secret}]`, Key Vault-synced `homecare-app-secrets`, and TLS Ingress (`homecare-api-tls`).
-- **S16 ([deploy-kubernetes-azure.yml](../../.github/workflows/deploy-kubernetes-azure.yml) & [apply-kustomize.ps1](../../deploy/kubernetes/apply-kustomize.ps1)):** Manual `workflow_dispatch` with default `dry_run: true`, immutable `sha-*` tag enforcement, Azure OIDC → Key Vault secret sync → K8s `Secret`, rollout verification, automatic `kubectl rollout undo` on failure, and explicit `action: rollback`.
+- **Offline Kustomize (`overlays/prod`):** Ready and validated (`ghcr-pull-secret` on all 8 Deployments, Key Vault-synced `homecare-app-secrets`, TLS Ingress `homecare-api-tls`, HPA `min: 2, max: 3`).
+- **Live Azure K8s status:** **`NOT_CONFIGURED`**. `.github/workflows/deploy-kubernetes-azure.yml` defaults to `dry_run: true`, requires manual `workflow_dispatch`, and fails closed unless `AZURE_K8S_ENABLED=true`, `AZURE_KUBECONFIG_B64`, `AZURE_KUBE_CONTEXT`, `AZURE_KUBE_CLUSTER_SERVER`, and `kubectl auth can-i` RBAC checks all pass.
