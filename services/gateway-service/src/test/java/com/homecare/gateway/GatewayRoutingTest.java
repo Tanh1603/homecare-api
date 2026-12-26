@@ -237,6 +237,28 @@ class GatewayRoutingTest {
         assertEquals(before, calls.get());
     }
 
+    @Test void protectsCartAndPrivateProviderTechnicianRoutesWhileAllowingPublicReviews() throws Exception {
+        int before = calls.get();
+        assertEquals(401, get("/api/v1/cart").statusCode());
+        assertEquals(401, get("/api/v1/providers/current/public-profile").statusCode());
+        assertEquals(401, get("/api/v1/providers/44444444-4444-4444-4444-444444444401/manage-profile").statusCode());
+        assertEquals(401, get("/api/v1/technicians/44444444-4444-4444-4444-444444444401/credentials").statusCode());
+        assertEquals(401, get("/api/v1/technicians/44444444-4444-4444-4444-444444444401/eligibility").statusCode());
+        assertEquals(before, calls.get());
+
+        assertEquals(202, get("/api/v1/providers/44444444-4444-4444-4444-444444444401/service-reviews").statusCode());
+        assertEquals(202, get("/api/v1/products/44444444-4444-4444-4444-444444444401/reviews").statusCode());
+        assertEquals(202, get("/api/v1/products/compatible?partProductId=44444444-4444-4444-4444-444444444401&deviceType=AC&deviceBrand=Daikin&deviceModel=FTKF").statusCode());
+
+        String token = signTestJwt();
+        var cartReq = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/cart"))
+                .header("Authorization", "Bearer " + token)
+                .GET().build();
+        var cartResp = HttpClient.newHttpClient().send(cartReq, HttpResponse.BodyHandlers.ofString());
+        assertEquals(202, cartResp.statusCode());
+        assertEquals("GET /api/v1/cart ", cartResp.body());
+    }
+
     @Test void forwardsAuthenticatedAiConversationRoutesWithJwtAndCorrelationId() throws Exception {
         String token = signTestJwt();
         var req = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/ai/conversations"))

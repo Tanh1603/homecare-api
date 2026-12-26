@@ -46,7 +46,7 @@ spring:
             - id: commerce-service-route
               uri: ${COMMERCE_URL:http://localhost:8085}
               predicates:
-                - Path=/api/v1/products,/api/v1/products/**,/api/v1/merchant/**,/api/v1/orders,/api/v1/orders/**,/api/v1/payments/vnpay/ipn
+                - Path=/api/v1/products,/api/v1/products/**,/api/v1/cart,/api/v1/cart/**,/api/v1/merchant/**,/api/v1/orders,/api/v1/orders/**,/api/v1/payments/vnpay/ipn
             - id: notification-service-route
               uri: ${NOTIFICATION_URL:http://localhost:8087}
               predicates:
