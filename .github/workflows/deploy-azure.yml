@@ -107,7 +107,8 @@ jobs:
         run: |
           set -euo pipefail
           tar -czf /tmp/homecare-api-deploy.tar.gz -C deploy/azure \
-            compose.azure.yml Caddyfile deploy.sh rollback.sh healthcheck.sh
+            compose.azure.yml compose.monitoring.azure.yml alloy/config.alloy \
+            Caddyfile deploy.sh rollback.sh healthcheck.sh vm-audit.sh verify-backup-restore.sh
           echo "bundle_b64=$(base64 -w0 /tmp/homecare-api-deploy.tar.gz)" >> "$GITHUB_OUTPUT"
 
       - name: Azure Login (OIDC)
@@ -235,22 +236,22 @@ jobs:
           }
           trap cleanup_and_report EXIT
 
-          mkdir -p "${TARGET_DIR}/releases"
+          mkdir -p "${TARGET_DIR}/releases" "${TARGET_DIR}/alloy"
           stage_dir="$(mktemp -d "${TARGET_DIR}/.stage.XXXXXX")"
           printf "%s" "$1" | base64 -d | tar -xzf - -C "${stage_dir}"
 
-          for req_file in compose.azure.yml Caddyfile deploy.sh rollback.sh healthcheck.sh; do
+          for req_file in compose.azure.yml compose.monitoring.azure.yml alloy/config.alloy Caddyfile deploy.sh rollback.sh healthcheck.sh vm-audit.sh verify-backup-restore.sh; do
             if [[ ! -s "${stage_dir}/${req_file}" ]]; then
               echo "[ERROR] Staged bundle missing or empty required file: ${req_file}" >&2
               exit 1
             fi
           done
 
-          chmod 750 "${stage_dir}/deploy.sh" "${stage_dir}/rollback.sh" "${stage_dir}/healthcheck.sh"
-          for f in compose.azure.yml Caddyfile deploy.sh rollback.sh healthcheck.sh; do
+          chmod 750 "${stage_dir}/deploy.sh" "${stage_dir}/rollback.sh" "${stage_dir}/healthcheck.sh" "${stage_dir}/vm-audit.sh" "${stage_dir}/verify-backup-restore.sh"
+          for f in compose.azure.yml compose.monitoring.azure.yml alloy/config.alloy Caddyfile deploy.sh rollback.sh healthcheck.sh vm-audit.sh verify-backup-restore.sh; do
             mv -f "${stage_dir}/${f}" "${TARGET_DIR}/${f}"
           done
-          rmdir "${stage_dir}"
+          rm -rf "${stage_dir}"
           stage_dir=""
 
           if [[ "$2" == "rollback" ]]; then

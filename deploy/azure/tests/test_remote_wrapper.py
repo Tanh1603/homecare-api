@@ -211,7 +211,17 @@ if __name__ == "__main__":
         "homecare-api",
         API_WF,
         "HOMECARE_API_DIR",
-        ["compose.azure.yml", "Caddyfile", "deploy.sh", "rollback.sh", "healthcheck.sh"],
+        [
+            "compose.azure.yml",
+            "compose.monitoring.azure.yml",
+            "alloy/config.alloy",
+            "Caddyfile",
+            "deploy.sh",
+            "rollback.sh",
+            "healthcheck.sh",
+            "vm-audit.sh",
+            "verify-backup-restore.sh",
+        ],
         is_ai=False,
     )
     test_nonzero_remote_status_propagation()

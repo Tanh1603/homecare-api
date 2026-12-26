@@ -1,0 +1,198 @@
+name: Deploy Kubernetes to Azure (Manual — NOT_CONFIGURED)
+
+# S15 & S16 — Manual Kubernetes deployment & rollback workflow for Azure.
+# Current production/dev target is Docker Compose on Azure VM (deploy-azure.yml).
+# Live Kubernetes deployment on Azure is NOT_CONFIGURED until an explicit cluster,
+# kubeconfig, cluster server identity, and AZURE_K8S_ENABLED=true guard are set.
+# Offline Kustomize validation (dry_run=true default) remains operational.
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Operation to execute"
+        required: true
+        default: "deploy"
+        type: choice
+        options:
+          - deploy
+          - rollback
+      image_tag:
+        description: "Pinned immutable GHCR tag (e.g. sha-abcdef123456; ignored for rollback)"
+        required: false
+        default: ""
+        type: string
+      dry_run:
+        description: "Render and validate offline without mutating any cluster"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: homecare-api-k8s-azure
+  cancel-in-progress: false
+
+jobs:
+  kubernetes-azure:
+    runs-on: ubuntu-24.04
+    environment: azure-dev
+    env:
+      ACTION: ${{ inputs.action }}
+      IMAGE_TAG: ${{ inputs.image_tag }}
+      DRY_RUN: ${{ inputs.dry_run }}
+      AZURE_K8S_ENABLED: ${{ vars.AZURE_K8S_ENABLED }}
+      AZURE_KEY_VAULT_NAME: ${{ vars.AZURE_KEY_VAULT_NAME }}
+      KUBE_CONTEXT: ${{ vars.AZURE_KUBE_CONTEXT }}
+      EXPECTED_CLUSTER_SERVER: ${{ vars.AZURE_KUBE_CLUSTER_SERVER }}
+      EXPECTED_NAMESPACE: homecare
+      GHCR_OWNER: ${{ vars.GHCR_OWNER }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Validate inputs and immutable tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${ACTION}" != "deploy" && "${ACTION}" != "rollback" ]]; then
+            echo "[ERROR] Invalid action '${ACTION}' (expected 'deploy' or 'rollback')." >&2
+            exit 1
+          fi
+          if [[ "${ACTION}" == "deploy" ]]; then
+            if [[ ! "${IMAGE_TAG}" =~ ^sha-[a-f0-9]{7,40}$ ]]; then
+              echo "[ERROR] Refused: image_tag must be a pinned immutable sha-* tag." >&2
+              exit 1
+            fi
+          fi
+
+      - name: Render and verify Kustomize prod overlay (offline check)
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${IMAGE_TAG:-sha-111111111111}"
+          owner="${GHCR_OWNER:-tanh1603}"
+          kubectl kustomize deploy/kubernetes/overlays/prod \
+            | sed "s|ghcr.io/tanh1603/homecare-\([a-z-]*\):REPLACE_IMAGE_TAG|ghcr.io/${owner}/homecare-\1:${tag}|g" \
+            > /tmp/prod-rendered.yaml
+          if grep -Eq 'REPLACE_IMAGE_TAG|sha-000000000000' /tmp/prod-rendered.yaml; then
+            echo "[ERROR] Unresolved image tag placeholder in rendered manifest." >&2
+            exit 1
+          fi
+          echo "[OK] Kustomize overlays/prod rendered cleanly (dry_run=${DRY_RUN})."
+
+      - name: Guard — fail closed when Azure Kubernetes live deployment is NOT_CONFIGURED
+        if: env.DRY_RUN != 'true'
+        env:
+          AZURE_KUBECONFIG_B64: ${{ secrets.AZURE_KUBECONFIG_B64 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${AZURE_K8S_ENABLED}" != "true" ]]; then
+            echo "[ERROR] NOT_CONFIGURED: Azure Kubernetes live deployment is disabled (AZURE_K8S_ENABLED != 'true')." >&2
+            echo "        Current deployment target is Docker Compose on Azure VM (deploy-azure.yml)." >&2
+            exit 1
+          fi
+          if [[ -z "${KUBE_CONTEXT}" || -z "${EXPECTED_CLUSTER_SERVER}" || -z "${AZURE_KUBECONFIG_B64}" ]]; then
+            echo "[ERROR] Refused: missing required Kubernetes auth/identity config (AZURE_KUBE_CONTEXT, AZURE_KUBE_CLUSTER_SERVER, AZURE_KUBECONFIG_B64)." >&2
+            exit 1
+          fi
+          if [[ ! "${EXPECTED_CLUSTER_SERVER}" =~ ^https:// ]]; then
+            echo "[ERROR] Refused: AZURE_KUBE_CLUSTER_SERVER must be an explicit https:// endpoint." >&2
+            exit 1
+          fi
+
+      - name: Establish and verify kubeconfig, cluster identity, namespace, and RBAC
+        if: env.DRY_RUN != 'true'
+        env:
+          AZURE_KUBECONFIG_B64: ${{ secrets.AZURE_KUBECONFIG_B64 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          kube_path="${RUNNER_TEMP}/kubeconfig"
+          printf '%s' "${AZURE_KUBECONFIG_B64}" | base64 -d > "${kube_path}"
+          chmod 600 "${kube_path}"
+          echo "KUBECONFIG=${kube_path}" >> "$GITHUB_ENV"
+
+          export KUBECONFIG="${kube_path}"
+          cluster_name="$(kubectl config view -o jsonpath="{.contexts[?(@.name=='${KUBE_CONTEXT}')].context.cluster}")"
+          if [[ -z "${cluster_name}" ]]; then
+            echo "[ERROR] Refused: context '${KUBE_CONTEXT}' not found in kubeconfig." >&2
+            exit 1
+          fi
+          actual_server="$(kubectl config view -o jsonpath="{.clusters[?(@.name=='${cluster_name}')].cluster.server}")"
+          if [[ "${actual_server}" != "${EXPECTED_CLUSTER_SERVER}" ]]; then
+            echo "[ERROR] Refused: cluster server mismatch for context '${KUBE_CONTEXT}'." >&2
+            exit 1
+          fi
+
+          kubectl --context "${KUBE_CONTEXT}" auth can-i update deployments -n "${EXPECTED_NAMESPACE}" >/dev/null
+          kubectl --context "${KUBE_CONTEXT}" auth can-i create secrets -n "${EXPECTED_NAMESPACE}" >/dev/null
+          echo "[OK] Verified Kubernetes context '${KUBE_CONTEXT}', cluster identity, namespace '${EXPECTED_NAMESPACE}', and RBAC."
+
+      - name: Azure Login (OIDC)
+        if: env.DRY_RUN != 'true' && env.ACTION == 'deploy'
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sync Key Vault secrets and GHCR pull secret to Kubernetes
+        if: env.DRY_RUN != 'true' && env.ACTION == 'deploy'
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          tmp_env="$(mktemp)"
+          trap 'rm -f "${tmp_env}"' EXIT
+          az keyvault secret download \
+            --vault-name "${AZURE_KEY_VAULT_NAME}" \
+            --name "homecare-api-env" \
+            --file "${tmp_env}"
+          test -s "${tmp_env}"
+
+          kubectl --context "${KUBE_CONTEXT}" create namespace "${EXPECTED_NAMESPACE}" --dry-run=client -o yaml \
+            | kubectl --context "${KUBE_CONTEXT}" apply -f -
+
+          kubectl --context "${KUBE_CONTEXT}" -n "${EXPECTED_NAMESPACE}" create secret generic homecare-app-secrets \
+            --from-env-file="${tmp_env}" --dry-run=client -o yaml \
+            | kubectl --context "${KUBE_CONTEXT}" apply -f -
+
+          ghcr_user="$(grep -E '^GHCR_USERNAME=' "${tmp_env}" | tail -n1 | cut -d= -f2- | tr -d '\r"')"
+          ghcr_token="$(grep -E '^GHCR_READ_TOKEN=' "${tmp_env}" | tail -n1 | cut -d= -f2- | tr -d '\r"')"
+          kubectl --context "${KUBE_CONTEXT}" -n "${EXPECTED_NAMESPACE}" create secret docker-registry ghcr-pull-secret \
+            --docker-server=ghcr.io \
+            --docker-username="${ghcr_user}" \
+            --docker-password="${ghcr_token}" \
+            --dry-run=client -o yaml \
+            | kubectl --context "${KUBE_CONTEXT}" apply -f -
+
+      - name: Apply prod overlay with automatic rollback on failure
+        if: env.DRY_RUN != 'true' && env.ACTION == 'deploy'
+        shell: pwsh
+        run: |
+          $owner = if ([string]::IsNullOrWhiteSpace($env:GHCR_OWNER)) { "tanh1603" } else { $env:GHCR_OWNER }
+          try {
+            & ./deploy/kubernetes/apply-kustomize.ps1 -Overlay prod -Tag $env:IMAGE_TAG -RegistryOwner $owner -KubeContext $env:KUBE_CONTEXT
+          } catch {
+            Write-Warning "Deployment failed; initiating automatic Kubernetes rollback..."
+            & ./deploy/kubernetes/apply-kustomize.ps1 -Overlay prod -Rollback -KubeContext $env:KUBE_CONTEXT
+            throw
+          }
+
+      - name: Manual rollback
+        if: env.DRY_RUN != 'true' && env.ACTION == 'rollback'
+        shell: pwsh
+        run: |
+          & ./deploy/kubernetes/apply-kustomize.ps1 -Overlay prod -Rollback -KubeContext $env:KUBE_CONTEXT
+
+      - name: Cleanup temporary kubeconfig
+        if: always() && env.KUBECONFIG != ''
+        shell: bash
+        run: rm -f "${KUBECONFIG}"

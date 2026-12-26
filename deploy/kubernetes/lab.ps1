@@ -36,8 +36,8 @@ switch ($Action) {
         Invoke-Lab -n homecare-infra rollout status statefulset/postgres --timeout=180s
         foreach ($name in $dbs) {
             $db=$name+'_db'
-            $found=Invoke-Lab -n homecare-infra exec postgres-0 -- psql -U postgres -Atc "SELECT 1 FROM pg_database WHERE datname='$db'"
-            if ($found -ne '1') { Invoke-Lab -n homecare-infra exec postgres-0 -- createdb -U postgres $db }
+            $found=Invoke-Lab -n homecare-infra exec postgres-0 '--' psql -U postgres -Atc "SELECT 1 FROM pg_database WHERE datname='$db'"
+            if ($found -ne '1') { Invoke-Lab -n homecare-infra exec postgres-0 '--' createdb -U postgres $db }
         }
         & "$PSScriptRoot/lab.ps1" verify
     }
@@ -45,9 +45,9 @@ switch ($Action) {
         foreach ($name in 'postgres','redis','rabbitmq') {
             Invoke-Lab -n homecare-infra rollout status "statefulset/$name" --timeout=240s
         }
-        Invoke-Lab -n homecare-infra exec postgres-0 -- psql -U postgres -lqt
-        Invoke-Lab -n homecare-infra exec redis-0 -- redis-cli ping
-        Invoke-Lab -n homecare-infra exec rabbitmq-0 -- rabbitmq-diagnostics -q ping
+        Invoke-Lab -n homecare-infra exec postgres-0 '--' psql -U postgres -lqt
+        Invoke-Lab -n homecare-infra exec redis-0 '--' redis-cli ping
+        Invoke-Lab -n homecare-infra exec rabbitmq-0 '--' rabbitmq-diagnostics -q ping
     }
     restore {
         Push-Location $Backup
@@ -56,15 +56,15 @@ switch ($Action) {
             foreach ($name in $dbs) {
                 $db=$name+'_db'
                 if ((Get-FileHash "$db.dump").Hash -ne $meta.databases.$db.sha256) { throw "Checksum mismatch $db" }
-                $used=Invoke-Lab -n homecare-infra exec postgres-0 -- psql -U postgres -d $db -Atc "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')"
+                $used=Invoke-Lab -n homecare-infra exec postgres-0 '--' psql -U postgres -d $db -Atc "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog','information_schema')"
                 if ($used -ne '0') { throw "$db is not empty" }
             }
             foreach ($name in $dbs) {
                 $db=$name+'_db'
                 Invoke-Lab -n homecare-infra cp "$db.dump" postgres-0:/tmp/input.dump
                 try {
-                    Invoke-Lab -n homecare-infra exec postgres-0 -- pg_restore -U postgres -d $db --no-owner --no-acl --single-transaction /tmp/input.dump
-                } finally { Invoke-Lab -n homecare-infra exec postgres-0 -- rm -f /tmp/input.dump }
+                    Invoke-Lab -n homecare-infra exec postgres-0 '--' pg_restore -U postgres -d $db --no-owner --no-acl --single-transaction /tmp/input.dump
+                } finally { Invoke-Lab -n homecare-infra exec postgres-0 '--' rm -f /tmp/input.dump }
             }
         } finally { Pop-Location }
     }

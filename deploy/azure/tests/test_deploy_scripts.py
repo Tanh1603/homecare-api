@@ -134,10 +134,12 @@ def test_bash_scripts_execution() -> None:
         API_AZURE_DIR / "deploy.sh",
         API_AZURE_DIR / "rollback.sh",
         API_AZURE_DIR / "healthcheck.sh",
+        API_AZURE_DIR / "vm-audit.sh",
+        API_AZURE_DIR / "verify-backup-restore.sh",
     ]:
         r = subprocess.run([bash, "-n", str(sh)], capture_output=True, text=True)
         assert r.returncode == 0, f"bash -n failed for {sh}: {r.stderr}"
-    print("PASS: bash -n syntax check (all 3 homecare-api scripts)")
+    print("PASS: bash -n syntax check (all 5 homecare-api scripts)")
 
     with tempfile.TemporaryDirectory(prefix="homecare-api-sh-test-") as td:
         tmp = Path(td)
@@ -309,8 +311,254 @@ def test_bash_scripts_execution() -> None:
         print("PASS: homecare-api bash functional tests (& in .env, tag validation, Key Vault atomic sync & empty-overwrite guard)")
 
 
+def test_phase2_azure_readiness_guards() -> None:
+    import yaml
+
+    # S10/S11: Feature flags, OTLP & internal management port in compose.azure.yml
+    compose_txt = (API_AZURE_DIR / "compose.azure.yml").read_text(encoding="utf-8")
+    for required_flag in (
+        "HOMECARE_CACHE_CATEGORIES",
+        "HOMECARE_CACHE_TTL",
+        "HOMECARE_QUOTA_ENABLED",
+        "GATEWAY_SPRING_PROFILES:-resilience",
+        "MANAGEMENT_SERVER_PORT",
+        "OTEL_METRICS_EXPORTER: none",
+        "OTEL_LOGS_EXPORTER: ${OTEL_LOGS_EXPORTER:-none}",
+        "OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLER_ARG:-0.1}",
+    ):
+        assert required_flag in compose_txt, f"Missing S10/S11/OTel flag in compose.azure.yml: {required_flag}"
+
+    # Backend containers must NEVER receive Grafana Cloud ingestion tokens
+    assert "GRAFANA_CLOUD_ACCESS_POLICY_TOKEN" not in compose_txt, "Backend compose.azure.yml must never receive Grafana token"
+    assert not (API_AZURE_DIR / "prometheus.azure.yml").exists(), "Obsolete self-hosted prometheus.azure.yml should be removed"
+
+    # S13: Neon DB connection pool budget across 7 API services (steady <= 25)
+    pool_defaults = [int(v) for v in re.findall(r"SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE:\s*\$\{[A-Z0-9_]+:-(\d+)\}", compose_txt)]
+    assert len(pool_defaults) == 7, f"Expected 7 service DB pools, found {len(pool_defaults)}"
+    assert sum(pool_defaults) <= 25, f"DB connection pool sum {sum(pool_defaults)} exceeds steady budget 25"
+
+    # S12: Single-container Grafana Alloy monitoring overlay (<= 384M, zero public ports, secret file mount)
+    mon_txt = (API_AZURE_DIR / "compose.monitoring.azure.yml").read_text(encoding="utf-8")
+    mon_doc = yaml.safe_load(mon_txt)
+    assert list(mon_doc.get("services", {}).keys()) == ["alloy"], "Azure monitoring must use single Alloy container"
+    alloy_svc = mon_doc["services"]["alloy"]
+    assert "ports" not in alloy_svc, "Alloy must not publish any host ports publicly"
+    assert alloy_svc.get("privileged") is not True, "Alloy must not run privileged"
+    assert "/var/run/docker.sock" not in mon_txt, "Alloy must not mount Docker socket"
+    assert "/run/secrets/grafana_cloud_token:ro" in mon_txt, "Alloy must mount token as read-only secret file"
+    assert "GRAFANA_CLOUD_ACCESS_POLICY_TOKEN" not in str(alloy_svc.get("environment", {})), "Token must not be plaintext env in Alloy"
+    mem = str(alloy_svc.get("deploy", {}).get("resources", {}).get("limits", {}).get("memory", "0M"))
+    assert mem.endswith("M") and int(mem[:-1]) <= 384, f"Alloy memory limit {mem} exceeds 384M budget"
+
+    # Alloy config invariants (all 9 scrape targets, unix host exporter, redaction, cardinality guard)
+    alloy_cfg = (API_AZURE_DIR / "alloy" / "config.alloy").read_text(encoding="utf-8")
+    for expected in (
+        'local.file "grafana_cloud_token"',
+        "is_secret = true",
+        'prometheus.exporter.unix "azure_vm"',
+        'prometheus.relabel "cardinality_guard"',
+        'prometheus.remote_write "grafana_cloud"',
+        'otelcol.processor.transform "redact"',
+        'otelcol.processor.filter "drop_sensitive_logs"',
+        'otelcol.exporter.otlphttp "grafana_cloud"',
+        '"gateway:"',
+        '"discovery-service:"',
+        '"booking-service:"',
+        '"commerce-service:"',
+    ):
+        assert expected in alloy_cfg, f"alloy/config.alloy missing expected block/target: {expected}"
+
+    # Bundle includes monitoring and audit files
+    deploy_wf_txt = (API_WORKFLOWS_DIR / "deploy-azure.yml").read_text(encoding="utf-8")
+    for bundled in ("compose.monitoring.azure.yml", "alloy/config.alloy", "vm-audit.sh", "verify-backup-restore.sh"):
+        assert bundled in deploy_wf_txt, f"deploy-azure.yml bundle missing {bundled}"
+
+    # S22: verify-backup-restore.sh static safety guards
+    backup_txt = (API_AZURE_DIR / "verify-backup-restore.sh").read_text(encoding="utf-8")
+    assert 'source "${ENV_FILE}"' not in backup_txt, "Unsafe source of ENV_FILE in verify-backup-restore.sh"
+    assert "pg_restore --list" in backup_txt, "verify-backup-restore.sh must verify archive TOC"
+    assert "--network none" in backup_txt, "Isolated restore drill must use --network none"
+
+    # S16: Kubernetes Azure CI/CD workflow invariants (P1 guard)
+    k8s_wf_txt = (API_WORKFLOWS_DIR / "deploy-kubernetes-azure.yml").read_text(encoding="utf-8")
+    k8s_wf = yaml.safe_load(k8s_wf_txt)
+    triggers = k8s_wf.get("on", k8s_wf.get(True, {}))
+    assert list(triggers.keys()) == ["workflow_dispatch"], "deploy-kubernetes-azure.yml must be manual workflow_dispatch only"
+    assert triggers["workflow_dispatch"]["inputs"]["dry_run"]["default"] is True, "dry_run must default to true"
+    for guard_token in ("AZURE_K8S_ENABLED", "AZURE_KUBECONFIG_B64", "EXPECTED_CLUSTER_SERVER", "auth can-i"):
+        assert guard_token in k8s_wf_txt, f"deploy-kubernetes-azure.yml missing P1 guard: {guard_token}"
+    for job in k8s_wf["jobs"].values():
+        for step in job.get("steps", []):
+            assert "${{ inputs." not in step.get("run", ""), "Untrusted inline inputs interpolation in deploy-kubernetes-azure.yml"
+    print(f"PASS: test_phase2_azure_readiness_guards (pools={sum(pool_defaults)}, alloy={mem})")
+
+
+def test_p0_restore_and_grafana_cloud_runtime_guards() -> None:
+    """Mocked bash execution tests for P0 isolated restore safety and Grafana Cloud deploy.sh guards."""
+    bash = find_working_bash()
+    if not bash:
+        print("SKIP: No working bash found for P0/Grafana Cloud runtime tests")
+        return
+
+    def to_bash_path(p: Path) -> str:
+        s = p.resolve().as_posix()
+        return f"/{s[0].lower()}{s[2:]}" if len(s) >= 2 and s[1] == ":" else s
+
+    with tempfile.TemporaryDirectory(prefix="hc-p0-gc-test-") as td:
+        root = Path(td)
+        mock_bin = root / "bin"
+        mock_bin.mkdir()
+        cmd_log = root / "cmd.log"
+
+        # Mock pg_dump, pg_restore, sha256sum, docker
+        (mock_bin / "pg_dump").write_text(
+            '#!/usr/bin/env bash\necho "pg_dump $*" >> "${MOCK_CMD_LOG}"\n'
+            'for a in "$@"; do case "$a" in --file=*) out="${a#--file=}";; esac; done\n'
+            'printf "PGDMP-MOCK" > "${out}"\nexit 0\n',
+            encoding="utf-8", newline="\n",
+        )
+        (mock_bin / "pg_restore").write_text(
+            '#!/usr/bin/env bash\necho "pg_restore $*" >> "${MOCK_CMD_LOG}"\n'
+            'if [[ "$1" == "--list" ]]; then printf "; header\\n1; 123 TABLE public t\\n"; exit 0; fi\n'
+            'exit 0\n',
+            encoding="utf-8", newline="\n",
+        )
+        (mock_bin / "docker").write_text(
+            '#!/usr/bin/env bash\necho "docker $*" >> "${MOCK_CMD_LOG}"\n'
+            'if [[ "$1" == "inspect" ]]; then echo "none"; exit 0; fi\n'
+            'if [[ "$1" == "exec" && "$*" == *"pg_restore"* && "${MOCK_FAIL_RESTORE:-false}" == "true" ]]; then exit 17; fi\n'
+            'if [[ "$1" == "exec" && "$*" == *"psql"* ]]; then echo "5"; exit 0; fi\n'
+            'if [[ "$1" == "exec" && "$*" == *"/-/ready"* && "${MOCK_ALLOY_DOWN:-false}" == "true" ]]; then exit 1; fi\n'
+            'exit 0\n',
+            encoding="utf-8", newline="\n",
+        )
+        for tool in ("pg_dump", "pg_restore", "docker"):
+            os.chmod(mock_bin / tool, 0o755)
+
+        env_file = root / ".env"
+        db_lines = "\n".join(
+            f"{s}_DB_URL=jdbc:postgresql://ep-neon.aws.neon.tech/{s.lower()}_db?sslmode=require\n"
+            f"{s}_DB_USER=u_{s.lower()}\n{s}_DB_PASSWORD=p_secret_{s.lower()}"
+            for s in ("HOUSEHOLD", "PROVIDER", "BOOKING", "COMMERCE", "REVIEW", "NOTIFICATION", "MEDIA")
+        )
+        env_file.write_text(db_lines + "\n", encoding="utf-8", newline="\n")
+
+        base_env = os.environ.copy()
+        base_env["PATH"] = f"{str(mock_bin)}{os.pathsep}{base_env.get('PATH', '')}"
+        base_env["MOCK_CMD_LOG"] = to_bash_path(cmd_log)
+        base_env["HOMECARE_API_ENV_FILE"] = to_bash_path(env_file)
+        base_env["HOMECARE_BACKUP_DIR"] = to_bash_path(root / "backups")
+
+        script = to_bash_path(API_AZURE_DIR / "verify-backup-restore.sh")
+
+        # 1. Rejected remote destination -> fails BEFORE any pg_dump/pg_restore executes
+        cmd_log.write_text("", encoding="utf-8")
+        e_rem = {**base_env, "HOMECARE_VERIFY_RESTORE_DB_URL": "postgresql://ep-neon.aws.neon.tech/booking_db"}
+        r_rem = subprocess.run([bash, script], env=e_rem, capture_output=True, text=True)
+        assert r_rem.returncode != 0 and cmd_log.read_text(encoding="utf-8") == "", "Remote destination must fail before any command"
+
+        # 2. Rejected existing app DB -> fails BEFORE any command executes
+        cmd_log.write_text("", encoding="utf-8")
+        e_app = {**base_env, "HOMECARE_VERIFY_RESTORE_DB_URL": "jdbc:postgresql://postgres:5432/household_db"}
+        r_app = subprocess.run([bash, script], env=e_app, capture_output=True, text=True)
+        assert r_app.returncode != 0 and cmd_log.read_text(encoding="utf-8") == "", "Existing app DB must fail before any command"
+
+        # 3. Rejected ambiguous drill flag -> fails BEFORE any command executes
+        cmd_log.write_text("", encoding="utf-8")
+        e_amb = {**base_env, "HOMECARE_ISOLATED_RESTORE_DRILL": "maybe"}
+        r_amb = subprocess.run([bash, script], env=e_amb, capture_output=True, text=True)
+        assert r_amb.returncode != 0 and cmd_log.read_text(encoding="utf-8") == "", "Ambiguous drill flag must fail closed"
+
+        # 4. Backup-only mode succeeds without invoking docker and never leaks passwords
+        cmd_log.write_text("", encoding="utf-8")
+        r_bak = subprocess.run([bash, script], env=base_env, capture_output=True, text=True)
+        assert r_bak.returncode == 0, f"Backup-only failed: {r_bak.stderr}"
+        assert "docker " not in cmd_log.read_text(encoding="utf-8"), "Backup-only mode must not call docker"
+        assert "p_secret_" not in (r_bak.stdout + r_bak.stderr), "DB password leaked in backup logs!"
+
+        # 5. Successful isolated restore uses --network none and removes container on exit
+        cmd_log.write_text("", encoding="utf-8")
+        e_drill = {**base_env, "HOMECARE_ISOLATED_RESTORE_DRILL": "true"}
+        r_drill = subprocess.run([bash, script], env=e_drill, capture_output=True, text=True)
+        log_txt = cmd_log.read_text(encoding="utf-8")
+        assert r_drill.returncode == 0, f"Isolated restore drill failed: {r_drill.stderr}"
+        assert "--network none" in log_txt and "docker rm -f hc-restore-drill-" in log_txt
+
+        # 6. Failed restore still cleans up created disposable container
+        cmd_log.write_text("", encoding="utf-8")
+        e_fail = {**base_env, "HOMECARE_ISOLATED_RESTORE_DRILL": "true", "MOCK_FAIL_RESTORE": "true"}
+        r_fail = subprocess.run([bash, script], env=e_fail, capture_output=True, text=True)
+        assert r_fail.returncode != 0, "Expected failed restore to exit non-zero"
+        assert "docker rm -f hc-restore-drill-" in cmd_log.read_text(encoding="utf-8"), "Disposable container not cleaned up on failure!"
+
+        # 7-9. deploy.sh Grafana Cloud guards (missing config rejected, HTTP rejected, Alloy down non-blocking)
+        api_dir = root / "api"
+        (api_dir / "alloy").mkdir(parents=True)
+        for fn in ("compose.azure.yml", "compose.monitoring.azure.yml", "deploy.sh", "healthcheck.sh"):
+            shutil.copy2(API_AZURE_DIR / fn, api_dir / fn)
+        shutil.copy2(API_AZURE_DIR / "alloy" / "config.alloy", api_dir / "alloy" / "config.alloy")
+        (api_dir / "healthcheck.sh").write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8", newline="\n")
+
+        valid_base = (
+            "HOMECARE_DOMAIN=demo.example.com\nGHCR_OWNER=tanh1603\n"
+            "EUREKA_USERNAME=u\nEUREKA_PASSWORD=p\nINTERNAL_GATEWAY_SECRET=s1\n"
+            "INTERNAL_WORKLOAD_TOKEN=s2\nCORS_ALLOWED_ORIGINS=https://web.example.com\n"
+            "REDIS_URL=rediss://r:p@host:6379/0\nRABBITMQ_URL=amqps://u:p@host/v\n"
+            + db_lines + "\n"
+            "SUPABASE_URL=https://x.supabase.co\nSUPABASE_SECRET_KEY=sk\n"
+            "SUPABASE_JWKS_URI=https://x.supabase.co/auth/v1/.well-known/jwks.json\n"
+            "SUPABASE_JWT_ISSUER=https://x.supabase.co/auth/v1\n"
+            "VNPAY_TMN_CODE=HC\nVNPAY_HASH_SECRET=hs\nVNPAY_RETURN_URL=https://web.example.com/ret\n"
+        )
+        dep_env = {**base_env, "HOMECARE_API_DIR": to_bash_path(api_dir), "HOMECARE_API_ENV_FILE": to_bash_path(api_dir / ".env")}
+
+        # Missing Grafana Cloud config when enabled -> fails
+        (api_dir / ".env").write_text(valid_base + "GRAFANA_CLOUD_ENABLED=true\n", encoding="utf-8", newline="\n")
+        r_gc_miss = subprocess.run([bash, to_bash_path(api_dir / "deploy.sh"), "sha-abcdef123456"], env=dep_env, capture_output=True, text=True)
+        assert r_gc_miss.returncode != 0, "Expected missing Grafana Cloud credentials to fail"
+
+        # Non-HTTPS Grafana Cloud URL -> fails
+        (api_dir / ".env").write_text(
+            valid_base + "GRAFANA_CLOUD_ENABLED=true\nGRAFANA_CLOUD_PROMETHEUS_URL=http://insecure.local/push\n"
+            "GRAFANA_CLOUD_PROMETHEUS_USERNAME=123\nGRAFANA_CLOUD_ACCESS_POLICY_TOKEN=glc_mock_tok\n",
+            encoding="utf-8", newline="\n",
+        )
+        r_gc_http = subprocess.run([bash, to_bash_path(api_dir / "deploy.sh"), "sha-abcdef123456"], env=dep_env, capture_output=True, text=True)
+        assert r_gc_http.returncode != 0, "Expected non-HTTPS Grafana Cloud URL to fail"
+
+        # Valid Grafana Cloud config with Alloy readiness down -> core deploy STILL succeeds, token written, Alloy force-recreated
+        cmd_log.write_text("", encoding="utf-8")
+        (api_dir / ".env").write_text(
+            valid_base + "GRAFANA_CLOUD_ENABLED=true\nGRAFANA_CLOUD_PROMETHEUS_URL=https://prometheus-prod.grafana.net/api/prom/push\n"
+            "GRAFANA_CLOUD_PROMETHEUS_USERNAME=123456\nGRAFANA_CLOUD_ACCESS_POLICY_TOKEN=glc_mock_secret_value\n",
+            encoding="utf-8", newline="\n",
+        )
+        r_gc_ok = subprocess.run(
+            [bash, to_bash_path(api_dir / "deploy.sh"), "sha-abcdef123456"],
+            env={**dep_env, "MOCK_ALLOY_DOWN": "true"},
+            capture_output=True, text=True,
+        )
+        assert r_gc_ok.returncode == 0, f"Core deploy must succeed even when Alloy/Grafana Cloud unavailable: {r_gc_ok.stderr}"
+        assert "glc_mock_secret_value" not in (r_gc_ok.stdout + r_gc_ok.stderr), "Grafana Cloud token leaked to logs!"
+        assert (api_dir / ".secrets" / "grafana_cloud_token").read_text(encoding="utf-8") == "glc_mock_secret_value"
+        assert "--force-recreate alloy" in cmd_log.read_text(encoding="utf-8"), "Alloy must be force-recreated to pick up rotated token file"
+
+        # Disabling Grafana Cloud automatically stops existing Alloy container (preserving WAL volume)
+        cmd_log.write_text("", encoding="utf-8")
+        (api_dir / ".env").write_text(valid_base + "GRAFANA_CLOUD_ENABLED=false\n", encoding="utf-8", newline="\n")
+        r_gc_off = subprocess.run([bash, to_bash_path(api_dir / "deploy.sh"), "sha-abcdef123456"], env=dep_env, capture_output=True, text=True)
+        assert r_gc_off.returncode == 0, f"Deploy with Grafana Cloud disabled failed: {r_gc_off.stderr}"
+        off_log = cmd_log.read_text(encoding="utf-8")
+        assert "docker stop alloy" in off_log, "Disabling Grafana Cloud must stop existing Alloy container"
+        assert "down -v" not in off_log, "Disabling Grafana Cloud must preserve WAL volume"
+
+    print("PASS: test_p0_restore_and_grafana_cloud_runtime_guards (9 mocked P0/Grafana Cloud execution cases)")
+
+
 if __name__ == "__main__":
     test_remote_exit_parser()
     test_workflow_yaml_and_guards()
     test_bash_scripts_execution()
+    test_phase2_azure_readiness_guards()
+    test_p0_restore_and_grafana_cloud_runtime_guards()
     print("\nALL HOMECARE-API DEPLOY SCRIPT & WORKFLOW TESTS PASSED.")
