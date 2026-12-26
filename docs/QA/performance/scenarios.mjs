@@ -190,6 +190,138 @@ export const loads = {
   },
 }
 
+export function parseDurationSeconds(raw) {
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw
+  const str = String(raw || '').trim()
+  if (!str) return 0
+  const re = /(\d+(?:\.\d+)?)(ms|s|m|h)/g
+  let total = 0
+  let matched = false
+  let m
+  while ((m = re.exec(str)) !== null) {
+    matched = true
+    const val = Number(m[1])
+    const unit = m[2]
+    if (unit === 'ms') total += val / 1000
+    else if (unit === 's') total += val
+    else if (unit === 'm') total += val * 60
+    else if (unit === 'h') total += val * 3600
+  }
+  if (!matched) {
+    throw Error(`Invalid duration string: ${raw}`)
+  }
+  return total
+}
+
+export function buildBookingSlots(days = 27, nowDate = new Date()) {
+  const slots = []
+  const base = Date.UTC(nowDate.getUTCFullYear(), nowDate.getUTCMonth(), nowDate.getUTCDate() + 1, 0, 0, 0)
+  for (let d = 0; d < days; d++) {
+    for (const offsetMinutes of [90, 390]) { // 01:30-03:30 UTC and 06:30-08:30 UTC
+      const startMs = base + d * 86400000 + offsetMinutes * 60000
+      slots.push({
+        preferredStart: new Date(startMs).toISOString(),
+        preferredEnd: new Date(startMs + 120 * 60000).toISOString(),
+      })
+    }
+  }
+  return {
+    all: slots,
+    measure: slots.slice(0, 44),
+    warmup: slots.slice(44),
+  }
+}
+
+export function nextWarmupBookingSeq(iter) {
+  // Warmup uses buckets 6 and 7 in every 10-iteration wave -> monotonic 0, 1, 2, 3... with no collisions
+  return Math.floor(iter / 10) * 2 + Math.max(0, (iter % 10) - 6)
+}
+
+export function nextMeasureBookingSeq(iter) {
+  // Measure uses buckets 80..94 (15 bookings) in every 100-iteration wave -> monotonic 0, 1, 2...
+  return Math.floor(iter / 100) * 15 + Math.max(0, (iter % 100) - 80)
+}
+
+export function estimateScenarioDemand(name, target, overrides = {}, safetyMargin = 1.25) {
+  const p = plan(name, target, overrides)
+  const measure = p.scenarios.measure
+  const warmup = p.scenarios.warmup
+  const margin = Number(safetyMargin) > 0 ? Number(safetyMargin) : 1.25
+
+  let measureRequests = 0
+  let measureDurationSec = 0
+  const stageBreakdown = []
+
+  if (measure.executor === 'constant-arrival-rate') {
+    measureDurationSec = parseDurationSeconds(measure.duration)
+    measureRequests = Math.ceil(measure.rate * measureDurationSec)
+    stageBreakdown.push({
+      stage: 1,
+      startRate: measure.rate,
+      targetRate: measure.rate,
+      durationSec: measureDurationSec,
+      expectedRequests: measureRequests,
+    })
+  } else {
+    let prevRate = Number(measure.startRate || 0)
+    let elapsed = 0
+    for (let i = 0; i < (measure.stages || []).length; i++) {
+      const st = measure.stages[i]
+      const durSec = parseDurationSeconds(st.duration)
+      const targetRate = Number(st.target)
+      const stageReqs = ((prevRate + targetRate) / 2) * durSec
+      measureRequests += stageReqs
+      measureDurationSec += durSec
+      stageBreakdown.push({
+        stage: i + 1,
+        startSec: elapsed,
+        endSec: elapsed + durSec,
+        startRate: prevRate,
+        targetRate,
+        durationSec: durSec,
+        expectedRequests: Math.ceil(stageReqs),
+      })
+      elapsed += durSec
+      prevRate = targetRate
+    }
+    measureRequests = Math.ceil(measureRequests)
+  }
+
+  let warmupRequests = 0
+  let warmupDurationSec = 0
+  if (warmup) {
+    warmupDurationSec = parseDurationSeconds(warmup.duration)
+    warmupRequests = Math.ceil(warmup.rate * warmupDurationSec)
+  }
+
+  const isMixedRw = name === 'mixed_rw' || name === 'breakpoint_rw'
+  const bookingRatio = isMixedRw ? 0.15 : (name === 'booking' ? 1.0 : 0.0)
+  const orderRatio = isMixedRw ? 0.05 : (name === 'commerce' ? 1.0 : 0.0)
+  const warmupBookingRatio = isMixedRw ? 0.20 : 0.0
+
+  const expectedMeasureBookings = Math.ceil(measureRequests * bookingRatio)
+  const expectedMeasureOrders = Math.ceil(measureRequests * orderRatio)
+  const expectedWarmupBookings = Math.ceil(warmupRequests * warmupBookingRatio)
+
+  return {
+    scenario: name,
+    target,
+    executor: measure.executor,
+    safetyMargin: margin,
+    measureDurationSec,
+    warmupDurationSec,
+    expectedMeasureRequests: measureRequests,
+    expectedWarmupRequests: warmupRequests,
+    expectedMeasureBookings,
+    expectedMeasureOrders,
+    expectedWarmupBookings,
+    requiredMeasureBookings: Math.ceil(expectedMeasureBookings * margin),
+    requiredWarmupBookings: Math.ceil(expectedWarmupBookings * margin),
+    requiredOrders: Math.ceil(expectedMeasureOrders * margin),
+    stages: stageBreakdown,
+  }
+}
+
 export function plan(name, target, overrides = {}) {
   if (!Object.hasOwn(loads, name) || !Object.hasOwn(TARGET_PORTS, target)) {
     throw Error('Unknown test')

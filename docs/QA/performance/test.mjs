@@ -1,5 +1,12 @@
 import assert from 'node:assert/strict'
-import { plan, loads } from './scenarios.mjs'
+import {
+  buildBookingSlots,
+  estimateScenarioDemand,
+  loads,
+  nextMeasureBookingSeq,
+  nextWarmupBookingSeq,
+  plan,
+} from './scenarios.mjs'
 
 for (const name of Object.keys(loads)) {
   const k8sPlan = plan(name, 'k8s')
@@ -43,3 +50,46 @@ assert.deepEqual(bpRw.scenarios.measure.stages.slice(0, 4), [
 // spike preallocates enough VUs to avoid dropped_iterations
 const spike = plan('spike', 'compose')
 assert.ok(spike.scenarios.measure.preAllocatedVUs >= 80)
+
+// 1. Warm-up booking window uniqueness (iterations 6 and 7 must NOT collide; 50 warmup reqs -> 10 unique slots)
+const slots = buildBookingSlots(27)
+assert.equal(slots.measure.length, 44)
+assert.equal(slots.warmup.length, 10)
+const measureSet = new Set(slots.measure.map((s) => s.preferredStart))
+const warmupSet = new Set(slots.warmup.map((s) => s.preferredStart))
+for (const ws of warmupSet) {
+  assert.equal(measureSet.has(ws), false, 'warmup and measure slots must be disjoint')
+}
+const warmupSeqs = []
+for (let iter = 0; iter < 50; iter++) {
+  if (iter % 10 === 6 || iter % 10 === 7) {
+    warmupSeqs.push(nextWarmupBookingSeq(iter))
+  }
+}
+assert.deepEqual(warmupSeqs, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+assert.equal(new Set(warmupSeqs.map((seq) => slots.warmup[seq % slots.warmup.length].preferredStart)).size, 10)
+
+// Measure booking sequence is strictly monotonic across 100-iter waves
+const measureSeqs = []
+for (let iter = 0; iter < 200; iter++) {
+  if (iter % 100 >= 80 && iter % 100 < 95) {
+    measureSeqs.push(nextMeasureBookingSeq(iter))
+  }
+}
+assert.equal(measureSeqs.length, 30)
+assert.equal(measureSeqs[0], 0)
+assert.equal(measureSeqs[29], 29)
+
+// 2 & 3. Workload capacity calculation (constant-arrival-rate default 25 RPS x 120s + ramping breakpoint_rw)
+const defaultMixedDemand = estimateScenarioDemand('mixed_rw', 'compose-test')
+assert.equal(defaultMixedDemand.expectedMeasureRequests, 3000)
+assert.equal(defaultMixedDemand.expectedMeasureBookings, 450)
+assert.equal(defaultMixedDemand.requiredMeasureBookings, 563) // ceil(450 * 1.25)
+assert.equal(defaultMixedDemand.expectedWarmupBookings, 15) // 5 RPS * 15s * 0.20
+assert.equal(defaultMixedDemand.requiredWarmupBookings, 19) // ceil(15 * 1.25)
+
+const bpDemand = estimateScenarioDemand('breakpoint_rw', 'compose-test')
+assert.equal(bpDemand.executor, 'ramping-arrival-rate')
+assert.equal(bpDemand.stages.length, 16)
+assert.ok(bpDemand.expectedMeasureRequests > 10000)
+assert.ok(bpDemand.requiredMeasureBookings > bpDemand.expectedMeasureBookings)

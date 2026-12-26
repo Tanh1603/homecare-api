@@ -30,18 +30,22 @@ def _optional_rate(metrics, name):
 
 
 def extract_thresholds(metrics):
-    """Extract per-threshold pass/fail boolean map from k6 summary-export metrics."""
+    """Extract per-threshold pass/fail boolean map (True=passed, False=failed) from k6 summary-export metrics.
+
+    Note: k6 --summary-export encodes plain booleans as 'crossed/failed' (false=passed, true=failed),
+    whereas handleSummary() objects encode {'ok': True/False}.
+    """
     outcomes = {}
     for metric_name, data in metrics.items():
         if not isinstance(data, dict):
             continue
         th = data.get('thresholds')
         if isinstance(th, dict):
-            for expr, passed in th.items():
-                if isinstance(passed, dict):
-                    outcomes[f'{metric_name}:{expr}'] = bool(passed.get('ok', False))
+            for expr, val in th.items():
+                if isinstance(val, dict):
+                    outcomes[f'{metric_name}:{expr}'] = bool(val.get('ok', False))
                 else:
-                    outcomes[f'{metric_name}:{expr}'] = bool(passed)
+                    outcomes[f'{metric_name}:{expr}'] = not bool(val)
     return outcomes
 
 
@@ -71,11 +75,14 @@ def extract_run(path):
         'dropped_iterations': dropped,
         'read_reqs': _optional_counter(m, 'hc_read_reqs'),
         'write_reqs': _optional_counter(m, 'hc_write_reqs'),
+        'booking_attempts': _optional_counter(m, 'hc_booking_attempts'),
         'bookings_created': _optional_counter(m, 'hc_booking_created'),
         'orders_created': _optional_counter(m, 'hc_order_created'),
         'infra_error_ratio': _optional_rate(m, 'hc_infra_errors'),
         'business_rejection_ratio': _optional_rate(m, 'hc_business_rejections'),
         'rate_limited_ratio': _optional_rate(m, 'hc_rate_limited'),
+        'auth_error_ratio': _optional_rate(m, 'hc_auth_errors'),
+        'fixture_exhausted': _optional_counter(m, 'hc_fixture_exhausted'),
         'thresholds': thresholds,
         'thresholds_ok': all(thresholds.values()) if thresholds else None,
     }
