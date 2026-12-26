@@ -90,7 +90,11 @@ foreach ($line in ($normalized -split "`n")) {
         throw "Invalid syntax in $EnvFile at line $lineNo (expected KEY=VALUE)."
     }
     $key = $line.Substring(0, $eqIdx).Trim()
-    $val = $line.Substring($eqIdx + 1)
+    $val = $line.Substring($eqIdx + 1).Trim()
+    if (($val.StartsWith('"') -and $val.EndsWith('"') -and $val.Length -ge 2) -or
+        ($val.StartsWith("'") -and $val.EndsWith("'") -and $val.Length -ge 2)) {
+        $val = $val.Substring(1, $val.Length - 2)
+    }
     if ($key -notmatch '^[A-Za-z_][A-Za-z0-9_]*$') {
         throw "Invalid environment variable name '$key' in $EnvFile at line $lineNo."
     }
