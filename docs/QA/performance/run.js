@@ -2,7 +2,12 @@ import exec from 'k6/execution'
 import http from 'k6/http'
 import { check } from 'k6'
 import { Counter, Rate } from 'k6/metrics'
-import { plan } from './scenarios.mjs'
+import {
+  buildBookingSlots,
+  nextMeasureBookingSeq,
+  nextWarmupBookingSeq,
+  plan,
+} from './scenarios.mjs'
 
 const name = __ENV.HC_CASE
 const target = __ENV.HC_TARGET
@@ -41,11 +46,14 @@ if (isWrite) {
 
 export const hcReadReqs = new Counter('hc_read_reqs')
 export const hcWriteReqs = new Counter('hc_write_reqs')
+export const hcBookingAttempts = new Counter('hc_booking_attempts')
 export const hcBookingCreated = new Counter('hc_booking_created')
 export const hcOrderCreated = new Counter('hc_order_created')
 export const hcInfraErrors = new Rate('hc_infra_errors')
 export const hcBusinessRejections = new Rate('hc_business_rejections')
 export const hcRateLimited = new Rate('hc_rate_limited')
+export const hcAuthErrors = new Rate('hc_auth_errors')
+export const hcFixtureExhausted = new Counter('hc_fixture_exhausted')
 
 const errorBudget = strictSlo ? 'rate<0.01' : 'rate<0.05'
 const checkBudget = strictSlo ? 'rate>0.99' : 'rate>0.95'
@@ -62,8 +70,11 @@ const thresholds = {
   // Ensure phase:measure sub-metrics are always emitted in --summary-export JSON
   'hc_business_rejections{phase:measure}': ['rate>=0'],
   'hc_rate_limited{phase:measure}': ['rate>=0'],
+  'hc_auth_errors{phase:measure}': ['rate>=0'],
+  'hc_fixture_exhausted{phase:measure}': ['count>=0'],
   'hc_read_reqs{phase:measure}': ['count>=0'],
   'hc_write_reqs{phase:measure}': ['count>=0'],
+  'hc_booking_attempts{phase:measure}': ['count>=0'],
   'hc_booking_created{phase:measure}': ['count>=0'],
   'hc_order_created{phase:measure}': ['count>=0'],
 }
@@ -78,35 +89,22 @@ export const options = {
 const MIXED_READ_CASES = ['mixed', 'stress', 'soak', 'breakpoint', 'autoscaling']
 const RUN_ID = __ENV.HC_RUN || 'local'
 
-// Precompute 54 future 2h slots strictly inside materialized shift windows (01:00-05:00 & 06:00-11:00 UTC) with buffer margin.
-// Partition disjointly: [0..43] for measure phase, [44..53] for warmup phase so warmup writes never collide with measure slots.
-const BOOKING_SLOTS = (() => {
-  const slots = []
-  const now = new Date()
-  const base = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0)
-  for (let d = 0; d < 27; d++) {
-    for (const offsetMinutes of [90, 390]) { // 01:30-03:30 UTC and 06:30-08:30 UTC
-      const startMs = base + d * 86400000 + offsetMinutes * 60000
-      slots.push({
-        preferredStart: new Date(startMs).toISOString(),
-        preferredEnd: new Date(startMs + 120 * 60000).toISOString(),
-      })
+const { measure: MEASURE_SLOTS, warmup: WARMUP_SLOTS } = buildBookingSlots(27)
+
+function selectBookingTarget(iter, phase, services) {
+  const svcCount = Math.max(1, services.length)
+  if (phase === 'warmup') {
+    const seq = nextWarmupBookingSeq(iter)
+    return {
+      svc: services[seq % svcCount],
+      slot: WARMUP_SLOTS[Math.floor(seq / svcCount) % WARMUP_SLOTS.length],
     }
   }
-  return slots
-})()
-
-const MEASURE_SLOTS = BOOKING_SLOTS.slice(0, 44)
-const WARMUP_SLOTS = BOOKING_SLOTS.slice(44)
-
-function nextBookingWindow(iter, phase) {
-  if (phase === 'warmup') {
-    const seq = Math.floor(iter / 10)
-    return WARMUP_SLOTS[seq % WARMUP_SLOTS.length]
+  const seq = nextMeasureBookingSeq(iter)
+  return {
+    svc: services[seq % svcCount],
+    slot: MEASURE_SLOTS[Math.floor(seq / svcCount) % MEASURE_SLOTS.length],
   }
-  // Each 100-iter wave has 15 bookings (buckets 80..94) -> monotonic 0, 1, 2... across all VUs
-  const bookingSeq = Math.floor(iter / 100) * 15 + Math.max(0, (iter % 100) - 80)
-  return MEASURE_SLOTS[bookingSeq % MEASURE_SLOTS.length]
 }
 
 function recordOutcome(res, phase, kind, op) {
@@ -114,14 +112,17 @@ function recordOutcome(res, phase, kind, op) {
   const status = res.status
   const isInfraErr = status === 0 || status >= 500
   const is429 = status === 429
-  const isBizReject = status >= 400 && status < 500 && status !== 429
+  const isAuthErr = status === 401 || status === 403
+  const isBizReject = status >= 400 && status < 500 && status !== 429 && !isAuthErr
 
   hcInfraErrors.add(isInfraErr, tags)
   hcRateLimited.add(is429, tags)
+  hcAuthErrors.add(isAuthErr, tags)
   hcBusinessRejections.add(isBizReject, tags)
 
   if (kind === 'read') hcReadReqs.add(1, tags)
   else hcWriteReqs.add(1, tags)
+  if (op === 'post_booking') hcBookingAttempts.add(1, tags)
 
   let bodyOk = false
   if (status >= 200 && status < 300) {
@@ -129,6 +130,16 @@ function recordOutcome(res, phase, kind, op) {
       bodyOk = res.json('success') === true
     } catch {
       bodyOk = false
+    }
+  } else if (status === 409) {
+    const bodyText = String(res.body || '')
+    if (
+      bodyText.includes('NO_AVAILABLE_TECHNICIAN') ||
+      bodyText.includes('NO_ELIGIBLE_TECHNICIAN') ||
+      bodyText.includes('INSUFFICIENT_STOCK') ||
+      bodyText.includes('OUT_OF_STOCK')
+    ) {
+      hcFixtureExhausted.add(1, tags)
     }
   }
   if (bodyOk) {
@@ -138,7 +149,7 @@ function recordOutcome(res, phase, kind, op) {
   return check(res, { success: () => bodyOk }, { phase, op })
 }
 
-function executeWarmupMixedRw(iter, cust, svc, prod, baseParams) {
+function executeWarmupMixedRw(iter, cust, services, prod, baseParams) {
   // Representative read + write warmup (60% read, 20% booking, 20% order) using isolated k6-warmup-<RUN_ID> prefix
   // and disjoint WARMUP_SLOTS so JIT/Hikari/gRPC/RabbitMQ write paths warm up without polluting measure reconciliation.
   const bucket = iter % 10
@@ -147,7 +158,7 @@ function executeWarmupMixedRw(iter, cust, svc, prod, baseParams) {
   if (bucket < 6) return recordOutcome(http.get(url + '/products', baseParams), 'warmup', 'read', 'warmup_products')
   if (bucket < 8) {
     const key = `k6-warmup-${RUN_ID}-b-${__VU}-${iter}`
-    const slot = nextBookingWindow(iter, 'warmup')
+    const { svc, slot } = selectBookingTarget(iter, 'warmup', services)
     const payload = {
       serviceId: svc.id,
       serviceAddressId: cust.addressId,
@@ -194,7 +205,7 @@ function executeMixedRw(phase) {
   const baseParams = { timeout: '8s', tags: { scenario_name: name, phase } }
 
   if (phase === 'warmup') {
-    return executeWarmupMixedRw(iter, cust, svc, prod, baseParams)
+    return executeWarmupMixedRw(iter, cust, services, prod, baseParams)
   }
 
   const bucket = iter % 100
@@ -227,9 +238,9 @@ function executeMixedRw(phase) {
   }
   if (bucket < 95) {
     const key = `k6-measure-${RUN_ID}-b-${__VU}-${iter}`
-    const slot = nextBookingWindow(iter, 'measure')
+    const { svc: bookingSvc, slot } = selectBookingTarget(iter, 'measure', services)
     const payload = {
-      serviceId: svc.id,
+      serviceId: bookingSvc.id,
       serviceAddressId: cust.addressId,
       preferredStart: slot.preferredStart,
       preferredEnd: slot.preferredEnd,
