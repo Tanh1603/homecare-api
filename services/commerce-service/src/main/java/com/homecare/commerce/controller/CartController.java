@@ -2,12 +2,15 @@ package com.homecare.commerce.controller;
 
 import java.util.UUID;
 
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -23,6 +26,7 @@ import com.homecare.commerce.dto.CartDtos.AddCartItemRequest;
 import com.homecare.commerce.dto.CartDtos.CartResponse;
 import com.homecare.commerce.dto.CartDtos.SetCartInstallationRequest;
 import com.homecare.commerce.dto.CartDtos.UpdateCartItemRequest;
+import com.homecare.commerce.exception.CommerceErrorCode;
 import com.homecare.commerce.service.CartDomainService;
 import com.homecare.common.error.CommonErrorCode;
 import com.homecare.common.error.DomainException;
@@ -54,6 +58,11 @@ public class CartController {
             throw new DomainException(CommonErrorCode.RESOURCE_FORBIDDEN);
         }
         return actor.userId();
+    }
+
+    @ExceptionHandler({DataIntegrityViolationException.class, OptimisticLockingFailureException.class})
+    public void handleConcurrencyConflict(RuntimeException ex) {
+        throw new DomainException(CommerceErrorCode.CART_VERSION_CONFLICT);
     }
 
     private ResponseEntity<ApiResponse<CartResponse>> okWithEtag(CartResponse cart, HttpServletRequest request) {

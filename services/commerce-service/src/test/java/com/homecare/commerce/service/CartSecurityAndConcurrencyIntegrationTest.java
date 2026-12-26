@@ -186,52 +186,74 @@ class CartSecurityAndConcurrencyIntegrationTest {
         String cust = "cust-race-" + UUID.randomUUID();
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
-            // 1. Concurrent first-cart creation
+            // 1. Concurrent first-cart creation -> no duplicate carts, any loser maps to controlled conflict
             CountDownLatch createGate = new CountDownLatch(1);
-            Callable<Boolean> createTask = () -> {
+            Callable<String> createTask = () -> {
                 createGate.await(5, TimeUnit.SECONDS);
                 try {
                     cartService.addItem(cust, new AddCartItemRequest(productA1.getId(), 1, null, 0L, false));
-                    return true;
-                } catch (DomainException | DataIntegrityViolationException | OptimisticLockingFailureException expected) {
-                    return false;
+                    return "OK";
+                } catch (DomainException ex) {
+                    return ex.errorCode();
+                } catch (DataIntegrityViolationException | OptimisticLockingFailureException expected) {
+                    // Verified by CartController @ExceptionHandler -> CART_VERSION_CONFLICT (409)
+                    DomainException mapped = assertThrows(DomainException.class,
+                            () -> cartController.handleConcurrencyConflict(expected));
+                    return mapped.errorCode();
                 }
             };
-            Future<Boolean> f1 = pool.submit(createTask);
-            Future<Boolean> f2 = pool.submit(createTask);
+            Future<String> f1 = pool.submit(createTask);
+            Future<String> f2 = pool.submit(createTask);
             createGate.countDown();
-            boolean r1 = f1.get(10, TimeUnit.SECONDS);
-            boolean r2 = f2.get(10, TimeUnit.SECONDS);
-            assertTrue(r1 || r2);
+            String r1 = f1.get(10, TimeUnit.SECONDS);
+            String r2 = f2.get(10, TimeUnit.SECONDS);
+            assertTrue("OK".equals(r1) || "OK".equals(r2));
+            if (!"OK".equals(r1)) assertEquals(CommerceErrorCode.CART_VERSION_CONFLICT.name(), r1);
+            if (!"OK".equals(r2)) assertEquals(CommerceErrorCode.CART_VERSION_CONFLICT.name(), r2);
             assertEquals(1, cartRepository.findByCustomerId(cust).stream().count());
 
-            // 2. Concurrent updates with same expectedVersion -> at least one succeeds
+            // 2. Concurrent updates with same expectedVersion -> await BOTH, assert EXACTLY ONE succeeds & ONE conflicts
             CartResponse current = cartService.getCart(cust);
             UUID itemId = current.items().get(0).id();
             long ver = current.version();
             CountDownLatch updateGate = new CountDownLatch(1);
-            Callable<Boolean> updateTask1 = () -> {
+            Callable<String> updateTask1 = () -> {
                 updateGate.await(5, TimeUnit.SECONDS);
                 try {
                     cartService.updateItem(cust, itemId, new UpdateCartItemRequest(3, ver));
-                    return true;
-                } catch (DomainException | OptimisticLockingFailureException ex) {
-                    return false;
+                    return "OK_3";
+                } catch (DomainException ex) {
+                    return ex.errorCode();
+                } catch (OptimisticLockingFailureException ex) {
+                    return CommerceErrorCode.CART_VERSION_CONFLICT.name();
                 }
             };
-            Callable<Boolean> updateTask2 = () -> {
+            Callable<String> updateTask2 = () -> {
                 updateGate.await(5, TimeUnit.SECONDS);
                 try {
                     cartService.updateItem(cust, itemId, new UpdateCartItemRequest(5, ver));
-                    return true;
-                } catch (DomainException | OptimisticLockingFailureException ex) {
-                    return false;
+                    return "OK_5";
+                } catch (DomainException ex) {
+                    return ex.errorCode();
+                } catch (OptimisticLockingFailureException ex) {
+                    return CommerceErrorCode.CART_VERSION_CONFLICT.name();
                 }
             };
-            Future<Boolean> u1 = pool.submit(updateTask1);
-            Future<Boolean> u2 = pool.submit(updateTask2);
+            Future<String> u1 = pool.submit(updateTask1);
+            Future<String> u2 = pool.submit(updateTask2);
             updateGate.countDown();
-            assertTrue(u1.get(10, TimeUnit.SECONDS) || u2.get(10, TimeUnit.SECONDS));
+            String res1 = u1.get(10, TimeUnit.SECONDS);
+            String res2 = u2.get(10, TimeUnit.SECONDS);
+            int successes = (res1.startsWith("OK_") ? 1 : 0) + (res2.startsWith("OK_") ? 1 : 0);
+            int conflicts = (CommerceErrorCode.CART_VERSION_CONFLICT.name().equals(res1) ? 1 : 0)
+                    + (CommerceErrorCode.CART_VERSION_CONFLICT.name().equals(res2) ? 1 : 0);
+            assertEquals(1, successes, "Expected exactly 1 winning update, got: " + res1 + ", " + res2);
+            assertEquals(1, conflicts, "Expected exactly 1 CART_VERSION_CONFLICT, got: " + res1 + ", " + res2);
+
+            CartResponse afterConcurrentUpdate = cartService.getCart(cust);
+            int expectedQty = "OK_3".equals(res1) ? 3 : 5;
+            assertEquals(expectedQty, afterConcurrentUpdate.items().get(0).quantity());
+            assertEquals(ver + 1, afterConcurrentUpdate.version());
 
             // 3. Reconcile checkout only removes purchased line while preserving newly added item
             CartResponse afterAdd = cartService.addItem(cust, new AddCartItemRequest(productA2.getId(), 2, null, null, false));
