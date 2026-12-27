@@ -40,3 +40,30 @@ Run monitoring.ps1 then telemetry.ps1. Set HC_TRACING: "true" in local.yaml.in a
 
 ## Offline authentication for final runs
 After bootstrap and before workloads, run ./auth.ps1 in the disposable cluster to reuse e2e/scripts/e2e_jwks_server.py. This issuer exists only for local integration tests. No external Ingress, no real Supabase or hosted keys. For fixture setup use kubectl --context k3d-homecare -n homecare-infra port-forward svc/auth 18090:8000 on loopback only. Stop forwarding before load. Tokens are invalid after issuer replacement. Use fresh synthetic subjects from the local dataset. This does not provide Supabase storage or the mobile sign-in UI.
+
+## Local k3d against cloud infra (`overlays/prod`)
+Reuse `overlays/prod` directly with published GHCR `sha-*` images instead of creating a separate overlay. **Stop/Deallocate the Azure DEV VM first** so it does not compete with local k3d on the shared CloudAMQP queues.
+
+1. Create a k3d cluster without binding host port `18080` to Traefik (keeps `overlays/prod` Azure TLS Ingress intact and avoids `Host` mismatch on loopback):
+   ```powershell
+   k3d cluster create homecare --servers 1 --agents 0 --wait --kubeconfig-switch-context=false
+   ```
+2. Create namespace `homecare`, load `deploy/azure/.env` into `homecare-app-secrets`, and create `ghcr-pull-secret`:
+   ```powershell
+   kubectl --context k3d-homecare create namespace homecare --dry-run=client -o yaml | kubectl --context k3d-homecare apply -f -
+   kubectl --context k3d-homecare -n homecare create secret generic homecare-app-secrets --from-env-file=deploy/azure/.env --dry-run=client -o yaml | kubectl --context k3d-homecare apply -f -
+   kubectl --context k3d-homecare -n homecare create secret docker-registry ghcr-pull-secret --docker-server=ghcr.io --docker-username=<GHCR_USERNAME> --docker-password=<GHCR_READ_TOKEN> --dry-run=client -o yaml | kubectl --context k3d-homecare apply -f -
+   ```
+3. Apply `overlays/prod` with a pinned GHCR tag:
+   ```powershell
+   .\deploy\kubernetes\apply-kustomize.ps1 -Overlay prod -Tag sha-<12-hex> -KubeContext k3d-homecare
+   ```
+4. Expose Gateway on local HTTP port `18080` (for Web/Mobile local or `ngrok http 18080`):
+   ```powershell
+   kubectl --context k3d-homecare -n homecare port-forward svc/gateway-service 18080:8080
+   ```
+   Verify with `curl.exe -i http://127.0.0.1:18080/api/v1/service-categories`.
+5. (Optional) Forward metrics/OTLP to Grafana Cloud with a single lightweight Alloy pod (`<= 256Mi`, `environment=k3d-dev`, reuses `homecare-app-secrets` directly):
+   ```powershell
+   kubectl --context k3d-homecare apply -f deploy/kubernetes/observability/grafana-cloud-alloy.yaml
+   ```
