@@ -193,8 +193,6 @@ def test_bash_scripts_execution() -> None:
         valid_api_env = (
             "GHCR_OWNER=tanh1603\n"
             "HOMECARE_DOMAIN=homecare-api-uit.eastasia.cloudapp.azure.com\n"
-            "EUREKA_USERNAME=eureka\n"
-            "EUREKA_PASSWORD=eureka-pw\n"
             "REDIS_URL=rediss://default:pw@redis.aivencloud.com:1234/0\n"
             "RABBITMQ_URL=amqps://u:pw@host.cloudamqp.com/vhost\n"
             "INTERNAL_GATEWAY_SECRET=gw-secret\n"
@@ -362,7 +360,7 @@ def test_phase2_azure_readiness_guards() -> None:
         'otelcol.processor.filter "drop_sensitive_logs"',
         'otelcol.exporter.otlphttp "grafana_cloud"',
         '"gateway:"',
-        '"discovery-service:"',
+        '"household-service:"',
         '"booking-service:"',
         '"commerce-service:"',
     ):
@@ -501,7 +499,7 @@ def test_p0_restore_and_grafana_cloud_runtime_guards() -> None:
 
         valid_base = (
             "HOMECARE_DOMAIN=demo.example.com\nGHCR_OWNER=tanh1603\n"
-            "EUREKA_USERNAME=u\nEUREKA_PASSWORD=p\nINTERNAL_GATEWAY_SECRET=s1\n"
+            "INTERNAL_GATEWAY_SECRET=s1\n"
             "INTERNAL_WORKLOAD_TOKEN=s2\nCORS_ALLOWED_ORIGINS=https://web.example.com\n"
             "REDIS_URL=rediss://r:p@host:6379/0\nRABBITMQ_URL=amqps://u:p@host/v\n"
             + db_lines + "\n"

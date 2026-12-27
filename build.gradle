@@ -77,7 +77,7 @@ configure(subprojects.findAll { it.path.startsWith(':services:') }) {
         runtimeOnly 'io.micrometer:micrometer-registry-prometheus'
         testImplementation("org.springframework.security:spring-security-test")
 		testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
-		if (project.name != 'gateway-service' && project.name != 'discovery-service') {
+		if (project.name != 'gateway-service') {
 			integrationTestImplementation 'org.springframework.boot:spring-boot-testcontainers'
 			integrationTestImplementation 'org.testcontainers:testcontainers-junit-jupiter'
 			integrationTestImplementation 'org.testcontainers:testcontainers-postgresql'

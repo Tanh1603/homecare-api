@@ -28,7 +28,6 @@ scrape_configs:
           - review-service:9091
           - notification-service:9091
           - media-service:9091
-          - discovery-service:9091
 
   - job_name: postgres-exporter
     static_configs:

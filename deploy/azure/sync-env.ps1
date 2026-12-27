@@ -28,8 +28,6 @@ $ErrorActionPreference = "Stop"
 $RequiredKeys = @(
     "HOMECARE_DOMAIN",
     "GHCR_OWNER",
-    "EUREKA_USERNAME",
-    "EUREKA_PASSWORD",
     "INTERNAL_GATEWAY_SECRET",
     "INTERNAL_WORKLOAD_TOKEN",
     "CORS_ALLOWED_ORIGINS",

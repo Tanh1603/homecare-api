@@ -1,7 +1,7 @@
 name: homecare-api-azure
 
-# Independent Azure Compose stack for homecare-api (10 runtime containers).
-# Owns: Caddy (HTTPS), API Gateway, Eureka Discovery, and 7 Java microservices.
+# Independent Azure Compose stack for homecare-api (9 runtime containers).
+# Owns: Caddy (HTTPS), API Gateway, and 7 Java microservices (native Docker DNS routing).
 # AI Agent (ai-api, ai-worker, ai-migrate) is owned and deployed independently by homecare-ai-agent
 # on the shared external Docker network `homecare-network`.
 # External managed services: Neon PostgreSQL, Aiven Redis (TLS), CloudAMQP RabbitMQ (AMQPS),
@@ -13,11 +13,6 @@ x-java-common: &java-common
     - homecare
   environment: &java-common-env
     JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:+UseSerialGC -Xms128m -Xmx384m -XX:MaxMetaspaceSize=256m -XX:+ExitOnOutOfMemoryError}
-    EUREKA_ENABLED: ${EUREKA_ENABLED:-true}
-    EUREKA_REGISTER_WITH_EUREKA: "true"
-    EUREKA_FETCH_REGISTRY: "true"
-    EUREKA_PREFER_IP: "false"
-    EUREKA_URL: http://${EUREKA_USERNAME:?EUREKA_USERNAME required}:${EUREKA_PASSWORD:?EUREKA_PASSWORD required}@discovery-service:8761/eureka/
     REDIS_URL: ${REDIS_URL:?REDIS_URL required}
     RABBITMQ_URL: ${RABBITMQ_URL:?RABBITMQ_URL required}
     SUPABASE_JWKS_URI: ${SUPABASE_JWKS_URI:?SUPABASE_JWKS_URI required}
@@ -52,43 +47,7 @@ x-java-common: &java-common
     OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=${HOMECARE_OBSERVABILITY_ENV:-azure-dev}
 
 services:
-  # ==================== 1. Service Discovery ====================
-  discovery-service:
-    container_name: discovery-service
-    image: ghcr.io/${GHCR_OWNER:?GHCR_OWNER required}/homecare-discovery-service:${BACKEND_IMAGE_TAG:?BACKEND_IMAGE_TAG required}
-    environment:
-      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:+UseSerialGC -Xms128m -Xmx384m -XX:MaxMetaspaceSize=256m -XX:+ExitOnOutOfMemoryError}
-      SERVER_PORT: "8761"
-      EUREKA_HOSTNAME: discovery-service
-      EUREKA_USERNAME: ${EUREKA_USERNAME:?EUREKA_USERNAME required}
-      EUREKA_PASSWORD: ${EUREKA_PASSWORD:?EUREKA_PASSWORD required}
-      MANAGEMENT_SERVER_PORT: ${MANAGEMENT_SERVER_PORT:-9091}
-      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: ${MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE:-health,prometheus}
-      HOMECARE_OBSERVABILITY_METRICS_PUBLIC: ${HOMECARE_OBSERVABILITY_METRICS_PUBLIC:-false}
-      OTEL_ENABLED: ${OTEL_ENABLED:-false}
-      OTEL_SERVICE_NAME: discovery-service
-      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://alloy:4318}
-      OTEL_EXPORTER_OTLP_PROTOCOL: ${OTEL_EXPORTER_OTLP_PROTOCOL:-http/protobuf}
-      OTEL_METRICS_EXPORTER: none
-      OTEL_LOGS_EXPORTER: ${OTEL_LOGS_EXPORTER:-none}
-      OTEL_TRACES_SAMPLER: ${OTEL_TRACES_SAMPLER:-parentbased_traceidratio}
-      OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLER_ARG:-0.1}
-      OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=${HOMECARE_OBSERVABILITY_ENV:-azure-dev}
-    healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:$${MANAGEMENT_SERVER_PORT:-9091}/actuator/health || exit 1"]
-      interval: 15s
-      timeout: 5s
-      retries: 10
-      start_period: 25s
-    restart: unless-stopped
-    deploy:
-      resources:
-        limits:
-          memory: 512M
-    networks:
-      - homecare
-
-  # ==================== 2. Business Microservices ====================
+  # ==================== 1. Business Microservices ====================
   household-service:
     <<: *java-common
     container_name: household-service
@@ -97,16 +56,12 @@ services:
       <<: *java-common-env
       SERVER_PORT: "8082"
       HOUSEHOLD_GRPC_PORT: "9082"
-      EUREKA_INSTANCE_HOSTNAME: household-service
       DB_URL: ${HOUSEHOLD_DB_URL:?HOUSEHOLD_DB_URL required}
       DB_USER: ${HOUSEHOLD_DB_USER:?HOUSEHOLD_DB_USER required}
       DB_PASSWORD: ${HOUSEHOLD_DB_PASSWORD:?HOUSEHOLD_DB_PASSWORD required}
       SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: ${HOUSEHOLD_DB_POOL_MAX:-3}
       MAINTENANCE_POLL_MS: ${MAINTENANCE_POLL_MS:-300000}
       MEDIA_RECONCILE_POLL_MS: ${MEDIA_RECONCILE_POLL_MS:-900000}
-    depends_on:
-      discovery-service:
-        condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:$${MANAGEMENT_SERVER_PORT:-9091}/actuator/health || exit 1"]
       interval: 20s
@@ -126,7 +81,6 @@ services:
       <<: *java-common-env
       SERVER_PORT: "8083"
       PROVIDER_GRPC_PORT: "9083"
-      EUREKA_INSTANCE_HOSTNAME: provider-service
       DB_URL: ${PROVIDER_DB_URL:?PROVIDER_DB_URL required}
       DB_USER: ${PROVIDER_DB_USER:?PROVIDER_DB_USER required}
       DB_PASSWORD: ${PROVIDER_DB_PASSWORD:?PROVIDER_DB_PASSWORD required}
@@ -139,9 +93,6 @@ services:
       MEDIA_RECONCILE_POLL_MS: ${MEDIA_RECONCILE_POLL_MS:-900000}
       HOMECARE_CACHE_CATEGORIES: ${HOMECARE_CACHE_CATEGORIES:-true}
       HOMECARE_CACHE_TTL: ${HOMECARE_CACHE_TTL:-PT5M}
-    depends_on:
-      discovery-service:
-        condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:$${MANAGEMENT_SERVER_PORT:-9091}/actuator/health || exit 1"]
       interval: 20s
@@ -161,7 +112,6 @@ services:
       <<: *java-common-env
       SERVER_PORT: "8084"
       BOOKING_GRPC_PORT: "9084"
-      EUREKA_INSTANCE_HOSTNAME: booking-service
       DB_URL: ${BOOKING_DB_URL:?BOOKING_DB_URL required}
       DB_USER: ${BOOKING_DB_USER:?BOOKING_DB_USER required}
       DB_PASSWORD: ${BOOKING_DB_PASSWORD:?BOOKING_DB_PASSWORD required}
@@ -177,8 +127,6 @@ services:
       SERVICE_REQUEST_TTL_POLL_MS: ${SERVICE_REQUEST_TTL_POLL_MS:-300000}
       MEDIA_RECONCILE_POLL_MS: ${MEDIA_RECONCILE_POLL_MS:-900000}
     depends_on:
-      discovery-service:
-        condition: service_healthy
       provider-service:
         condition: service_started
       household-service:
@@ -202,7 +150,6 @@ services:
       <<: *java-common-env
       SERVER_PORT: "8085"
       COMMERCE_GRPC_PORT: "9085"
-      EUREKA_INSTANCE_HOSTNAME: commerce-service
       DB_URL: ${COMMERCE_DB_URL:?COMMERCE_DB_URL required}
       DB_USER: ${COMMERCE_DB_USER:?COMMERCE_DB_USER required}
       DB_PASSWORD: ${COMMERCE_DB_PASSWORD:?COMMERCE_DB_PASSWORD required}
@@ -219,8 +166,6 @@ services:
       ORDERS_EXPIRY_POLL_MS: ${ORDERS_EXPIRY_POLL_MS:-300000}
       MEDIA_RECONCILE_POLL_MS: ${MEDIA_RECONCILE_POLL_MS:-900000}
     depends_on:
-      discovery-service:
-        condition: service_healthy
       provider-service:
         condition: service_started
     healthcheck:
@@ -241,7 +186,6 @@ services:
     environment:
       <<: *java-common-env
       SERVER_PORT: "8086"
-      EUREKA_INSTANCE_HOSTNAME: review-service
       DB_URL: ${REVIEW_DB_URL:?REVIEW_DB_URL required}
       DB_USER: ${REVIEW_DB_USER:?REVIEW_DB_USER required}
       DB_PASSWORD: ${REVIEW_DB_PASSWORD:?REVIEW_DB_PASSWORD required}
@@ -249,8 +193,6 @@ services:
       HOMECARE_OUTBOX_RELAY_ENABLED: "true"
       HOMECARE_OUTBOX_RELAY_INTERVAL_MS: ${REVIEW_OUTBOX_POLL_MS:-15000}
     depends_on:
-      discovery-service:
-        condition: service_healthy
       booking-service:
         condition: service_started
     healthcheck:
@@ -271,16 +213,12 @@ services:
     environment:
       <<: *java-common-env
       SERVER_PORT: "8087"
-      EUREKA_INSTANCE_HOSTNAME: notification-service
       DB_URL: ${NOTIFICATION_DB_URL:?NOTIFICATION_DB_URL required}
       DB_USER: ${NOTIFICATION_DB_USER:?NOTIFICATION_DB_USER required}
       DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?NOTIFICATION_DB_PASSWORD required}
       SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: ${NOTIFICATION_DB_POOL_MAX:-2}
       FCM_CREDENTIALS_JSON: ${FCM_CREDENTIALS_JSON:-}
       FCM_CREDENTIALS_PATH: ${FCM_CREDENTIALS_PATH:-}
-    depends_on:
-      discovery-service:
-        condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:$${MANAGEMENT_SERVER_PORT:-9091}/actuator/health || exit 1"]
       interval: 20s
@@ -300,7 +238,6 @@ services:
       <<: *java-common-env
       SERVER_PORT: "8088"
       MEDIA_GRPC_PORT: "9088"
-      EUREKA_INSTANCE_HOSTNAME: media-service
       DB_URL: ${MEDIA_DB_URL:?MEDIA_DB_URL required}
       DB_USER: ${MEDIA_DB_USER:?MEDIA_DB_USER required}
       DB_PASSWORD: ${MEDIA_DB_PASSWORD:?MEDIA_DB_PASSWORD required}
@@ -310,9 +247,6 @@ services:
       MEDIA_PUBLIC_BUCKET: ${MEDIA_PUBLIC_BUCKET:-public-catalog}
       MEDIA_STAGING_BUCKET: ${MEDIA_STAGING_BUCKET:-media-staging}
       MEDIA_CLEANUP_POLL_MS: ${MEDIA_CLEANUP_POLL_MS:-900000}
-    depends_on:
-      discovery-service:
-        condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:$${MANAGEMENT_SERVER_PORT:-9091}/actuator/health || exit 1"]
       interval: 20s
@@ -338,18 +272,15 @@ services:
       AUTH_BLACKLIST_FAIL_CLOSED: ${AUTH_BLACKLIST_FAIL_CLOSED:-true}
       INTERNAL_GATEWAY_SECRET: ${INTERNAL_GATEWAY_SECRET:?INTERNAL_GATEWAY_SECRET required}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:?CORS_ALLOWED_ORIGINS required}
-      EUREKA_ENABLED: ${EUREKA_ENABLED:-true}
-      EUREKA_INSTANCE_HOSTNAME: gateway
-      EUREKA_URL: http://${EUREKA_USERNAME:?EUREKA_USERNAME required}:${EUREKA_PASSWORD:?EUREKA_PASSWORD required}@discovery-service:8761/eureka/
-      # Eureka + Spring Cloud LoadBalancer service discovery for 7 Java microservices
-      HOUSEHOLD_URL: lb://household-service
-      PROVIDER_URL: lb://provider-service
-      BOOKING_URL: lb://booking-service
-      COMMERCE_URL: lb://commerce-service
-      REVIEW_URL: lb://review-service
-      NOTIFICATION_URL: lb://notification-service
-      MEDIA_URL: lb://media-service
-      # Python AI Agent does not register with Eureka; resolved over shared Docker network `homecare-network`
+      # Native Docker DNS routing for 7 Java microservices
+      HOUSEHOLD_URL: http://household-service:8082
+      PROVIDER_URL: http://provider-service:8083
+      BOOKING_URL: http://booking-service:8084
+      COMMERCE_URL: http://commerce-service:8085
+      REVIEW_URL: http://review-service:8086
+      NOTIFICATION_URL: http://notification-service:8087
+      MEDIA_URL: http://media-service:8088
+      # Python AI Agent resolved over shared Docker network `homecare-network`
       AI_URL: http://ai-api:8000
       # Platform feature flags: resilience circuit breakers, Redis rate limiting, private metrics
       SPRING_PROFILES_ACTIVE: ${GATEWAY_SPRING_PROFILES:-resilience}
@@ -370,8 +301,6 @@ services:
       OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLER_ARG:-0.1}
       OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=${HOMECARE_OBSERVABILITY_ENV:-azure-dev}
     depends_on:
-      discovery-service:
-        condition: service_healthy
       household-service:
         condition: service_started
       provider-service:

@@ -99,9 +99,8 @@ def validate_compose_runtime() -> None:
     assert gw_mem.endswith("M") and int(gw_mem[:-1]) >= 640, (
         f"gateway memory limit '{gw_mem}' is too tight for Netty + OTel agent (need >= 640M)"
     )
-    disc_mem = str(app_compose["services"]["discovery-service"]["deploy"]["resources"]["limits"]["memory"])
-    assert disc_mem.endswith("M") and int(disc_mem[:-1]) >= 512, (
-        f"discovery-service memory limit '{disc_mem}' is too tight for Eureka + OTel agent (need >= 512M)"
+    assert "discovery-service" not in app_compose["services"], (
+        "discovery-service must be removed in favor of native service DNS"
     )
     print("PASS: validated compose.observability.yml (Alloy healthcheck) and compose.app.yml (memory/GC headroom)")
 

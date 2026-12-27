@@ -1,4 +1,3 @@
-EUREKA_ENABLED: "false"
 DB_USER: postgres
 JPA_DDL_AUTO: validate
 FLYWAY_ENABLED: "true"
