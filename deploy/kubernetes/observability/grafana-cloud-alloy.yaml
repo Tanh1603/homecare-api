@@ -1,0 +1,293 @@
+# Opt-in lightweight Grafana Alloy collector for Kubernetes (k3d / AKS / K3s) -> Grafana Cloud.
+# Runs in namespace `homecare` so it mounts the existing `homecare-app-secrets` directly
+# (no duplicate Secret sync) and inherits `overlays/prod` egress NetworkPolicy.
+#
+# Usage (after `homecare-app-secrets` is created from `deploy/azure/.env`):
+#   kubectl --context k3d-homecare apply -f deploy/kubernetes/observability/grafana-cloud-alloy.yaml
+# Remove:
+#   kubectl --context k3d-homecare delete -f deploy/kubernetes/observability/grafana-cloud-alloy.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-cloud-alloy-config
+  namespace: homecare
+data:
+  config.alloy: |
+    local.file "grafana_cloud_token" {
+      filename  = "/run/secrets/grafana_cloud_token"
+      is_secret = true
+    }
+
+    prometheus.scrape "homecare_services" {
+      targets = [
+        { "__address__" = "gateway-service:9091",      "service" = "gateway-service" },
+        { "__address__" = "household-service:9091",    "service" = "household-service" },
+        { "__address__" = "provider-service:9091",     "service" = "provider-service" },
+        { "__address__" = "booking-service:9091",      "service" = "booking-service" },
+        { "__address__" = "commerce-service:9091",     "service" = "commerce-service" },
+        { "__address__" = "review-service:9091",       "service" = "review-service" },
+        { "__address__" = "notification-service:9091", "service" = "notification-service" },
+        { "__address__" = "media-service:9091",        "service" = "media-service" },
+      ]
+      metrics_path    = "/actuator/prometheus"
+      scrape_interval = coalesce(sys.env("GRAFANA_CLOUD_SCRAPE_INTERVAL"), "60s")
+      scrape_timeout  = "15s"
+      forward_to      = [prometheus.relabel.cardinality_guard.receiver]
+    }
+
+    prometheus.relabel "cardinality_guard" {
+      rule {
+        action = "labeldrop"
+        regex  = "(customer_id|booking_id|order_id|email|phone|trace_id|access_token|user_id)"
+      }
+      forward_to = [prometheus.remote_write.grafana_cloud.receiver]
+    }
+
+    prometheus.remote_write "grafana_cloud" {
+      external_labels = {
+        environment = coalesce(sys.env("HOMECARE_OBSERVABILITY_ENV"), "k3d-dev"),
+        deployment  = "k8s-alloy",
+      }
+      endpoint {
+        url = sys.env("GRAFANA_CLOUD_PROMETHEUS_URL")
+        basic_auth {
+          username = sys.env("GRAFANA_CLOUD_PROMETHEUS_USERNAME")
+          password = local.file.grafana_cloud_token.content
+        }
+        queue_config {
+          capacity             = 5000
+          max_shards           = 4
+          min_shards           = 1
+          max_samples_per_send = 1000
+          batch_send_deadline  = "10s"
+          min_backoff          = "1s"
+          max_backoff          = "5m"
+        }
+      }
+    }
+
+    otelcol.receiver.otlp "homecare" {
+      grpc { endpoint = "0.0.0.0:4317" }
+      http { endpoint = "0.0.0.0:4318" }
+      output {
+        traces = [otelcol.processor.memory_limiter.bounded.input]
+        logs   = [otelcol.processor.memory_limiter.bounded.input]
+      }
+    }
+
+    otelcol.processor.memory_limiter "bounded" {
+      check_interval = "5s"
+      limit          = "192MiB"
+      spike_limit    = "48MiB"
+      output {
+        traces = [otelcol.processor.transform.redact.input]
+        logs   = [otelcol.processor.filter.drop_sensitive_logs.input]
+      }
+    }
+
+    otelcol.processor.transform "redact" {
+      error_mode = "ignore"
+      trace_statements {
+        context = "span"
+        statements = [
+          "delete_key(attributes, \"http.request.header.authorization\")",
+          "delete_key(attributes, \"http.request.header.cookie\")",
+          "delete_key(attributes, \"http.request.header.x_internal_gateway_secret\")",
+          "delete_key(attributes, \"http.request.header.x_internal_workload_token\")",
+          "delete_key(attributes, \"http.request.body\")",
+          "delete_key(attributes, \"http.response.body\")",
+          "delete_key(attributes, \"user.email\")",
+          "delete_key(attributes, \"user.phone\")",
+        ]
+      }
+      log_statements {
+        context = "log"
+        statements = [
+          "delete_key(attributes, \"authorization\")",
+          "delete_key(attributes, \"cookie\")",
+          "delete_key(attributes, \"password\")",
+          "delete_key(attributes, \"access_token\")",
+          "delete_key(attributes, \"refresh_token\")",
+          "delete_key(attributes, \"email\")",
+          "delete_key(attributes, \"phone\")",
+          "delete_key(attributes, \"address\")",
+        ]
+      }
+      output {
+        traces = [otelcol.processor.batch.homecare.input]
+        logs   = [otelcol.processor.batch.homecare.input]
+      }
+    }
+
+    otelcol.processor.filter "drop_sensitive_logs" {
+      error_mode = "ignore"
+      logs {
+        log_record = [
+          "IsMatch(body, \"(?i)(authorization|bearer |password|cookie|access_token|refresh_token|api[_-]?key|vnp_securehash|supabase_secret|glc_)\")",
+        ]
+      }
+      output {
+        logs = [otelcol.processor.transform.redact.input]
+      }
+    }
+
+    otelcol.processor.batch "homecare" {
+      send_batch_size     = 512
+      send_batch_max_size = 1024
+      timeout             = "5s"
+      output {
+        traces = [otelcol.exporter.otlphttp.grafana_cloud.input]
+        logs   = [otelcol.exporter.otlphttp.grafana_cloud.input]
+      }
+    }
+
+    otelcol.auth.basic "grafana_cloud_otlp" {
+      username = sys.env("GRAFANA_CLOUD_OTLP_USERNAME")
+      password = local.file.grafana_cloud_token.content
+    }
+
+    otelcol.exporter.otlphttp "grafana_cloud" {
+      client {
+        endpoint = sys.env("GRAFANA_CLOUD_OTLP_ENDPOINT")
+        auth     = otelcol.auth.basic.grafana_cloud_otlp.handler
+        timeout  = "15s"
+      }
+      sending_queue {
+        enabled    = true
+        queue_size = 256
+      }
+      retry_on_failure {
+        enabled          = true
+        initial_interval = "5s"
+        max_interval     = "60s"
+        max_elapsed_time = "300s"
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alloy
+  namespace: homecare
+  labels:
+    app: alloy
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: alloy
+  template:
+    metadata:
+      labels:
+        app: alloy
+    spec:
+      containers:
+        - name: alloy
+          image: grafana/alloy:v1.10.2
+          args:
+            - run
+            - --storage.path=/var/lib/alloy/data
+            - --server.http.listen-addr=0.0.0.0:12345
+            - --disable-reporting
+            - /etc/alloy/config.alloy
+          ports:
+            - name: otlp-grpc
+              containerPort: 4317
+            - name: otlp-http
+              containerPort: 4318
+            - name: http-metrics
+              containerPort: 12345
+          env:
+            - name: HOMECARE_OBSERVABILITY_ENV
+              value: "k3d-dev"
+            - name: GRAFANA_CLOUD_SCRAPE_INTERVAL
+              valueFrom:
+                secretKeyRef:
+                  name: homecare-app-secrets
+                  key: GRAFANA_CLOUD_SCRAPE_INTERVAL
+                  optional: true
+            - name: GRAFANA_CLOUD_PROMETHEUS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: homecare-app-secrets
+                  key: GRAFANA_CLOUD_PROMETHEUS_URL
+            - name: GRAFANA_CLOUD_PROMETHEUS_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: homecare-app-secrets
+                  key: GRAFANA_CLOUD_PROMETHEUS_USERNAME
+            - name: GRAFANA_CLOUD_OTLP_ENDPOINT
+              valueFrom:
+                secretKeyRef:
+                  name: homecare-app-secrets
+                  key: GRAFANA_CLOUD_OTLP_ENDPOINT
+                  optional: true
+            - name: GRAFANA_CLOUD_OTLP_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: homecare-app-secrets
+                  key: GRAFANA_CLOUD_OTLP_USERNAME
+                  optional: true
+          volumeMounts:
+            - name: config
+              mountPath: /etc/alloy
+              readOnly: true
+            - name: token
+              mountPath: /run/secrets
+              readOnly: true
+            - name: wal
+              mountPath: /var/lib/alloy/data
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: 12345
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          livenessProbe:
+            httpGet:
+              path: /-/healthy
+              port: 12345
+            initialDelaySeconds: 20
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 350m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: config
+          configMap:
+            name: grafana-cloud-alloy-config
+        - name: token
+          secret:
+            secretName: homecare-app-secrets
+            items:
+              - key: GRAFANA_CLOUD_ACCESS_POLICY_TOKEN
+                path: grafana_cloud_token
+        - name: wal
+          emptyDir:
+            sizeLimit: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alloy
+  namespace: homecare
+spec:
+  type: ClusterIP
+  selector:
+    app: alloy
+  ports:
+    - name: otlp-grpc
+      port: 4317
+      targetPort: 4317
+    - name: otlp-http
+      port: 4318
+      targetPort: 4318

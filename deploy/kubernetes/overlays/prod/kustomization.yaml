@@ -69,3 +69,23 @@ patches:
       - op: add
         path: /spec/rules/0/host
         value: homecare-api-uit.eastasia.cloudapp.azure.com
+
+  # Allow outbound egress to managed cloud infra (Neon, Redis TLS, CloudAMQP, Supabase, VNPAY, Grafana Cloud)
+  # while blocking RFC1918 private networks and link-local/cloud metadata (169.254.169.254).
+  # Preserves base egress rules for homecare, homecare-infra, monitoring/Alloy, and kube-system DNS (53).
+  - target:
+      kind: NetworkPolicy
+      name: default-deny-egress-external
+      namespace: homecare
+    patch: |-
+      - op: add
+        path: /spec/egress/-
+        value:
+          to:
+            - ipBlock:
+                cidr: 0.0.0.0/0
+                except:
+                  - 10.0.0.0/8
+                  - 172.16.0.0/12
+                  - 192.168.0.0/16
+                  - 169.254.0.0/16
