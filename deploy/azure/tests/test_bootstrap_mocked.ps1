@@ -368,8 +368,6 @@ try {
     @(
         "HOMECARE_DOMAIN=homecare.southeastasia.cloudapp.azure.com",
         "GHCR_OWNER=tanh1603",
-        "EUREKA_USERNAME=eureka",
-        "EUREKA_PASSWORD=secret-eureka",
         "INTERNAL_GATEWAY_SECRET=secret-gw",
         "INTERNAL_WORKLOAD_TOKEN=secret-wl",
         "CORS_ALLOWED_ORIGINS=https://app.homecare.vn",
@@ -409,12 +407,12 @@ try {
     $out8w = & $SyncScript -EnvFile $GoodEnv -WhatIf *>&1 | Out-String
     $st8w = Get-MockState
     Assert-True ($st8w.mutations.Count -eq 0) "sync-env.ps1 -WhatIf must make 0 mutations"
-    Assert-True ($out8w -notmatch 'secret-eureka') "sync-env.ps1 must never print secret values"
+    Assert-True ($out8w -notmatch 'secret-gw') "sync-env.ps1 must never print secret values"
 
     $out8 = & $SyncScript -EnvFile $GoodEnv *>&1 | Out-String
     $st8 = Get-MockState
     Assert-True ($st8.mutations.Count -eq 1) "sync-env.ps1 should perform 1 gh secret set call"
-    Assert-True ($out8 -notmatch 'secret-eureka') "sync-env.ps1 must never print secret values"
+    Assert-True ($out8 -notmatch 'secret-gw') "sync-env.ps1 must never print secret values"
     Write-Host "PASS: Test 8 (sync-env.ps1 validation, -WhatIf, and stdin upload)"
 
     Write-Host "=== Test 9: -UseImmutableOidc uses repo:OWNER@OWNER_ID/REPO@REPO_ID:environment:ENV & VM gets Key Vault Secrets User ==="

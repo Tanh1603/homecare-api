@@ -1,6 +1,6 @@
 # HomeCare API
 
-Gradle multi-project Spring Boot backend (`discovery-service`, `gateway-service`, and 7 business microservices).
+Gradle multi-project Spring Boot backend (`gateway-service` and 7 business microservices, routed over native Docker/Kubernetes Service DNS).
 
 ## Centralized Environment Profiles (Docker Compose)
 

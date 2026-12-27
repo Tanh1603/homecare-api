@@ -166,7 +166,7 @@ jobs:
           python3 - "${tmp_env}" <<'PYEOF'
           import re, sys
           required = [
-              "HOMECARE_DOMAIN", "GHCR_OWNER", "EUREKA_USERNAME", "EUREKA_PASSWORD",
+              "HOMECARE_DOMAIN", "GHCR_OWNER",
               "INTERNAL_GATEWAY_SECRET", "INTERNAL_WORKLOAD_TOKEN", "CORS_ALLOWED_ORIGINS",
               "REDIS_URL", "RABBITMQ_URL",
               "HOUSEHOLD_DB_URL", "HOUSEHOLD_DB_USER", "HOUSEHOLD_DB_PASSWORD",

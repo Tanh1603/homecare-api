@@ -20,7 +20,6 @@ x-java-env: &java-common-env
   RABBITMQ_PORT: "5672"
   RABBITMQ_DEFAULT_USER: ${E2E_RABBITMQ_USER:-homecare_e2e}
   RABBITMQ_DEFAULT_PASS: ${E2E_RABBITMQ_PASS:-e2e_disposable_mq_password}
-  EUREKA_ENABLED: "false"
   HOMECARE_SECURITY_ENFORCE_GATEWAY: "true"
   INTERNAL_GATEWAY_SECRET: ${E2E_INTERNAL_GATEWAY_SECRET:-e2e-internal-gateway-secret}
   INTERNAL_WORKLOAD_TOKEN: ${E2E_INTERNAL_WORKLOAD_TOKEN:-e2e-internal-workload-token}

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Read-only health check for homecare-api containers (10 containers) + public HTTPS endpoint.
+# Read-only health check for homecare-api containers (9 containers) + public HTTPS endpoint.
 # Independent of homecare-ai-agent (will NOT fail if ai-api is temporarily offline).
 # Never sources application .env as Bash.
 
@@ -41,7 +41,6 @@ if [[ -f "${ENV_FILE}" ]]; then
 fi
 
 CONTAINERS=(
-  discovery-service
   household-service
   provider-service
   booking-service

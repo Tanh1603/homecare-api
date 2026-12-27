@@ -8,8 +8,7 @@ Each directory under `homecare-api/services/` is an independent Spring Boot 4.1.
 
 | Service | Gradle Module | HTTP Port | gRPC Port | Database (`PostgreSQL 16`) | CAP & Consistency Role | Env Example |
 | :--- | :--- | :---: | :---: | :--- | :--- | :--- |
-| **Discovery Service** | `:services:discovery-service` | `8761` | — | Stateless (In-Memory Registry) | Netflix Eureka Server (HTTP Basic Auth on `/eureka/**` & Dashboard) | [`services/discovery-service/.env.example`](./discovery-service/.env.example) |
-| **Gateway Service** | `:services:gateway-service` | `8080` | — | Stateless + Redis `:6379` | Edge Router, Spring Cloud LoadBalancer (`lb://`), Supabase JWT Auth, Token Blacklist | [`services/gateway-service/.env.example`](./gateway-service/.env.example) |
+| **Gateway Service** | `:services:gateway-service` | `8080` | — | Stateless + Redis `:6379` | Edge Router (Native Service DNS), Supabase JWT Auth, Rate Limiting, Token Blacklist | [`services/gateway-service/.env.example`](./gateway-service/.env.example) |
 | **Supabase Cloud (IdP)** | *External SaaS* | — | — | Supabase PostgreSQL (`auth` + `public`) | **IdP & RBAC:** Supabase Auth, `profiles`, `roles`, `permissions`, `custom_access_token_hook` | [`docs/source/supabase_init.sql`](../../docs/source/supabase_init.sql) |
 | **Household Service** | `:services:household-service` | `8082` | `9082` | `household_db` | Household, Device (`@Version` ETag), Warranty, Maintenance Reminder + `household_outbox_events` | [`services/household-service/.env.example`](./household-service/.env.example) |
 | **Provider Service** | `:services:provider-service` | `8083` | `9083` | `provider_db` | **CP Core:** Catalog, Technician Schedule, AI Auto-Dispatch gRPC (`@Version` + `intentId` Ledger) | [`services/provider-service/.env.example`](./provider-service/.env.example) |
@@ -30,7 +29,6 @@ Each directory under `homecare-api/services/` is an independent Spring Boot 4.1.
 2. **Per-Service Runtime Env (`homecare-api/services/<service-name>/.env`):**
    `compose.app.yml` requires `services/<service-name>/.env` (`env_file` with `required: true`) on all 9 services. Copy each template and fill in your Postgres, RabbitMQ, Supabase, and internal secret values:
    ```powershell
-   Copy-Item homecare-api/services/discovery-service/.env.example homecare-api/services/discovery-service/.env
    Copy-Item homecare-api/services/gateway-service/.env.example homecare-api/services/gateway-service/.env
    Copy-Item homecare-api/services/household-service/.env.example homecare-api/services/household-service/.env
    Copy-Item homecare-api/services/provider-service/.env.example homecare-api/services/provider-service/.env
@@ -73,9 +71,8 @@ From `homecare-api/` (or repository root using `-p homecare-api`):
   ```
   > Do not combine `-f compose.infra.yml -f compose.app.yml` once `homecare-infra` is already running, as project-name precedence (`homecare-backend`) collides with existing `/postgres`, `/redis`, and `/rabbitmq` container names.
 - **Option B — Run Individual Services via Gradle (`bootRun`):**
-  > Local `application.yml` defaults keep `EUREKA_ENABLED=false` so standalone services start without Eureka (`static://` gRPC and direct `localhost` service URLs). To test discovery locally, start `:services:discovery-service:bootRun` first and run clients with `EUREKA_ENABLED=true`.
+  > Local `application.yml` defaults route directly to `http://localhost:808x` and `static://localhost:908x` so standalone services start with zero registry dependencies.
   ```powershell
-  .\gradlew.bat :services:discovery-service:bootRun
   .\gradlew.bat :services:gateway-service:bootRun
   .\gradlew.bat :services:household-service:bootRun
   .\gradlew.bat :services:provider-service:bootRun
@@ -100,16 +97,12 @@ From `homecare-api/` (or repository root using `-p homecare-api`):
 
 ---
 
-## 5. Service Discovery & Load Balancing
+## 5. Native Service DNS Routing & Scaling
 
-1. **Registry (`discovery-service`, `:8761`):**
-   - Protected with HTTP Basic auth (`EUREKA_USERNAME` / `EUREKA_PASSWORD`, role `EUREKA_ADMIN`). `/actuator/health/**` stays public for healthchecks; CSRF is ignored only on `/eureka/**`.
-   - Under `prod` (`SPRING_PROFILES_ACTIVE=prod`), startup fails fast if `EUREKA_PASSWORD` is blank, shorter than `12` characters, or matches the local default (`change_me_local_eureka_password`). Production deployments must inject a strong non-default password and activate `prod`.
-   - Kept internal to the Docker network (`expose: ["8761"]` in `compose.app.yml`).
-2. **Gateway & gRPC Discovery Routing (Docker Compose):**
-   - All 9 services load runtime config from `./services/<service-name>/.env` (`required: true` in `compose.app.yml`), enabling `EUREKA_ENABLED=true`, `lb://<service-name>` Gateway routes (leaving `AI_URL` unchanged), `discovery:///<service-name>` gRPC channels, and `EUREKA_HEALTHCHECK_ENABLED=true` on downstream servlet services (`eureka.client.healthcheck.enabled`).
-   - `gateway-service` sets `spring.cloud.loadbalancer.cache.enabled: false` so it avoids double caching on top of Eureka Client's registry cache.
-   - gRPC server services publish `eureka.instance.metadata-map.gRPC_port=${grpc.server.port}`, allowing `net.devh` gRPC clients (`discovery:///<service-name>`) to resolve gRPC ports natively via `DiscoveryClientNameResolver` with `GRPC_LB_POLICY=round_robin`.
-3. **Scaling Boundaries:**
-   - **Horizontally scalable:** Stateless services such as `review-service` (`docker compose -f compose.app.yml up -d --scale review-service=2`), where unique `eureka.instance.instance-id: ${spring.application.name}:${random.value}` prevents registry collisions.
+1. **Unified DNS Routing (Docker Compose & Kubernetes):**
+   - `discovery-service` and Netflix Eureka have been removed. All 8 Java services (`gateway-service` + 7 domain services) resolve peers via Docker embedded DNS or Kubernetes CoreDNS.
+   - HTTP Gateway routes use `http://<service-name>:<port>` (`HOUSEHOLD_URL=http://household-service:8082`, ..., `MEDIA_URL=http://media-service:8088`, `AI_URL=http://ai-api:8000`) with `http://localhost:<port>` fallbacks for local `bootRun`.
+   - Internal gRPC channels use `static://<service-name>:<grpc-port>` (`static://household-service:9082`, ..., `static://media-service:9088`) with `round_robin` load balancing.
+2. **Scaling Boundaries:**
+   - **Horizontally scalable:** Stateless services such as `review-service` (`docker compose --env-file .env.dev -f compose.app.yml up -d --scale review-service=2`).
    - **Single-replica constraint:** `booking-service` **must remain at `1` replica** (`deploy.replicas` / no `--scale booking-service=...`) because its idempotency replay guard and monotonic claim attempt tokens are currently JVM-local.
