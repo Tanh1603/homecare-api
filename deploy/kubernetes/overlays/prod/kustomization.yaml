@@ -89,3 +89,238 @@ patches:
                   - 172.16.0.0/12
                   - 192.168.0.0/16
                   - 169.254.0.0/16
+
+  # Expose private management port 9091 on ClusterIP Services for in-cluster Alloy scraping
+  # (never routed by Ingress, which only forwards /api/v1 -> gateway-service:8080).
+  - target:
+      kind: Service
+      namespace: homecare
+    patch: |-
+      - op: add
+        path: /spec/ports/-
+        value:
+          name: management
+          port: 9091
+          targetPort: 9091
+
+  # GatewaySecurityConfig permits GET /actuator/health even when HOMECARE_OBSERVABILITY_METRICS_PUBLIC=false
+  # (while /actuator/health/liveness, /readiness and /actuator/prometheus require metricsPublic=true).
+  # Safe in Kubernetes because Ingress only exposes /api/v1 on port 8080 (management port 9091 is ClusterIP-only).
+  - target:
+      kind: Deployment
+      name: gateway-service
+      namespace: homecare
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/startupProbe/httpGet/path
+        value: /actuator/health
+      - op: replace
+        path: /spec/template/spec/containers/0/readinessProbe/httpGet/path
+        value: /actuator/health
+      - op: replace
+        path: /spec/template/spec/containers/0/livenessProbe/httpGet/path
+        value: /actuator/health
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: HOMECARE_OBSERVABILITY_METRICS_PUBLIC
+          value: "true"
+
+  # Override local postgres.homecare-infra DB_URL from base/workloads.yaml with per-service cloud DB credentials
+  # from homecare-app-secrets (matches deploy/azure/.env & compose.azure.yml).
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: household-service
+        namespace: homecare
+      spec:
+        template:
+          spec:
+            containers:
+              - name: household-service
+                env:
+                  - name: DB_URL
+                    value: null
+                    valueFrom:
+                      secretKeyRef:
+                        name: homecare-app-secrets
+                        key: HOUSEHOLD_DB_URL
+                  - name: DB_USER
+                    valueFrom:
+                      secretKeyRef:
+                        name: homecare-app-secrets
+                        key: HOUSEHOLD_DB_USER
+                  - name: DB_PASSWORD
+                    valueFrom:
+                      secretKeyRef:
+                        name: homecare-app-secrets
+                        key: HOUSEHOLD_DB_PASSWORD
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: provider-service
+        namespace: homecare
+      spec:
+        template:
+          spec:
+            containers:
+              - name: provider-service
+                env:
+                  - name: DB_URL
+                    value: null
+                    valueFrom:
+                      secretKeyRef:
+                        name: homecare-app-secrets
+                        key: PROVIDER_DB_URL
+                  - name: DB_USER
+                    valueFrom:
+                      secretKeyRef:
+                        name: homecare-app-secrets
+                        key: PROVIDER_DB_USER
+                  - name: DB_PASSWORD
+                    valueFrom:
+                      secretKeyRef:
+                        name: homecare-app-secrets
+                        key: PROVIDER_DB_PASSWORD
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: booking-service
+        namespace: homecare
+      spec:
+        template:
+          spec:
+            containers:
+              - name: booking-service
+                env:
+                  - name: DB_URL
+                    value: null
+                    valueFrom:
+                      secretKeyRef:
+                        name: homecare-app-secrets
+                        key: BOOKING_DB_URL
+                  - name: DB_USER
+                    valueFrom:
+                      secretKeyRef:
+                        name: homecare-app-secrets
+                        key: BOOKING_DB_USER
+                  - name: DB_PASSWORD
+                    valueFrom:
+                      secretKeyRef:
+                        name: homecare-app-secrets
+                        key: BOOKING_DB_PASSWORD
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: commerce-service
+        namespace: homecare
+      spec:
+        template:
+          spec:
+            containers:
+              - name: commerce-service
+                env:
+                  - name: DB_URL
+                    value: null
+                    valueFrom:
+                      secretKeyRef:
+                        name: homecare-app-secrets
+                        key: COMMERCE_DB_URL
+                  - name: DB_USER
+                    valueFrom:
+                      secretKeyRef:
+                        name: homecare-app-secrets
+                        key: COMMERCE_DB_USER
+                  - name: DB_PASSWORD
+                    valueFrom:
+                      secretKeyRef:
+                        name: homecare-app-secrets
+                        key: COMMERCE_DB_PASSWORD
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: review-service
+        namespace: homecare
+      spec:
+        template:
+          spec:
+            containers:
+              - name: review-service
+                env:
+                  - name: DB_URL
+                    value: null
+                    valueFrom:
+                      secretKeyRef:
+                        name: homecare-app-secrets
+                        key: REVIEW_DB_URL
+                  - name: DB_USER
+                    valueFrom:
+                      secretKeyRef:
+                        name: homecare-app-secrets
+                        key: REVIEW_DB_USER
+                  - name: DB_PASSWORD
+                    valueFrom:
+                      secretKeyRef:
+                        name: homecare-app-secrets
+                        key: REVIEW_DB_PASSWORD
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: notification-service
+        namespace: homecare
+      spec:
+        template:
+          spec:
+            containers:
+              - name: notification-service
+                env:
+                  - name: DB_URL
+                    value: null
+                    valueFrom:
+                      secretKeyRef:
+                        name: homecare-app-secrets
+                        key: NOTIFICATION_DB_URL
+                  - name: DB_USER
+                    valueFrom:
+                      secretKeyRef:
+                        name: homecare-app-secrets
+                        key: NOTIFICATION_DB_USER
+                  - name: DB_PASSWORD
+                    valueFrom:
+                      secretKeyRef:
+                        name: homecare-app-secrets
+                        key: NOTIFICATION_DB_PASSWORD
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: media-service
+        namespace: homecare
+      spec:
+        template:
+          spec:
+            containers:
+              - name: media-service
+                env:
+                  - name: DB_URL
+                    value: null
+                    valueFrom:
+                      secretKeyRef:
+                        name: homecare-app-secrets
+                        key: MEDIA_DB_URL
+                  - name: DB_USER
+                    valueFrom:
+                      secretKeyRef:
+                        name: homecare-app-secrets
+                        key: MEDIA_DB_USER
+                  - name: DB_PASSWORD
+                    valueFrom:
+                      secretKeyRef:
+                        name: homecare-app-secrets
+                        key: MEDIA_DB_PASSWORD

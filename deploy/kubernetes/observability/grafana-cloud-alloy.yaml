@@ -14,25 +14,95 @@ metadata:
 data:
   config.alloy: |
     local.file "grafana_cloud_token" {
-      filename  = "/run/secrets/grafana_cloud_token"
+      filename  = "/etc/alloy-secrets/grafana_cloud_token"
       is_secret = true
     }
 
+    discovery.kubernetes "homecare_pods" {
+      role = "pod"
+      namespaces {
+        names = ["homecare"]
+      }
+    }
+
+    discovery.relabel "homecare_services" {
+      targets = discovery.kubernetes.homecare_pods.targets
+      rule {
+        source_labels = ["__meta_kubernetes_pod_label_app"]
+        regex         = "(gateway|household|provider|booking|commerce|review|notification|media)-service"
+        action        = "keep"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_pod_phase"]
+        regex         = "Running"
+        action        = "keep"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_pod_container_port_number"]
+        regex         = "9091"
+        action        = "keep"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_pod_label_app"]
+        target_label  = "service"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_pod_name"]
+        target_label  = "pod"
+      }
+    }
+
     prometheus.scrape "homecare_services" {
-      targets = [
-        { "__address__" = "gateway-service:9091",      "service" = "gateway-service" },
-        { "__address__" = "household-service:9091",    "service" = "household-service" },
-        { "__address__" = "provider-service:9091",     "service" = "provider-service" },
-        { "__address__" = "booking-service:9091",      "service" = "booking-service" },
-        { "__address__" = "commerce-service:9091",     "service" = "commerce-service" },
-        { "__address__" = "review-service:9091",       "service" = "review-service" },
-        { "__address__" = "notification-service:9091", "service" = "notification-service" },
-        { "__address__" = "media-service:9091",        "service" = "media-service" },
-      ]
+      targets         = discovery.relabel.homecare_services.output
       metrics_path    = "/actuator/prometheus"
       scrape_interval = coalesce(sys.env("GRAFANA_CLOUD_SCRAPE_INTERVAL"), "60s")
       scrape_timeout  = "15s"
       forward_to      = [prometheus.relabel.cardinality_guard.receiver]
+    }
+
+    // Kubelet cAdvisor via Kubernetes API proxy (zero extra pods; filtered to homecare CPU/RAM only)
+    discovery.kubernetes "nodes" {
+      role = "node"
+    }
+
+    discovery.relabel "cadvisor" {
+      targets = discovery.kubernetes.nodes.targets
+      rule {
+        target_label = "__address__"
+        replacement  = "kubernetes.default.svc:443"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_node_name"]
+        regex         = "(.+)"
+        target_label  = "__metrics_path__"
+        replacement   = "/api/v1/nodes/${1}/proxy/metrics/cadvisor"
+      }
+    }
+
+    prometheus.scrape "kubelet_cadvisor" {
+      targets         = discovery.relabel.cadvisor.output
+      scheme          = "https"
+      bearer_token_file = "/var/run/secrets/kubernetes.io/serviceaccount/token"
+      tls_config {
+        ca_file = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
+      }
+      scrape_interval = coalesce(sys.env("GRAFANA_CLOUD_SCRAPE_INTERVAL"), "60s")
+      scrape_timeout  = "15s"
+      forward_to      = [prometheus.relabel.cadvisor_homecare_only.receiver]
+    }
+
+    prometheus.relabel "cadvisor_homecare_only" {
+      rule {
+        source_labels = ["namespace"]
+        regex         = "homecare"
+        action        = "keep"
+      }
+      rule {
+        source_labels = ["__name__"]
+        regex         = "container_cpu_usage_seconds_total|container_memory_working_set_bytes"
+        action        = "keep"
+      }
+      forward_to = [prometheus.relabel.cardinality_guard.receiver]
     }
 
     prometheus.relabel "cardinality_guard" {
@@ -142,13 +212,13 @@ data:
     }
 
     otelcol.auth.basic "grafana_cloud_otlp" {
-      username = sys.env("GRAFANA_CLOUD_OTLP_USERNAME")
+      username = coalesce(sys.env("GRAFANA_CLOUD_OTLP_USERNAME"), sys.env("GRAFANA_CLOUD_PROMETHEUS_USERNAME"))
       password = local.file.grafana_cloud_token.content
     }
 
     otelcol.exporter.otlphttp "grafana_cloud" {
       client {
-        endpoint = sys.env("GRAFANA_CLOUD_OTLP_ENDPOINT")
+        endpoint = coalesce(sys.env("GRAFANA_CLOUD_OTLP_ENDPOINT"), "https://otlp-gateway-prod-ap-southeast-1.grafana.net/otlp")
         auth     = otelcol.auth.basic.grafana_cloud_otlp.handler
         timeout  = "15s"
       }
@@ -181,6 +251,13 @@ spec:
       labels:
         app: alloy
     spec:
+      serviceAccountName: alloy
+      automountServiceAccountToken: true
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 473
+        runAsGroup: 473
+        fsGroup: 473
       containers:
         - name: alloy
           image: grafana/alloy:v1.10.2
@@ -233,7 +310,7 @@ spec:
               mountPath: /etc/alloy
               readOnly: true
             - name: token
-              mountPath: /run/secrets
+              mountPath: /etc/alloy-secrets
               readOnly: true
             - name: wal
               mountPath: /var/lib/alloy/data
@@ -258,7 +335,7 @@ spec:
               memory: 256Mi
           securityContext:
             allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
+            readOnlyRootFilesystem: false
             capabilities:
               drop: ["ALL"]
       volumes:
@@ -291,3 +368,49 @@ spec:
     - name: otlp-http
       port: 4318
       targetPort: 4318
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: alloy
+  namespace: homecare
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: alloy-cadvisor-reader
+rules:
+  - apiGroups: [""]
+    resources: ["nodes", "nodes/metrics", "nodes/proxy", "pods"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: alloy-cadvisor-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: alloy-cadvisor-reader
+subjects:
+  - kind: ServiceAccount
+    name: alloy
+    namespace: homecare
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-alloy-apiserver-egress
+  namespace: homecare
+spec:
+  podSelector:
+    matchLabels:
+      app: alloy
+  policyTypes:
+    - Egress
+  egress:
+    - ports:
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 6443

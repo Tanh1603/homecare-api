@@ -1,75 +1,454 @@
 {
   "uid": "hc-rabbitmq",
   "title": "7. RabbitMQ",
+  "tags": [
+    "homecare"
+  ],
+  "style": "dark",
   "schemaVersion": 39,
-  "refresh": "15s",
+  "refresh": "30s",
   "time": {
     "from": "now-30m",
     "to": "now"
   },
+  "templating": {
+    "list": [
+      {
+        "name": "datasource",
+        "label": "Datasource",
+        "type": "datasource",
+        "query": "prometheus",
+        "current": {
+          "text": "grafanacloud-magentasalsa2763-prom",
+          "value": "grafanacloud-prom"
+        },
+        "refresh": 1,
+        "hide": 0
+      },
+      {
+        "name": "environment",
+        "label": "Environment",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "query": {
+          "query": "label_values(up, environment)",
+          "refId": "StandardVariableQuery"
+        },
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": false,
+        "current": {
+          "text": "k3d-dev",
+          "value": "k3d-dev"
+        },
+        "refresh": 2,
+        "sort": 1
+      }
+    ]
+  },
+  "links": [
+    {
+      "title": "HomeCare Dashboards",
+      "type": "dashboards",
+      "tags": [
+        "homecare"
+      ],
+      "asDropdown": true,
+      "includeVars": true,
+      "keepTime": true,
+      "targetBlank": false
+    }
+  ],
   "panels": [
     {
       "id": 1,
-      "title": "Messages Ready by Queue",
-      "type": "timeseries",
+      "title": "Active Connections",
+      "type": "stat",
       "datasource": {
         "type": "prometheus",
-        "uid": "homecare-prom"
+        "uid": "${datasource}"
       },
       "gridPos": {
         "x": 0,
         "y": 0,
-        "w": 24,
-        "h": 8
+        "w": 8,
+        "h": 4
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "rabbitmq_queue_messages_ready"
+          "expr": "sum(rabbitmq_connections{environment=~\"$environment\"})",
+          "legendFormat": ""
         }
-      ]
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "\u2014",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "#10B981"
+              },
+              {
+                "value": 100,
+                "color": "#F2CC0C"
+              },
+              {
+                "value": 500,
+                "color": "#F2495C"
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "graphMode": "area",
+        "colorMode": "value",
+        "textMode": "auto",
+        "justifyMode": "auto",
+        "orientation": "auto"
+      }
     },
     {
       "id": 2,
-      "title": "Messages Unacked by Queue",
-      "type": "timeseries",
+      "title": "Open Channels",
+      "type": "stat",
       "datasource": {
         "type": "prometheus",
-        "uid": "homecare-prom"
+        "uid": "${datasource}"
       },
       "gridPos": {
-        "x": 0,
-        "y": 8,
-        "w": 24,
-        "h": 8
+        "x": 8,
+        "y": 0,
+        "w": 8,
+        "h": 4
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "rabbitmq_queue_messages_unacked"
+          "expr": "sum(rabbitmq_channels{environment=~\"$environment\"})",
+          "legendFormat": ""
         }
-      ]
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "\u2014",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "#10B981"
+              },
+              {
+                "value": 50,
+                "color": "#F2CC0C"
+              },
+              {
+                "value": 200,
+                "color": "#F2495C"
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "graphMode": "area",
+        "colorMode": "value",
+        "textMode": "auto",
+        "justifyMode": "auto",
+        "orientation": "auto"
+      }
     },
     {
       "id": 3,
-      "title": "Publish vs Deliver Rate",
+      "title": "Publish Rate",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 8,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(rabbitmq_queue_messages_published_total{environment=~\"$environment\"}[$__rate_interval])) or sum(rate(rabbitmq_published_total{environment=~\"$environment\"}[$__rate_interval]))",
+          "legendFormat": ""
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "noValue": "\u2014",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "#5794F2"
+              }
+            ]
+          },
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "graphMode": "area",
+        "colorMode": "value",
+        "textMode": "auto",
+        "justifyMode": "auto",
+        "orientation": "auto"
+      }
+    },
+    {
+      "id": 4,
+      "title": "Connections & Channels by Service",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
-        "uid": "homecare-prom"
+        "uid": "${datasource}"
       },
       "gridPos": {
         "x": 0,
-        "y": 16,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(service)(rabbitmq_connections{environment=~\"$environment\"})",
+          "legendFormat": "{{service}} conn"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by(service)(rabbitmq_channels{environment=~\"$environment\"})",
+          "legendFormat": "{{service}} ch"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "title": "Messages Rejected / Failed / Requeued",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(service)(rate(rabbitmq_rejected_total{environment=~\"$environment\"}[$__rate_interval]))",
+          "legendFormat": "{{service}} rejected"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by(service)(rate(rabbitmq_failed_to_publish_total{environment=~\"$environment\"}[$__rate_interval]))",
+          "legendFormat": "{{service}} failed"
+        },
+        {
+          "refId": "C",
+          "expr": "sum by(service)(rate(rabbitmq_requeued_total{environment=~\"$environment\"}[$__rate_interval]))",
+          "legendFormat": "{{service}} requeued"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "title": "Publish vs Consume & Ack Rate",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 12,
         "w": 24,
         "h": 8
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "rate(rabbitmq_queue_messages_published_total[2m]) or rate(rabbitmq_queue_messages_delivered_total[2m])"
+          "expr": "sum(rate(rabbitmq_queue_messages_published_total{environment=~\"$environment\"}[$__rate_interval])) or sum(rate(rabbitmq_published_total{environment=~\"$environment\"}[$__rate_interval]))",
+          "legendFormat": "Published"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(rate(rabbitmq_queue_messages_delivered_total{environment=~\"$environment\"}[$__rate_interval])) or sum(rate(rabbitmq_consumed_total{environment=~\"$environment\"}[$__rate_interval]))",
+          "legendFormat": "Consumed"
+        },
+        {
+          "refId": "C",
+          "expr": "sum(rate(rabbitmq_acknowledged_total{environment=~\"$environment\"}[$__rate_interval]))",
+          "legendFormat": "Acknowledged"
         }
-      ]
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "min": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5794F2"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#10B981"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
     }
   ]
 }
