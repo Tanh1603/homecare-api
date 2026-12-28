@@ -39,6 +39,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
+import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -194,9 +195,11 @@ class TechnicianCalendarAndPolicyTest {
         ActorContext admin = orgAdmin(tech.getProviderId(), "admin-dec");
         ActorContext techSelf = personalTech(tech.getProfileId());
 
-        // AC-01, AC-03, AC-04, AC-14: Set 2026-12-27 (Sun) .. 2026-12-31 (Thu) with Mon-Sat -> exactly 4 working days
-        LocalDate from = LocalDate.of(2026, 12, 27);
-        LocalDate to = LocalDate.of(2026, 12, 31);
+        // AC-01, AC-03, AC-04, AC-14: Set an upcoming future Sun..Thu range with Mon-Sat -> exactly 4 working days
+        LocalDate from = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"))
+                .plusDays(7)
+                .with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY));
+        LocalDate to = from.plusDays(4);
         List<DayTimeIntervalDto> monToSat = List.of(
                 new DayTimeIntervalDto(DayOfWeek.MONDAY, LocalTime.of(8, 0), LocalTime.of(17, 0)),
                 new DayTimeIntervalDto(DayOfWeek.TUESDAY, LocalTime.of(8, 0), LocalTime.of(17, 0)),
@@ -209,8 +212,8 @@ class TechnicianCalendarAndPolicyTest {
                 tech.getId().toString(), admin, null,
                 new UpsertWeeklyScheduleRequest("Asia/Ho_Chi_Minh", from, to, monToSat));
 
-        LocalDate queryFrom = LocalDate.of(2026, 12, 21);
-        LocalDate queryTo = LocalDate.of(2027, 1, 3);
+        LocalDate queryFrom = from.minusDays(6);
+        LocalDate queryTo = to.plusDays(3);
 
         OrganizationCalendarResponse orgCal = calendarService.getOrganizationCalendar(
                 tech.getProviderId(), queryFrom, queryTo, null, "DecRange", "HAS_SHIFT", admin);
@@ -226,15 +229,15 @@ class TechnicianCalendarAndPolicyTest {
                 .toList();
         assertThat(workingDays).extracting(CalendarDayDto::date)
                 .containsExactly(
-                        LocalDate.of(2026, 12, 28),
-                        LocalDate.of(2026, 12, 29),
-                        LocalDate.of(2026, 12, 30),
-                        LocalDate.of(2026, 12, 31));
-        assertThat(orgDays.stream().filter(d -> d.date().equals(LocalDate.of(2026, 12, 27))).findFirst().orElseThrow().dayStatus())
+                        from.plusDays(1),
+                        from.plusDays(2),
+                        from.plusDays(3),
+                        from.plusDays(4));
+        assertThat(orgDays.stream().filter(d -> d.date().equals(from)).findFirst().orElseThrow().dayStatus())
                 .isEqualTo("OFF");
-        assertThat(orgDays.stream().filter(d -> d.date().equals(LocalDate.of(2026, 12, 26))).findFirst().orElseThrow().dayStatus())
+        assertThat(orgDays.stream().filter(d -> d.date().equals(from.minusDays(1))).findFirst().orElseThrow().dayStatus())
                 .isEqualTo("UNSCHEDULED");
-        assertThat(orgDays.stream().filter(d -> d.date().equals(LocalDate.of(2027, 1, 1))).findFirst().orElseThrow().dayStatus())
+        assertThat(orgDays.stream().filter(d -> d.date().equals(to.plusDays(1))).findFirst().orElseThrow().dayStatus())
                 .isEqualTo("UNSCHEDULED");
 
         // AC-02: Add Sunday -> now 5 working days (27/12..31/12)
