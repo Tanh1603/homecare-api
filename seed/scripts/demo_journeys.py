@@ -671,7 +671,7 @@ def run_journeys(
         skey: str,
         cust_key: str,
         off: dict[str, Any],
-        dev: dict[str, Any],
+        dev: dict[str, Any] | None,
         start_dt: datetime,
         duration_min: int,
         note_marker: str,
@@ -702,8 +702,8 @@ def run_journeys(
             tokens[cust_key],
             body={
                 "serviceId": off["id"],
-                "deviceId": dev["id"],
-                "deviceType": dev["deviceType"],
+                **({"deviceId": dev["id"], "deviceType": dev["deviceType"]}
+                   if dev is not None else {"deviceType": "AC"}),
                 "serviceAddressId": addr_id,
                 "preferredStart": start_dt.isoformat().replace("+00:00", "Z"),
                 "preferredEnd": end_dt.isoformat().replace("+00:00", "Z"),
@@ -751,6 +751,27 @@ def run_journeys(
                 "lastRunAction": "CREATED",
             }
             created_count += 1
+
+    # J01 deliberately omits deviceId. Never substitute a non-AC fallback.
+    if cfg.target_env == "TEST" and "cust_13" in tokens:
+        ac = next((o for o in fixed_offs if o["category"] == "AC_CLEANING_MAINTENANCE"
+                   and o["orgKey"] == "orgSgAc"), None)
+        if ac:
+            key = "booking_no_device"
+            bk, addr_id, reused = _find_or_create_booking(
+                key, "cust_13", ac, None, base_start + timedelta(days=6),
+                90, "J01 - Vệ sinh máy lạnh không gắn thiết bị",
+            )
+            if bk.get("deviceId"):
+                raise RuntimeError("J01 unexpectedly linked a device")
+            journeys[key] = {
+                "type": "BOOKING_NO_DEVICE", "bookingId": bk["id"],
+                "serviceAddressId": addr_id, "status": bk.get("status"),
+                "lastRunAction": "REUSED_EXISTING" if reused else "CREATED",
+            }
+            reused_count += int(reused)
+            created_count += int(not reused)
+            _checkpoint()
 
     # 7. Full Booking Lifecycles (Completed + Provider Reviews, Quotation Approved/Rejected, Cancelled)
     tech_by_org: dict[str, tuple[str, str]] = {}

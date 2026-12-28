@@ -16,7 +16,7 @@
 ## 3. Dataset Fixture Counts (Static Files, Not Runtime Persistence)
 
 - Catalog 2.3.0 includes 113 models (41 public catalog labels, 72 synthetic), 10 device categories and 25 brands.
-- Business fixture 2.3.0 includes 16 service categories, 6 organizations, 36 test identities, 57 offerings, 196 products, 18 households and 68 devices.
+- Business fixture 2.3.0 includes 16 service categories, 6 organizations, 36 test identities, 80 offerings, 196 products, 18 households and 68 devices.
 - For an isolated database check, follow [local verification](../../seed/README.md#local-verification-only-230). Stop there for a local-only audit.
 
 ## 4. Provisioning into DEV (Real DEV Supabase Auth Required)
@@ -68,3 +68,9 @@ Copy `seed/.env.dev.example` to `seed/.env.dev` (git-ignored) and use `seed/seed
 - **Actual DEV persisted entities & interactive DEV Supabase Auth provisioning:** **`BLOCKED`** until executed against the approved DEV Supabase project.
 - **Live DEV `pg_dump` / `pg_restore` execution:** **`UNVERIFIED`** against a running DEV stack (all safety guards, checksum verification, rollback creation, and writer-stop checks are unit-tested: `14/14 PASS`).
 - **Never** run `e2e.ps1 reset` against DEV.
+
+### Rehearsal checks for isolated TEST
+
+- Compare the same service template across providers. Offers off_58 through off_80 reuse catalog terms with another organization whose technician has the matching skill. They are synthetic quotes. Confirm actual coverage, credentials and availability via Gateway before booking.
+- Use cust_13 for J01. After running demo_journeys.py on TEST, inspect journeys.booking_no_device.bookingId and retrieve the same booking as the customer. Check deviceId is absent or null. Repeat with the saved manifest and expect REUSED_EXISTING with the same ID. A missing entry means J01 did not run.
+- Use cust_01 for the linked-device comparison (booking_fixed_01). Verify both records on Web and Android with their respective accounts. Record screenshots separately, since the seed cannot verify client synchronization.

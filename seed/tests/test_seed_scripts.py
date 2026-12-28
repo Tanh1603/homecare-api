@@ -406,6 +406,12 @@ def _minimal_business_fixture() -> dict[str, Any]:
 
 
 class SeedCatalogAndGuardsTest(unittest.TestCase):
+    def test_demo_offerings_have_matching_provider_skill(self) -> None:
+        data = json.loads((API_ROOT / "seed/fixtures/demo-business-seed.json").read_text(encoding="utf-8"))
+        skills = {(t["orgKey"], skill) for t in data["identities"] for skill in t.get("skills", [])}
+        for off in data["serviceOfferings"]:
+            self.assertIn((off["orgKey"], off["category"]), skills, off["key"])
+
     def test_valid_frozen_catalog_passes_strict_provenance(self) -> None:
         snap = json.loads(
             (API_ROOT / "seed" / "catalog" / "catalog-snapshot.json").read_text(
@@ -868,6 +874,32 @@ class SeedIdempotencyAndRecoveryTest(unittest.TestCase):
         self.assertEqual(res["summary"]["createdThisRun"], 0)
         # Ensure neither POST /returns nor confirm-manual-refund was called!
         self.assertFalse(any(m == "POST" and "/returns" in p for m, p in fake.calls))
+
+        # Add J01 to the same resumed TEST dataset and replay its checkpoint.
+        seed_manifest["serviceOfferings"]["off_01"] = {
+            "id": "ac", "category": "AC_CLEANING_MAINTENANCE", "orgKey": "orgSgAc",
+            "priceType": "FIXED", "publicationStatus": "PUBLISHED",
+        }
+        posts = []
+
+        def with_booking(method, path, token=None, **kw):
+            if method == "GET" and path in ("/api/v1/bookings?page=1&size=50", "/api/v1/locations/79/wards"):
+                return {"data": []}
+            if method == "GET" and path == "/api/v1/addresses":
+                return {"data": [{"locationCode": "26734", "id": "addr"}]}
+            if method == "POST" and path == "/api/v1/bookings":
+                posts.append(kw["body"])
+                fake.bookings["j01"] = {"id": "j01", "status": "ASSIGNED"}
+                return {"data": fake.bookings["j01"]}
+            return _request_with_idempotent_order(method, path, token, **kw)
+
+        fake.request = with_booking
+        first = run_journeys(seed_manifest, cfg, res, client=fake)
+        second = run_journeys(seed_manifest, cfg, first, client=fake)
+        self.assertEqual(len(posts), 1)
+        self.assertNotIn("deviceId", posts[0])
+        self.assertEqual(posts[0]["deviceType"], "AC")
+        self.assertEqual(second["journeys"]["booking_no_device"]["lastRunAction"], "REUSED_EXISTING")
 
     def test_interrupted_after_return_creation_resumes_without_duplicate_return(self) -> None:
         cfg = self._test_cfg()
