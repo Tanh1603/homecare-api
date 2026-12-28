@@ -1523,6 +1523,23 @@ class TestDatasetV2ValidationResetAndMediaAudit(unittest.TestCase):
             v_ok = verify_live_dataset(cfg, smanifest, client=_FakeVerifyClient(), env_map=env)
             self.assertEqual(v_ok["verificationStatus"], "LIVE_VERIFIED")
             self.assertEqual(v_ok["counts"]["uniquePersistedOfferings"], 2)
+            manifest = json.loads(smanifest.read_text(encoding="utf-8"))
+            manifest["products"] = {"p": {"id": "prod1", "merchantId": "merchant1",
+                                          "installable": True, "installationOfferingId": "o1"}}
+
+            class MerchantClient(_FakeVerifyClient):
+                def request(self, method, path, *args, **kwargs):
+                    if path.startswith("/api/v1/services/affiliated?"):
+                        return {"data": [{"id": "o1"}] if path.endswith("=merchant1") else []}
+                    return super().request(method, path, *args, **kwargs)
+
+            for merchant, expected in [("merchant1", 1), ("merchant2", 0)]:
+                manifest["products"]["p"]["merchantId"] = merchant
+                smanifest.write_text(json.dumps(manifest), encoding="utf-8")
+                result = verify_live_dataset(cfg, smanifest, client=MerchantClient(), env_map=env)
+                self.assertEqual(result["counts"]["verifiedInstallationLinks"], expected)
+                self.assertEqual(result["verificationStatus"], "LIVE_VERIFIED" if expected else "FAILED")
+
 
 
 class TestDirectExternalProductImages(unittest.TestCase):

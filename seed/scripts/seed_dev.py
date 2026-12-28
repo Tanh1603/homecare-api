@@ -31,7 +31,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse
 
 API_ROOT = Path(__file__).resolve().parents[2]
 E2E_SCRIPTS_DIR = API_ROOT / "e2e" / "scripts"
@@ -1315,6 +1315,17 @@ def provision_demo(
             "inventoryInitialized": inv_state == "INITIALIZED",
         }
 
+    # Link only the fixture's exact template at the same merchant.
+    installation_ids = {
+        (o["orgKey"], o["serviceRef"]): offerings[o["key"]]["id"]
+        for o in biz["serviceOfferings"] if o.get("serviceRef")
+    }
+    for item in biz["products"]:
+        if item.get("installationServiceRef"):
+            products[item["key"]]["installationOfferingId"] = installation_ids[
+                (item["orgKey"], item["installationServiceRef"])
+            ]
+
     # 9. Provision 24 Households + 72 Appliances + Warranties + Maintenance Schedules + Care History
     households: dict[str, dict[str, Any]] = {}
     devices: dict[str, dict[str, Any]] = {}
@@ -1567,6 +1578,25 @@ def verify_live_dataset(
             f"API-visible products ({api_products_total}) < manifest unique products ({len(unique_prod_ids)})"
         )
 
+    affiliated: dict[str, set[str]] = {}
+    verified_links = 0
+    for key, product in manifest_prods.items():
+        expected = product.get("installationOfferingId")
+        if not expected and not product.get("installable"):
+            continue
+        merchant = product.get("merchantId")
+        if not merchant or not expected or not product.get("installable"):
+            checks_failed.append(f"{key}: incomplete installation link, refresh seed manifest")
+            continue
+        if merchant not in affiliated:
+            query = urlencode({"merchantOrgId": merchant})
+            rows = _items(c.request("GET", f"/api/v1/services/affiliated?{query}"))
+            affiliated[merchant] = {row["id"] for row in rows}
+        if expected not in affiliated[merchant]:
+            checks_failed.append(f"{key}: installation offering unavailable for merchant")
+        else:
+            verified_links += 1
+
     journeys_count = 0
     if journey_manifest_path is not None and journey_manifest_path.exists():
         jm = json.loads(journey_manifest_path.read_text(encoding="utf-8"))
@@ -1586,6 +1616,7 @@ def verify_live_dataset(
             "uniquePersistedProducts": len(unique_prod_ids),
             "apiVisibleProducts": api_products_total,
             "journeysRecorded": journeys_count,
+            "verifiedInstallationLinks": verified_links,
         },
         "failedChecks": checks_failed,
     }
