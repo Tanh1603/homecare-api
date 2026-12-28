@@ -493,7 +493,7 @@ public class SupabaseRoleClient {
         }
         collectStrings(appMeta.get("roles"), roles);
         collectStrings(appMeta.get("user_roles"), roles);
-        for (String candidate : List.of("ADMIN", "ORGANIZATION", "TECHNICIAN", "CUSTOMER")) {
+        for (String candidate : List.of("ADMIN", "TECHNICIAN", "ORGANIZATION", "CUSTOMER")) {
             if (roles.stream().anyMatch(r -> r.equalsIgnoreCase(candidate))) {
                 return candidate;
             }
