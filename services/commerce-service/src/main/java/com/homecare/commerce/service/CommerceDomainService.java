@@ -676,6 +676,15 @@ public class CommerceDomainService {
                     throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
                             "Selected installation provider is neither the merchant organization nor an affiliated service partner.");
                 }
+                if (product.getDefaultInstallCategory() != null
+                        && !product.getDefaultInstallCategory().isBlank()
+                        && installationOffering.getCategory() != null
+                        && !installationOffering.getCategory().isBlank()
+                        && !product.getDefaultInstallCategory().trim()
+                                .equalsIgnoreCase(installationOffering.getCategory().trim())) {
+                    throw new DomainException(CommonErrorCode.VALIDATION_FAILED,
+                            "Selected installation service category does not match product installation category.");
+                }
             }
 
             String partSource = request.items().stream()
