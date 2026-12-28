@@ -329,4 +329,57 @@ class SupabaseUserStatusTest {
             server.stop(0);
         }
     }
+
+    @Test
+    void listUsersClassifiesOrgTechnicianAsTechnicianNotOrganization() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/auth/v1/admin/users", exchange -> {
+            byte[] json = """
+                    {
+                      "users": [
+                        {
+                          "id": "u-tech",
+                          "email": "tech_sg_ac_1@homecare.test",
+                          "app_metadata": { "roles": ["TECHNICIAN"] },
+                          "user_metadata": { "full_name": "KTV SG_AC_1" }
+                        },
+                        {
+                          "id": "u-org",
+                          "email": "demo-owner@homecare.test",
+                          "app_metadata": { "roles": ["ORGANIZATION", "PROVIDER"] },
+                          "user_metadata": { "full_name": "Chủ Đơn Vị" }
+                        }
+                      ]
+                    }
+                    """.getBytes(UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, json.length);
+            exchange.getResponseBody().write(json);
+            exchange.close();
+        });
+        server.createContext("/rest/v1/user_roles", exchange -> {
+            byte[] json = """
+                    [
+                      { "user_id": "u-tech", "roles": { "code": "ORGANIZATION" } },
+                      { "user_id": "u-org", "roles": { "code": "ORGANIZATION" } }
+                    ]
+                    """.getBytes(UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, json.length);
+            exchange.getResponseBody().write(json);
+            exchange.close();
+        });
+        server.start();
+        try {
+            var client = new SupabaseRoleClient("http://127.0.0.1:" + server.getAddress().getPort(), "test-secret", "role");
+            var users = client.listUsers();
+            assertThat(users).hasSize(2);
+            var tech = users.stream().filter(u -> u.id().equals("u-tech")).findFirst().orElseThrow();
+            var org = users.stream().filter(u -> u.id().equals("u-org")).findFirst().orElseThrow();
+            assertThat(tech.role()).isEqualTo("TECHNICIAN");
+            assertThat(org.role()).isEqualTo("ORGANIZATION");
+        } finally {
+            server.stop(0);
+        }
+    }
 }
