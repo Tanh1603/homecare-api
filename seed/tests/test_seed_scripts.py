@@ -147,7 +147,7 @@ class FakeGatewayClient:
             self.members.setdefault(org_id or "", []).append(body or {})
             return {"data": body or {}}
         if method == "GET" and path.startswith("/api/v1/technicians?"):
-            return {"data": {"items": self.techs.get(org_id or "", [])}}
+            return {"data": {"items": list(self.techs.get(org_id or "", []))}}
         if method == "POST" and path == "/api/v1/technicians":
             t = {**(body or {}), "id": self._next_id("tech")}
             self.techs.setdefault(org_id or "", []).append(t)

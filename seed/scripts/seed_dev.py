@@ -45,6 +45,8 @@ from validate_catalog import (  # noqa: E402
     EXTERNAL_VERIFIED_STATUSES,
     PERMITTED_EXTERNAL_IMAGE_RIGHTS,
     validate_external_image_url,
+    validate_business_seed,
+    validate_catalog_snapshot,
 )
 
 
@@ -632,6 +634,13 @@ def provision_demo(
         if catalog_snapshot_path is not None
         else biz_seed_path.parent.parent / "catalog" / "catalog-snapshot.json"
     )
+    if resolved_catalog_path.is_file():
+        snapshot = json.loads(resolved_catalog_path.read_text(encoding="utf-8"))
+        if snapshot.get("serviceTemplates"):
+            errors = validate_catalog_snapshot(snapshot)
+            errors.extend(validate_business_seed(biz, snapshot, set(), set()))
+            if errors:
+                raise ValueError("Invalid demo fixtures: " + "; ".join(errors))
     verified_catalog_images, verified_part_images, catalog_models = load_verified_catalog_bundle(
         resolved_catalog_path
     )
@@ -999,7 +1008,7 @@ def provision_demo(
                 return create_fn(fresh_id)
             raise
 
-    # 7. Provision 48 Service Offerings + Coverage + Publish
+    # 7. Provision Service Offerings + Coverage + Publish
     offerings: dict[str, dict[str, Any]] = {}
     off_cache: dict[str, dict[str, dict[str, Any]]] = {}
     for ok, org in orgs.items():
@@ -1033,6 +1042,7 @@ def provision_demo(
                 "active": False,
                 "priceType": off_cfg["priceType"],
                 "inspectionFee": off_cfg["inspectionFee"],
+                "inspectionFeePolicy": off_cfg.get("inspectionFeePolicy", "NO_FEE"),
                 "workmanshipDurationDays": 14,
             }
             if direct_svc_url:
@@ -1213,6 +1223,8 @@ def provision_demo(
                 "warrantyStartTrigger": prod_cfg["warrantyStartTrigger"],
                 "installable": prod_cfg["installable"],
             }
+            if prod_cfg.get("defaultInstallCategory"):
+                product_body["defaultInstallCategory"] = prod_cfg["defaultInstallCategory"]
             if direct_image_url:
                 product_body["imageUrl"] = direct_image_url
                 direct_url_products += 1

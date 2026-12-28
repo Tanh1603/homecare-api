@@ -15,9 +15,9 @@
 
 ## 3. Dataset Fixture Counts (Static Files, Not Runtime Persistence)
 
-- `seed/catalog/catalog-snapshot.json` (`v1.0.0`): `113` models (`35` `VERIFIED_PUBLIC_CATALOG` with non-homepage `dienmayxanh.com` URLs + `78` `SYNTHETIC_DEMO` with `sourceUrl: null`), `10` categories, `25` brands.
-- `seed/fixtures/demo-business-seed.json`: `16` service categories, `9` synthetic organizations (HCM/HN/DN), `68` synthetic `.test` identities, `48` service offerings, `160` products, `24` households, `72` appliances.
-- `seed/media/demo-*.png`: `11` self-generated local PNG category illustrations.
+- Catalog 2.3.0 includes 113 models (41 public catalog labels, 72 synthetic), 10 device categories and 25 brands.
+- Business fixture 2.3.0 includes 16 service categories, 6 organizations, 36 test identities, 57 offerings, 196 products, 18 households and 68 devices.
+- For an isolated database check, follow [local verification](../../seed/README.md#local-verification-only-230). Stop there for a local-only audit.
 
 ## 4. Provisioning into DEV (Real DEV Supabase Auth Required)
 

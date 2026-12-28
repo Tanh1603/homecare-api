@@ -246,6 +246,12 @@ def validate_catalog_snapshot(snapshot: dict[str, Any]) -> list[str]:
         errors.append("catalog-snapshot: models must be a non-empty list")
         return errors
 
+    for field, origin in (("verifiedCount", "VERIFIED_PUBLIC_CATALOG"),
+                          ("syntheticExpandedCount", "SYNTHETIC_DEMO")):
+        count = sum((m.get("provenance") or {}).get("factOrigin") == origin for m in models)
+        if field in snapshot and snapshot[field] != count:
+            errors.append(f"{field}: expected {count} from provenance")
+
     seen_keys: set[str] = set()
     seen_brand_model: set[tuple[str, str]] = set()
     seen_model_image_urls: dict[str, str] = {}
@@ -468,6 +474,14 @@ def validate_business_seed(
     off_keys: set[str] = set()
     seen_org_offering_names: dict[tuple[str, str], str] = {}
     covered_service_cats: set[str] = set()
+    templates = {t["key"]: t for t in snapshot.get("serviceTemplates", [])}
+    if len(templates) != len(snapshot.get("serviceTemplates", [])):
+        errors.append("serviceTemplates: duplicate key")
+    for ref, template in templates.items():
+        for source in template.get("referenceSourceIds", []):
+            if source not in snapshot.get("serviceSources", {}):
+                errors.append(f"{ref}: unknown service source {source}")
+    offers_by_org = set()
     for idx, off in enumerate(biz.get("serviceOfferings", [])):
         p = f"serviceOfferings[{idx}]"
         key = off.get("key", "")
@@ -494,6 +508,26 @@ def validate_business_seed(
             errors.append(f"{p}: unknown service category '{cat_code}'")
         elif cat_code:
             covered_service_cats.add(cat_code)
+        ref = off.get("serviceRef")
+        if templates:
+            template = templates.get(ref)
+            if not template:
+                errors.append(f"{p}: missing or unknown serviceRef {ref}")
+            else:
+                offers_by_org.add((org_key, ref))
+                for field, source in (("category", "category"), ("priceType", "priceType"),
+                                      ("basePrice", "demoBasePriceVnd"),
+                                      ("durationMinutes", "demoDurationMinutes"),
+                                      ("inspectionFee", "demoInspectionFeeVnd")):
+                    if off.get(field) != template.get(source):
+                        errors.append(f"{p}: {field} differs from {ref}")
+        fee = off.get("inspectionFee", 0)
+        policy = off.get("inspectionFeePolicy", "NO_FEE")
+        if (not isinstance(fee, int) or fee < 0 or
+                (fee == 0 and policy != "NO_FEE") or
+                (fee > 0 and (off.get("priceType") != "QUOTE_REQUIRED" or
+                              policy not in {"CREDIT_FULL", "NON_CREDITABLE"}))):
+            errors.append(f"{p}: inconsistent inspectionFeePolicy and fee")
         if off.get("priceType") not in ALLOWED_SERVICE_PRICE_TYPES:
             errors.append(f"{p}: invalid priceType '{off.get('priceType')}'")
         if not isinstance(off.get("basePrice"), int) or off["basePrice"] <= 0:
@@ -507,6 +541,7 @@ def validate_business_seed(
         )
 
     # Products
+    model_categories = {m.get("key"): m.get("deviceCategory") for m in snapshot.get("models", [])}
     seen_skus: set[str] = set()
     prod_keys: set[str] = set()
     for idx, prod in enumerate(biz.get("products", [])):
@@ -545,6 +580,18 @@ def validate_business_seed(
         img_ref = prod.get("imageRef")
         if img_ref and img_ref not in part_image_refs:
             errors.append(f"{p}: unknown imageRef '{img_ref}' (not in catalog-snapshot partImages)")
+        for linked in prod.get("compatibleModelKeys", []):
+            category = model_categories.get(linked)
+            if not category or ("KITCHEN" if category == "KITCHEN_APPLIANCE" else category) != prod.get("category"):
+                errors.append(f"{p}: unknown or unrelated compatibleModelKeys entry {linked}")
+        if templates and prod.get("installable"):
+            ref = prod.get("installationServiceRef")
+            template = templates.get(ref, {})
+            if ((prod.get("orgKey"), ref) not in offers_by_org or
+                    template.get("installationFor") != prod.get("category") or
+                    template.get("category") != prod.get("defaultInstallCategory") or
+                    template.get("priceType") != "FIXED"):
+                errors.append(f"{p}: invalid installationServiceRef for merchant or product")
         compat = prod.get("compatibilityStatus")
         if compat and compat not in ALLOWED_COMPAT_STATUSES:
             errors.append(f"{p}: invalid compatibilityStatus '{compat}'")
