@@ -96,6 +96,21 @@ def load_verified_catalog_image_urls(catalog_snapshot_path: Path | None) -> dict
     return model_urls
 
 
+def demo_service_scope(offer: dict[str, Any]) -> dict[str, str]:
+    if not offer.get("serviceRef"):
+        return {}
+    if offer["priceType"] == "QUOTE_REQUIRED":
+        included = "Khảo sát hiện trạng, xác định hạng mục cần xử lý và gửi báo giá để khách duyệt."
+        excluded = "Phí khảo sát chưa bao gồm công sửa chữa và linh kiện theo báo giá."
+    elif offer.get("category") == "AC_CLEANING_MAINTENANCE":
+        included = f"{offer['name']}. Kiểm tra vận hành và bàn giao sau vệ sinh."
+        excluded = "Không bao gồm nạp gas, sửa bo mạch hoặc thay linh kiện."
+    else:
+        included = f"{offer['name']}. Kiểm tra kết quả cùng khách hàng trước khi bàn giao."
+        excluded = "Công việc ngoài gói chỉ được thực hiện sau khi khách đồng ý chi phí bổ sung."
+    return {"includedWork": included, "excludedWork": excluded}
+
+
 def load_verified_service_image_urls(catalog_snapshot_path: Path | None) -> dict[str, str]:
     """Load verified, permitted external HTTPS image URLs keyed by service category code."""
     if catalog_snapshot_path is None or not catalog_snapshot_path.exists():
@@ -1030,6 +1045,7 @@ def provision_demo(
         owner_tok = tokens[f"owner_{ok}"]
         existing = off_cache[ok].get(off_cfg["name"])
         direct_svc_url = off_cfg.get("imageUrl") or verified_service_images.get(off_cfg["category"])
+        scope = demo_service_scope(off_cfg)
         if existing is None:
             base_service_body: dict[str, Any] = {
                 "providerId": org["id"],
@@ -1037,6 +1053,7 @@ def provision_demo(
                 "category": off_cfg["category"],
                 "description": f"Dịch vụ {off_cfg['name']} do {org['name']} thực hiện theo quy chuẩn HomeCare.",
                 "shortDescription": off_cfg["name"],
+                **scope,
                 "basePrice": off_cfg["basePrice"],
                 "estimatedDurationMinutes": off_cfg["durationMinutes"],
                 "active": False,
@@ -1068,19 +1085,17 @@ def provision_demo(
                 )
             existing = created
             off_cache[ok][existing["name"]] = existing
-        elif (
-            direct_svc_url
-            and not existing.get("thumbnailMediaId")
-            and existing.get("thumbnailUrl") != direct_svc_url
-        ):
-            existing = client.request(
-                "PATCH",
-                f"/api/v1/services/{existing['id']}",
-                owner_tok,
-                org_id=org["id"],
-                body={"thumbnailUrl": direct_svc_url},
-            )["data"]
-            off_cache[ok][existing["name"]] = existing
+        else:
+            patch = {k: v for k, v in scope.items() if not existing.get(k)}
+            if (direct_svc_url and not existing.get("thumbnailMediaId")
+                    and existing.get("thumbnailUrl") != direct_svc_url):
+                patch["thumbnailUrl"] = direct_svc_url
+            if patch:
+                existing = client.request(
+                    "PATCH", f"/api/v1/services/{existing['id']}", owner_tok,
+                    org_id=org["id"], body=patch,
+                )["data"]
+                off_cache[ok][existing["name"]] = existing
         # Crash-safe recovery: always ensure coverage, publish, and active on unpublished/inactive offerings
         if existing.get("publicationStatus") != "PUBLISHED":
             client.request(
@@ -1311,6 +1326,7 @@ def provision_demo(
             "unitPrice": existing["unitPrice"],
             "availableQty": existing["availableQty"],
             "installable": existing["installable"],
+            "defaultInstallCategory": existing.get("defaultInstallCategory"),
             "inventoryState": inv_state,
             "inventoryInitialized": inv_state == "INITIALIZED",
         }
@@ -1322,6 +1338,7 @@ def provision_demo(
     }
     for item in biz["products"]:
         if item.get("installationServiceRef"):
+            products[item["key"]]["expectedInstallCategory"] = item["defaultInstallCategory"]
             products[item["key"]]["installationOfferingId"] = installation_ids[
                 (item["orgKey"], item["installationServiceRef"])
             ]
@@ -1578,7 +1595,7 @@ def verify_live_dataset(
             f"API-visible products ({api_products_total}) < manifest unique products ({len(unique_prod_ids)})"
         )
 
-    affiliated: dict[str, set[str]] = {}
+    affiliated: dict[str, dict[str, str]] = {}
     verified_links = 0
     for key, product in manifest_prods.items():
         expected = product.get("installationOfferingId")
@@ -1591,8 +1608,13 @@ def verify_live_dataset(
         if merchant not in affiliated:
             query = urlencode({"merchantOrgId": merchant})
             rows = _items(c.request("GET", f"/api/v1/services/affiliated?{query}"))
-            affiliated[merchant] = {row["id"] for row in rows}
-        if expected not in affiliated[merchant]:
+            affiliated[merchant] = {row["id"]: row.get("category") for row in rows
+                                    if row.get("priceType") == "FIXED"}
+        live = c.request("GET", f"/api/v1/products/{product['id']}")["data"]
+        category = product.get("expectedInstallCategory")
+        if (not category or category != live.get("defaultInstallCategory")
+                or not live.get("installable") or live.get("merchantId") != merchant
+                or affiliated[merchant].get(expected) != category):
             checks_failed.append(f"{key}: installation offering unavailable for merchant")
         else:
             verified_links += 1

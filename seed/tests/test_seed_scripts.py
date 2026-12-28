@@ -36,7 +36,8 @@ from dev_backup_restore import (  # noqa: E402
     verify_backup_integrity,
 )
 from e2e_seed import GatewayHttpError  # noqa: E402
-from seed_dev import (  # noqa: E402
+from seed_dev import (
+    demo_service_scope,  # noqa: E402
     DevAuthBlockedError,
     SeedClient,
     TargetConfig,
@@ -406,6 +407,13 @@ def _minimal_business_fixture() -> dict[str, Any]:
 
 
 class SeedCatalogAndGuardsTest(unittest.TestCase):
+    def test_service_scope_distinguishes_survey_from_fixed_work(self):
+        data = json.loads((API_ROOT / "seed/fixtures/demo-business-seed.json").read_text(encoding="utf-8"))
+        for offer in data["serviceOfferings"]:
+            scope = demo_service_scope(offer)
+            self.assertTrue(scope["excludedWork"])
+            self.assertEqual("gửi báo giá" in scope["includedWork"], offer["priceType"] == "QUOTE_REQUIRED")
+
     def test_demo_offerings_have_matching_provider_skill(self) -> None:
         data = json.loads((API_ROOT / "seed/fixtures/demo-business-seed.json").read_text(encoding="utf-8"))
         skills = {(t["orgKey"], skill) for t in data["identities"] for skill in t.get("skills", [])}
@@ -1525,15 +1533,20 @@ class TestDatasetV2ValidationResetAndMediaAudit(unittest.TestCase):
             self.assertEqual(v_ok["counts"]["uniquePersistedOfferings"], 2)
             manifest = json.loads(smanifest.read_text(encoding="utf-8"))
             manifest["products"] = {"p": {"id": "prod1", "merchantId": "merchant1",
-                                          "installable": True, "installationOfferingId": "o1"}}
+                                          "installable": True, "installationOfferingId": "o1",
+                                          "expectedInstallCategory": "AC", "defaultInstallCategory": "AC"}}
 
             class MerchantClient(_FakeVerifyClient):
                 def request(self, method, path, *args, **kwargs):
+                    if path == "/api/v1/products/prod1":
+                        return {"data": dict(manifest["products"]["p"])}
                     if path.startswith("/api/v1/services/affiliated?"):
-                        return {"data": [{"id": "o1"}] if path.endswith("=merchant1") else []}
+                        return {"data": [{"id": "o1", "priceType": "FIXED", "category": "AC"}] if path.endswith("=merchant1") else []}
                     return super().request(method, path, *args, **kwargs)
 
-            for merchant, expected in [("merchant1", 1), ("merchant2", 0)]:
+            for merchant, category, expected in [("merchant1", "AC", 1), ("merchant2", "AC", 0),
+                                                 ("merchant1", None, 0), ("merchant1", "FAN", 0)]:
+                manifest["products"]["p"]["defaultInstallCategory"] = category
                 manifest["products"]["p"]["merchantId"] = merchant
                 smanifest.write_text(json.dumps(manifest), encoding="utf-8")
                 result = verify_live_dataset(cfg, smanifest, client=MerchantClient(), env_map=env)

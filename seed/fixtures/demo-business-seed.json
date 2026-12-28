@@ -5694,6 +5694,30 @@
       "initialStock": 8,
       "compatibilityStatus": "UNKNOWN",
       "mediaPurpose": "PUBLIC_IMAGE"
+    },
+    {
+      "key": "prod_part_089",
+      "orgKey": "orgSgWater",
+      "sku": "DEMO-PRT-089",
+      "name": "Màng lọc HEPA Philips NanoProtect FY0194/30 cho AC0820/10",
+      "category": "AIR_PURIFIER",
+      "brand": "Philips",
+      "model": "FY0194/30",
+      "productType": "SUPPLY",
+      "unitPrice": 450000,
+      "warrantyMonths": 0,
+      "returnWindowDays": 7,
+      "deviceEligibility": "OPTIONAL",
+      "warrantyStartTrigger": "DELIVERY_DATE",
+      "installable": false,
+      "initialStock": 24,
+      "compatibilityStatus": "VERIFIED_COMPATIBLE",
+      "mediaPurpose": "PUBLIC_IMAGE",
+      "imageRef": "part-philips-fy0194",
+      "compatibleModelKeys": [
+        "air_purifier-philips-ac082010"
+      ],
+      "compatibilitySourceUrl": "https://www.home-appliances.philips/nl/nl/p/AC0820_10"
     }
   ],
   "households": [

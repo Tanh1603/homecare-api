@@ -4609,6 +4609,14 @@
     }
   ],
   "partImages": {
+    "part-philips-fy0194": {
+      "imageUrl": "https://dam.versuni.com/transform/webp1024x1024/bcfce97f-ec20-4fbb-a5cd-5acafa1240ff/FY0194_30-tif.webp",
+      "imageSourcePageUrl": "https://www.home-appliances.philips/gb/en/p/FY0194_30",
+      "imageVerificationStatus": "VERIFIED_EXACT_PART",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "collectedAtUtc": "2026-12-28T00:00:00Z",
+      "label": "Philips NanoProtect HEPA FY0194/30"
+    },
     "part-ac-filter-pm25": {
       "imageUrl": "https://www.daikin.com.vn/media/catalog/category/merv8-thumbs-660x410.jpg",
       "imageSourcePageUrl": "https://www.daikin.com.vn/san-pham/san-pham-tien-ich/phin-loc-hieu-suat-cao-merv8",

@@ -16,7 +16,7 @@
 ## 3. Dataset Fixture Counts (Static Files, Not Runtime Persistence)
 
 - Catalog 2.3.0 includes 113 models (41 public catalog labels, 72 synthetic), 10 device categories and 25 brands.
-- Business fixture 2.3.0 includes 16 service categories, 6 organizations, 36 test identities, 80 offerings, 196 products, 18 households and 68 devices.
+- Business fixture 2.3.0 includes 16 service categories, 6 organizations, 36 test identities, 80 offerings, 197 products, 18 households and 68 devices.
 - For an isolated database check, follow [local verification](../../seed/README.md#local-verification-only-230). Stop there for a local-only audit.
 
 ## 4. Provisioning into DEV (Real DEV Supabase Auth Required)
@@ -75,3 +75,10 @@ Copy `seed/.env.dev.example` to `seed/.env.dev` (git-ignored) and use `seed/seed
 - Use cust_13 for J01. After running demo_journeys.py on TEST, inspect journeys.booking_no_device.bookingId and retrieve the same booking as the customer. Check deviceId is absent or null. Repeat with the saved manifest and expect REUSED_EXISTING with the same ID. A missing entry means J01 did not run.
 - Use cust_01 for the linked-device comparison (booking_fixed_01). Verify both records on Web and Android with their respective accounts. Record screenshots separately, since the seed cannot verify client synchronization.
 - After provisioning on isolated TEST, run `.\seed\seed.ps1 verify`. Expect `counts.verifiedInstallationLinks` to equal 15 for this fixture. Each merchant must expose the expected offering ID through GET /api/v1/services/affiliated. Older manifests missing the link need a fresh provision on TEST. This read-only check does not test checkout, available time slots or payment.
+
+### Release checks for the demo dataset
+
+- Confirm that the auth issuer contains the demo users and that the JWT subject of each owner matches the existing organization membership. A Neon branch copies database rows independently of Supabase Auth. Recreating an email does not preserve its subject.
+- Check the live product detail against the intended merchant and installation category. Confirm the exact offering is FIXED and returned by that merchant's affiliation endpoint. Old inventory is preserved. Mismatches fail verification and need explicit migration.
+- Inspect includedWork and excludedWork on fixed and quote-based services. The demo text describes synthetic packages. Provisioning fills blank scope fields and preserves custom text.
+- For DEMO-PRT-089, compare [AC0820/10 accessories](https://www.home-appliances.philips/nl/nl/p/AC0820_10) with [FY0194/30 specifications](https://www.home-appliances.philips/gb/en/p/FY0194_30). Price and stock are synthetic. The catalog link alone does not populate commerce part_compatibilities.
