@@ -1212,6 +1212,11 @@ def provision_demo(
                 "deviceEligibility": prod_cfg["deviceEligibility"],
                 "warrantyStartTrigger": prod_cfg["warrantyStartTrigger"],
                 "installable": prod_cfg["installable"],
+                **(
+                    {"defaultInstallCategory": prod_cfg["defaultInstallCategory"]}
+                    if prod_cfg.get("defaultInstallCategory")
+                    else {}
+                ),
             }
             if direct_image_url:
                 product_body["imageUrl"] = direct_image_url

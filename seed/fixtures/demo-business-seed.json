@@ -372,7 +372,11 @@
       "orgKey": "orgSgWater",
       "orgRole": "ORG_TECHNICIAN",
       "fullName": "KTV SG_WATER_1",
-      "skills": ["WATER_PURIFIER_SERVICE", "WATER_HEATER_GAS", "PLUMBING"],
+      "skills": [
+        "WATER_PURIFIER_SERVICE",
+        "WATER_HEATER_GAS",
+        "PLUMBING"
+      ],
       "email": "tech_sg_water_1@homecare.test"
     },
     {
@@ -420,7 +424,11 @@
       "orgKey": "orgHnService",
       "orgRole": "ORG_TECHNICIAN",
       "fullName": "KTV HN_SRV_1",
-      "skills": ["WASHER_CLEANING_REPAIR", "APPLIANCE_REPAIR", "PLUMBING"],
+      "skills": [
+        "WASHER_CLEANING_REPAIR",
+        "APPLIANCE_REPAIR",
+        "PLUMBING"
+      ],
       "email": "tech_hn_srv_1@homecare.test"
     },
     {
@@ -1233,7 +1241,10 @@
       "initialStock": 8,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["ac-daikin-atkc25uavmv"]
+      "compatibleModelKeys": [
+        "ac-daikin-atkc25uavmv"
+      ],
+      "defaultInstallCategory": "AC_REPAIR_INSTALL"
     },
     {
       "key": "prod_app_002",
@@ -1254,7 +1265,10 @@
       "initialStock": 9,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["ac-daikin-ftkz25vvmv"]
+      "compatibleModelKeys": [
+        "ac-daikin-ftkz25vvmv"
+      ],
+      "defaultInstallCategory": "AC_REPAIR_INSTALL"
     },
     {
       "key": "prod_app_003",
@@ -1275,7 +1289,10 @@
       "initialStock": 10,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["ac-daikin-fthf35ravmv"]
+      "compatibleModelKeys": [
+        "ac-daikin-fthf35ravmv"
+      ],
+      "defaultInstallCategory": "AC_REPAIR_INSTALL"
     },
     {
       "key": "prod_app_004",
@@ -1296,7 +1313,10 @@
       "initialStock": 11,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["ac-daikin-atkb25zvmv"]
+      "compatibleModelKeys": [
+        "ac-daikin-atkb25zvmv"
+      ],
+      "defaultInstallCategory": "AC_REPAIR_INSTALL"
     },
     {
       "key": "prod_app_005",
@@ -1317,7 +1337,10 @@
       "initialStock": 2,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["ac-panasonic-xu9xkh8"]
+      "compatibleModelKeys": [
+        "ac-panasonic-xu9xkh8"
+      ],
+      "defaultInstallCategory": "AC_REPAIR_INSTALL"
     },
     {
       "key": "prod_app_006",
@@ -1338,7 +1361,10 @@
       "initialStock": 13,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["ac-panasonic-pu9wkh8m"]
+      "compatibleModelKeys": [
+        "ac-panasonic-pu9wkh8m"
+      ],
+      "defaultInstallCategory": "AC_REPAIR_INSTALL"
     },
     {
       "key": "prod_app_007",
@@ -1359,7 +1385,10 @@
       "initialStock": 14,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["ac-lg-b10end"]
+      "compatibleModelKeys": [
+        "ac-lg-b10end"
+      ],
+      "defaultInstallCategory": "AC_REPAIR_INSTALL"
     },
     {
       "key": "prod_app_008",
@@ -1380,7 +1409,10 @@
       "initialStock": 15,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["ac-samsung-ar13tyhycwknsv"]
+      "compatibleModelKeys": [
+        "ac-samsung-ar13tyhycwknsv"
+      ],
+      "defaultInstallCategory": "AC_REPAIR_INSTALL"
     },
     {
       "key": "prod_app_009",
@@ -1401,7 +1433,10 @@
       "initialStock": 16,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["washer-electrolux-ewf1023p5sc"]
+      "compatibleModelKeys": [
+        "washer-electrolux-ewf1023p5sc"
+      ],
+      "defaultInstallCategory": "WASHER_CLEANING_REPAIR"
     },
     {
       "key": "prod_app_010",
@@ -1422,7 +1457,10 @@
       "initialStock": 17,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["washer-lg-fb1209s5w"]
+      "compatibleModelKeys": [
+        "washer-lg-fb1209s5w"
+      ],
+      "defaultInstallCategory": "WASHER_CLEANING_REPAIR"
     },
     {
       "key": "prod_app_011",
@@ -1443,7 +1481,10 @@
       "initialStock": 18,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["washer-lg-f2515sntg"]
+      "compatibleModelKeys": [
+        "washer-lg-f2515sntg"
+      ],
+      "defaultInstallCategory": "WASHER_CLEANING_REPAIR"
     },
     {
       "key": "prod_app_012",
@@ -1464,7 +1505,10 @@
       "initialStock": 19,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["washer-samsung-ww10dg6u34lbsv"]
+      "compatibleModelKeys": [
+        "washer-samsung-ww10dg6u34lbsv"
+      ],
+      "defaultInstallCategory": "WASHER_CLEANING_REPAIR"
     },
     {
       "key": "prod_app_013",
@@ -1485,7 +1529,10 @@
       "initialStock": 0,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["washer-samsung-wa10t5260bysv"]
+      "compatibleModelKeys": [
+        "washer-samsung-wa10t5260bysv"
+      ],
+      "defaultInstallCategory": "WASHER_CLEANING_REPAIR"
     },
     {
       "key": "prod_app_014",
@@ -1506,7 +1553,10 @@
       "initialStock": 2,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["washer-aqua-aw11bp4657mb"]
+      "compatibleModelKeys": [
+        "washer-aqua-aw11bp4657mb"
+      ],
+      "defaultInstallCategory": "WASHER_CLEANING_REPAIR"
     },
     {
       "key": "prod_app_015",
@@ -1527,7 +1577,10 @@
       "initialStock": 10,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["washer-aqua-awm8316kb"]
+      "compatibleModelKeys": [
+        "washer-aqua-awm8316kb"
+      ],
+      "defaultInstallCategory": "WASHER_CLEANING_REPAIR"
     },
     {
       "key": "prod_app_016",
@@ -1548,7 +1601,9 @@
       "initialStock": 11,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["fridge-samsung-rt20har8dbusv"]
+      "compatibleModelKeys": [
+        "fridge-samsung-rt20har8dbusv"
+      ]
     },
     {
       "key": "prod_app_017",
@@ -1569,7 +1624,9 @@
       "initialStock": 12,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["fridge-toshiba-grrf611wipgv"]
+      "compatibleModelKeys": [
+        "fridge-toshiba-grrf611wipgv"
+      ]
     },
     {
       "key": "prod_app_018",
@@ -1590,7 +1647,9 @@
       "initialStock": 13,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["fridge-toshiba-grb22vuukg"]
+      "compatibleModelKeys": [
+        "fridge-toshiba-grb22vuukg"
+      ]
     },
     {
       "key": "prod_app_019",
@@ -1611,7 +1670,9 @@
       "initialStock": 14,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["fridge-panasonic-nry590ymmv"]
+      "compatibleModelKeys": [
+        "fridge-panasonic-nry590ymmv"
+      ]
     },
     {
       "key": "prod_app_020",
@@ -1632,7 +1693,9 @@
       "initialStock": 15,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["fridge-panasonic-nrbl267pkv1"]
+      "compatibleModelKeys": [
+        "fridge-panasonic-nrbl267pkv1"
+      ]
     },
     {
       "key": "prod_app_021",
@@ -1653,7 +1716,9 @@
       "initialStock": 16,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["fridge-aqua-aqrt220fafb"]
+      "compatibleModelKeys": [
+        "fridge-aqua-aqrt220fafb"
+      ]
     },
     {
       "key": "prod_app_022",
@@ -1674,7 +1739,10 @@
       "initialStock": 17,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["wh-ariston-an215rs25fe"]
+      "compatibleModelKeys": [
+        "wh-ariston-an215rs25fe"
+      ],
+      "defaultInstallCategory": "WATER_HEATER_GAS"
     },
     {
       "key": "prod_app_023",
@@ -1695,7 +1763,10 @@
       "initialStock": 2,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["wh-ferroli-divossn"]
+      "compatibleModelKeys": [
+        "wh-ferroli-divossn"
+      ],
+      "defaultInstallCategory": "WATER_HEATER_GAS"
     },
     {
       "key": "prod_app_024",
@@ -1716,7 +1787,10 @@
       "initialStock": 19,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["wh-ferroli-divossp"]
+      "compatibleModelKeys": [
+        "wh-ferroli-divossp"
+      ],
+      "defaultInstallCategory": "WATER_HEATER_GAS"
     },
     {
       "key": "prod_app_025",
@@ -1737,7 +1811,10 @@
       "initialStock": 8,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["wh-kangaroo-kg79a2"]
+      "compatibleModelKeys": [
+        "wh-kangaroo-kg79a2"
+      ],
+      "defaultInstallCategory": "WATER_HEATER_GAS"
     },
     {
       "key": "prod_app_026",
@@ -1758,7 +1835,10 @@
       "initialStock": 0,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["wp-kangaroo-kg10a17"]
+      "compatibleModelKeys": [
+        "wp-kangaroo-kg10a17"
+      ],
+      "defaultInstallCategory": "WATER_PURIFIER_SERVICE"
     },
     {
       "key": "prod_app_027",
@@ -1779,7 +1859,10 @@
       "initialStock": 10,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["wp-hoaphat-hpn666"]
+      "compatibleModelKeys": [
+        "wp-hoaphat-hpn666"
+      ],
+      "defaultInstallCategory": "WATER_PURIFIER_SERVICE"
     },
     {
       "key": "prod_app_028",
@@ -1800,7 +1883,9 @@
       "initialStock": 11,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["fan-toshiba-flsa10hvn"]
+      "compatibleModelKeys": [
+        "fan-toshiba-flsa10hvn"
+      ]
     },
     {
       "key": "prod_app_029",
@@ -1821,7 +1906,9 @@
       "initialStock": 12,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["fan-senko-l1638"]
+      "compatibleModelKeys": [
+        "fan-senko-l1638"
+      ]
     },
     {
       "key": "prod_app_030",
@@ -1842,7 +1929,9 @@
       "initialStock": 13,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["fan-asia-vy616990"]
+      "compatibleModelKeys": [
+        "fan-asia-vy616990"
+      ]
     },
     {
       "key": "prod_app_031",
@@ -1863,7 +1952,9 @@
       "initialStock": 14,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["vac-bosch-bgc05aaa2"]
+      "compatibleModelKeys": [
+        "vac-bosch-bgc05aaa2"
+      ]
     },
     {
       "key": "prod_app_032",
@@ -1884,7 +1975,9 @@
       "initialStock": 2,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["vac-bosch-bbs711w"]
+      "compatibleModelKeys": [
+        "vac-bosch-bbs711w"
+      ]
     },
     {
       "key": "prod_app_033",
@@ -1905,7 +1998,10 @@
       "initialStock": 16,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["dryer-electrolux-edh803j5wc"]
+      "compatibleModelKeys": [
+        "dryer-electrolux-edh803j5wc"
+      ],
+      "defaultInstallCategory": "DRYER_INSTALL_SERVICE"
     },
     {
       "key": "prod_app_034",
@@ -1926,7 +2022,10 @@
       "initialStock": 17,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["dryer-casper-td72vwd"]
+      "compatibleModelKeys": [
+        "dryer-casper-td72vwd"
+      ],
+      "defaultInstallCategory": "DRYER_INSTALL_SERVICE"
     },
     {
       "key": "prod_app_035",
@@ -1947,7 +2046,10 @@
       "initialStock": 18,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["dryer-midea-md100a70"]
+      "compatibleModelKeys": [
+        "dryer-midea-md100a70"
+      ],
+      "defaultInstallCategory": "DRYER_INSTALL_SERVICE"
     },
     {
       "key": "prod_app_036",
@@ -1968,7 +2070,10 @@
       "initialStock": 19,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["ac-daikin-ftkf35xvmv"]
+      "compatibleModelKeys": [
+        "ac-daikin-ftkf35xvmv"
+      ],
+      "defaultInstallCategory": "AC_REPAIR_INSTALL"
     },
     {
       "key": "prod_app_037",
@@ -1989,7 +2094,10 @@
       "initialStock": 8,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["ac-daikin-ftkb50xvmv"]
+      "compatibleModelKeys": [
+        "ac-daikin-ftkb50xvmv"
+      ],
+      "defaultInstallCategory": "AC_REPAIR_INSTALL"
     },
     {
       "key": "prod_app_038",
@@ -2010,7 +2118,10 @@
       "initialStock": 9,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["ac-panasonic-cucs-pu12zkh-8m"]
+      "compatibleModelKeys": [
+        "ac-panasonic-cucs-pu12zkh-8m"
+      ],
+      "defaultInstallCategory": "AC_REPAIR_INSTALL"
     },
     {
       "key": "prod_app_039",
@@ -2031,7 +2142,10 @@
       "initialStock": 0,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["ac-panasonic-cucs-xu18zkh-8"]
+      "compatibleModelKeys": [
+        "ac-panasonic-cucs-xu18zkh-8"
+      ],
+      "defaultInstallCategory": "AC_REPAIR_INSTALL"
     },
     {
       "key": "prod_app_040",
@@ -2052,7 +2166,10 @@
       "initialStock": 11,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["ac-lg-v10win1"]
+      "compatibleModelKeys": [
+        "ac-lg-v10win1"
+      ],
+      "defaultInstallCategory": "AC_REPAIR_INSTALL"
     },
     {
       "key": "prod_app_041",
@@ -2073,7 +2190,10 @@
       "initialStock": 2,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["ac-lg-v13win1"]
+      "compatibleModelKeys": [
+        "ac-lg-v13win1"
+      ],
+      "defaultInstallCategory": "AC_REPAIR_INSTALL"
     },
     {
       "key": "prod_app_042",
@@ -2094,7 +2214,10 @@
       "initialStock": 13,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["ac-samsung-ar10cyfaawknsv"]
+      "compatibleModelKeys": [
+        "ac-samsung-ar10cyfaawknsv"
+      ],
+      "defaultInstallCategory": "AC_REPAIR_INSTALL"
     },
     {
       "key": "prod_app_043",
@@ -2115,7 +2238,10 @@
       "initialStock": 14,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["ac-toshiba-ras-h10z1kcvg-v"]
+      "compatibleModelKeys": [
+        "ac-toshiba-ras-h10z1kcvg-v"
+      ],
+      "defaultInstallCategory": "AC_REPAIR_INSTALL"
     },
     {
       "key": "prod_app_044",
@@ -2136,7 +2262,10 @@
       "initialStock": 15,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["ac-casper-gc-09is35"]
+      "compatibleModelKeys": [
+        "ac-casper-gc-09is35"
+      ],
+      "defaultInstallCategory": "AC_REPAIR_INSTALL"
     },
     {
       "key": "prod_app_045",
@@ -2157,7 +2286,10 @@
       "initialStock": 16,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["ac-mitsubishielectric-msy-jy25vf"]
+      "compatibleModelKeys": [
+        "ac-mitsubishielectric-msy-jy25vf"
+      ],
+      "defaultInstallCategory": "AC_REPAIR_INSTALL"
     },
     {
       "key": "prod_app_046",
@@ -2178,7 +2310,10 @@
       "initialStock": 17,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["ac-sharp-ah-x10zew"]
+      "compatibleModelKeys": [
+        "ac-sharp-ah-x10zew"
+      ],
+      "defaultInstallCategory": "AC_REPAIR_INSTALL"
     },
     {
       "key": "prod_app_047",
@@ -2199,7 +2334,10 @@
       "initialStock": 18,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["ac-aqua-aqa-rv10qa2"]
+      "compatibleModelKeys": [
+        "ac-aqua-aqa-rv10qa2"
+      ],
+      "defaultInstallCategory": "AC_REPAIR_INSTALL"
     },
     {
       "key": "prod_app_048",
@@ -2220,7 +2358,10 @@
       "initialStock": 19,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["washer-lg-fv1410s4w1"]
+      "compatibleModelKeys": [
+        "washer-lg-fv1410s4w1"
+      ],
+      "defaultInstallCategory": "WASHER_CLEANING_REPAIR"
     },
     {
       "key": "prod_app_049",
@@ -2241,7 +2382,10 @@
       "initialStock": 8,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["washer-lg-t2109vsab"]
+      "compatibleModelKeys": [
+        "washer-lg-t2109vsab"
+      ],
+      "defaultInstallCategory": "WASHER_CLEANING_REPAIR"
     },
     {
       "key": "prod_app_050",
@@ -2262,7 +2406,10 @@
       "initialStock": 2,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["washer-electrolux-ewf9024p5wb"]
+      "compatibleModelKeys": [
+        "washer-electrolux-ewf9024p5wb"
+      ],
+      "defaultInstallCategory": "WASHER_CLEANING_REPAIR"
     },
     {
       "key": "prod_app_051",
@@ -2283,7 +2430,10 @@
       "initialStock": 10,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["washer-electrolux-ewf1142q7wb"]
+      "compatibleModelKeys": [
+        "washer-electrolux-ewf1142q7wb"
+      ],
+      "defaultInstallCategory": "WASHER_CLEANING_REPAIR"
     },
     {
       "key": "prod_app_052",
@@ -2304,7 +2454,10 @@
       "initialStock": 0,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["washer-samsung-ww90t634dlnsv"]
+      "compatibleModelKeys": [
+        "washer-samsung-ww90t634dlnsv"
+      ],
+      "defaultInstallCategory": "WASHER_CLEANING_REPAIR"
     },
     {
       "key": "prod_app_053",
@@ -2325,7 +2478,10 @@
       "initialStock": 12,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["washer-toshiba-tw-bk95g4vww"]
+      "compatibleModelKeys": [
+        "washer-toshiba-tw-bk95g4vww"
+      ],
+      "defaultInstallCategory": "WASHER_CLEANING_REPAIR"
     },
     {
       "key": "prod_app_054",
@@ -2346,7 +2502,10 @@
       "initialStock": 13,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["washer-panasonic-na-v95fc1lvt"]
+      "compatibleModelKeys": [
+        "washer-panasonic-na-v95fc1lvt"
+      ],
+      "defaultInstallCategory": "WASHER_CLEANING_REPAIR"
     },
     {
       "key": "prod_app_055",
@@ -2367,7 +2526,10 @@
       "initialStock": 14,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["washer-sharp-es-fk852ev-w"]
+      "compatibleModelKeys": [
+        "washer-sharp-es-fk852ev-w"
+      ],
+      "defaultInstallCategory": "WASHER_CLEANING_REPAIR"
     },
     {
       "key": "prod_app_056",
@@ -2388,7 +2550,10 @@
       "initialStock": 15,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["washer-casper-wf-85i140bgb"]
+      "compatibleModelKeys": [
+        "washer-casper-wf-85i140bgb"
+      ],
+      "defaultInstallCategory": "WASHER_CLEANING_REPAIR"
     },
     {
       "key": "prod_app_057",
@@ -2409,7 +2574,9 @@
       "initialStock": 16,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["fridge-samsung-rt31cg5424s9sv"]
+      "compatibleModelKeys": [
+        "fridge-samsung-rt31cg5424s9sv"
+      ]
     },
     {
       "key": "prod_app_058",
@@ -2430,7 +2597,9 @@
       "initialStock": 17,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["fridge-samsung-rs64r5301b4sv"]
+      "compatibleModelKeys": [
+        "fridge-samsung-rs64r5301b4sv"
+      ]
     },
     {
       "key": "prod_app_059",
@@ -2451,7 +2620,9 @@
       "initialStock": 2,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["fridge-lg-gv-b262wb"]
+      "compatibleModelKeys": [
+        "fridge-lg-gv-b262wb"
+      ]
     },
     {
       "key": "prod_app_060",
@@ -2472,7 +2643,9 @@
       "initialStock": 19,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["fridge-lg-gr-d257mc"]
+      "compatibleModelKeys": [
+        "fridge-lg-gr-d257mc"
+      ]
     },
     {
       "key": "prod_app_061",
@@ -2493,7 +2666,9 @@
       "initialStock": 8,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["fridge-panasonic-nr-bx421gpkv"]
+      "compatibleModelKeys": [
+        "fridge-panasonic-nr-bx421gpkv"
+      ]
     },
     {
       "key": "prod_app_062",
@@ -2514,7 +2689,9 @@
       "initialStock": 9,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["fridge-sharp-sj-x316e-ds"]
+      "compatibleModelKeys": [
+        "fridge-sharp-sj-x316e-ds"
+      ]
     },
     {
       "key": "prod_app_063",
@@ -2535,7 +2712,9 @@
       "initialStock": 10,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["fridge-sharp-sj-fx630v-st"]
+      "compatibleModelKeys": [
+        "fridge-sharp-sj-fx630v-st"
+      ]
     },
     {
       "key": "prod_app_064",
@@ -2556,7 +2735,9 @@
       "initialStock": 11,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["fridge-electrolux-etb3440k-a"]
+      "compatibleModelKeys": [
+        "fridge-electrolux-etb3440k-a"
+      ]
     },
     {
       "key": "prod_app_065",
@@ -2577,7 +2758,9 @@
       "initialStock": 0,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["fridge-mitsubishielectric-mr-cx46ej-brw-v"]
+      "compatibleModelKeys": [
+        "fridge-mitsubishielectric-mr-cx46ej-brw-v"
+      ]
     },
     {
       "key": "prod_app_066",
@@ -2598,7 +2781,10 @@
       "initialStock": 13,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["water_heater-ariston-sl220r2.5fe"]
+      "compatibleModelKeys": [
+        "water_heater-ariston-sl220r2.5fe"
+      ],
+      "defaultInstallCategory": "WATER_HEATER_GAS"
     },
     {
       "key": "prod_app_067",
@@ -2619,7 +2805,10 @@
       "initialStock": 14,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["water_heater-ariston-aurespremium+4.5p"]
+      "compatibleModelKeys": [
+        "water_heater-ariston-aurespremium+4.5p"
+      ],
+      "defaultInstallCategory": "WATER_HEATER_GAS"
     },
     {
       "key": "prod_app_068",
@@ -2640,7 +2829,10 @@
       "initialStock": 2,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["water_heater-panasonic-dh-4rp1vw"]
+      "compatibleModelKeys": [
+        "water_heater-panasonic-dh-4rp1vw"
+      ],
+      "defaultInstallCategory": "WATER_HEATER_GAS"
     },
     {
       "key": "prod_app_069",
@@ -2661,7 +2853,10 @@
       "initialStock": 16,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["water_heater-panasonic-dh-4us1vw"]
+      "compatibleModelKeys": [
+        "water_heater-panasonic-dh-4us1vw"
+      ],
+      "defaultInstallCategory": "WATER_HEATER_GAS"
     },
     {
       "key": "prod_app_070",
@@ -2682,7 +2877,10 @@
       "initialStock": 17,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["water_heater-electrolux-ewe451kb-dwg2"]
+      "compatibleModelKeys": [
+        "water_heater-electrolux-ewe451kb-dwg2"
+      ],
+      "defaultInstallCategory": "WATER_HEATER_GAS"
     },
     {
       "key": "prod_app_071",
@@ -2703,7 +2901,10 @@
       "initialStock": 18,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["water_heater-ferroli-qqevo20lme"]
+      "compatibleModelKeys": [
+        "water_heater-ferroli-qqevo20lme"
+      ],
+      "defaultInstallCategory": "WATER_HEATER_GAS"
     },
     {
       "key": "prod_app_072",
@@ -2724,7 +2925,10 @@
       "initialStock": 19,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["water_purifier-karofi-kad-d66"]
+      "compatibleModelKeys": [
+        "water_purifier-karofi-kad-d66"
+      ],
+      "defaultInstallCategory": "WATER_PURIFIER_SERVICE"
     },
     {
       "key": "prod_part_001",
@@ -2804,7 +3008,9 @@
       "initialStock": 28,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["water_purifier-sunhouse-sha8868k"],
+      "compatibleModelKeys": [
+        "water_purifier-sunhouse-sha8868k"
+      ],
       "imageRef": "part-ac-remote-lg"
     },
     {
@@ -2906,7 +3112,9 @@
       "initialStock": 33,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["air_purifier-sharp-fp-j40e-w"],
+      "compatibleModelKeys": [
+        "air_purifier-sharp-fp-j40e-w"
+      ],
       "imageRef": "part-washer-drain-pump"
     },
     {
@@ -3007,7 +3215,9 @@
       "initialStock": 2,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["air_purifier-daikin-mc40uvm6-7"],
+      "compatibleModelKeys": [
+        "air_purifier-daikin-mc40uvm6-7"
+      ],
       "imageRef": "part-wp-ro-100gpd-karofi"
     },
     {
@@ -3208,7 +3418,9 @@
       "initialStock": 48,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["vacuum-philips-fc935001"],
+      "compatibleModelKeys": [
+        "vacuum-philips-fc935001"
+      ],
       "imageRef": "part-ac-capacitor-35uf"
     },
     {
@@ -3309,7 +3521,9 @@
       "initialStock": 53,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["kitchen_appliance-bosch-sms4eci14e"],
+      "compatibleModelKeys": [
+        "kitchen_appliance-bosch-sms4eci14e"
+      ],
       "imageRef": "part-washer-inlet-valve"
     },
     {
@@ -3410,7 +3624,9 @@
       "initialStock": 58,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["kitchen_appliance-panasonic-nn-st34hmyue"],
+      "compatibleModelKeys": [
+        "kitchen_appliance-panasonic-nn-st34hmyue"
+      ],
       "imageRef": "part-fridge-evap-fan"
     },
     {
@@ -3511,7 +3727,9 @@
       "initialStock": 63,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["other-samsung-dv90ta240aesv"],
+      "compatibleModelKeys": [
+        "other-samsung-dv90ta240aesv"
+      ],
       "imageRef": "part-wh-magnesium-anode"
     },
     {
@@ -3813,7 +4031,9 @@
       "initialStock": 38,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["washer-samsung-wa10t5260bysv"],
+      "compatibleModelKeys": [
+        "washer-samsung-wa10t5260bysv"
+      ],
       "imageRef": "part-fridge-door-gasket"
     },
     {
@@ -3915,7 +4135,9 @@
       "initialStock": 2,
       "compatibilityStatus": "VERIFIED_COMPATIBLE",
       "mediaPurpose": "PUBLIC_IMAGE",
-      "compatibleModelKeys": ["fridge-toshiba-grb22vuukg"],
+      "compatibleModelKeys": [
+        "fridge-toshiba-grb22vuukg"
+      ],
       "imageRef": "part-wp-pressure-switch"
     },
     {
