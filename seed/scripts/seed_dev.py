@@ -1044,7 +1044,8 @@ def provision_demo(
         org = orgs[ok]
         owner_tok = tokens[f"owner_{ok}"]
         existing = off_cache[ok].get(off_cfg["name"])
-        direct_svc_url = off_cfg.get("imageUrl") or verified_service_images.get(off_cfg["category"])
+        direct_svc_url = (verified_part_images.get(off_cfg.get("partImageRef"))
+                          or off_cfg.get("imageUrl") or verified_service_images.get(off_cfg["category"]))
         scope = demo_service_scope(off_cfg)
         if existing is None:
             base_service_body: dict[str, Any] = {

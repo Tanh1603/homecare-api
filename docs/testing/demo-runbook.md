@@ -82,3 +82,11 @@ Copy `seed/.env.dev.example` to `seed/.env.dev` (git-ignored) and use `seed/seed
 - Check the live product detail against the intended merchant and installation category. Confirm the exact offering is FIXED and returned by that merchant's affiliation endpoint. Old inventory is preserved. Mismatches fail verification and need explicit migration.
 - Inspect includedWork and excludedWork on fixed and quote-based services. The demo text describes synthetic packages. Provisioning fills blank scope fields and preserves custom text.
 - For DEMO-PRT-089, compare [AC0820/10 accessories](https://www.home-appliances.philips/nl/nl/p/AC0820_10) with [FY0194/30 specifications](https://www.home-appliances.philips/gb/en/p/FY0194_30). Price and stock are synthetic. The catalog link alone does not populate commerce part_compatibilities.
+
+### Journey coverage and personas
+
+[Demo matrix](../../seed/fixtures/demo-journeys.csv) assigns J01–J20 to 14 customer identities. Coverage describes how to prepare a scenario, never a test verdict. API entries have a journey producer. TEST_ONLY requires the isolated target. PARTIAL requires extra evidence (rescheduling for J08, sandbox IPN for J10). MANUAL entries need independent execution. Retain the same dispute for J14 and J15. Keep cust_14 empty until the two-client sync check. Use fresh bookings for mutually exclusive outcomes.
+
+Only link an AC from the same customer on air-conditioning journeys. Customers without one may book without a linked device. Existing booking IDs are reused, so inspect historical device links separately. The revised quotation attached to a booking is distinct from the initial service request in J03.
+
+An appliance's catalogModelKey establishes model identity only. Count compatibleModelKeys on sourced parts separately. Missing evidence means UNKNOWN. For svc-18 and svc-19 the image illustrates the consumable, not the technician. External image availability and usage rights require separate verification.

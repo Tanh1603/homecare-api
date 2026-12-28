@@ -481,6 +481,8 @@ def validate_business_seed(
         for source in template.get("referenceSourceIds", []):
             if source not in snapshot.get("serviceSources", {}):
                 errors.append(f"{ref}: unknown service source {source}")
+    skills = {(t["orgKey"], skill) for t in biz.get("identities", [])
+              if t.get("role") == "TECHNICIAN" and t.get("orgKey") for skill in t.get("skills", [])}
     offers_by_org = set()
     for idx, off in enumerate(biz.get("serviceOfferings", [])):
         p = f"serviceOfferings[{idx}]"
@@ -514,6 +516,14 @@ def validate_business_seed(
             if not template:
                 errors.append(f"{p}: missing or unknown serviceRef {ref}")
             else:
+                if (org_key, ref) in offers_by_org:
+                    errors.append(f"{p}: duplicate merchant/template pair")
+                if (org_key, cat_code) not in skills:
+                    errors.append(f"{p}: missing technician skill at this organization")
+                if off.get("imageRef") != cat_code or cat_code not in snapshot.get("serviceImages", {}):
+                    errors.append(f"{p}: mismatched service image")
+                if off.get("partImageRef") and off["partImageRef"] not in part_image_refs:
+                    errors.append(f"{p}: unknown part image")
                 offers_by_org.add((org_key, ref))
                 for field, source in (("category", "category"), ("priceType", "priceType"),
                                       ("basePrice", "demoBasePriceVnd"),
@@ -580,7 +590,21 @@ def validate_business_seed(
         img_ref = prod.get("imageRef")
         if img_ref and img_ref not in part_image_refs:
             errors.append(f"{p}: unknown imageRef '{img_ref}' (not in catalog-snapshot partImages)")
-        for linked in prod.get("compatibleModelKeys", []):
+        links = prod.get("compatibleModelKeys", [])
+        if not isinstance(links, list) or not all(isinstance(link, str) for link in links):
+            errors.append(f"{p}: invalid compatibleModelKeys")
+            links = []
+        if len(links) != len(set(links)) or (mk and links):
+            errors.append(f"{p}: duplicate link or appliance used as replacement part")
+        if links or prod.get("compatibilityStatus") == "VERIFIED_COMPATIBLE":
+            source = urlparse(str(prod.get("compatibilitySourceUrl") or ""))
+            if (not links or prod.get("compatibilityStatus") != "VERIFIED_COMPATIBLE"
+                    or source.scheme != "https" or not source.hostname or source.path in ("", "/")):
+                errors.append(f"{p}: exact part compatibility requires model and HTTPS source")
+        if templates and not prod.get("installable") and (
+                prod.get("installationServiceRef") or prod.get("defaultInstallCategory")):
+            errors.append(f"{p}: installation metadata on non-installable product")
+        for linked in links:
             category = model_categories.get(linked)
             if not category or ("KITCHEN" if category == "KITCHEN_APPLIANCE" else category) != prod.get("category"):
                 errors.append(f"{p}: unknown or unrelated compatibleModelKeys entry {linked}")
@@ -600,13 +624,21 @@ def validate_business_seed(
             errors.append(f"{p}: invalid mediaPurpose '{media_purpose}'")
 
     # Households & Appliances
+    customers = {u.get("key") for u in biz.get("identities", []) if u.get("role") == "CUSTOMER"}
+    household_keys, device_keys = set(), set()
     seen_serials: set[str] = set()
     for idx, hh in enumerate(biz.get("households", [])):
         p = f"households[{idx}]"
-        if hh.get("ownerKey") not in ident_keys:
+        if not hh.get("key") or hh["key"] in household_keys:
+            errors.append(f"{p}: duplicate or missing household key")
+        household_keys.add(hh.get("key"))
+        if hh.get("ownerKey") not in customers:
             errors.append(f"{p}: unknown ownerKey '{hh.get('ownerKey')}'")
         for didx, dev in enumerate(hh.get("devices", [])):
             dp = f"{p}.devices[{didx}]"
+            if not dev.get("key") or dev["key"] in device_keys:
+                errors.append(f"{dp}: duplicate or missing device key")
+            device_keys.add(dev.get("key"))
             if dev.get("deviceType") not in ALLOWED_DEVICE_TYPES:
                 errors.append(f"{dp}: invalid deviceType '{dev.get('deviceType')}'")
             sn = str(dev.get("serial", "")).strip()
