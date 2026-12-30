@@ -58,17 +58,21 @@ patches:
       name: homecare-api
     patch: |-
       - op: add
+        path: /metadata/annotations
+        value:
+          cert-manager.io/cluster-issuer: letsencrypt-prod
+      - op: add
         path: /spec/ingressClassName
         value: traefik
       - op: add
         path: /spec/tls
         value:
           - hosts:
-              - homecare-api-uit.eastasia.cloudapp.azure.com
+              - homecare-api-uit.malaysiawest.cloudapp.azure.com
             secretName: homecare-api-tls
       - op: add
         path: /spec/rules/0/host
-        value: homecare-api-uit.eastasia.cloudapp.azure.com
+        value: homecare-api-uit.malaysiawest.cloudapp.azure.com
 
   # Allow outbound egress to managed cloud infra (Neon, Redis TLS, CloudAMQP, Supabase, VNPAY, Grafana Cloud)
   # while blocking RFC1918 private networks and link-local/cloud metadata (169.254.169.254).
