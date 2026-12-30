@@ -13,6 +13,7 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.homecare.commerce.client.ProviderOfferingClient;
 import com.homecare.commerce.dto.CartDtos.AddCartItemRequest;
 import com.homecare.commerce.dto.CartDtos.CartItemResponse;
 import com.homecare.commerce.dto.CartDtos.CartResponse;
@@ -32,6 +33,7 @@ import com.homecare.commerce.repository.MerchantRepository;
 import com.homecare.commerce.repository.ProductRepository;
 import com.homecare.common.domain.EntityStatus;
 import com.homecare.common.error.DomainException;
+import com.homecare.provider.v1.VerifyOfferingResponse;
 
 import lombok.RequiredArgsConstructor;
 
@@ -44,6 +46,7 @@ public class CartDomainService {
     private final ProductRepository productRepository;
     private final InventoryRepository inventoryRepository;
     private final MerchantRepository merchantRepository;
+    private final ProviderOfferingClient providerOfferingClient;
 
     @Transactional(readOnly = true)
     public CartResponse getCart(String customerId) {
@@ -213,6 +216,35 @@ public class CartDomainService {
         List<CartItemEntity> items = cartItemRepository.findByCartIdOrderByCreatedAtAscIdAsc(cart.getId());
         if (!isInstallationSelectionValid(items, request.productId())) {
             throw new DomainException(CommerceErrorCode.CART_INSTALLATION_INVALID);
+        }
+        ProductEntity product = productRepository.findById(request.productId())
+                .orElseThrow(() -> new DomainException(CommerceErrorCode.CART_INSTALLATION_INVALID));
+        String requiredCategory = product.getDefaultInstallCategory();
+        if (requiredCategory == null || requiredCategory.isBlank()) {
+            throw new DomainException(CommerceErrorCode.CART_INSTALLATION_INVALID,
+                    "Product is missing default installation category configuration.");
+        }
+        VerifyOfferingResponse offering = providerOfferingClient.verify(request.offeringId());
+        if (!offering.getActive()) {
+            throw new DomainException(CommerceErrorCode.CART_INSTALLATION_INVALID,
+                    "Selected installation service is unavailable.");
+        }
+        UUID installProviderId;
+        try {
+            installProviderId = UUID.fromString(offering.getProviderId());
+        } catch (IllegalArgumentException ex) {
+            throw new DomainException(CommerceErrorCode.CART_INSTALLATION_INVALID,
+                    "Selected installation provider is invalid.");
+        }
+        if (!providerOfferingClient.isInstallProviderAffiliated(product.getMerchantId(), installProviderId)) {
+            throw new DomainException(CommerceErrorCode.CART_INSTALLATION_INVALID,
+                    "Selected installation provider is neither the merchant nor an affiliated service partner.");
+        }
+        String offeringCategory = offering.getCategory();
+        if (offeringCategory == null || offeringCategory.isBlank()
+                || !requiredCategory.trim().equalsIgnoreCase(offeringCategory.trim())) {
+            throw new DomainException(CommerceErrorCode.CART_INSTALLATION_INVALID,
+                    "Selected installation service category does not match product installation category.");
         }
         cart.setInstallationOfferingId(request.offeringId());
         cart.setInstallationProductId(request.productId());
@@ -436,6 +468,7 @@ public class CartDomainService {
                     .availableQty(available)
                     .active(active)
                     .installable(product != null && product.isInstallable())
+                    .defaultInstallCategory(product != null ? product.getDefaultInstallCategory() : null)
                     .targetDeviceId(item.getTargetDeviceId())
                     .lineSubtotal(lineSubtotal)
                     .issues(issues)

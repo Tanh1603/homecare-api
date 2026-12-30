@@ -843,6 +843,11 @@ public class ProviderDomainService {
 
     @Transactional(readOnly = true)
     public List<ServiceOfferingResponse> listAffiliatedInstallationOfferings(UUID merchantOrgId) {
+        return listAffiliatedInstallationOfferings(merchantOrgId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ServiceOfferingResponse> listAffiliatedInstallationOfferings(UUID merchantOrgId, String category) {
         if (merchantOrgId == null) {
             return List.of();
         }
@@ -881,7 +886,8 @@ public class ProviderDomainService {
         if (allowedProviderIds.isEmpty()) {
             return List.of();
         }
-        return listEligibleOfferings(null, null, null).stream()
+        String normalizedCategory = (category != null && !category.isBlank()) ? category.trim() : null;
+        return listEligibleOfferings(normalizedCategory, null, null).stream()
                 .filter(o -> allowedProviderIds.contains(o.providerId()))
                 .toList();
     }

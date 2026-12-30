@@ -22,8 +22,6 @@ NEW_BACKEND_TAG="${1:-}"
 REQUIRED_ENV_KEYS=(
   HOMECARE_DOMAIN
   GHCR_OWNER
-  EUREKA_USERNAME
-  EUREKA_PASSWORD
   INTERNAL_GATEWAY_SECRET
   INTERNAL_WORKLOAD_TOKEN
   CORS_ALLOWED_ORIGINS
@@ -272,9 +270,6 @@ fi
 
 echo "[INFO] Pulling backend images (tag=${BACKEND_IMAGE_TAG})..."
 docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" pull
-
-echo "[INFO] Starting discovery-service..."
-docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" up -d discovery-service
 
 echo "[INFO] Starting 7 Java microservices, gateway, and caddy..."
 docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" up -d \

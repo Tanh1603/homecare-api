@@ -36,7 +36,8 @@ from dev_backup_restore import (  # noqa: E402
     verify_backup_integrity,
 )
 from e2e_seed import GatewayHttpError  # noqa: E402
-from seed_dev import (  # noqa: E402
+from seed_dev import (
+    demo_service_scope,  # noqa: E402
     DevAuthBlockedError,
     SeedClient,
     TargetConfig,
@@ -147,7 +148,7 @@ class FakeGatewayClient:
             self.members.setdefault(org_id or "", []).append(body or {})
             return {"data": body or {}}
         if method == "GET" and path.startswith("/api/v1/technicians?"):
-            return {"data": {"items": self.techs.get(org_id or "", [])}}
+            return {"data": {"items": list(self.techs.get(org_id or "", []))}}
         if method == "POST" and path == "/api/v1/technicians":
             t = {**(body or {}), "id": self._next_id("tech")}
             self.techs.setdefault(org_id or "", []).append(t)
@@ -406,6 +407,19 @@ def _minimal_business_fixture() -> dict[str, Any]:
 
 
 class SeedCatalogAndGuardsTest(unittest.TestCase):
+    def test_service_scope_distinguishes_survey_from_fixed_work(self):
+        data = json.loads((API_ROOT / "seed/fixtures/demo-business-seed.json").read_text(encoding="utf-8"))
+        for offer in data["serviceOfferings"]:
+            scope = demo_service_scope(offer)
+            self.assertTrue(scope["excludedWork"])
+            self.assertEqual("gửi báo giá" in scope["includedWork"], offer["priceType"] == "QUOTE_REQUIRED")
+
+    def test_demo_offerings_have_matching_provider_skill(self) -> None:
+        data = json.loads((API_ROOT / "seed/fixtures/demo-business-seed.json").read_text(encoding="utf-8"))
+        skills = {(t["orgKey"], skill) for t in data["identities"] for skill in t.get("skills", [])}
+        for off in data["serviceOfferings"]:
+            self.assertIn((off["orgKey"], off["category"]), skills, off["key"])
+
     def test_valid_frozen_catalog_passes_strict_provenance(self) -> None:
         snap = json.loads(
             (API_ROOT / "seed" / "catalog" / "catalog-snapshot.json").read_text(
@@ -868,6 +882,32 @@ class SeedIdempotencyAndRecoveryTest(unittest.TestCase):
         self.assertEqual(res["summary"]["createdThisRun"], 0)
         # Ensure neither POST /returns nor confirm-manual-refund was called!
         self.assertFalse(any(m == "POST" and "/returns" in p for m, p in fake.calls))
+
+        # Add J01 to the same resumed TEST dataset and replay its checkpoint.
+        seed_manifest["serviceOfferings"]["off_01"] = {
+            "id": "ac", "category": "AC_CLEANING_MAINTENANCE", "orgKey": "orgSgAc",
+            "priceType": "FIXED", "publicationStatus": "PUBLISHED",
+        }
+        posts = []
+
+        def with_booking(method, path, token=None, **kw):
+            if method == "GET" and path in ("/api/v1/bookings?page=1&size=50", "/api/v1/locations/79/wards"):
+                return {"data": []}
+            if method == "GET" and path == "/api/v1/addresses":
+                return {"data": [{"locationCode": "26734", "id": "addr"}]}
+            if method == "POST" and path == "/api/v1/bookings":
+                posts.append(kw["body"])
+                fake.bookings["j01"] = {"id": "j01", "status": "ASSIGNED"}
+                return {"data": fake.bookings["j01"]}
+            return _request_with_idempotent_order(method, path, token, **kw)
+
+        fake.request = with_booking
+        first = run_journeys(seed_manifest, cfg, res, client=fake)
+        second = run_journeys(seed_manifest, cfg, first, client=fake)
+        self.assertEqual(len(posts), 1)
+        self.assertNotIn("deviceId", posts[0])
+        self.assertEqual(posts[0]["deviceType"], "AC")
+        self.assertEqual(second["journeys"]["booking_no_device"]["lastRunAction"], "REUSED_EXISTING")
 
     def test_interrupted_after_return_creation_resumes_without_duplicate_return(self) -> None:
         cfg = self._test_cfg()
@@ -1491,6 +1531,28 @@ class TestDatasetV2ValidationResetAndMediaAudit(unittest.TestCase):
             v_ok = verify_live_dataset(cfg, smanifest, client=_FakeVerifyClient(), env_map=env)
             self.assertEqual(v_ok["verificationStatus"], "LIVE_VERIFIED")
             self.assertEqual(v_ok["counts"]["uniquePersistedOfferings"], 2)
+            manifest = json.loads(smanifest.read_text(encoding="utf-8"))
+            manifest["products"] = {"p": {"id": "prod1", "merchantId": "merchant1",
+                                          "installable": True, "installationOfferingId": "o1",
+                                          "expectedInstallCategory": "AC", "defaultInstallCategory": "AC"}}
+
+            class MerchantClient(_FakeVerifyClient):
+                def request(self, method, path, *args, **kwargs):
+                    if path == "/api/v1/products/prod1":
+                        return {"data": dict(manifest["products"]["p"])}
+                    if path.startswith("/api/v1/services/affiliated?"):
+                        return {"data": [{"id": "o1", "priceType": "FIXED", "category": "AC"}] if path.endswith("=merchant1") else []}
+                    return super().request(method, path, *args, **kwargs)
+
+            for merchant, category, expected in [("merchant1", "AC", 1), ("merchant2", "AC", 0),
+                                                 ("merchant1", None, 0), ("merchant1", "FAN", 0)]:
+                manifest["products"]["p"]["defaultInstallCategory"] = category
+                manifest["products"]["p"]["merchantId"] = merchant
+                smanifest.write_text(json.dumps(manifest), encoding="utf-8")
+                result = verify_live_dataset(cfg, smanifest, client=MerchantClient(), env_map=env)
+                self.assertEqual(result["counts"]["verifiedInstallationLinks"], expected)
+                self.assertEqual(result["verificationStatus"], "LIVE_VERIFIED" if expected else "FAILED")
+
 
 
 class TestDirectExternalProductImages(unittest.TestCase):

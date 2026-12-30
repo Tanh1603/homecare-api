@@ -31,7 +31,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse
 
 API_ROOT = Path(__file__).resolve().parents[2]
 E2E_SCRIPTS_DIR = API_ROOT / "e2e" / "scripts"
@@ -45,6 +45,8 @@ from validate_catalog import (  # noqa: E402
     EXTERNAL_VERIFIED_STATUSES,
     PERMITTED_EXTERNAL_IMAGE_RIGHTS,
     validate_external_image_url,
+    validate_business_seed,
+    validate_catalog_snapshot,
 )
 
 
@@ -92,6 +94,21 @@ def load_verified_catalog_image_urls(catalog_snapshot_path: Path | None) -> dict
     """Load strictly verified, permitted, <=255-char HTTPS external image URLs keyed by catalogModelKey."""
     model_urls, _, _ = load_verified_catalog_bundle(catalog_snapshot_path)
     return model_urls
+
+
+def demo_service_scope(offer: dict[str, Any]) -> dict[str, str]:
+    if not offer.get("serviceRef"):
+        return {}
+    if offer["priceType"] == "QUOTE_REQUIRED":
+        included = "Khảo sát hiện trạng, xác định hạng mục cần xử lý và gửi báo giá để khách duyệt."
+        excluded = "Phí khảo sát chưa bao gồm công sửa chữa và linh kiện theo báo giá."
+    elif offer.get("category") == "AC_CLEANING_MAINTENANCE":
+        included = f"{offer['name']}. Kiểm tra vận hành và bàn giao sau vệ sinh."
+        excluded = "Không bao gồm nạp gas, sửa bo mạch hoặc thay linh kiện."
+    else:
+        included = f"{offer['name']}. Kiểm tra kết quả cùng khách hàng trước khi bàn giao."
+        excluded = "Công việc ngoài gói chỉ được thực hiện sau khi khách đồng ý chi phí bổ sung."
+    return {"includedWork": included, "excludedWork": excluded}
 
 
 def load_verified_service_image_urls(catalog_snapshot_path: Path | None) -> dict[str, str]:
@@ -632,6 +649,13 @@ def provision_demo(
         if catalog_snapshot_path is not None
         else biz_seed_path.parent.parent / "catalog" / "catalog-snapshot.json"
     )
+    if resolved_catalog_path.is_file():
+        snapshot = json.loads(resolved_catalog_path.read_text(encoding="utf-8"))
+        if snapshot.get("serviceTemplates"):
+            errors = validate_catalog_snapshot(snapshot)
+            errors.extend(validate_business_seed(biz, snapshot, set(), set()))
+            if errors:
+                raise ValueError("Invalid demo fixtures: " + "; ".join(errors))
     verified_catalog_images, verified_part_images, catalog_models = load_verified_catalog_bundle(
         resolved_catalog_path
     )
@@ -999,7 +1023,7 @@ def provision_demo(
                 return create_fn(fresh_id)
             raise
 
-    # 7. Provision 48 Service Offerings + Coverage + Publish
+    # 7. Provision Service Offerings + Coverage + Publish
     offerings: dict[str, dict[str, Any]] = {}
     off_cache: dict[str, dict[str, dict[str, Any]]] = {}
     for ok, org in orgs.items():
@@ -1020,7 +1044,9 @@ def provision_demo(
         org = orgs[ok]
         owner_tok = tokens[f"owner_{ok}"]
         existing = off_cache[ok].get(off_cfg["name"])
-        direct_svc_url = off_cfg.get("imageUrl") or verified_service_images.get(off_cfg["category"])
+        direct_svc_url = (verified_part_images.get(off_cfg.get("partImageRef"))
+                          or off_cfg.get("imageUrl") or verified_service_images.get(off_cfg["category"]))
+        scope = demo_service_scope(off_cfg)
         if existing is None:
             base_service_body: dict[str, Any] = {
                 "providerId": org["id"],
@@ -1028,11 +1054,13 @@ def provision_demo(
                 "category": off_cfg["category"],
                 "description": f"Dịch vụ {off_cfg['name']} do {org['name']} thực hiện theo quy chuẩn HomeCare.",
                 "shortDescription": off_cfg["name"],
+                **scope,
                 "basePrice": off_cfg["basePrice"],
                 "estimatedDurationMinutes": off_cfg["durationMinutes"],
                 "active": False,
                 "priceType": off_cfg["priceType"],
                 "inspectionFee": off_cfg["inspectionFee"],
+                "inspectionFeePolicy": off_cfg.get("inspectionFeePolicy", "NO_FEE"),
                 "workmanshipDurationDays": 14,
             }
             if direct_svc_url:
@@ -1058,19 +1086,17 @@ def provision_demo(
                 )
             existing = created
             off_cache[ok][existing["name"]] = existing
-        elif (
-            direct_svc_url
-            and not existing.get("thumbnailMediaId")
-            and existing.get("thumbnailUrl") != direct_svc_url
-        ):
-            existing = client.request(
-                "PATCH",
-                f"/api/v1/services/{existing['id']}",
-                owner_tok,
-                org_id=org["id"],
-                body={"thumbnailUrl": direct_svc_url},
-            )["data"]
-            off_cache[ok][existing["name"]] = existing
+        else:
+            patch = {k: v for k, v in scope.items() if not existing.get(k)}
+            if (direct_svc_url and not existing.get("thumbnailMediaId")
+                    and existing.get("thumbnailUrl") != direct_svc_url):
+                patch["thumbnailUrl"] = direct_svc_url
+            if patch:
+                existing = client.request(
+                    "PATCH", f"/api/v1/services/{existing['id']}", owner_tok,
+                    org_id=org["id"], body=patch,
+                )["data"]
+                off_cache[ok][existing["name"]] = existing
         # Crash-safe recovery: always ensure coverage, publish, and active on unpublished/inactive offerings
         if existing.get("publicationStatus") != "PUBLISHED":
             client.request(
@@ -1213,6 +1239,8 @@ def provision_demo(
                 "warrantyStartTrigger": prod_cfg["warrantyStartTrigger"],
                 "installable": prod_cfg["installable"],
             }
+            if prod_cfg.get("defaultInstallCategory"):
+                product_body["defaultInstallCategory"] = prod_cfg["defaultInstallCategory"]
             if direct_image_url:
                 product_body["imageUrl"] = direct_image_url
                 direct_url_products += 1
@@ -1299,9 +1327,22 @@ def provision_demo(
             "unitPrice": existing["unitPrice"],
             "availableQty": existing["availableQty"],
             "installable": existing["installable"],
+            "defaultInstallCategory": existing.get("defaultInstallCategory"),
             "inventoryState": inv_state,
             "inventoryInitialized": inv_state == "INITIALIZED",
         }
+
+    # Link only the fixture's exact template at the same merchant.
+    installation_ids = {
+        (o["orgKey"], o["serviceRef"]): offerings[o["key"]]["id"]
+        for o in biz["serviceOfferings"] if o.get("serviceRef")
+    }
+    for item in biz["products"]:
+        if item.get("installationServiceRef"):
+            products[item["key"]]["expectedInstallCategory"] = item["defaultInstallCategory"]
+            products[item["key"]]["installationOfferingId"] = installation_ids[
+                (item["orgKey"], item["installationServiceRef"])
+            ]
 
     # 9. Provision 24 Households + 72 Appliances + Warranties + Maintenance Schedules + Care History
     households: dict[str, dict[str, Any]] = {}
@@ -1555,6 +1596,30 @@ def verify_live_dataset(
             f"API-visible products ({api_products_total}) < manifest unique products ({len(unique_prod_ids)})"
         )
 
+    affiliated: dict[str, dict[str, str]] = {}
+    verified_links = 0
+    for key, product in manifest_prods.items():
+        expected = product.get("installationOfferingId")
+        if not expected and not product.get("installable"):
+            continue
+        merchant = product.get("merchantId")
+        if not merchant or not expected or not product.get("installable"):
+            checks_failed.append(f"{key}: incomplete installation link, refresh seed manifest")
+            continue
+        if merchant not in affiliated:
+            query = urlencode({"merchantOrgId": merchant})
+            rows = _items(c.request("GET", f"/api/v1/services/affiliated?{query}"))
+            affiliated[merchant] = {row["id"]: row.get("category") for row in rows
+                                    if row.get("priceType") == "FIXED"}
+        live = c.request("GET", f"/api/v1/products/{product['id']}")["data"]
+        category = product.get("expectedInstallCategory")
+        if (not category or category != live.get("defaultInstallCategory")
+                or not live.get("installable") or live.get("merchantId") != merchant
+                or affiliated[merchant].get(expected) != category):
+            checks_failed.append(f"{key}: installation offering unavailable for merchant")
+        else:
+            verified_links += 1
+
     journeys_count = 0
     if journey_manifest_path is not None and journey_manifest_path.exists():
         jm = json.loads(journey_manifest_path.read_text(encoding="utf-8"))
@@ -1574,6 +1639,7 @@ def verify_live_dataset(
             "uniquePersistedProducts": len(unique_prod_ids),
             "apiVisibleProducts": api_products_total,
             "journeysRecorded": journeys_count,
+            "verifiedInstallationLinks": verified_links,
         },
         "failedChecks": checks_failed,
     }

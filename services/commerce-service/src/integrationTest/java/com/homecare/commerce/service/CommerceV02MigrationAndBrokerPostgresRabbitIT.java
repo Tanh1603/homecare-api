@@ -206,7 +206,8 @@ class CommerceV02MigrationAndBrokerPostgresRabbitIT {
                 .sku("IT-AC-" + UUID.randomUUID().toString().substring(0, 6))
                 .name("AC IT").category("AC").brand("Daikin").productType("LARGE_APPLIANCE")
                 .unitPrice(7_000_000L).warrantyMonths(24).returnWindowDays(7)
-                .installable(true).status(EntityStatus.ACTIVE.name()).createdAt(Instant.now()).build());
+                .installable(true).defaultInstallCategory("AC_REPAIR_INSTALL")
+                .status(EntityStatus.ACTIVE.name()).createdAt(Instant.now()).build());
         inventoryRepository.saveAndFlush(InventoryEntity.builder()
                 .id(UUID.randomUUID()).productId(installableId).availableQty(10).reservedQty(0).updatedAt(Instant.now()).build());
 
@@ -226,7 +227,8 @@ class CommerceV02MigrationAndBrokerPostgresRabbitIT {
         when(providerOfferingClient.verify(offeringId))
                 .thenReturn(VerifyOfferingResponse.newBuilder()
                         .setServiceId(offeringId.toString()).setProviderId(providerId.toString())
-                        .setName("Install IT").setBasePrice(350_000L).setActive(true).build());
+                        .setName("Install IT").setCategory("AC_REPAIR_INSTALL")
+                        .setBasePrice(350_000L).setActive(true).build());
         when(providerOfferingClient.isInstallProviderAffiliated(CommerceDataInitializer.MERCHANT_1_ID, providerId))
                 .thenReturn(true);
 

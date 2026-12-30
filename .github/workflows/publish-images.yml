@@ -91,7 +91,6 @@ jobs:
       max-parallel: 5
       matrix:
         service:
-          - discovery-service
           - gateway-service
           - household-service
           - provider-service

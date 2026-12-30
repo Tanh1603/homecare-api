@@ -1,9 +1,9 @@
 {
   "schemaVersion": "1.0.0",
-  "datasetVersion": "2.2.0",
+  "datasetVersion": "2.3.0",
   "collectedAtUtc": "2026-12-15T00:00:00Z",
-  "verifiedCount": 35,
-  "syntheticExpandedCount": 78,
+  "verifiedCount": 41,
+  "syntheticExpandedCount": 72,
   "models": [
     {
       "key": "ac-daikin-atkc25uavmv",
@@ -4609,6 +4609,14 @@
     }
   ],
   "partImages": {
+    "part-philips-fy0194": {
+      "imageUrl": "https://dam.versuni.com/transform/webp1024x1024/bcfce97f-ec20-4fbb-a5cd-5acafa1240ff/FY0194_30-tif.webp",
+      "imageSourcePageUrl": "https://www.home-appliances.philips/gb/en/p/FY0194_30",
+      "imageVerificationStatus": "VERIFIED_EXACT_PART",
+      "imageUsageRights": "OFFICIAL_MANUFACTURER_PUBLIC_CATALOG",
+      "collectedAtUtc": "2026-12-28T00:00:00Z",
+      "label": "Philips NanoProtect HEPA FY0194/30"
+    },
     "part-ac-filter-pm25": {
       "imageUrl": "https://www.daikin.com.vn/media/catalog/category/merv8-thumbs-660x410.jpg",
       "imageSourcePageUrl": "https://www.daikin.com.vn/san-pham/san-pham-tien-ich/phin-loc-hieu-suat-cao-merv8",
@@ -4930,6 +4938,30 @@
       "collectedAtUtc": "2026-12-22T05:12:57Z",
       "factOrigin": "PUBLIC_SERVICE_REFERENCE",
       "note": "Thông tin tham khảo theo đơn vị công bố; không phải giá hoặc cam kết của tổ chức HomeCare Demo."
+    },
+    "washer-power": {
+      "url": "https://www.dienlanhhungcuong.com/cach-sua-may-giat-samsung-khong-len-nguon.aspx",
+      "publisher": "Điện Lạnh Hùng Cường",
+      "scope": "Máy giặt mất nguồn, kiểm tra nguồn và bo mạch.",
+      "collectedAtUtc": "2026-12-28T08:41:00Z",
+      "factOrigin": "PUBLIC_SERVICE_REFERENCE",
+      "note": "Firecrawl. Scope only. Demo offers and fees are synthetic."
+    },
+    "ro-install": {
+      "url": "https://karofi.com/huong-dan-chi-tiet-lap-dat-thiet-bi-loc-nuoc-ro-tai-nha-bv1016.html",
+      "publisher": "Karofi",
+      "scope": "Lắp đặt máy lọc nước RO tại nhà.",
+      "collectedAtUtc": "2026-12-28T08:41:00Z",
+      "factOrigin": "PUBLIC_SERVICE_REFERENCE",
+      "note": "Firecrawl. Scope only. Demo offers and fees are synthetic."
+    },
+    "washer-install": {
+      "url": "https://dienlanhsapa.com/kinh-nghiem/meo-su-dung-may-lanh/lap-dat-may-giat-dung-cach-tai-nha.html",
+      "publisher": "Điện Lạnh Sapa",
+      "scope": "Lắp đặt máy giặt tại nhà.",
+      "collectedAtUtc": "2026-12-28T08:49:00Z",
+      "factOrigin": "PUBLIC_SERVICE_REFERENCE",
+      "note": "Firecrawl. Scope only. Demo offers and fees are synthetic."
     }
   },
   "serviceCategories": [
@@ -5404,7 +5436,8 @@
       "imageRef": "AC_REPAIR_INSTALL",
       "referenceSourceIds": ["antam", "btaskee-ac"],
       "factOrigin": "SYNTHETIC_DEMO",
-      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices.",
+      "installationFor": "AC"
     },
     {
       "key": "svc-08",
@@ -5612,7 +5645,8 @@
       "imageRef": "WATER_HEATER_GAS",
       "referenceSourceIds": ["antam", "hungthinh"],
       "factOrigin": "SYNTHETIC_DEMO",
-      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices.",
+      "installationFor": "WATER_HEATER"
     },
     {
       "key": "svc-24",
@@ -5990,6 +6024,73 @@
       "referenceSourceIds": ["hungthinh", "antam"],
       "factOrigin": "SYNTHETIC_DEMO",
       "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-53",
+      "category": "WASHER_CLEANING_REPAIR",
+      "name": "Khảo sát máy giặt không lên nguồn và hư hỏng hệ thống điện",
+      "demoBasePriceVnd": 350000,
+      "demoInspectionFeeVnd": 100000,
+      "demoDurationMinutes": 60,
+      "priceType": "QUOTE_REQUIRED",
+      "imageRef": "WASHER_CLEANING_REPAIR",
+      "referenceSourceIds": ["washer-power"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-54",
+      "category": "WASHER_CLEANING_REPAIR",
+      "name": "Kiểm tra và báo giá sửa bo mạch máy giặt",
+      "demoBasePriceVnd": 450000,
+      "demoInspectionFeeVnd": 120000,
+      "demoDurationMinutes": 90,
+      "priceType": "QUOTE_REQUIRED",
+      "imageRef": "WASHER_CLEANING_REPAIR",
+      "referenceSourceIds": ["washer-power"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-55",
+      "category": "WASHER_CLEANING_REPAIR",
+      "name": "Khảo sát máy giặt mất nguồn và kiểm tra bo mạch",
+      "demoBasePriceVnd": 400000,
+      "demoInspectionFeeVnd": 100000,
+      "demoDurationMinutes": 60,
+      "priceType": "QUOTE_REQUIRED",
+      "imageRef": "WASHER_CLEANING_REPAIR",
+      "referenceSourceIds": ["washer-power"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices."
+    },
+    {
+      "key": "svc-56",
+      "category": "WATER_PURIFIER_SERVICE",
+      "name": "Lắp đặt máy lọc nước RO tại nhà",
+      "demoBasePriceVnd": 250000,
+      "demoInspectionFeeVnd": 0,
+      "demoDurationMinutes": 90,
+      "priceType": "FIXED",
+      "imageRef": "WATER_PURIFIER_SERVICE",
+      "referenceSourceIds": ["ro-install"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices.",
+      "installationFor": "WATER_PURIFIER"
+    },
+    {
+      "key": "svc-57",
+      "category": "WASHER_CLEANING_REPAIR",
+      "name": "Lắp đặt máy giặt tại nhà",
+      "demoBasePriceVnd": 250000,
+      "demoInspectionFeeVnd": 0,
+      "demoDurationMinutes": 90,
+      "priceType": "FIXED",
+      "imageRef": "WASHER_CLEANING_REPAIR",
+      "referenceSourceIds": ["washer-install"],
+      "factOrigin": "SYNTHETIC_DEMO",
+      "note": "Service package, price and duration are synthetic; references support only domain scope or comparable listed prices.",
+      "installationFor": "WASHER"
     }
   ]
 }

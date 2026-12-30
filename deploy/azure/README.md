@@ -91,14 +91,11 @@ flowchart TB
     subgraph AZURE["Azure for Students · rg-homecare-dev (RG metadata: southeastasia)"]
         KV["Azure Key Vault (eastasia)\nSecrets: homecare-api-env, homecare-ai-env"]
         subgraph VM["vm-homecare-dev · eastasia · Standard_B4as_v2 (4 vCPU, 16 GiB RAM)"]
-            subgraph API_STACK["homecare-api-azure (/opt/homecare/api · 10 containers)"]
+            subgraph API_STACK["homecare-api-azure (/opt/homecare/api · 9 containers)"]
                 CADDY["Caddy :80/:443 HTTPS"]
                 GW["API Gateway :8080"]
-                DISC["Discovery (Eureka) :8761"]
                 BIZ["7 Java Microservices :8082-8088, gRPC :908x"]
                 CADDY --> GW --> BIZ
-                GW --- DISC
-                BIZ --- DISC
             end
             subgraph AI_STACK["homecare-ai-azure (/opt/homecare/ai-agent · 2 runtime + 1 one-shot)"]
                 AIMIG["ai-migrate (Alembic one-shot)"]
@@ -163,7 +160,7 @@ flowchart TB
 |---|---|---|
 | Azure Bicep, VM, VNet, NSG, Public IP, Key Vault, `cloud-init.yml` | Sở hữu | Dùng chung |
 | Caddy HTTPS (`:80`, `:443`), shared Docker network `homecare-network` | Sở hữu | Dùng chung |
-| Eureka Discovery, API Gateway, 7 Java Microservices (10 container) | Sở hữu (`/opt/homecare/api`) | — |
+| API Gateway, 7 Java Microservices, Caddy (9 container) | Sở hữu (`/opt/homecare/api`) | — |
 | `ai-migrate` (one-shot Alembic), `ai-api` (`:8000`), `ai-worker` (2 runtime container) | — | Sở hữu (`/opt/homecare/ai-agent`) |
 | GitHub Environment Secret `AZURE_ENV_FILE` & Key Vault secret | `homecare-api-env` | `homecare-ai-env` |
 | CI/CD Publish & Deploy độc lập | `API CI` → `Publish Backend Images (GHCR)` → `Deploy API to Azure DEV` | `CI` → `Publish AI Image (GHCR)` → `Deploy AI Agent to Azure DEV` |
@@ -176,7 +173,6 @@ flowchart TB
 |---|---|---:|---:|---|---|---:|
 | `caddy` | `caddy:2.9-alpine` | `2019` | **`80`, `443`** | — | `wget http://127.0.0.1:2019/config/` | 128 MB |
 | `api-gateway` | `ghcr.io/<owner>/homecare-gateway-service:<tag>` | `8080` | — | — | `http://127.0.0.1:8080/actuator/health` | 768 MB |
-| `discovery-service` | `ghcr.io/<owner>/homecare-discovery-service:<tag>` | `8761` | — | — | `http://127.0.0.1:8761/actuator/health` | 512 MB |
 | `household-service` | `ghcr.io/<owner>/homecare-household-service:<tag>` | `8082`, `9082` | — | `household_db` | `http://127.0.0.1:8082/actuator/health` | 768 MB |
 | `provider-service` | `ghcr.io/<owner>/homecare-provider-service:<tag>` | `8083`, `9083` | — | `provider_db` | `http://127.0.0.1:8083/actuator/health` | 768 MB |
 | `booking-service` | `ghcr.io/<owner>/homecare-booking-service:<tag>` | `8084`, `9084` | — | `booking_db` | `http://127.0.0.1:8084/actuator/health` | 1024 MB |
@@ -185,7 +181,7 @@ flowchart TB
 | `notification-service` | `ghcr.io/<owner>/homecare-notification-service:<tag>` | `8087` | — | `notification_db` | `http://127.0.0.1:8087/actuator/health` | 512 MB |
 | `media-service` | `ghcr.io/<owner>/homecare-media-service:<tag>` | `8088`, `9088` | — | `media_db` | `http://127.0.0.1:8088/actuator/health` | 512 MB |
 
-- **Định tuyến nội bộ:** Gateway gọi 7 Java microservices qua Eureka + Spring Cloud LoadBalancer (`lb://household-service`, ..., `lb://media-service`) và gọi AI Agent qua Docker DNS (`http://ai-api:8000`). Các dịch vụ Java gọi gRPC nội bộ qua `static://<service>:908x`.
+- **Định tuyến nội bộ:** Gateway gọi 7 Java microservices qua Docker DNS (`http://household-service:8082`, ..., `http://media-service:8088`) và gọi AI Agent qua Docker DNS (`http://ai-api:8000`). Các dịch vụ Java gọi gRPC nội bộ qua `static://<service>:908x`.
 
 ### Cài đặt & kiểm tra công cụ trên Windows PowerShell
 
@@ -354,7 +350,7 @@ Get-Content "$sshKey.pub" | gh secret set AZURE_VM_SSH_PUBLIC_KEY --env azure-de
 ### Tạo các chuỗi bí mật nội bộ & GHCR Classic PAT
 
 ```powershell
-# Tạo 3 chuỗi ngẫu nhiên 32 byte (hex) dùng cho EUREKA_PASSWORD, INTERNAL_GATEWAY_SECRET, INTERNAL_WORKLOAD_TOKEN
+# Tạo 2 chuỗi ngẫu nhiên 32 byte (hex) dùng cho INTERNAL_GATEWAY_SECRET, INTERNAL_WORKLOAD_TOKEN
 1..3 | ForEach-Object { -join ((1..32) | ForEach-Object { "{0:x2}" -f (Get-Random -Maximum 256) }) }
 ```
 
@@ -372,7 +368,7 @@ Get-Content "$sshKey.pub" | gh secret set AZURE_VM_SSH_PUBLIC_KEY --env azure-de
 | **Domain & GHCR** | `HOMECARE_DOMAIN` | Có | FQDN VM (`homecare-api-uit.eastasia.cloudapp.azure.com`) cho Caddy HTTPS | Tạo theo VM | `sync-env` + Redeploy |
 | | `GHCR_OWNER`, `GHCR_USERNAME`, `GHCR_READ_TOKEN` | Có | Chủ repo (chữ thường), user GitHub & Classic PAT `read:packages` | Mới | `sync-env` + Redeploy |
 | | `BACKEND_IMAGE_TAG` | Có | Tag bất biến `sha-<12>` (workflow tự truyền ghi đè khi deploy) | Tự động | Không cần sửa tay |
-| **Eureka & Nội bộ** | `EUREKA_ENABLED`, `EUREKA_USERNAME`, `EUREKA_PASSWORD` | Có | Bật Eureka và xác thực Basic Auth nội bộ | Mới | `sync-env` + Redeploy |
+| **Nội bộ** | `INTERNAL_GATEWAY_SECRET`, `INTERNAL_WORKLOAD_TOKEN` | Có | Bí mật xác thực nội bộ giữa Gateway và 7 Java services | Mới | `sync-env` + Redeploy |
 | | `INTERNAL_GATEWAY_SECRET` | Có | Bí mật xác thực Gateway → Services & **phải khớp `AI_GATEWAY_SECRET`** | Mới | `sync-env` cả 2 repo + Redeploy |
 | | `INTERNAL_WORKLOAD_TOKEN` | Có | Token xác thực gRPC nội bộ giữa 7 Java services | Mới | `sync-env` + Redeploy |
 | | `HOMECARE_SECURITY_ENFORCE_GATEWAY`, `AUTH_BLACKLIST_FAIL_CLOSED` | Có | Bật `true` để chặn truy cập bỏ qua Gateway & fail-closed JWT blacklist | Giữ `true` | `sync-env` + Redeploy |
@@ -500,7 +496,7 @@ powershell -ExecutionPolicy Bypass -File .\deploy\azure\preflight.ps1 -Location 
 
 ### Thứ tự triển khai khuyến nghị
 
-1. **Triển khai `homecare-api` trước** (tạo Caddy HTTPS, Eureka, API Gateway và 7 Java microservices mà `homecare-ai-agent` cần gọi qua `http://gateway:8080`).
+1. **Triển khai `homecare-api` trước** (tạo Caddy HTTPS, API Gateway và 7 Java microservices mà `homecare-ai-agent` cần gọi qua `http://gateway:8080`).
 2. **Triển khai `homecare-ai-agent` sau** (xem [Phase 8](#phase-8--triển-khai-ai-agent-homecare-ai-agent)).
 
 ### Các bước thực hiện và giám sát
@@ -556,7 +552,7 @@ curl.exe -s -o NUL -w "%{http_code}\n" https://homecare-api-uit.eastasia.cloudap
 | GHCR trả `unauthorized` | `GHCR_READ_TOKEN` sai hoặc dùng Fine-grained PAT | Tạo Classic PAT có `read:packages`, cập nhật `.env` và chạy `sync-env.ps1` |
 | Thiếu image tag | Tag `sha-<12>` chưa được publish | Kiểm tra workflow `Publish Backend Images (GHCR)` đã pass |
 | Flyway migration fail | Sai URL Neon hoặc thiếu quyền/schema lệch | Xem `docker logs <service> --tail 100`; không tự bật `ddl-auto=update` |
-| Gateway trả `503` cho `lb://` | Service chưa kịp đăng ký Eureka (~30–60s đầu) | Kiểm tra `docker logs discovery-service` và `api-gateway` |
+| Gateway trả `502`/`503` cho upstream | Service đích chưa sẵn sàng hoặc sai DNS/port | Kiểm tra `docker ps` và `docker logs api-gateway` |
 | Caddy lỗi cấp TLS | DNS chưa trỏ về IP VM hoặc port `80`/`443` bị chặn | Kiểm tra `Resolve-DnsName` và `docker logs caddy --tail 100` |
 | Azure Run Command `409 Conflict` | Deploy API và AI chạy trùng thời điểm | Workflow tự retry có giới hạn (`20s → 40s → 80s`, tối đa 4 lần); nếu vẫn hết lượt thì re-run |
 

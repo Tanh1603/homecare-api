@@ -13,7 +13,6 @@ configMapGenerator:
   - name: homecare-platform-config
     namespace: homecare
     literals:
-      - EUREKA_ENABLED=false
       - SERVER_SHUTDOWN=graceful
       - FLYWAY_ENABLED=true
       - JPA_DDL_AUTO=validate
@@ -24,7 +23,7 @@ configMapGenerator:
       - MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED=true
       - MANAGEMENT_ENDPOINT_HEALTH_PROBES_ADD_ADDITIONAL_PATHS=true
       - MANAGEMENT_METRICS_DISTRIBUTION_SLO_HTTP_SERVER_REQUESTS=50ms,100ms,250ms,500ms,1s,2500ms,5s
-      # Kubernetes Service DNS routes (required when EUREKA_ENABLED=false)
+      # Kubernetes Service DNS routes
       - GATEWAY_URL=http://gateway-service:8080
       - HOUSEHOLD_URL=http://household-service:8082
       - PROVIDER_URL=http://provider-service:8083

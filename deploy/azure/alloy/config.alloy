@@ -16,7 +16,6 @@ local.file "grafana_cloud_token" {
 prometheus.scrape "homecare_services" {
   targets = [
     { "__address__" = "gateway:" + coalesce(sys.env("MANAGEMENT_SERVER_PORT"), "9091"), "service" = "gateway-service" },
-    { "__address__" = "discovery-service:" + coalesce(sys.env("MANAGEMENT_SERVER_PORT"), "9091"), "service" = "discovery-service" },
     { "__address__" = "household-service:" + coalesce(sys.env("MANAGEMENT_SERVER_PORT"), "9091"), "service" = "household-service" },
     { "__address__" = "provider-service:" + coalesce(sys.env("MANAGEMENT_SERVER_PORT"), "9091"), "service" = "provider-service" },
     { "__address__" = "booking-service:" + coalesce(sys.env("MANAGEMENT_SERVER_PORT"), "9091"), "service" = "booking-service" },

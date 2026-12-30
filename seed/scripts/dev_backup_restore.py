@@ -235,7 +235,6 @@ def _running_dev_writers(
         or (
             name.startswith("homecare-backend-")
             and not name.startswith("homecare-backend-test-")
-            and "-discovery-service-" not in name
         )
     )
 

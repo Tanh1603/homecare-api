@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 
 import java.time.Instant;
 import java.util.List;
@@ -15,7 +17,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
+
+import com.homecare.commerce.client.ProviderOfferingClient;
 
 import com.homecare.commerce.dto.CartDtos.AddCartItemRequest;
 import com.homecare.commerce.dto.CartDtos.CartResponse;
@@ -32,6 +37,7 @@ import com.homecare.commerce.repository.InventoryRepository;
 import com.homecare.commerce.repository.MerchantRepository;
 import com.homecare.commerce.repository.ProductRepository;
 import com.homecare.common.error.DomainException;
+import com.homecare.provider.v1.VerifyOfferingResponse;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -44,6 +50,7 @@ class CartDomainServiceTest {
     @Autowired private MerchantRepository merchantRepository;
     @Autowired private ProductRepository productRepository;
     @Autowired private InventoryRepository inventoryRepository;
+    @MockitoBean private ProviderOfferingClient providerOfferingClient;
 
     private MerchantEntity merchantA;
     private MerchantEntity merchantB;
@@ -79,6 +86,12 @@ class CartDomainServiceTest {
         productA1 = saveProduct(merchantA.getId(), "SKU-A1-" + UUID.randomUUID().toString().substring(0, 6), 100_000L, false, 5);
         productA2Installable = saveProduct(merchantA.getId(), "SKU-A2-" + UUID.randomUUID().toString().substring(0, 6), 5_000_000L, true, 3);
         productB1 = saveProduct(merchantB.getId(), "SKU-B1-" + UUID.randomUUID().toString().substring(0, 6), 200_000L, false, 4);
+        when(providerOfferingClient.verify(any())).thenReturn(VerifyOfferingResponse.newBuilder()
+                .setActive(true)
+                .setProviderId(merchantA.getId().toString())
+                .setCategory("AC_REPAIR_INSTALL")
+                .build());
+        when(providerOfferingClient.isInstallProviderAffiliated(any(), any())).thenReturn(true);
     }
 
     private ProductEntity saveProduct(UUID merchantId, String sku, long price, boolean installable, int stock) {
@@ -91,6 +104,7 @@ class CartDomainServiceTest {
                 .brand("Daikin")
                 .unitPrice(price)
                 .installable(installable)
+                .defaultInstallCategory(installable ? "AC_REPAIR_INSTALL" : null)
                 .status("ACTIVE")
                 .build());
         inventoryRepository.save(InventoryEntity.builder()
@@ -195,6 +209,29 @@ class CartDomainServiceTest {
         DomainException invalid = assertThrows(DomainException.class,
                 () -> cartService.setInstallation(cust, new SetCartInstallationRequest(offeringId, productA2Installable.getId(), qty2.version())));
         assertEquals(CommerceErrorCode.CART_INSTALLATION_INVALID.name(), invalid.errorCode());
+    }
+
+    @Test
+    void installationSelectionRejectsMismatchedOrMissingCategory() {
+        String cust = "cust-cat-" + UUID.randomUUID();
+        UUID wrongOfferingId = UUID.randomUUID();
+        when(providerOfferingClient.verify(wrongOfferingId)).thenReturn(VerifyOfferingResponse.newBuilder()
+                .setActive(true)
+                .setProviderId(merchantA.getId().toString())
+                .setCategory("WASHER_CLEANING_REPAIR")
+                .build());
+        CartResponse c1 = cartService.addItem(cust, new AddCartItemRequest(productA2Installable.getId(), 1, null, null, false));
+        DomainException mismatch = assertThrows(DomainException.class,
+                () -> cartService.setInstallation(cust, new SetCartInstallationRequest(wrongOfferingId, productA2Installable.getId(), c1.version())));
+        assertEquals(CommerceErrorCode.CART_INSTALLATION_INVALID.name(), mismatch.errorCode());
+
+        // Fail-closed when product is missing defaultInstallCategory
+        productA2Installable.setDefaultInstallCategory(null);
+        productRepository.saveAndFlush(productA2Installable);
+        UUID matchingOfferingId = UUID.randomUUID();
+        DomainException missingCat = assertThrows(DomainException.class,
+                () -> cartService.setInstallation(cust, new SetCartInstallationRequest(matchingOfferingId, productA2Installable.getId(), c1.version())));
+        assertEquals(CommerceErrorCode.CART_INSTALLATION_INVALID.name(), missingCat.errorCode());
     }
 
     @Test

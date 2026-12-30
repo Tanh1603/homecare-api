@@ -667,6 +667,7 @@ class CommerceAndVnpayTest {
                 .warrantyMonths(24)
                 .returnWindowDays(7)
                 .installable(true)
+                .defaultInstallCategory("AC_REPAIR_INSTALL")
                 .status(EntityStatus.ACTIVE.name())
                 .createdAt(Instant.now())
                 .build());
@@ -687,6 +688,7 @@ class CommerceAndVnpayTest {
                         .setServiceId(installOfferingId.toString())
                         .setProviderId(providerId.toString())
                         .setName("Lắp đặt máy lạnh chuẩn")
+                        .setCategory("AC_REPAIR_INSTALL")
                         .setBasePrice(350_000L)
                         .setActive(true)
                         .build());
@@ -795,6 +797,7 @@ class CommerceAndVnpayTest {
                         .setCoverageMatched(true)
                         .setProviderId(providerId.toString())
                         .setName("Lắp đặt miễn phí kèm máy")
+                        .setCategory("AC_REPAIR_INSTALL")
                         .setBasePrice(0L)
                         .build());
         OrderResponse zeroOrder = service.createOrder(
@@ -1091,6 +1094,7 @@ class CommerceAndVnpayTest {
                 .warrantyMonths(24)
                 .returnWindowDays(7)
                 .installable(true)
+                .defaultInstallCategory("AC_REPAIR_INSTALL")
                 .status(EntityStatus.ACTIVE.name())
                 .createdAt(Instant.now())
                 .build());
@@ -1111,6 +1115,7 @@ class CommerceAndVnpayTest {
                         .setServiceId(offeringId.toString())
                         .setProviderId(providerId.toString())
                         .setName("Lắp đặt trọn gói")
+                        .setCategory("AC_REPAIR_INSTALL")
                         .setBasePrice(400_000L)
                         .setActive(true)
                         .build());
@@ -1191,6 +1196,7 @@ class CommerceAndVnpayTest {
                 .warrantyMonths(12)
                 .returnWindowDays(7)
                 .installable(true)
+                .defaultInstallCategory("AC_REPAIR_INSTALL")
                 .status(EntityStatus.ACTIVE.name())
                 .createdAt(Instant.now())
                 .build());
