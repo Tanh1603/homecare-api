@@ -46,6 +46,7 @@ public final class CartDtos {
             int availableQty,
             boolean active,
             boolean installable,
+            String defaultInstallCategory,
             UUID targetDeviceId,
             long lineSubtotal,
             List<String> issues) {

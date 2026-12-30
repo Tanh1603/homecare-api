@@ -1,0 +1,21 @@
+journey,customer,scenario,coverage,manifest_key,required_evidence
+J01,cust_13,Đặt dịch vụ không liên kết thiết bị,TEST_ONLY,booking_no_device,bookingId và deviceId trống
+J02,cust_01,Đặt dịch vụ có thiết bị,API,booking_fixed_01,bookingId và deviceId máy lạnh thuộc khách
+J03,cust_09,Khảo sát và duyệt báo giá,MANUAL,,serviceRequestId và quotationId đã duyệt
+J04,cust_04,Từ chối báo giá,MANUAL,,quotationId đã từ chối
+J05,cust_08,Phân công và thi công,API,booking_completed_02,bookingId và lịch sử phân công
+J06,cust_03,Phát sinh linh kiện,MANUAL,,bookingId và yêu cầu linh kiện được duyệt
+J07,cust_07,Nghiệm thu và đánh giá,API,booking_completed_01,bookingId đã nghiệm thu và reviewId
+J08,cust_10,Đổi lịch và hủy lịch,PARTIAL,booking_cancelled_01,Lịch cũ và mới cùng trạng thái hủy
+J09,cust_03,Mua hàng COD,API,cod_delivered_01,orderId đã giao với phương thức COD
+J10,cust_13,VNPAY Sandbox,PARTIAL,vnpay_sandbox_url_01,URL sandbox và IPN thật từ sandbox
+J11,cust_05,Mua hàng kèm lắp đặt,MANUAL,,orderId và bookingId liên kết
+J12,cust_12,Hoàn trả và hoàn tiền,API,cod_partial_return_admin_takeover,returnId và trạng thái hoàn tiền
+J13,cust_06,Yêu cầu bảo hành,MANUAL,,warrantyClaimId và thiết bị đủ điều kiện
+J14,cust_02,Khiếu nại dịch vụ,MANUAL,,disputeId gắn với lịch đủ điều kiện
+J15,cust_02,Admin xử lý tranh chấp J14,MANUAL,,Cùng disputeId và quyết định của admin
+J16,cust_11,Bảo trì định kỳ,MANUAL,,scheduleId và ngày bảo trì tiếp theo
+J17,cust_07,Kỹ thuật viên từ chối hoặc đổi ca,MANUAL,,Lịch sử phân công trước và sau
+J18,cust_08,Khách vắng mặt,MANUAL,,Bằng chứng và trạng thái xử lý vắng mặt
+J19,cust_04,Kiểm tra tổ chức thiếu chứng chỉ,MANUAL,,Tổ chức thử nghiệm không đủ điều kiện và kết quả lọc
+J20,cust_14,Đồng bộ Web và Android,MANUAL,,Cùng SKU và phiên bản giỏ sau khi tải lại

@@ -117,10 +117,11 @@ public class ProviderPublicAndTechController {
     @GetMapping("/services/affiliated")
     public ResponseEntity<ApiResponse<List<ServiceOfferingResponse>>> listAffiliatedServices(
             @RequestParam UUID merchantOrgId,
+            @RequestParam(required = false) String category,
             HttpServletRequest httpRequest) {
         return ResponseEntity.ok(responseFactory.ok(
                 ApiMessages.RETRIEVED,
-                service.listAffiliatedInstallationOfferings(merchantOrgId),
+                service.listAffiliatedInstallationOfferings(merchantOrgId, category),
                 httpRequest));
     }
 

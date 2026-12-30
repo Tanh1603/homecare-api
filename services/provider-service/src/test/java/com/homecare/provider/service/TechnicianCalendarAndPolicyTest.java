@@ -38,8 +38,8 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
-import java.time.temporal.ChronoUnit;
 import java.time.temporal.TemporalAdjusters;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -195,10 +195,9 @@ class TechnicianCalendarAndPolicyTest {
         ActorContext admin = orgAdmin(tech.getProviderId(), "admin-dec");
         ActorContext techSelf = personalTech(tech.getProfileId());
 
-        // AC-01, AC-03, AC-04, AC-14: Set an upcoming future Sun..Thu range with Mon-Sat -> exactly 4 working days
+        // Start on a Sunday beyond the rolling 30-day materialization horizon.
         LocalDate from = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"))
-                .plusDays(7)
-                .with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY));
+                .plusDays(40).with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY));
         LocalDate to = from.plusDays(4);
         List<DayTimeIntervalDto> monToSat = List.of(
                 new DayTimeIntervalDto(DayOfWeek.MONDAY, LocalTime.of(8, 0), LocalTime.of(17, 0)),
@@ -240,7 +239,7 @@ class TechnicianCalendarAndPolicyTest {
         assertThat(orgDays.stream().filter(d -> d.date().equals(to.plusDays(1))).findFirst().orElseThrow().dayStatus())
                 .isEqualTo("UNSCHEDULED");
 
-        // AC-02: Add Sunday -> now 5 working days (27/12..31/12)
+        // AC-02: Add Sunday -> now 5 working days
         List<DayTimeIntervalDto> allDays = new ArrayList<>(monToSat);
         allDays.add(new DayTimeIntervalDto(DayOfWeek.SUNDAY, LocalTime.of(8, 0), LocalTime.of(17, 0)));
         long initialVersion = initialOverview.currentRule() != null
