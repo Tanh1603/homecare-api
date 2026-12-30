@@ -154,7 +154,8 @@ jobs:
           az keyvault secret download \
             --vault-name "${AZURE_KEY_VAULT_NAME}" \
             --name "homecare-api-env" \
-            --file "${tmp_env}"
+            --file "${tmp_env}" \
+            --overwrite
           test -s "${tmp_env}"
 
           kubectl --context "${KUBE_CONTEXT}" create namespace "${EXPECTED_NAMESPACE}" --dry-run=client -o yaml \
