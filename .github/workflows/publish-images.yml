@@ -65,7 +65,7 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Package all 9 service bootJars
+      - name: Package all 8 service bootJars
         run: bash ./gradlew bootJar --no-daemon --max-workers=2 -x test
 
       - name: Upload packaged bootJars for Dockerfile
@@ -144,7 +144,8 @@ jobs:
   deploy:
     name: Deploy published backend images to Azure DEV
     needs: [build, publish]
-    if: github.event_name == 'workflow_run' || (github.event_name == 'workflow_dispatch' && inputs.deploy_after_publish == true)
+    # Guard: Azure VM runs Kubernetes+Traefik; only trigger legacy Compose deploy explicitly via workflow_dispatch.
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy_after_publish == true
     permissions:
       id-token: write
       contents: read
