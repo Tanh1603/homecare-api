@@ -94,6 +94,12 @@ def _upload_private_evidence(
     return str(media_id)
 
 
+def ac_for_customer(devices: dict[str, Any], customer: str) -> dict[str, Any] | None:
+    """AC journeys may omit the device, but must never attach a different appliance."""
+    return next((d for d in devices.values()
+                 if d.get("ownerKey") == customer and d.get("deviceType") == "AC"), None)
+
+
 def run_journeys(
     seed: dict[str, Any],
     cfg: TargetConfig,
@@ -623,12 +629,6 @@ def run_journeys(
         and o["orgKey"] == "orgSgAc"
         and o["category"] == "AC_CLEANING_MAINTENANCE"
     ]
-    if not fixed_offs:
-        fixed_offs = [
-            o
-            for o in seed["serviceOfferings"].values()
-            if o["priceType"] == "FIXED" and o["publicationStatus"] == "PUBLISHED"
-        ]
     base_start = (datetime.now(UTC) + timedelta(days=3)).replace(
         hour=2, minute=0, second=0, microsecond=0
     )  # 09:00 ICT
@@ -671,7 +671,7 @@ def run_journeys(
         skey: str,
         cust_key: str,
         off: dict[str, Any],
-        dev: dict[str, Any],
+        dev: dict[str, Any] | None,
         start_dt: datetime,
         duration_min: int,
         note_marker: str,
@@ -702,8 +702,8 @@ def run_journeys(
             tokens[cust_key],
             body={
                 "serviceId": off["id"],
-                "deviceId": dev["id"],
-                "deviceType": dev["deviceType"],
+                **({"deviceId": dev["id"], "deviceType": dev["deviceType"]}
+                   if dev is not None else {"deviceType": "AC"}),
                 "serviceAddressId": addr_id,
                 "preferredStart": start_dt.isoformat().replace("+00:00", "Z"),
                 "preferredEnd": end_dt.isoformat().replace("+00:00", "Z"),
@@ -717,17 +717,14 @@ def run_journeys(
         )["data"]
         return bk, addr_id, False
 
-    def _device_for_customer(cust_key: str) -> dict[str, Any] | None:
-        return next(
-            (d for d in seed.get("devices", {}).values() if d.get("ownerKey") == cust_key),
-            None,
-        )
+    devices = seed.get("devices", {})
+    owners = {d.get("ownerKey") for d in devices.values()}
 
     for i in range(6):
         skey = f"booking_fixed_{i + 1:02d}"
         cust_key = f"cust_{i + 1:02d}"
-        dev = _device_for_customer(cust_key)
-        if cust_key not in tokens or dev is None:
+        dev = ac_for_customer(devices, cust_key)
+        if not fixed_offs or cust_key not in tokens or cust_key not in owners:
             continue
         note_marker = f"Đặt lịch bảo dưỡng định kỳ mẫu #{i + 1}"
         off = fixed_offs[i % len(fixed_offs)]
@@ -752,6 +749,26 @@ def run_journeys(
             }
             created_count += 1
 
+    # J01 deliberately omits deviceId. Never substitute a non-AC fallback.
+    if cfg.target_env == "TEST" and "cust_13" in tokens:
+        ac = next(iter(fixed_offs), None)
+        if ac:
+            key = "booking_no_device"
+            bk, addr_id, reused = _find_or_create_booking(
+                key, "cust_13", ac, None, base_start + timedelta(days=6),
+                90, "J01 - Vệ sinh máy lạnh không gắn thiết bị",
+            )
+            if bk.get("deviceId"):
+                raise RuntimeError("J01 unexpectedly linked a device")
+            journeys[key] = {
+                "type": "BOOKING_NO_DEVICE", "bookingId": bk["id"],
+                "serviceAddressId": addr_id, "status": bk.get("status"),
+                "lastRunAction": "REUSED_EXISTING" if reused else "CREATED",
+            }
+            reused_count += int(reused)
+            created_count += int(not reused)
+            _checkpoint()
+
     # 7. Full Booking Lifecycles (Completed + Provider Reviews, Quotation Approved/Rejected, Cancelled)
     tech_by_org: dict[str, tuple[str, str]] = {}
     for tkey, tmeta in (seed.get("technicians") or {}).items():
@@ -771,7 +788,7 @@ def run_journeys(
         skey: str,
         cust_key: str,
         off: dict[str, Any],
-        dev: dict[str, Any],
+        dev: dict[str, Any] | None,
         start_dt: datetime,
         review_tpl: dict[str, Any],
         *,
@@ -964,8 +981,8 @@ def run_journeys(
                 break
         for idx in range(2):
             ck = f"cust_{idx + 7:02d}"
-            dev_c = _device_for_customer(ck)
-            if ck in tokens and dev_c is not None:
+            dev_c = ac_for_customer(devices, ck)
+            if ck in tokens and ck in owners:
                 _drive_booking_to_completion_and_review(
                     f"booking_completed_{idx + 1:02d}",
                     ck,
@@ -975,7 +992,7 @@ def run_journeys(
                     service_review_templates[idx % len(service_review_templates)],
                     with_quotation=False,
                 )
-        dev_09 = _device_for_customer("cust_09")
+        dev_09 = ac_for_customer(devices, "cust_09")
         if "cust_09" in tokens and dev_09 is not None:
             _drive_booking_to_completion_and_review(
                 "booking_quote_completed_01",
@@ -988,7 +1005,7 @@ def run_journeys(
             )
 
         # Cancelled booking lifecycle
-        dev_10 = _device_for_customer("cust_10")
+        dev_10 = ac_for_customer(devices, "cust_10")
         if "cust_10" in tokens and dev_10 is not None:
             skey_c = "booking_cancelled_01"
             bk_c, addr_c, reused_c = _find_or_create_booking(
