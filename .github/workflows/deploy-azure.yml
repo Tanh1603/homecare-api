@@ -112,7 +112,7 @@ jobs:
           echo "bundle_b64=$(base64 -w0 /tmp/homecare-api-deploy.tar.gz)" >> "$GITHUB_OUTPUT"
 
       - name: Azure Login (OIDC)
-        uses: azure/login@v2
+        uses: azure/login@v3
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
