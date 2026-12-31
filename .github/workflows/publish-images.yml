@@ -53,7 +53,7 @@ jobs:
           echo "owner=${owner_lc}" >> "$GITHUB_OUTPUT"
           echo "image_tag=sha-${short_sha}" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ steps.meta.outputs.sha }}
           persist-credentials: false
@@ -100,7 +100,7 @@ jobs:
           - notification-service
           - media-service
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.build.outputs.sha }}
           persist-credentials: false
