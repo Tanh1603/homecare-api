@@ -30,6 +30,8 @@ spring:
     data:
         redis:
             url: ${REDIS_URL:redis://${REDIS_HOST:localhost}:${REDIS_PORT:6379}}
+            timeout: ${REDIS_COMMAND_TIMEOUT:500ms}
+            connect-timeout: ${REDIS_CONNECT_TIMEOUT:1500ms}
     rabbitmq:
         addresses: ${RABBITMQ_URL:amqp://${RABBITMQ_DEFAULT_USER:homecare}:${RABBITMQ_DEFAULT_PASS:123456}@${RABBITMQ_HOST:localhost}:${RABBITMQ_PORT:5672}}
         publisher-confirm-type: correlated
@@ -55,6 +57,10 @@ spring:
                         - RS256
 
 homecare:
+    cache:
+        availability:
+            enabled: ${AVAILABILITY_CACHE_ENABLED:true}
+            ttl: ${AVAILABILITY_CACHE_TTL:PT20S}
     internal:
         workload-token: ${INTERNAL_WORKLOAD_TOKEN:change_me_internal_workload_token}
     security:

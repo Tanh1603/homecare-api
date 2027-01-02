@@ -14,6 +14,7 @@ import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.Signature;
 import java.security.interfaces.RSAPublicKey;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
@@ -24,8 +25,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.cloud.gateway.config.HttpClientProperties;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -44,6 +47,7 @@ class GatewayRoutingTest {
     private static KeyPair testRsaKeyPair;
     private static final CountDownLatch sseRelease = new CountDownLatch(1);
     @MockitoBean private ReactiveStringRedisTemplate redisTemplate;
+    @Autowired private HttpClientProperties httpClientProperties;
     @LocalServerPort private int port;
 
     @BeforeEach
@@ -374,6 +378,12 @@ class GatewayRoutingTest {
                 "Non-GET /actuator/health must still require auth");
 
         assertEquals(401, get("/api/v1/households").statusCode(), "Protected API routes must still require auth");
+    }
+
+    @Test
+    void httpClientPoolEvictsIdleConnectionsBeforeUpstreamKeepAliveTimeout() {
+        assertEquals(Duration.ofSeconds(15), httpClientProperties.getPool().getMaxIdleTime());
+        assertEquals(Duration.ofSeconds(5), httpClientProperties.getPool().getEvictionInterval());
     }
 
     private static String signTestJwt() throws Exception {

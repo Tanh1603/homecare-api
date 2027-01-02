@@ -70,6 +70,7 @@ public class GatewaySecurityConfig {
                                 "/api/v1/service-categories/*",
                                 "/api/v1/services",
                                 "/api/v1/services/*",
+                                "/api/v1/services/*/availability",
                                 "/api/v1/providers",
                                 "/api/v1/providers/*",
                                 "/api/v1/providers/*/service-reviews",
