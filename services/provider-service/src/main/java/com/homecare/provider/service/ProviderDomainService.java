@@ -3363,6 +3363,15 @@ public class ProviderDomainService {
                 ? qualificationEligibilityService.evaluateTechniciansQualifiedForCategory(
                         providerTechs, offering.getCategory(), clock.instant())
                 : Map.of();
+        List<Technician> unqualifiedTechs = offering != null
+                ? providerTechs.stream()
+                        .filter(t -> !techQualById.getOrDefault(t.getId(), false))
+                        .toList()
+                : List.of();
+        Map<UUID, String> techQualFailureById = !unqualifiedTechs.isEmpty()
+                ? qualificationEligibilityService.evaluateTechniciansQualificationFailureReasons(
+                        unqualifiedTechs, offering.getCategory(), clock.instant())
+                : Map.of();
 
         return providerTechs.stream()
                 .map(tech -> {
@@ -3384,6 +3393,12 @@ public class ProviderDomainService {
                     else
                         reason = reassignEligibilityBuffered(tech, offering, deviceType, qualified, start, end,
                                 effectiveStart, effectiveEnd, serviceAreaCode);
+                    if ("TECHNICIAN_QUALIFICATION_REQUIRED".equals(reason)) {
+                        String specific = techQualFailureById.getOrDefault(tech.getId(), "");
+                        if (!specific.isEmpty()) {
+                            reason = specific;
+                        }
+                    }
                     return new TechnicianAvailability(tech.getId(), tech.getFullName(),
                             SpecialtyMatcher.parseSpecialties(tech.getSpecialties()), reason);
                 })
