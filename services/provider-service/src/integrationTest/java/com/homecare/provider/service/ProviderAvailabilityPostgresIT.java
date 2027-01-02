@@ -18,6 +18,8 @@ import com.homecare.provider.entity.ServiceOffering;
 import com.homecare.provider.entity.ServicePriceType;
 import com.homecare.provider.entity.Technician;
 import com.homecare.provider.entity.TechnicianAllocation;
+import com.homecare.provider.entity.WeeklyScheduleRule;
+import com.homecare.provider.entity.WeeklyScheduleRuleInterval;
 import com.homecare.provider.repository.ProviderRepository;
 import com.homecare.provider.repository.ScheduleWindowRepository;
 import com.homecare.provider.repository.ServiceCategoryRepository;
@@ -25,10 +27,14 @@ import com.homecare.provider.repository.ServiceCoverageAreaRepository;
 import com.homecare.provider.repository.ServiceOfferingRepository;
 import com.homecare.provider.repository.TechnicianAllocationRepository;
 import com.homecare.provider.repository.TechnicianRepository;
+import com.homecare.provider.repository.WeeklyScheduleRuleRepository;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -94,6 +100,9 @@ class ProviderAvailabilityPostgresIT {
 
     @Autowired
     TechnicianAllocationRepository allocationRepository;
+
+    @Autowired
+    WeeklyScheduleRuleRepository weeklyRuleRepository;
 
     private static OffsetDateTime vn(LocalDate d, int hour, int minute) {
         return d.atTime(hour, minute).atZone(VN).toOffsetDateTime();
@@ -242,5 +251,38 @@ class ProviderAvailabilityPostgresIT {
         mockMvc.perform(get("/api/v1/services/{serviceId}/availability", offeringId)
                         .param("date", LocalDate.now(VN).plusDays(35).toString()))
                 .andExpect(status().isBadRequest());
+
+        // 6. Beyond materialized horizon (today + 30) uses WeeklyScheduleRuleRepository @EntityGraph
+        LocalDate day30 = LocalDate.now(VN).plusDays(30);
+        WeeklyScheduleRule rule = WeeklyScheduleRule.builder()
+                .id(UUID.randomUUID())
+                .technicianId(techId)
+                .timezone("Asia/Ho_Chi_Minh")
+                .effectiveFrom(LocalDate.now(VN))
+                .createdAt(now)
+                .updatedAt(now)
+                .intervals(new ArrayList<>())
+                .build();
+        WeeklyScheduleRuleInterval interval = WeeklyScheduleRuleInterval.builder()
+                .id(UUID.randomUUID())
+                .rule(rule)
+                .dayOfWeek((short) day30.getDayOfWeek().getValue())
+                .startTime(LocalTime.of(9, 0))
+                .endTime(LocalTime.of(12, 0))
+                .build();
+        rule.setIntervals(new ArrayList<>(List.of(interval)));
+        weeklyRuleRepository.saveAndFlush(rule);
+
+        mockMvc.perform(get("/api/v1/services/{serviceId}/availability", offeringId)
+                        .param("date", day30.toString())
+                        .param("startsAt", vn(day30, 9, 30).toString())
+                        .param("endsAt", vn(day30, 10, 30).toString())
+                        .param("provinceCode", "79"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.coverageMatched").value(true))
+                .andExpect(jsonPath("$.data.requestedWindow.available").value(true))
+                .andExpect(jsonPath("$.data.requestedWindow.reason").value("AVAILABLE"))
+                .andExpect(jsonPath("$.data.operatingBounds.earliestStart").value("09:00"))
+                .andExpect(jsonPath("$.data.operatingBounds.latestEnd").value("12:00"));
     }
 }
