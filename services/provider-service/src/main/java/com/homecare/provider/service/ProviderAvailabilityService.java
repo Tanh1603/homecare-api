@@ -13,6 +13,7 @@ import com.homecare.provider.entity.ProviderEntity;
 import com.homecare.provider.entity.PublicationStatus;
 import com.homecare.provider.entity.ScheduleException;
 import com.homecare.provider.entity.ScheduleWindow;
+import com.homecare.provider.entity.ServiceCategoryEntity;
 import com.homecare.provider.entity.ServiceCoverageAreaEntity;
 import com.homecare.provider.entity.ServiceOffering;
 import com.homecare.provider.entity.Technician;
@@ -25,6 +26,7 @@ import com.homecare.provider.organization.repository.OrganizationRepository;
 import com.homecare.provider.repository.ProviderRepository;
 import com.homecare.provider.repository.ScheduleExceptionRepository;
 import com.homecare.provider.repository.ScheduleWindowRepository;
+import com.homecare.provider.repository.ServiceCategoryRepository;
 import com.homecare.provider.repository.ServiceCoverageAreaRepository;
 import com.homecare.provider.repository.ServiceOfferingRepository;
 import com.homecare.provider.repository.TechnicianAllocationRepository;
@@ -68,6 +70,7 @@ public class ProviderAvailabilityService {
     private static final DateTimeFormatter HH_MM = DateTimeFormatter.ofPattern("HH:mm");
 
     private final ServiceOfferingRepository offeringRepository;
+    private final ServiceCategoryRepository categoryRepository;
     private final ProviderRepository providerRepository;
     private final OrganizationRepository organizationRepository;
     private final ServiceCoverageAreaRepository coverageAreaRepository;
@@ -119,6 +122,11 @@ public class ProviderAvailabilityService {
                     "Ngày tra cứu phải nằm trong khoảng từ hôm nay đến " + MAX_HORIZON_DAYS + " ngày tới.");
         }
         if (startsAt != null) {
+            if (startsAt.toInstant().isBefore(now.minusSeconds(60))) {
+                throw new DomainException(
+                        CommonErrorCode.VALIDATION_FAILED,
+                        "Thời gian bắt đầu không được nằm trong quá khứ.");
+            }
             LocalDate startDateVn = startsAt.atZoneSameInstant(VN_ZONE).toLocalDate();
             if (startDateVn.isBefore(today) || startDateVn.isAfter(maxAllowedDate)) {
                 throw new DomainException(
@@ -134,7 +142,9 @@ public class ProviderAvailabilityService {
 
         ServiceOffering offering = offeringRepository.findById(serviceId)
                 .orElseThrow(() -> new DomainException(ProviderErrorCode.SERVICE_NOT_FOUND));
-        if (!offering.isActive() || offering.getPublicationStatus() != PublicationStatus.PUBLISHED) {
+        if (!offering.isActive()
+                || offering.isDeleted()
+                || offering.getPublicationStatus() != PublicationStatus.PUBLISHED) {
             throw new DomainException(ProviderErrorCode.SERVICE_NOT_FOUND);
         }
 
@@ -170,8 +180,13 @@ public class ProviderAvailabilityService {
             }
         }
 
+        boolean categoryActive = categoryRepository
+                .findByCodeIgnoreCase(ServiceCategoryEntity.normalizeCode(offering.getCategory()))
+                .map(ServiceCategoryEntity::isActive)
+                .orElse(false);
         ProviderEntity provider = providerRepository.findById(providerId).orElse(null);
-        if (!isProviderActiveAndApproved(provider)
+        if (!categoryActive
+                || !isProviderActiveAndApproved(provider)
                 || !qualificationEligibilityService.isEligibleAt(providerId, offering.getCategory(), now)) {
             return new ServiceAvailabilityResponse(
                     offering.getId(),
@@ -222,21 +237,23 @@ public class ProviderAvailabilityService {
         if (maxScanDate.isAfter(maxAllowedDate)) {
             maxScanDate = maxAllowedDate;
         }
+        LocalDate horizonEnd = today.plusDays(Math.max(1, reconciliationService.getHorizonDays()) - 1L);
 
         List<UUID> techIds = qualifiedTechs.stream().map(Technician::getId).toList();
         Map<UUID, List<WeeklyScheduleRule>> rulesByTech = new HashMap<>();
-        for (WeeklyScheduleRule rule : weeklyRuleRepository.findByTechnicianIdInOrderByEffectiveFromAsc(techIds)) {
-            rulesByTech.computeIfAbsent(rule.getTechnicianId(), k -> new ArrayList<>()).add(rule);
-        }
-
         Map<UUID, Map<LocalDate, List<ScheduleException>>> exceptionsByTechAndDate = new HashMap<>();
-        for (ScheduleException ex : exceptionRepository
-                .findByTechnicianIdInAndLocalDateBetweenOrderByLocalDateAscStartTimeAsc(
-                        techIds, targetDate, maxScanDate)) {
-            exceptionsByTechAndDate
-                    .computeIfAbsent(ex.getTechnicianId(), k -> new HashMap<>())
-                    .computeIfAbsent(ex.getLocalDate(), k -> new ArrayList<>())
-                    .add(ex);
+        if (maxScanDate.isAfter(horizonEnd)) {
+            for (WeeklyScheduleRule rule : weeklyRuleRepository.findByTechnicianIdInOrderByEffectiveFromAsc(techIds)) {
+                rulesByTech.computeIfAbsent(rule.getTechnicianId(), k -> new ArrayList<>()).add(rule);
+            }
+            for (ScheduleException ex : exceptionRepository
+                    .findByTechnicianIdInAndLocalDateBetweenOrderByLocalDateAscStartTimeAsc(
+                            techIds, targetDate, maxScanDate)) {
+                exceptionsByTechAndDate
+                        .computeIfAbsent(ex.getTechnicianId(), k -> new HashMap<>())
+                        .computeIfAbsent(ex.getLocalDate(), k -> new ArrayList<>())
+                        .add(ex);
+            }
         }
 
         Instant broadStart = targetDate.minusDays(1).atStartOfDay(VN_ZONE).toInstant();
@@ -265,7 +282,6 @@ public class ProviderAvailabilityService {
 
         BufferPolicy buffer = AllocationPlanner.resolveBuffer(provider, scheduleProperties);
         int immediateThresholdMins = scheduleProperties.getImmediateBookingThresholdMinutes();
-        LocalDate horizonEnd = today.plusDays(Math.max(1, reconciliationService.getHorizonDays()) - 1L);
 
         // Compute target-date operating bounds and per-technician raw free intervals.
         Instant targetDayStart = targetDate.atStartOfDay(VN_ZONE).toInstant();
@@ -276,7 +292,6 @@ public class ProviderAvailabilityService {
 
         for (Technician tech : qualifiedTechs) {
             TechDayProjection proj = projectTechDay(
-                    tech,
                     targetDate,
                     horizonEnd,
                     rulesByTech.getOrDefault(tech.getId(), List.of()),
@@ -318,12 +333,6 @@ public class ProviderAvailabilityService {
                     minWorkStart,
                     maxWorkEnd,
                     qualifiedTechs,
-                    targetDate,
-                    horizonEnd,
-                    rulesByTech,
-                    exceptionsByTechAndDate,
-                    windowsByTech,
-                    bookedAllocsByTech,
                     targetDayFreeByTech);
         }
 
@@ -365,44 +374,21 @@ public class ProviderAvailabilityService {
             Instant minWorkStart,
             Instant maxWorkEnd,
             List<Technician> qualifiedTechs,
-            LocalDate targetDate,
-            LocalDate horizonEnd,
-            Map<UUID, List<WeeklyScheduleRule>> rulesByTech,
-            Map<UUID, Map<LocalDate, List<ScheduleException>>> exceptionsByTechAndDate,
-            Map<UUID, List<ScheduleWindow>> windowsByTech,
-            Map<UUID, List<TimeRange>> bookedAllocsByTech,
             Map<UUID, List<TimeRange>> targetDayFreeByTech) {
-        boolean pastTime = reqStart.isBefore(now.minusSeconds(60));
         boolean immediate = !reqStart.isAfter(now.plus(immediateThresholdMins, ChronoUnit.MINUTES));
         Instant effStart = buffer.effectiveStart(reqStart);
         Instant effEnd = buffer.effectiveEnd(reqEnd);
         TimeRange requiredBuffered = new TimeRange(effStart, effEnd);
 
-        LocalDate reqDate = reqStart.atZone(VN_ZONE).toLocalDate();
         boolean anyAvailable = false;
-        if (!pastTime) {
-            for (Technician tech : qualifiedTechs) {
-                if (immediate && !tech.isOnline()) {
-                    continue;
-                }
-                List<TimeRange> freeRanges;
-                if (reqDate.equals(targetDate)) {
-                    freeRanges = targetDayFreeByTech.getOrDefault(tech.getId(), List.of());
-                } else {
-                    freeRanges = projectTechDay(
-                            tech,
-                            reqDate,
-                            horizonEnd,
-                            rulesByTech.getOrDefault(tech.getId(), List.of()),
-                            exceptionsByTechAndDate.getOrDefault(tech.getId(), Map.of())
-                                    .getOrDefault(reqDate, List.of()),
-                            windowsByTech.getOrDefault(tech.getId(), List.of()),
-                            bookedAllocsByTech.getOrDefault(tech.getId(), List.of())).freeRanges();
-                }
-                if (IntervalMath.isCoveredBy(requiredBuffered, freeRanges)) {
-                    anyAvailable = true;
-                    break;
-                }
+        for (Technician tech : qualifiedTechs) {
+            if (immediate && !tech.isOnline()) {
+                continue;
+            }
+            List<TimeRange> freeRanges = targetDayFreeByTech.getOrDefault(tech.getId(), List.of());
+            if (IntervalMath.isCoveredBy(requiredBuffered, freeRanges)) {
+                anyAvailable = true;
+                break;
             }
         }
 
@@ -443,7 +429,6 @@ public class ProviderAvailabilityService {
                 List<TimeRange> rawFree = day.equals(targetDate)
                         ? targetDayFreeByTech.getOrDefault(tech.getId(), List.of())
                         : projectTechDay(
-                                tech,
                                 day,
                                 horizonEnd,
                                 rulesByTech.getOrDefault(tech.getId(), List.of()),
@@ -452,9 +437,11 @@ public class ProviderAvailabilityService {
                                 windowsByTech.getOrDefault(tech.getId(), List.of()),
                                 bookedAllocsByTech.getOrDefault(tech.getId(), List.of())).freeRanges();
 
+                // Offline technicians are rejected at exact now + immediateThresholdMinutes (<=),
+                // so add 1s to keep every suggested start strictly past the immediate threshold.
                 Instant earliestStartFloor = tech.isOnline()
                         ? now
-                        : now.plus(immediateThresholdMins, ChronoUnit.MINUTES);
+                        : now.plus(immediateThresholdMins, ChronoUnit.MINUTES).plusSeconds(1);
 
                 for (TimeRange free : rawFree) {
                     Instant bookStart = free.start().plus(buffer.preBufferMinutes(), ChronoUnit.MINUTES);
@@ -475,7 +462,7 @@ public class ProviderAvailabilityService {
                 }
             }
 
-            List<TimeRange> merged = IntervalMath.merge(bookableDayRanges);
+            List<TimeRange> merged = mergeDurationAware(bookableDayRanges, durationMinutes);
             if (!merged.isEmpty()) {
                 return merged.stream()
                         .limit(MAX_SUGGESTED_WINDOWS)
@@ -486,6 +473,34 @@ public class ProviderAvailabilityService {
             }
         }
         return List.of();
+    }
+
+    /**
+     * Merge per-technician bookable ranges ONLY when their valid start-time intervals
+     * [start, end - duration] overlap or touch, so no phantom unbookable cross-technician
+     * slot of length {@code durationMinutes} is ever synthesized.
+     */
+    static List<TimeRange> mergeDurationAware(List<TimeRange> ranges, int durationMinutes) {
+        if (ranges == null || ranges.isEmpty()) {
+            return List.of();
+        }
+        List<TimeRange> sorted = new ArrayList<>(ranges);
+        sorted.sort(Comparator.comparing(TimeRange::start).thenComparing(TimeRange::end));
+        List<TimeRange> result = new ArrayList<>();
+        TimeRange current = sorted.getFirst();
+        for (int i = 1; i < sorted.size(); i++) {
+            TimeRange next = sorted.get(i);
+            Instant latestValidStartInCurrent = current.end().minus(durationMinutes, ChronoUnit.MINUTES);
+            if (!next.start().isAfter(latestValidStartInCurrent)) {
+                Instant maxEnd = next.end().isAfter(current.end()) ? next.end() : current.end();
+                current = new TimeRange(current.start(), maxEnd);
+            } else {
+                result.add(current);
+                current = next;
+            }
+        }
+        result.add(current);
+        return result;
     }
 
     /**
@@ -523,7 +538,6 @@ public class ProviderAvailabilityService {
     }
 
     private TechDayProjection projectTechDay(
-            Technician tech,
             LocalDate date,
             LocalDate horizonEnd,
             List<WeeklyScheduleRule> rules,
@@ -536,16 +550,14 @@ public class ProviderAvailabilityService {
         Instant spanStart = dayStart.minus(2, ChronoUnit.HOURS);
         Instant spanEnd = dayEnd.plus(2, ChronoUnit.HOURS);
 
-        List<ScheduleWindow> dayWindows = allWindows.stream()
-                .filter(w -> w.getStartsAt().isBefore(dayEnd) && w.getEndsAt().isAfter(dayStart))
-                .sorted(Comparator.comparing(ScheduleWindow::getStartsAt))
-                .toList();
+        boolean hasDayWindows = allWindows.stream()
+                .anyMatch(w -> w.getStartsAt().isBefore(dayEnd) && w.getEndsAt().isAfter(dayStart));
 
         List<TimeRange> workingRanges = new ArrayList<>();
         List<TimeRange> rawAvailable = new ArrayList<>();
         List<TimeRange> blockedRanges = new ArrayList<>(activeAllocRanges);
 
-        if (!dayWindows.isEmpty()) {
+        if (hasDayWindows) {
             for (ScheduleWindow w : allWindows) {
                 if (!w.getStartsAt().isBefore(spanEnd) || !w.getEndsAt().isAfter(spanStart)) {
                     continue;

@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.homecare.common.domain.EntityStatus;
@@ -17,6 +18,7 @@ import com.homecare.provider.dto.ProviderDtos.ServiceAvailabilityResponse;
 import com.homecare.provider.entity.ProviderEntity;
 import com.homecare.provider.entity.PublicationStatus;
 import com.homecare.provider.entity.ScheduleWindow;
+import com.homecare.provider.entity.ServiceCategoryEntity;
 import com.homecare.provider.entity.ServiceCoverageAreaEntity;
 import com.homecare.provider.entity.ServiceOffering;
 import com.homecare.provider.entity.Technician;
@@ -26,6 +28,7 @@ import com.homecare.provider.organization.repository.OrganizationRepository;
 import com.homecare.provider.repository.ProviderRepository;
 import com.homecare.provider.repository.ScheduleExceptionRepository;
 import com.homecare.provider.repository.ScheduleWindowRepository;
+import com.homecare.provider.repository.ServiceCategoryRepository;
 import com.homecare.provider.repository.ServiceCoverageAreaRepository;
 import com.homecare.provider.repository.ServiceOfferingRepository;
 import com.homecare.provider.repository.TechnicianAllocationRepository;
@@ -52,6 +55,7 @@ class ProviderAvailabilityServiceTest {
     private static final LocalDate TOMORROW = LocalDate.of(2027, 1, 3);
 
     private ServiceOfferingRepository offeringRepository;
+    private ServiceCategoryRepository categoryRepository;
     private ProviderRepository providerRepository;
     private OrganizationRepository organizationRepository;
     private ServiceCoverageAreaRepository coverageAreaRepository;
@@ -75,6 +79,7 @@ class ProviderAvailabilityServiceTest {
     @BeforeEach
     void setUp() {
         offeringRepository = mock(ServiceOfferingRepository.class);
+        categoryRepository = mock(ServiceCategoryRepository.class);
         providerRepository = mock(ProviderRepository.class);
         organizationRepository = mock(OrganizationRepository.class);
         coverageAreaRepository = mock(ServiceCoverageAreaRepository.class);
@@ -95,6 +100,7 @@ class ProviderAvailabilityServiceTest {
 
         service = new ProviderAvailabilityService(
                 offeringRepository,
+                categoryRepository,
                 providerRepository,
                 organizationRepository,
                 coverageAreaRepository,
@@ -137,6 +143,13 @@ class ProviderAvailabilityServiceTest {
                 .build();
 
         when(offeringRepository.findById(serviceId)).thenReturn(Optional.of(offering));
+        when(categoryRepository.findByCodeIgnoreCase("AC_CLEANING_MAINTENANCE"))
+                .thenReturn(Optional.of(ServiceCategoryEntity.builder()
+                        .id(UUID.randomUUID())
+                        .code("AC_CLEANING_MAINTENANCE")
+                        .name("Vệ sinh máy lạnh")
+                        .active(true)
+                        .build()));
         when(providerRepository.findById(providerId)).thenReturn(Optional.of(provider));
         when(coverageAreaRepository.findByServiceOfferingIdAndActiveTrueOrderByLevelAscLocationCodeAsc(serviceId))
                 .thenReturn(List.of(ServiceCoverageAreaEntity.builder()
@@ -322,5 +335,104 @@ class ProviderAvailabilityServiceTest {
                 .isInstanceOf(DomainException.class)
                 .extracting(ex -> ((DomainException) ex).errorCode())
                 .isEqualTo(ProviderErrorCode.SERVICE_NOT_FOUND.name());
+    }
+
+    @Test
+    void throwsServiceNotFoundWhenOfferingIsSoftDeletedAndRejectsPastSameDayTime() {
+        offering.setDeletedAt(NOW.minusSeconds(3600));
+        assertThatThrownBy(() -> service.getServiceAvailability(serviceId, TOMORROW, null, null, null, null))
+                .isInstanceOf(DomainException.class)
+                .extracting(ex -> ((DomainException) ex).errorCode())
+                .isEqualTo(ProviderErrorCode.SERVICE_NOT_FOUND.name());
+
+        offering.setDeletedAt(null);
+        LocalDate today = LocalDate.of(2027, 1, 2);
+        assertThatThrownBy(() -> service.getServiceAvailability(
+                serviceId, today, vn(today, 8, 30), vn(today, 9, 30), "79", null))
+                .isInstanceOf(DomainException.class)
+                .extracting(ex -> ((DomainException) ex).errorCode())
+                .isEqualTo(CommonErrorCode.VALIDATION_FAILED.name());
+    }
+
+    @Test
+    void returnsProviderIneligibleWhenCategoryIsInactive() {
+        when(categoryRepository.findByCodeIgnoreCase("AC_CLEANING_MAINTENANCE"))
+                .thenReturn(Optional.of(ServiceCategoryEntity.builder()
+                        .id(UUID.randomUUID())
+                        .code("AC_CLEANING_MAINTENANCE")
+                        .name("Suspended")
+                        .active(false)
+                        .build()));
+
+        ServiceAvailabilityResponse res = service.getServiceAvailability(
+                serviceId, TOMORROW, vn(TOMORROW, 9, 0), null, "79", null);
+
+        assertThat(res.requestedWindow().available()).isFalse();
+        assertThat(res.requestedWindow().reason()).isEqualTo(AvailabilityReason.PROVIDER_INELIGIBLE);
+        assertThat(res.suggestedWindows()).isEmpty();
+    }
+
+    @Test
+    void doesNotSynthesizePhantomMergedSlotAcrossStaggeredMultiTechnicians() {
+        UUID techBId = UUID.randomUUID();
+        Technician techB = Technician.builder()
+                .id(techBId)
+                .providerId(providerId)
+                .profileId("tech-profile-2")
+                .fullName("Trần Văn B")
+                .specialties("AC_CLEANING_MAINTENANCE")
+                .status(EntityStatus.ACTIVE.name())
+                .isOnline(true)
+                .build();
+        when(technicianRepository.findByProviderIdAndStatus(providerId, EntityStatus.ACTIVE.name()))
+                .thenReturn(List.of(technician, techB));
+        when(qualificationEligibilityService.evaluateTechniciansQualifiedForCategory(
+                List.of(technician, techB), "AC_CLEANING_MAINTENANCE", NOW))
+                .thenReturn(Map.of(techId, true, techBId, true));
+        // Tech A: 08:00-10:30 (bookable 08:30-10:00); Tech B: 09:30-12:00 (bookable 10:00-11:30)
+        // Neither technician covers 09:30-10:30 (buffered 09:05-10:35)
+        when(scheduleWindowRepository.findOverlappingForTechnicians(eq(List.of(techId, techBId)), any(), any()))
+                .thenReturn(List.of(
+                        ScheduleWindow.builder().id(UUID.randomUUID()).technicianId(techId)
+                                .startsAt(vn(TOMORROW, 8, 0).toInstant()).endsAt(vn(TOMORROW, 10, 30).toInstant())
+                                .status("AVAILABLE").build(),
+                        ScheduleWindow.builder().id(UUID.randomUUID()).technicianId(techBId)
+                                .startsAt(vn(TOMORROW, 9, 30).toInstant()).endsAt(vn(TOMORROW, 12, 0).toInstant())
+                                .status("AVAILABLE").build()));
+
+        ServiceAvailabilityResponse res = service.getServiceAvailability(
+                serviceId, TOMORROW, vn(TOMORROW, 9, 30), vn(TOMORROW, 10, 30), "79", null);
+
+        assertThat(res.requestedWindow().available()).isFalse();
+        assertThat(res.requestedWindow().reason()).isEqualTo(AvailabilityReason.NO_AVAILABLE_TECHNICIAN);
+        assertThat(res.suggestedWindows()).hasSize(2);
+        assertThat(res.suggestedWindows().get(0).startsAt()).isEqualTo(vn(TOMORROW, 8, 30));
+        assertThat(res.suggestedWindows().get(0).endsAt()).isEqualTo(vn(TOMORROW, 10, 0));
+        assertThat(res.suggestedWindows().get(1).startsAt()).isEqualTo(vn(TOMORROW, 10, 0));
+        assertThat(res.suggestedWindows().get(1).endsAt()).isEqualTo(vn(TOMORROW, 11, 30));
+        // Within horizon (tomorrow + 3d <= 30d), weekly rules & exceptions must NOT be queried.
+        verifyNoInteractions(weeklyRuleRepository);
+        verifyNoInteractions(exceptionRepository);
+    }
+
+    @Test
+    void offlineTechnicianSuggestedSlotStaysStrictlyPastImmediateThreshold() {
+        LocalDate today = LocalDate.of(2027, 1, 2);
+        technician.setOnline(false);
+        when(scheduleWindowRepository.findOverlappingForTechnicians(eq(List.of(techId)), any(), any()))
+                .thenReturn(List.of(availableWindow(today, 8, 0, 17, 0)));
+
+        // NOW = 09:00, immediate threshold = 120m -> 11:00 is immediate and rejected for offline tech
+        ServiceAvailabilityResponse atBoundary = service.getServiceAvailability(
+                serviceId, today, vn(today, 11, 0), vn(today, 12, 0), "79", null);
+        assertThat(atBoundary.requestedWindow().available()).isFalse();
+        assertThat(atBoundary.requestedWindow().reason()).isEqualTo(AvailabilityReason.NO_AVAILABLE_TECHNICIAN);
+        // Suggested window must start strictly after 11:00 (snapped to 11:30), NOT 11:00
+        assertThat(atBoundary.suggestedWindows()).hasSize(1);
+        assertThat(atBoundary.suggestedWindows().getFirst().startsAt()).isEqualTo(vn(today, 11, 30));
+
+        ServiceAvailabilityResponse atSuggested = service.getServiceAvailability(
+                serviceId, today, atBoundary.suggestedWindows().getFirst().startsAt(), null, "79", null);
+        assertThat(atSuggested.requestedWindow().available()).isTrue();
     }
 }
