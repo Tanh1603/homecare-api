@@ -387,6 +387,61 @@ public class QualificationEligibilityService {
     }
 
     @Transactional(readOnly = true)
+    public Map<UUID, String> evaluateTechniciansQualificationFailureReasons(
+            Collection<Technician> technicians, String categoryCode, Instant now) {
+        if (technicians == null || technicians.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, String> results = new HashMap<>(technicians.size());
+        if (categoryCode == null || categoryCode.isBlank()) {
+            technicians.forEach(t -> results.put(t.getId(), "TECHNICIAN_QUALIFICATION_REQUIRED"));
+            return results;
+        }
+        Optional<ServiceCategoryEntity> catOpt = categoryRepository.findByCodeIgnoreCase(
+                ServiceCategoryEntity.normalizeCode(categoryCode));
+        if (catOpt.isEmpty()) {
+            technicians.forEach(t -> results.put(t.getId(), "TECHNICIAN_QUALIFICATION_REQUIRED"));
+            return results;
+        }
+        List<CategoryRequirementEntity> techReqs = requirementRepository
+                .findByCategoryIdOrderByDisplayOrderAscCreatedAtAsc(catOpt.get().getId())
+                .stream()
+                .filter(r -> r.getTargetScope() == CredentialTargetScope.TECHNICIAN)
+                .toList();
+        if (techReqs.stream().noneMatch(CategoryRequirementEntity::isRequired)) {
+            technicians.forEach(t -> results.put(t.getId(), ""));
+            return results;
+        }
+        Instant effectiveNow = now != null ? now : clock.instant();
+        Set<UUID> techIds = technicians.stream().map(Technician::getId).collect(Collectors.toSet());
+        Map<UUID, Map<UUID, CredentialEntity>> credsByTech = loadCredentialsByOwner(
+                CredentialTargetScope.TECHNICIAN, techIds);
+        List<CredentialEntity> allCreds = credsByTech.values().stream()
+                .flatMap(m -> m.values().stream())
+                .toList();
+        Map<UUID, List<CredentialDocumentSummary>> docsByCred = loadDocsByCredential(allCreds);
+        for (Technician tech : technicians) {
+            Map<UUID, CredentialEntity> techCreds = credsByTech.getOrDefault(tech.getId(), Map.of());
+            List<RequirementEligibilityItem> unsatisfied = techReqs.stream()
+                    .map(req -> buildSingleOwnerRequirementItem(req, techCreds, docsByCred, effectiveNow))
+                    .filter(item -> !item.satisfied())
+                    .toList();
+            if (unsatisfied.isEmpty()) {
+                results.put(tech.getId(), "");
+            } else if (unsatisfied.stream().anyMatch(i -> i.effectiveStatus() == EffectiveRequirementStatus.EXPIRED)) {
+                results.put(tech.getId(), "TECHNICIAN_CREDENTIAL_EXPIRED");
+            } else if (unsatisfied.stream().anyMatch(i -> i.effectiveStatus() == EffectiveRequirementStatus.PENDING)) {
+                results.put(tech.getId(), "TECHNICIAN_CREDENTIAL_PENDING");
+            } else if (unsatisfied.stream().anyMatch(i -> i.effectiveStatus() == EffectiveRequirementStatus.REJECTED)) {
+                results.put(tech.getId(), "TECHNICIAN_CREDENTIAL_REJECTED");
+            } else {
+                results.put(tech.getId(), "TECHNICIAN_QUALIFICATION_REQUIRED");
+            }
+        }
+        return results;
+    }
+
+    @Transactional(readOnly = true)
     public List<CategoryEligibilityResponse> evaluateTechnicianCategories(
             Technician technician, String filterCategoryCode) {
         if (technician == null) {
