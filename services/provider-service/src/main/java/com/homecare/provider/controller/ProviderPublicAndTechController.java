@@ -16,21 +16,26 @@ import com.homecare.provider.dto.ProviderDtos.DeviceCompatibilityCheckRequest;
 import com.homecare.provider.dto.ProviderDtos.DeviceCompatibilityCheckResponse;
 import com.homecare.provider.dto.ProviderDtos.ProviderResponse;
 import com.homecare.provider.dto.ProviderDtos.ScheduleWindowResponse;
+import com.homecare.provider.dto.ProviderDtos.ServiceAvailabilityResponse;
 import com.homecare.provider.dto.ProviderDtos.ServiceOfferingResponse;
 import com.homecare.provider.dto.ProviderDtos.TechnicianResponse;
 import com.homecare.provider.dto.ProviderDtos.UpdateScheduleWindowRequest;
 import com.homecare.provider.entity.ServicePriceType;
 import com.homecare.provider.security.ProviderAccessPolicy;
+import com.homecare.provider.service.ProviderAvailabilityService;
 import com.homecare.provider.service.ProviderDomainService;
 import com.homecare.provider.service.ServiceCatalogSearchService;
 import com.homecare.provider.service.ServiceCatalogSearchService.CatalogSearchCriteria;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -54,6 +59,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class ProviderPublicAndTechController {
 
     private final ProviderDomainService service;
+    private final ProviderAvailabilityService availabilityService;
     private final ServiceCatalogSearchService catalogSearchService;
     private final ProviderAccessPolicy accessPolicy;
     private final ServletApiResponseFactory responseFactory;
@@ -132,6 +138,22 @@ public class ProviderPublicAndTechController {
         return ResponseEntity.ok(responseFactory.ok(
                 ApiMessages.RETRIEVED,
                 service.getOfferingCoverage(serviceId),
+                httpRequest));
+    }
+
+    @GetMapping("/services/{serviceId}/availability")
+    public ResponseEntity<ApiResponse<ServiceAvailabilityResponse>> getServiceAvailability(
+            @PathVariable UUID serviceId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime startsAt,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime endsAt,
+            @RequestParam(required = false) String provinceCode,
+            @RequestParam(required = false) String wardCode,
+            HttpServletRequest httpRequest) {
+        return ResponseEntity.ok(responseFactory.ok(
+                ApiMessages.RETRIEVED,
+                availabilityService.getServiceAvailability(
+                        serviceId, date, startsAt, endsAt, provinceCode, wardCode),
                 httpRequest));
     }
 

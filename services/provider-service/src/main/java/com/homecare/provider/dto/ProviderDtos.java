@@ -15,6 +15,8 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -264,5 +266,42 @@ public final class ProviderDtos {
             Instant startsAt,
             Instant endsAt,
             String status) {
+    }
+
+    public enum AvailabilityReason {
+        AVAILABLE,
+        OUTSIDE_OPERATING_HOURS,
+        NO_AVAILABLE_TECHNICIAN,
+        OUT_OF_COVERAGE,
+        PROVIDER_INELIGIBLE
+    }
+
+    public record OperatingBounds(
+            String earliestStart,
+            String latestEnd) {
+    }
+
+    public record RequestedWindowStatus(
+            OffsetDateTime startsAt,
+            OffsetDateTime endsAt,
+            boolean available,
+            AvailabilityReason reason) {
+    }
+
+    public record SuggestedWindow(
+            OffsetDateTime startsAt,
+            OffsetDateTime endsAt) {
+    }
+
+    public record ServiceAvailabilityResponse(
+            UUID serviceId,
+            UUID providerId,
+            String timezone,
+            LocalDate date,
+            boolean coverageMatched,
+            int durationMinutes,
+            OperatingBounds operatingBounds,
+            RequestedWindowStatus requestedWindow,
+            List<SuggestedWindow> suggestedWindows) {
     }
 }
