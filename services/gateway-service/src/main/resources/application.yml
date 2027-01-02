@@ -20,6 +20,11 @@ spring:
     gateway:
       server:
         webflux:
+          httpclient:
+            pool:
+              # Evict idle pooled sockets before upstream Tomcat (20s) or Uvicorn (65s) closes them.
+              max-idle-time: ${GATEWAY_HTTP_POOL_MAX_IDLE_TIME:15s}
+              eviction-interval: ${GATEWAY_HTTP_POOL_EVICTION_INTERVAL:5s}
           default-filters:
             - RemoveRequestHeader=X-Internal-Gateway-Secret
             - AddRequestHeader=X-Internal-Gateway-Secret, ${INTERNAL_GATEWAY_SECRET:homecare-internal-secret-2026}
