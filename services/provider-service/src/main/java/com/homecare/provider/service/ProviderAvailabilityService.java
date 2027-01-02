@@ -34,6 +34,10 @@ import com.homecare.provider.repository.TechnicianRepository;
 import com.homecare.provider.repository.WeeklyScheduleRuleRepository;
 import com.homecare.provider.service.AllocationPlanner.BufferPolicy;
 import com.homecare.provider.service.IntervalMath.TimeRange;
+import com.homecare.provider.service.ServiceAvailabilityCache.AnonymizedTechSlots;
+import com.homecare.provider.service.ServiceAvailabilityCache.AvailabilityDaySnapshot;
+import com.homecare.provider.service.ServiceAvailabilityCache.EpochRange;
+import com.homecare.provider.service.ServiceAvailabilityCache.SnapshotOutcome;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -49,9 +53,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Read-only, aggregate service-level availability projection reusing TechnicianCalendarService's
@@ -84,7 +92,24 @@ public class ProviderAvailabilityService {
     private final ProviderScheduleProperties scheduleProperties;
     private final Clock clock;
 
-    @Transactional(readOnly = true)
+    @Autowired(required = false)
+    private ServiceAvailabilityCache availabilityCache;
+
+    private TransactionOperations readOnlyTransactionOperations;
+
+    @Autowired(required = false)
+    void setTransactionManager(PlatformTransactionManager transactionManager) {
+        if (transactionManager != null) {
+            TransactionTemplate template = new TransactionTemplate(transactionManager);
+            template.setReadOnly(true);
+            this.readOnlyTransactionOperations = template;
+        }
+    }
+
+    void setAvailabilityCache(ServiceAvailabilityCache availabilityCache) {
+        this.availabilityCache = availabilityCache;
+    }
+
     public ServiceAvailabilityResponse getServiceAvailability(
             UUID serviceId,
             LocalDate date,
@@ -140,6 +165,36 @@ public class ProviderAvailabilityService {
             }
         }
 
+        String normProvince = blankToNull(provinceCode);
+        String normWard = blankToNull(wardCode);
+        String cacheKey = ServiceAvailabilityCache.buildKey(serviceId, targetDate, normProvince, normWard);
+
+        // Read-only JDBC transaction runs strictly inside the cache-miss loader so Redis cache hits
+        // acquire zero HikariCP database connections.
+        Supplier<AvailabilityDaySnapshot> dbLoader = () -> executeReadOnly(
+                () -> loadDaySnapshot(serviceId, targetDate, normProvince, normWard, now, today, maxAllowedDate));
+        AvailabilityDaySnapshot snapshot = availabilityCache != null
+                ? availabilityCache.getOrLoad(cacheKey, dbLoader)
+                : dbLoader.get();
+
+        return assembleResponse(snapshot, targetDate, startsAt, endsAt, now);
+    }
+
+    private AvailabilityDaySnapshot executeReadOnly(Supplier<AvailabilityDaySnapshot> loader) {
+        if (readOnlyTransactionOperations == null) {
+            return loader.get();
+        }
+        return readOnlyTransactionOperations.execute(status -> loader.get());
+    }
+
+    private AvailabilityDaySnapshot loadDaySnapshot(
+            UUID serviceId,
+            LocalDate targetDate,
+            String normProvince,
+            String normWard,
+            Instant now,
+            LocalDate today,
+            LocalDate maxAllowedDate) {
         ServiceOffering offering = offeringRepository.findById(serviceId)
                 .orElseThrow(() -> new DomainException(ProviderErrorCode.SERVICE_NOT_FOUND));
         if (!offering.isActive()
@@ -153,30 +208,9 @@ public class ProviderAvailabilityService {
                 : 60;
         UUID providerId = offering.getProviderId();
 
-        Instant reqStart = startsAt != null ? startsAt.toInstant() : null;
-        Instant reqEnd = startsAt != null
-                ? (endsAt != null ? endsAt.toInstant() : reqStart.plus(durationMinutes, ChronoUnit.MINUTES))
-                : null;
-        OffsetDateTime reqStartVn = reqStart != null ? reqStart.atZone(VN_ZONE).toOffsetDateTime() : null;
-        OffsetDateTime reqEndVn = reqEnd != null ? reqEnd.atZone(VN_ZONE).toOffsetDateTime() : null;
-
-        String normProvince = blankToNull(provinceCode);
-        String normWard = blankToNull(wardCode);
         if (normProvince != null || normWard != null) {
             if (!isOfferingCoveredAt(offering.getId(), normProvince, normWard)) {
-                return new ServiceAvailabilityResponse(
-                        offering.getId(),
-                        providerId,
-                        VN_ZONE.getId(),
-                        targetDate,
-                        false,
-                        durationMinutes,
-                        null,
-                        reqStartVn != null
-                                ? new RequestedWindowStatus(
-                                        reqStartVn, reqEndVn, false, AvailabilityReason.OUT_OF_COVERAGE)
-                                : null,
-                        List.of());
+                return AvailabilityDaySnapshot.outOfCoverage(offering.getId(), providerId, durationMinutes);
             }
         }
 
@@ -188,19 +222,7 @@ public class ProviderAvailabilityService {
         if (!categoryActive
                 || !isProviderActiveAndApproved(provider)
                 || !qualificationEligibilityService.isEligibleAt(providerId, offering.getCategory(), now)) {
-            return new ServiceAvailabilityResponse(
-                    offering.getId(),
-                    providerId,
-                    VN_ZONE.getId(),
-                    targetDate,
-                    true,
-                    durationMinutes,
-                    null,
-                    reqStartVn != null
-                            ? new RequestedWindowStatus(
-                                    reqStartVn, reqEndVn, false, AvailabilityReason.PROVIDER_INELIGIBLE)
-                            : null,
-                    List.of());
+            return AvailabilityDaySnapshot.providerIneligible(offering.getId(), providerId, durationMinutes);
         }
 
         List<Technician> activeTechs = technicianRepository.findByProviderIdAndStatus(
@@ -218,19 +240,7 @@ public class ProviderAvailabilityService {
                 .toList();
 
         if (qualifiedTechs.isEmpty()) {
-            return new ServiceAvailabilityResponse(
-                    offering.getId(),
-                    providerId,
-                    VN_ZONE.getId(),
-                    targetDate,
-                    true,
-                    durationMinutes,
-                    null,
-                    reqStartVn != null
-                            ? new RequestedWindowStatus(
-                                    reqStartVn, reqEndVn, false, AvailabilityReason.NO_AVAILABLE_TECHNICIAN)
-                            : null,
-                    List.of());
+            return AvailabilityDaySnapshot.noAvailableTechnician(offering.getId(), providerId, durationMinutes);
         }
 
         LocalDate maxScanDate = targetDate.plusDays(LOOKAHEAD_DAYS);
@@ -289,6 +299,7 @@ public class ProviderAvailabilityService {
         Instant minWorkStart = null;
         Instant maxWorkEnd = null;
         Map<UUID, List<TimeRange>> targetDayFreeByTech = new HashMap<>();
+        List<AnonymizedTechSlots> anonymizedTechSlots = new ArrayList<>(qualifiedTechs.size());
 
         for (Technician tech : qualifiedTechs) {
             TechDayProjection proj = projectTechDay(
@@ -312,6 +323,10 @@ public class ProviderAvailabilityService {
                 }
             }
             targetDayFreeByTech.put(tech.getId(), proj.freeRanges());
+            List<EpochRange> freeEpochRanges = proj.freeRanges().stream()
+                    .map(r -> new EpochRange(r.start().toEpochMilli(), r.end().toEpochMilli()))
+                    .toList();
+            anonymizedTechSlots.add(new AnonymizedTechSlots(tech.isOnline(), freeEpochRanges));
         }
 
         OperatingBounds operatingBounds = (minWorkStart != null && maxWorkEnd != null)
@@ -320,23 +335,7 @@ public class ProviderAvailabilityService {
                         formatLocalTime(maxWorkEnd, maxWorkEnd.equals(targetDayEnd)))
                 : null;
 
-        RequestedWindowStatus requestedWindow = null;
-        if (reqStart != null && reqEnd != null) {
-            requestedWindow = evaluateRequestedWindow(
-                    reqStart,
-                    reqEnd,
-                    reqStartVn,
-                    reqEndVn,
-                    now,
-                    immediateThresholdMins,
-                    buffer,
-                    minWorkStart,
-                    maxWorkEnd,
-                    qualifiedTechs,
-                    targetDayFreeByTech);
-        }
-
-        List<SuggestedWindow> suggestedWindows = computeSuggestedWindows(
+        List<EpochRange> suggestedWindowRanges = computeSuggestedWindows(
                 targetDate,
                 maxScanDate,
                 horizonEnd,
@@ -351,14 +350,106 @@ public class ProviderAvailabilityService {
                 bookedAllocsByTech,
                 targetDayFreeByTech);
 
-        return new ServiceAvailabilityResponse(
+        return new AvailabilityDaySnapshot(
                 offering.getId(),
                 providerId,
+                SnapshotOutcome.AVAILABLE_DATA,
+                durationMinutes,
+                immediateThresholdMins,
+                buffer.preBufferMinutes(),
+                buffer.postBufferMinutes(),
+                operatingBounds,
+                minWorkStart != null ? minWorkStart.toEpochMilli() : null,
+                maxWorkEnd != null ? maxWorkEnd.toEpochMilli() : null,
+                anonymizedTechSlots,
+                suggestedWindowRanges);
+    }
+
+    private ServiceAvailabilityResponse assembleResponse(
+            AvailabilityDaySnapshot snapshot,
+            LocalDate targetDate,
+            OffsetDateTime startsAt,
+            OffsetDateTime endsAt,
+            Instant now) {
+        int durationMinutes = snapshot.durationMinutes();
+        Instant reqStart = startsAt != null ? startsAt.toInstant() : null;
+        Instant reqEnd = startsAt != null
+                ? (endsAt != null ? endsAt.toInstant() : reqStart.plus(durationMinutes, ChronoUnit.MINUTES))
+                : null;
+        OffsetDateTime reqStartVn = reqStart != null ? reqStart.atZone(VN_ZONE).toOffsetDateTime() : null;
+        OffsetDateTime reqEndVn = reqEnd != null ? reqEnd.atZone(VN_ZONE).toOffsetDateTime() : null;
+
+        if (snapshot.outcome() == SnapshotOutcome.OUT_OF_COVERAGE) {
+            return new ServiceAvailabilityResponse(
+                    snapshot.serviceId(),
+                    snapshot.providerId(),
+                    VN_ZONE.getId(),
+                    targetDate,
+                    false,
+                    durationMinutes,
+                    null,
+                    reqStartVn != null
+                            ? new RequestedWindowStatus(
+                                    reqStartVn, reqEndVn, false, AvailabilityReason.OUT_OF_COVERAGE)
+                            : null,
+                    List.of());
+        }
+        if (snapshot.outcome() == SnapshotOutcome.PROVIDER_INELIGIBLE) {
+            return new ServiceAvailabilityResponse(
+                    snapshot.serviceId(),
+                    snapshot.providerId(),
+                    VN_ZONE.getId(),
+                    targetDate,
+                    true,
+                    durationMinutes,
+                    null,
+                    reqStartVn != null
+                            ? new RequestedWindowStatus(
+                                    reqStartVn, reqEndVn, false, AvailabilityReason.PROVIDER_INELIGIBLE)
+                            : null,
+                    List.of());
+        }
+        if (snapshot.outcome() == SnapshotOutcome.NO_AVAILABLE_TECHNICIAN) {
+            return new ServiceAvailabilityResponse(
+                    snapshot.serviceId(),
+                    snapshot.providerId(),
+                    VN_ZONE.getId(),
+                    targetDate,
+                    true,
+                    durationMinutes,
+                    null,
+                    reqStartVn != null
+                            ? new RequestedWindowStatus(
+                                    reqStartVn, reqEndVn, false, AvailabilityReason.NO_AVAILABLE_TECHNICIAN)
+                            : null,
+                    List.of());
+        }
+
+        RequestedWindowStatus requestedWindow = null;
+        if (reqStart != null && reqEnd != null) {
+            requestedWindow = evaluateRequestedWindow(
+                    reqStart,
+                    reqEnd,
+                    reqStartVn,
+                    reqEndVn,
+                    now,
+                    snapshot);
+        }
+
+        List<SuggestedWindow> suggestedWindows = snapshot.suggestedWindowRanges().stream()
+                .map(r -> new SuggestedWindow(
+                        Instant.ofEpochMilli(r.startEpochMilli()).atZone(VN_ZONE).toOffsetDateTime(),
+                        Instant.ofEpochMilli(r.endEpochMilli()).atZone(VN_ZONE).toOffsetDateTime()))
+                .toList();
+
+        return new ServiceAvailabilityResponse(
+                snapshot.serviceId(),
+                snapshot.providerId(),
                 VN_ZONE.getId(),
                 targetDate,
                 true,
                 durationMinutes,
-                operatingBounds,
+                snapshot.operatingBounds(),
                 requestedWindow,
                 suggestedWindows);
     }
@@ -369,23 +460,22 @@ public class ProviderAvailabilityService {
             OffsetDateTime reqStartVn,
             OffsetDateTime reqEndVn,
             Instant now,
-            int immediateThresholdMins,
-            BufferPolicy buffer,
-            Instant minWorkStart,
-            Instant maxWorkEnd,
-            List<Technician> qualifiedTechs,
-            Map<UUID, List<TimeRange>> targetDayFreeByTech) {
-        boolean immediate = !reqStart.isAfter(now.plus(immediateThresholdMins, ChronoUnit.MINUTES));
-        Instant effStart = buffer.effectiveStart(reqStart);
-        Instant effEnd = buffer.effectiveEnd(reqEnd);
+            AvailabilityDaySnapshot snapshot) {
+        boolean immediate = !reqStart.isAfter(now.plus(snapshot.immediateThresholdMinutes(), ChronoUnit.MINUTES));
+        Instant effStart = reqStart.minus(snapshot.preBufferMinutes(), ChronoUnit.MINUTES);
+        Instant effEnd = reqEnd.plus(snapshot.postBufferMinutes(), ChronoUnit.MINUTES);
         TimeRange requiredBuffered = new TimeRange(effStart, effEnd);
 
         boolean anyAvailable = false;
-        for (Technician tech : qualifiedTechs) {
-            if (immediate && !tech.isOnline()) {
+        for (AnonymizedTechSlots techSlots : snapshot.techSlots()) {
+            if (immediate && !techSlots.online()) {
                 continue;
             }
-            List<TimeRange> freeRanges = targetDayFreeByTech.getOrDefault(tech.getId(), List.of());
+            List<TimeRange> freeRanges = techSlots.freeRanges().stream()
+                    .map(r -> new TimeRange(
+                            Instant.ofEpochMilli(r.startEpochMilli()),
+                            Instant.ofEpochMilli(r.endEpochMilli())))
+                    .toList();
             if (IntervalMath.isCoveredBy(requiredBuffered, freeRanges)) {
                 anyAvailable = true;
                 break;
@@ -396,6 +486,12 @@ public class ProviderAvailabilityService {
             return new RequestedWindowStatus(reqStartVn, reqEndVn, true, AvailabilityReason.AVAILABLE);
         }
 
+        Instant minWorkStart = snapshot.minWorkStartEpochMilli() != null
+                ? Instant.ofEpochMilli(snapshot.minWorkStartEpochMilli())
+                : null;
+        Instant maxWorkEnd = snapshot.maxWorkEndEpochMilli() != null
+                ? Instant.ofEpochMilli(snapshot.maxWorkEndEpochMilli())
+                : null;
         boolean outsideOperatingBounds = minWorkStart == null
                 || maxWorkEnd == null
                 || reqStart.isBefore(minWorkStart)
@@ -406,7 +502,7 @@ public class ProviderAvailabilityService {
         return new RequestedWindowStatus(reqStartVn, reqEndVn, false, reason);
     }
 
-    private List<SuggestedWindow> computeSuggestedWindows(
+    private List<EpochRange> computeSuggestedWindows(
             LocalDate targetDate,
             LocalDate maxScanDate,
             LocalDate horizonEnd,
@@ -466,9 +562,7 @@ public class ProviderAvailabilityService {
             if (!merged.isEmpty()) {
                 return merged.stream()
                         .limit(MAX_SUGGESTED_WINDOWS)
-                        .map(r -> new SuggestedWindow(
-                                r.start().atZone(VN_ZONE).toOffsetDateTime(),
-                                r.end().atZone(VN_ZONE).toOffsetDateTime()))
+                        .map(r -> new EpochRange(r.start().toEpochMilli(), r.end().toEpochMilli()))
                         .toList();
             }
         }

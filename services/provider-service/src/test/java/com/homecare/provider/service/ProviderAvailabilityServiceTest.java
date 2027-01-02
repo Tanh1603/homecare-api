@@ -4,8 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -34,18 +38,23 @@ import com.homecare.provider.repository.ServiceOfferingRepository;
 import com.homecare.provider.repository.TechnicianAllocationRepository;
 import com.homecare.provider.repository.TechnicianRepository;
 import com.homecare.provider.repository.WeeklyScheduleRuleRepository;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
 import tools.jackson.databind.ObjectMapper;
 
 class ProviderAvailabilityServiceTest {
@@ -434,5 +443,81 @@ class ProviderAvailabilityServiceTest {
         ServiceAvailabilityResponse atSuggested = service.getServiceAvailability(
                 serviceId, today, atBoundary.suggestedWindows().getFirst().startsAt(), null, "79", null);
         assertThat(atSuggested.requestedWindow().available()).isTrue();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void webDateOnlyAndAiStartsAtQueriesShareOneDayCacheKeyAndEvaluateInMemory() {
+        Map<String, String> store = new HashMap<>();
+        var redis = mock(StringRedisTemplate.class);
+        ValueOperations<String, String> ops = mock(ValueOperations.class);
+        when(redis.opsForValue()).thenReturn(ops);
+        when(ops.get(anyString())).thenAnswer(inv -> store.get(inv.getArgument(0, String.class)));
+        doAnswer(inv -> {
+            Duration ttl = inv.getArgument(2, Duration.class);
+            assertThat(ttl.toMillis()).isBetween(18_000L, 22_000L);
+            store.put(inv.getArgument(0, String.class), inv.getArgument(1, String.class));
+            return null;
+        }).when(ops).set(anyString(), anyString(), any(Duration.class));
+
+        var metrics = new SimpleMeterRegistry();
+        service.setAvailabilityCache(
+                new ServiceAvailabilityCache(redis, new ObjectMapper(), metrics, Duration.ofSeconds(20)));
+
+        // Morning 08:00-12:00 AVAILABLE; afternoon 13:00-17:00 BOOKED
+        when(scheduleWindowRepository.findOverlappingForTechnicians(eq(List.of(techId)), any(), any()))
+                .thenReturn(List.of(
+                        availableWindow(TOMORROW, 8, 0, 12, 0),
+                        ScheduleWindow.builder()
+                                .id(UUID.randomUUID())
+                                .technicianId(techId)
+                                .startsAt(vn(TOMORROW, 13, 0).toInstant())
+                                .endsAt(vn(TOMORROW, 17, 0).toInstant())
+                                .status("BOOKED")
+                                .build()));
+
+        // 1. Web date-only query -> cache miss (1 DB load)
+        ServiceAvailabilityResponse webRes = service.getServiceAvailability(
+                serviceId, TOMORROW, null, null, "79", null);
+        assertThat(webRes.requestedWindow()).isNull();
+        assertThat(webRes.operatingBounds().earliestStart()).isEqualTo("08:00");
+        assertThat(webRes.operatingBounds().latestEnd()).isEqualTo("17:00");
+        assertThat(webRes.suggestedWindows()).hasSize(1);
+
+        // 2. AI 09:00 query -> Redis HIT, evaluated in RAM -> AVAILABLE
+        ServiceAvailabilityResponse ai9am = service.getServiceAvailability(
+                serviceId, TOMORROW, vn(TOMORROW, 9, 0), null, "79", null);
+        assertThat(ai9am.requestedWindow().available()).isTrue();
+        assertThat(ai9am.requestedWindow().reason()).isEqualTo(AvailabilityReason.AVAILABLE);
+
+        // 3. AI 02:00 query -> same Redis HIT, evaluated in RAM -> OUTSIDE_OPERATING_HOURS
+        ServiceAvailabilityResponse ai2am = service.getServiceAvailability(
+                serviceId, TOMORROW, vn(TOMORROW, 2, 0), null, "79", null);
+        assertThat(ai2am.requestedWindow().available()).isFalse();
+        assertThat(ai2am.requestedWindow().reason()).isEqualTo(AvailabilityReason.OUTSIDE_OPERATING_HOURS);
+
+        // 4. AI 14:00 (booked) query -> same Redis HIT, evaluated in RAM -> NO_AVAILABLE_TECHNICIAN
+        ServiceAvailabilityResponse ai2pm = service.getServiceAvailability(
+                serviceId, TOMORROW, vn(TOMORROW, 14, 0), null, "79", null);
+        assertThat(ai2pm.requestedWindow().available()).isFalse();
+        assertThat(ai2pm.requestedWindow().reason()).isEqualTo(AvailabilityReason.NO_AVAILABLE_TECHNICIAN);
+
+        // Repository was queried EXACTLY ONCE across all 4 Web + AI requests!
+        verify(offeringRepository, times(1)).findById(serviceId);
+        assertThat(metrics.get("homecare.availability.cache").tag("outcome", "miss").counter().count())
+                .isEqualTo(1.0);
+        assertThat(metrics.get("homecare.availability.cache").tag("outcome", "hit").counter().count())
+                .isEqualTo(3.0);
+
+        // 5. Redis timeout on another date -> fail-open to DB, never fails request
+        LocalDate nextDay = TOMORROW.plusDays(1);
+        when(ops.get(anyString())).thenThrow(new IllegalStateException("Redis timeout"));
+        when(scheduleWindowRepository.findOverlappingForTechnicians(eq(List.of(techId)), any(), any()))
+                .thenReturn(List.of(availableWindow(nextDay, 8, 0, 12, 0)));
+
+        ServiceAvailabilityResponse failOpen = service.getServiceAvailability(
+                serviceId, nextDay, vn(nextDay, 9, 0), null, "79", null);
+        assertThat(failOpen.requestedWindow().available()).isTrue();
+        verify(offeringRepository, times(2)).findById(serviceId);
     }
 }
